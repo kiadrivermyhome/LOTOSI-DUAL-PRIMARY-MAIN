@@ -1,9 +1,19 @@
 # LOTOSI — Canonical Repository
 
-Clean-source workspace for LOTOSI Android (API 30+).
+LOTOSI canonical workspace. The only accepted application source tree is the repository's `main` branch.
 
-See [SOURCE_POLICY.md](SOURCE_POLICY.md) for source admission, prohibited-source, verification, and migration rules.
+## Mandatory policy
 
-**Important:** The ZIP retained in this repository is a temporary confirmation package only. It is not application source and must not feed CI builds.
+Read [SOURCE_POLICY.md](SOURCE_POLICY.md) before changing code.
 
-Current state: policy/CI guardrails established; Android app source migration and dual-primary source verification are pending.
+- One canonical source tree and one accepted Master Baseline.
+- Three primary data sources: XSKT.com.vn, Minh Chính, XoSo.xyz.
+- At least two of the three matching for the same draw = `TRUE` and eligible for AI training, with schema/provenance/chronology checks.
+- Other sources are backup/reference only.
+- No excluded legacy source or provenance in operational code, tests, data, CI or training paths.
+
+## Repository state
+
+The ZIP retained in the repository is a reference/confirmation attachment only. It is not canonical source and must not feed CI or application builds.
+
+Current repository status must be read from the actual `main` tree and latest Actions runs. Do not claim Android build/test PASS until a real Gradle Android project is committed to `main` and CI passes.
