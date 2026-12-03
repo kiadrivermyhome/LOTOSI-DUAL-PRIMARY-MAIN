@@ -14,7 +14,7 @@ Date: 2026-12-03
 - https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN
 - Private; default branch `main`.
 - Continue from the latest HEAD; do not assume an earlier SHA is still current.
-- The prior confirmation ZIP was audited and found unsuitable as a source baseline. It has been removed from the repository and must not be extracted or used by CI.
+- The prior confirmation ZIP was audited and found unsuitable as a source baseline. It has been removed from the repository and must not be extracted or used by CI. A superseded duplicate handoff was also removed.
 - The only accepted application source tree is now the clean Android project committed directly to `main`.
 
 ## Changes already committed
@@ -36,8 +36,8 @@ Date: 2026-12-03
   - no matching pair => `CONFLICT`, not training eligible.
   - mismatched draw identity cannot form a quorum.
   - contradictory duplicate observations from one source are quarantined.
-- Added six unit tests and an Android instrumentation smoke test.
-- Corrected the duplicate-source test expectation.
+- Added seven unit tests (including all three possible matching-source pairs) and an Android instrumentation smoke test.
+- Corrected the duplicate-source test expectation. The Android CI workflow was updated to cancel stale runs so only the latest mainline validation is retained.
 
 ## CI evidence and current state
 - Clean Source Guard PASS on:
@@ -45,8 +45,8 @@ Date: 2026-12-03
   - https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47153274103
 - Android workflow run for commit `97b4eb30b098985459abd4b1ddd3494784243819` was still in progress at the last check:
   https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47153239648
-- Android workflow run for corrected unit-test commit `80710944bf83f9602c5b7f38e5742b07b88d08b0` was queued at the last check:
-  https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47153274035
+- Android workflow for the latest workflow/test corrections is pending/in progress; recheck the latest Actions page rather than relying on an older run:
+  https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions
 - Do not report compile, unit, instrumentation or APK as PASS until these workflow runs finish successfully.
 - Latest source/policy guard PASS is confirmed; full Android test PASS is not yet confirmed.
 
