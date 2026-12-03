@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03.zip'
+      - 'LOTOSI_CI_TRIGGER.txt'
       - '.github/workflows/**'
       - 'app/**'
       - 'gradle/**'
