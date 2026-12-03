@@ -32,7 +32,7 @@ object LotteryResultPayloadValidator {
         return when (product) {
             LotteryProduct.MEGA_6_45 -> validateNumberDraw(payload, 6, 45, false)
             LotteryProduct.POWER_6_55 -> validateNumberDraw(payload, 6, 55, true)
-            LotteryProduct.LOTTO_5_35 -> validateNumberDraw(payload, 5, 35, true)
+            LotteryProduct.LOTTO_5_35 -> validateNumberDraw(payload, 5, 35, true, specialMax = 12)
             LotteryProduct.MAX_3D, LotteryProduct.MAX_3D_PRO -> validateThreeDigitDraw(payload)
         }
     }
@@ -41,7 +41,8 @@ object LotteryResultPayloadValidator {
         payload: LotteryResultPayload,
         count: Int,
         max: Int,
-        hasSpecial: Boolean
+        hasSpecial: Boolean,
+        specialMax: Int = max
     ): PayloadValidation {
         if (payload !is LotteryResultPayload.NumberDraw) {
             return PayloadValidation.Invalid("Wrong result schema for ${payload.productId}.")
@@ -58,7 +59,7 @@ object LotteryResultPayloadValidator {
         if (hasSpecial != (payload.specialNumber != null)) {
             return PayloadValidation.Invalid("Special number presence does not match product schema.")
         }
-        if (payload.specialNumber != null && !isCanonicalInteger(payload.specialNumber, 1, max)) {
+        if (payload.specialNumber != null && !isCanonicalInteger(payload.specialNumber, 1, specialMax)) {
             return PayloadValidation.Invalid("Special number is outside the product range.")
         }
         if (payload.specialNumber != null && payload.specialNumber in payload.mainNumbers) {
