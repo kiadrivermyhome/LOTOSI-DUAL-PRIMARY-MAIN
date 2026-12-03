@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: lotosi-main-android-ci
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   android-test:
