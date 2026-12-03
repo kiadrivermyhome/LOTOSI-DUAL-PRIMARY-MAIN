@@ -25,17 +25,17 @@ class TwoOfThreeVerifierTest {
             sha256 = "a".repeat(64)
         )
 
-    @Test fun twoMatchingSourcesAreTrueAndTrainingEligible() {
+    @Test fun twoMatchingSourcesAreTrueButNotYetTrainingEligible() {
         val decision = verifier.verify(identity, listOf(
             observation(PrimarySource.XSKT_COM_VN, "01,02,03"),
             observation(PrimarySource.MINH_CHINH, "01,02,03")
         ))
         assertEquals(VerificationStatus.TRUE, decision.status)
-        assertTrue(decision.trainingEligible)
+        assertFalse(decision.trainingEligible)
         assertEquals(2, decision.agreeingSources.size)
     }
 
-    @Test fun twoMatchingSourcesRemainTrueWhenThirdDissents() {
+    @Test fun twoMatchingSourcesRemainTrueWithDissentButNotTrainingEligible() {
         val decision = verifier.verify(identity, listOf(
             observation(PrimarySource.XSKT_COM_VN, "01,02,03"),
             observation(PrimarySource.MINH_CHINH, "01,02,03"),
@@ -86,7 +86,7 @@ class TwoOfThreeVerifierTest {
                 observation(second, "01,02,03")
             ))
             assertEquals("$first + $second", VerificationStatus.TRUE, decision.status)
-            assertTrue("$first + $second", decision.trainingEligible)
+            assertFalse("$first + $second", decision.trainingEligible)
         }
     }
 
