@@ -67,6 +67,10 @@ jobs:
 
       - name: Run Android 11 instrumentation test
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # GitHub-hosted Linux runners may not expose KVM. Explicitly allow
+          # Android Emulator's TCG software CPU emulation when acceleration is off.
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 30
           arch: x86_64
