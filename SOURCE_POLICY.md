@@ -1,50 +1,41 @@
-# LOTOSI — Canonical Clean-Source Policy
+# LOTOSI — Canonical Source and Data Admission Policy
 
-This repository is the canonical LOTOSI project workspace. The only accepted source tree is maintained directly on `main`.
+## Immutable project rules
 
-## Three-source policy (latest user decision)
+1. **ONE CANONICAL SOURCE TREE.** The only accepted application source tree is this repository's `main` branch and its accepted Master Baseline. Do not create parallel source trees, duplicate ZIP baselines, or unnecessary branches.
+2. **THREE PRIMARY DATA SOURCES.** The fixed primary sources are XSKT.com.vn, Minh Chính, and XoSo.xyz.
+3. **2-OF-3 VERIFICATION.** At least two of the three primary sources must match for the same canonical product, draw ID, date/time and draw slot. When 2/3 match, verification is `TRUE` and the record is eligible for AI training, subject to schema validation, provenance capture and chronology controls. All three sources are not required to respond.
+4. **BACKUP SOURCES.** Any other source is backup/reference only for comparison. It cannot replace the 2-of-3 primary-source quorum or be silently promoted into the primary trio.
+5. **NO PROHIBITED LEGACY SOURCE.** No excluded legacy source, endpoint, adapter, test fixture, imported record, configuration, workflow or provenance may participate in runtime, canonical history, Feature Store, backtest/OOS, forecasting or AI training. Historical evidence required for audit must remain quarantined and outside operational/model paths.
 
-The three intended result sources are:
-1. **XSKT.com.vn**
-2. **Minh Chính**
-3. **XoSo.xyz**
+## Reconciliation rules
 
-`TRI_SOURCE_INTERCHANGEABLE=true`: these sources may substitute for one another when a source is unavailable or has missing data. All three are not required for every draw. Normalize accepted records to the canonical schema and retain independent provenance and SHA-256 capture evidence for every source used.
+- Reconcile only records sharing the same product and canonical draw identity, including exact draw date/time and slot.
+- A source that is unavailable or has not published a draw is not, by itself, a conflict.
+- If at least two primary sources match, set verification `TRUE`, preserve all available source evidence, and allow training admission.
+- If fewer than two primary sources match, do not mark `TRUE`; keep the record pending/unverified and exclude it from training.
+- If a third source disagrees while two primary sources match, retain the disagreement as an audit discrepancy; do not silently delete the evidence. The 2-of-3 decision remains the admission rule.
+- If there is no matching pair, mark pending/conflict as appropriate and exclude from training.
+- Every capture must retain source identity, canonical draw identity, retrieved-at time, parser version and SHA-256 evidence. Keep an auditable verification receipt.
 
-- A disagreement between sources for the same draw identity is `CONFLICT`; never silently select one result.
-- A source being unavailable or not yet publishing a draw is not, by itself, a conflict.
-- The exact independent-source quorum required for `VERIFIED` and `learningEligible` must be explicitly specified and tested before enabling admission. Do not invent a quorum. Until defined, fail closed: no unverified record enters canonical history or model inputs.
-- Do not add a fourth source without an explicit user decision.
-- Vietlott is prohibited as a source in all ingestion, adapters, parsers, endpoints, schedules, manual refresh, reconciliation, provenance, receipt issuance, learning admission, Feature Store, training, backtest/OOS, forecasting, tests, fixtures, configuration, resources, workflows, and imported records. Legacy records with prohibited provenance must be quarantined/excluded from canonical history and model inputs; preserve audit evidence where appropriate.
+## ZIP and baseline handling
 
-## ZIP handling
+`LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03.zip` is a confirmation/reference attachment only. It is not an application source tree and must never be extracted by CI, built from, repackaged, or pushed back to `main`. A future Master package must be generated from the clean, reviewed canonical repository source after all gates pass.
 
-`LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03.zip` is a temporary confirmation/reference package only. It is not the source of truth. Do not extract, build, republish, or populate application source from it. Replace it only after a clean source tree has been implemented and validated directly in this repository.
+## Platform and engineering constraints
 
-## Engineering constraints
+- Android API 30 (Android 11) minimum; do not target Android 10 or earlier.
+- Preserve prediction algorithms, AI weights, production pipeline and historical training inputs except the minimal changes required to implement this policy and provenance isolation.
+- Preserve no-future-leakage safeguards in backtest/OOS.
+- Preserve neural checkpoints and training receipts, including traceability from pipeline execution to training evidence.
+- Do not claim an app build, tests or ingestion integration are complete unless actual application source is present and relevant CI evidence passes.
 
-- Preserve prediction algorithms, AI weights, production pipeline, and training data except minimum changes needed for source-policy enforcement and provenance isolation.
-- Android minimum API 30 (Android 11+) only.
-- Preserve chronology/future-leakage safeguards, source evidence, provenance, persistent neural checkpoints, and training receipts.
-- Keep one canonical source tree and one accepted Master Baseline. Avoid parallel branches and duplicate packages.
+## Repository acceptance gates
 
-## Required source evidence
-
-Before implementing each adapter, verify source identity/ownership, real endpoint and page/API format, product coverage, draw IDs, dates/times, update cadence, and stable result references. Never invent endpoints or parser contracts. Retain raw capture hashes, parser versions, retrieval timestamps, source identity, draw identity, and chronology guards.
-
-## Admission and reconciliation
-
-Normalize each source independently. Reconcile by canonical product + draw identity (including distinct Lotto 5/35 13:00 and 21:00 slots). Any disagreement is `CONFLICT`. Missing or unavailable evidence remains pending/unverified as appropriate. Only records meeting the documented and tested independent-source quorum may be marked `VERIFIED` or `learningEligible`.
-
-## Workspace status
-
-The current repository contains policy/documentation scaffolding and legacy workflow/package files; it does not yet contain a completed clean Android application source tree. Do not claim tri-source ingestion, Android compilation, tests, or APK build as complete until observed and evidenced.
-
-## Acceptance gates
-
-1. Repository-wide source scan across Kotlin/Java, tests, manifests, Gradle, workflows, resources, assets, SQL/migrations, bundled datasets, caches, backups, checkpoint metadata, and docs.
-2. Negative tests reject prohibited source IDs, hostnames, URLs, legacy provenance labels, and imported records.
-3. Independent XSKT.com.vn, Minh Chính, and XoSo.xyz adapters and deterministic reconciliation are verified with retained evidence.
-4. Provenance is traced through canonical history, receipt issuance, learning admission, Feature Store, training, backtest/OOS, and prospective forecast.
-5. Android API 30+ platform check, Kotlin compile, unit tests, instrumentation tests where available, APK build, and secret scan.
-6. Only after clean scans and test evidence, replace the temporary ZIP with a newly generated clean Master package and record SHA-256, ZIP CRC, file counts, Kotlin source/test counts, commit SHA, and CI evidence.
+- Runtime, test, fixture, configuration, workflow and bundled-data scans must reject prohibited legacy operational identifiers/endpoints/provenance.
+- The clean-source scan must not scan its own rule text or historical handoff/report files as runtime code. It must scan every executable, test and data-admission path.
+- CI must never populate source from the confirmation ZIP.
+- Implement independent adapters for the three named primary sources only after validating real endpoint/page formats and parsing contracts.
+- Verify 2-of-3 reconciliation with positive, negative, missing-source and disagreement tests.
+- Trace verification/provenance through canonical history, receipts, Feature Store, training, forecasts and backtest/OOS.
+- Record actual CI run links, commit SHA, file counts, Kotlin source/test counts and archive SHA-256/CRC in each accepted handoff.
