@@ -1,0 +1,114 @@
+name: LOTOSI Android Build and Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03.zip'
+      - '.github/workflows/**'
+      - 'app/**'
+      - 'gradle/**'
+      - '**/*.gradle'
+      - '**/*.gradle.kts'
+  schedule:
+    - cron: '0 18 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lotosi-main-android-ci
+  cancel-in-progress: false
+
+jobs:
+  android-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout canonical main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Verify canonical Master ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_FILE="$GITHUB_WORKSPACE/LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03.zip"
+          EXPECTED_SHA256="0fa79b05eb62c64f71bdb21ee70370fdad20b6b35eab19d8cadab3c9b121b35c"
+          test -s "$ZIP_FILE"
+          ACTUAL_SHA256="$(sha256sum "$ZIP_FILE" | cut -d' ' -f1)"
+          echo "Expected SHA-256: $EXPECTED_SHA256"
+          echo "Actual SHA-256:   $ACTUAL_SHA256"
+          test "$ACTUAL_SHA256" = "$EXPECTED_SHA256"
+          unzip -t "$ZIP_FILE"
+
+      - name: Safely extract canonical source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import PurePosixPath
+          archive = "LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03.zip"
+          with zipfile.ZipFile(archive) as z:
+              entries = z.infolist()
+              if not entries:
+                  raise SystemExit("Empty Master ZIP")
+              for item in entries:
+                  p = PurePosixPath(item.filename)
+                  if p.is_absolute() or ".." in p.parts:
+                      raise SystemExit(f"Unsafe ZIP entry: {item.filename}")
+                  if not p.parts or p.parts[0] != "LOTOSI_WORKING":
+                      raise SystemExit(f"Unexpected ZIP root: {item.filename}")
+              z.extractall("source")
+          PY
+          PROJECT_DIR="$GITHUB_WORKSPACE/source/LOTOSI_WORKING"
+          test -f "$PROJECT_DIR/settings.gradle.kts"
+          test -f "$PROJECT_DIR/gradlew"
+          test -f "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.jar"
+          test -d "$PROJECT_DIR/app/src/main"
+          chmod +x "$PROJECT_DIR/gradlew"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 35
+        run: sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Verify Android 11+ policy
+        run: ./gradlew --no-daemon :app:verifyMinimumAndroidPlatform
+        working-directory: ${{ env.PROJECT_DIR }}
+
+      - name: Compile Kotlin
+        run: ./gradlew --no-daemon :app:compileDebugKotlin
+        working-directory: ${{ env.PROJECT_DIR }}
+
+      - name: Run unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        working-directory: ${{ env.PROJECT_DIR }}
+
+      - name: Build Debug APK
+        run: ./gradlew --no-daemon :app:assembleDebug
+        working-directory: ${{ env.PROJECT_DIR }}
+
+      - name: Upload APK and test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LOTOSI-Android-Test-Results
+          path: |
+            source/LOTOSI_WORKING/app/build/outputs/apk/debug/*.apk
+            source/LOTOSI_WORKING/app/build/reports/tests/testDebugUnitTest/
+            source/LOTOSI_WORKING/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 14
