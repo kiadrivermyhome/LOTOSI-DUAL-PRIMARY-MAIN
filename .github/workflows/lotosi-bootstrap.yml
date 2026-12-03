@@ -1,4 +1,5 @@
 name: LOTOSI package bootstrap and Android CI
+# Trigger revision: verify ZIP extraction and publish the canonical source tree.
 
 on:
   push:
