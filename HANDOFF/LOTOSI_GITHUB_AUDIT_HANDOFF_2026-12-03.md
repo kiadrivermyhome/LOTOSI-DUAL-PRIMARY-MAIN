@@ -1,72 +1,73 @@
-# LOTOSI — VERIFIED HANDOFF AFTER SOURCE-POLICY REPAIR
-Date: 2026-12-03 (Asia/Ho_Chi_Minh)
+# LOTOSI — CURRENT VERIFIED HANDOFF
+Date: 2026-12-03
 
-## IMMUTABLE RULES
-1. ONE canonical source tree and one accepted Master Baseline. No parallel source trees, duplicate baselines or unnecessary branches.
-2. Three primary data sources only: XSKT.com.vn, Minh Chính, XoSo.xyz.
-3. At least 2/3 primary sources matching for the exact same product, draw identity, date/time and draw slot = TRUE; eligible for AI training after schema, provenance, SHA-256 and chronology validation. All three are not required.
-4. Other sources are backup/reference only; they do not replace the 2/3 primary quorum.
-5. No excluded legacy lottery provider/data in operational code, tests, fixtures, source adapters, URLs, history, Feature Store, AI training, backtest/OOS, workflows or provenance.
-6. Android minimum API 30 (Android 11+) only.
-7. Do not change prediction algorithms, AI weights or production pipeline beyond minimal source-policy/provenance enforcement.
+## 1. Immutable rules
+- One canonical source tree; one accepted Master Baseline; continue on `main` and do not create unnecessary branches or duplicate ZIPs.
+- Three primary sources only: XSKT.com.vn, Minh Chính, XoSo.xyz.
+- At least 2/3 matching for the exact same product, draw ID, date/time and slot = `TRUE`; eligible for AI training after schema, provenance, SHA-256 and chronology validation. All three sources are not required.
+- Other sources are backup/reference only and cannot replace the 2/3 quorum.
+- No excluded legacy provider, data, endpoint, adapter or provenance in operational source, tests, fixtures, history, Feature Store, training, backtest/OOS or CI.
+- Android API 30+ only.
+- Preserve algorithms, AI weights and production pipeline unless a narrowly scoped user-approved change is required.
 
-## Repository
-- Repository: kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN
-- Private; default branch main.
-- Latest verified main HEAD: a20f93691c850446e27510acbad6e8764414095c.
+## 2. Repository
+- `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`
+- Private, default branch `main`.
+- Latest known main commit at handoff: `80710944bf83f9602c5b7f38e5742b07b88d08b0`.
+- The retained ZIP `LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03.zip` remains reference-only. It has not been extracted, built from, patched or republished.
 
-## Audit findings and applied changes
-Before repair:
-- Repository had workflow/policy/readme/handoff/trigger/reference ZIP only; no actual Android Gradle project.
-- Old Android workflow extracted the reference ZIP, patched Kotlin/test files, repackaged it and pushed changes back to main. This violated the single canonical source and reference-only ZIP rules.
-- Old source guard scanned prose and its own workflow text and failed because of those matches.
+## 3. Work completed
+### CI and source policy
+- `SOURCE_POLICY.md`: updated to the fixed three-source policy and 2-of-3 admission threshold.
+- `.github/workflows/main.yml`: old ZIP bootstrap/self-publishing behavior removed. Workflow now builds only the real Android project committed to canonical `main`.
+- `.github/workflows/source-policy.yml`: scans operational paths and checks that workflows do not wire the reference ZIP into source/build operations.
+- `README.md`: documents canonical-source and data-admission rules.
+- Clean Source Guard passed on:
+  - https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47153239685
+  - https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47153274103
 
-Files updated directly on main:
-1. SOURCE_POLICY.md — states exact 2-of-3 = TRUE and eligible for AI training, with schema/provenance/chronology checks.
-2. .github/workflows/main.yml — removed ZIP extraction, ZIP bootstrap, source patching, repackaging and workflow self-push. Requires actual Gradle app on main and safely stops when missing. Uses read-only repository permission.
-3. .github/workflows/source-policy.yml — scans operational source/test/config/data directories and checks that workflows do not use the reference ZIP as source/build input.
-4. README.md — documents canonical main, three sources, 2/3 admission and reference-only ZIP.
+### Clean Android foundation added to main
+- Gradle project: `settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`, `app/build.gradle.kts`.
+- Android application manifest and minimal `MainActivity`.
+- Minimum SDK 30, compile/target SDK 35, Java 17, Kotlin 2.0.21, Android Gradle Plugin 8.7.3.
+- Domain verification model and `TwoOfThreeVerifier`.
+- Fixed source enum for the three primary providers and an adapter contract. The three network adapters/parsers are NOT yet implemented.
+- Unit tests cover:
+  1. two matching sources => TRUE and training eligible;
+  2. two matching plus one dissenting source => TRUE, preserve dissent;
+  3. one available source => PENDING;
+  4. two differing sources without a pair => CONFLICT;
+  5. wrong draw identity cannot form quorum;
+  6. conflicting duplicate observations from one provider are quarantined.
+- Android 11 instrumentation smoke test added.
 
-## Actual CI evidence
-- Clean Source Guard PASS: https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47152265392
-  - Operational-path source scan: success.
-  - Reference ZIP workflow-use check: success.
-- Clean Source Guard PASS: https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47152258708
-  - Both checks: success.
-- Android Build and Test: https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47152249201
-  - Checkout succeeded.
-  - Precondition check stopped because no Gradle settings file, Gradle wrapper or app/src/main exists on main.
-  - Compile, unit tests, instrumentation tests and APK build were skipped.
-  - These are NOT PASS; Android build is blocked pending clean app source.
+## 4. CI status — do not overstate
+- Source Guard on latest source commit `80710944bf83f9602c5b7f38e5742b07b88d08b0`: PASS.
+- Android workflow on commit `97b4eb30b098985459abd4b1ddd3494784243819`: was still in progress at last check; its first run began before the final unit-test assertion correction.
+  https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47153239648
+- Android workflow for corrected test commit `80710944bf83f9602c5b7f38e5742b07b88d08b0`: queued/pending at last check.
+  https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47153274035
+- Therefore compile, unit tests, instrumentation and APK build are NOT YET CONFIRMED PASS. Recheck Actions before reporting status.
 
-## Current tree at verified snapshot
-- .github/workflows/main.yml
-- .github/workflows/source-policy.yml
-- HANDOFF/LOTOSI_CHAT_HANDOFF_2026-12-03_TRI_SOURCE.md (historical)
-- LOTOSI_CI_TRIGGER.txt
-- LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03.zip (reference-only; not extracted or built)
-- README.md
-- SOURCE_POLICY.md
+## 5. Data-source research and adapter boundary
+Public page inspection confirms:
+- XSKT.com.vn documents RSS feeds for the three traditional regions and individual provinces: https://xskt.com.vn/rss
+- Minh Chính publishes region result pages with prize tables, e.g. https://www.minhchinh.com/ket-qua-xo-so-mien-bac.html
+- XoSo.xyz homepage displays separate traditional North/Central/South result tables: https://xoso.xyz/
+- These sites may contain other unrelated content. Adapters must request and parse only the approved traditional result pages/feeds, never crawl or ingest unrelated product sections.
+- Endpoint URLs, date-specific page routes, DOM selectors/RSS payloads and normalized schemas still require direct fixture capture and parser tests. Do not guess URLs/selectors or mark adapters integrated based only on search snippets.
 
-No settings.gradle(.kts), gradlew, gradle/wrapper/gradle-wrapper.jar or app/src/main was present.
-The reference ZIP remains untouched and is not an application source or build input.
+## 6. Next steps
+1. Recheck the Android Actions runs above and repair any compile/test/instrumentation failures on `main`.
+2. Once Android baseline passes, capture representative allowed result pages/feeds from each of the three primary sources for the same draw date and region.
+3. Implement source-specific parsers with fixtures and exact source provenance; filter unrelated sections at request and parse boundaries.
+4. Implement fetch/retry/timeouts, parser version, retrieved-at timestamp, canonical draw identity and SHA-256 capture.
+5. Connect three adapters to the verifier; enforce 2-of-3 before canonical history and AI training admission.
+6. Test 2-of-3 positive, single-source pending, no-pair conflict, third-source dissent, duplicate-source conflict, missing source, wrong date/region/slot, malformed/partial results and leading-zero preservation.
+7. Add persistence, receipt lineage, Feature Store, training and no-future-leakage backtest/OOS integration only after source data contract is accepted.
+8. Produce an APK and an iPhone-downloadable source/handoff archive only after CI actually builds the artifact. Do not report a non-existent APK.
 
-## Next steps
-1. Fetch latest main HEAD before each write.
-2. Obtain/prepare clean application source and review it before adding to canonical main; do not bootstrap from the old reference ZIP.
-3. Implement XSKT.com.vn, Minh Chính and XoSo.xyz adapters only after verifying actual pages/endpoints and formats.
-4. Implement deterministic exact-identity 2-of-3 reconciliation with tests:
-   - matching pair => TRUE and learning eligible;
-   - only one source => pending/unverified and not eligible;
-   - unavailable/missing source alone is not conflict;
-   - no matching pair => conflict/pending and not eligible;
-   - preserve third-source dissent as audit evidence even when pair quorum passes.
-5. Trace provenance/receipts through canonical history, Feature Store, training, backtest/OOS and forecast.
-6. Run full source/secret scan and Android API 30+, compile, unit, instrumentation, APK only after real app source is present.
-7. Report PASS only when actual logs show PASS.
-8. Keep one source tree; no unnecessary branches.
-
-## Verified status
-- Clean Source Guard: PASS.
-- Android compile/unit/instrumentation/APK: NOT RUN — blocked at project-presence precondition.
-- Source adapter implementation and runtime 2-of-3 reconciliation: NOT IMPLEMENTED/NOT VERIFIED in current repository snapshot.
+## 7. Acceptance/reporting
+- Record commit SHA, exact changed-file list, Kotlin source/test counts, CI run URLs and actual conclusions.
+- Only report PASS when the corresponding job/step has completed successfully.
+- One canonical source tree. No unnecessary branches or parallel baselines.
