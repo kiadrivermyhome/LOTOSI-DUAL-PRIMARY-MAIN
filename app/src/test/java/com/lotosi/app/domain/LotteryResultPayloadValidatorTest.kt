@@ -28,7 +28,13 @@ class LotteryResultPayloadValidatorTest {
         ) is PayloadValidation.Invalid)
     }
 
-    @Test fun lottoBonusMustStayWithinOneToTwelve() {\n        assertTrue(LotteryResultPayloadValidator.validate(\n            LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("12", "13", "20", "21", "24"), "13")\n        ) is PayloadValidation.Invalid)\n    }\n\n    @Test fun threeDigitProductsPreserveLeadingZeroes() {
+    @Test fun lottoBonusMustStayWithinOneToTwelve() {
+        assertTrue(LotteryResultPayloadValidator.validate(
+            LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("12", "13", "20", "21", "24"), "13")
+        ) is PayloadValidation.Invalid)
+    }
+
+    @Test fun threeDigitProductsPreserveLeadingZeroes() {
         val payload = LotteryResultPayload.ThreeDigitDraw(
             "MAX_3D_PRO",
             mapOf("SPECIAL" to listOf("088", "091"), "FIRST" to listOf("822", "468"))
