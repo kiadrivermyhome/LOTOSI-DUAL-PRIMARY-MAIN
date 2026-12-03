@@ -7,10 +7,14 @@ on:
     paths:
       - 'LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03.zip'
       - '.github/workflows/lotosi-bootstrap.yml'
+      - '.github/workflows/**'
       - 'app/**'
       - 'gradle/**'
       - '**/*.gradle'
       - '**/*.gradle.kts'
+  # Tự kiểm tra hằng ngày lúc 01:00 giờ Việt Nam (18:00 UTC ngày trước).
+  schedule:
+    - cron: '0 18 * * *'
   workflow_dispatch:
 
 permissions:
