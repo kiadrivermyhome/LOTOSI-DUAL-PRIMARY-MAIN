@@ -80,7 +80,7 @@ class TwoOfThreeVerifierTest {
             observation(PrimarySource.MINH_CHINH, "01,02,03"),
             observation(PrimarySource.XOSO_XYZ, "01,02,04")
         ))
-        assertEquals(VerificationStatus.PENDING, decision.status)
+        assertEquals(VerificationStatus.CONFLICT, decision.status)
         assertFalse(decision.trainingEligible)
         assertEquals(setOf(PrimarySource.XSKT_COM_VN), decision.unusableSources)
     }
