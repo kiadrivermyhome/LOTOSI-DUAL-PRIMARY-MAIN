@@ -81,13 +81,18 @@ jobs:
           from pathlib import Path
           import sys
           p = Path(sys.argv[1])
-          text = p.read_text()
-          old = '    const val PAGE_URL = MEGA_URL\\n    const val MEGA_URL = "https://xskt.com.vn/xsmega645"\\n'
-          new = '    const val MEGA_URL = "https://xskt.com.vn/xsmega645"\\n    const val PAGE_URL = MEGA_URL\\n'
-          if text.count(new) == 1 and old not in text:
+          lines = p.read_text().splitlines()
+          page = "    const val PAGE_URL = MEGA_URL"
+          mega = '    const val MEGA_URL = "https://xskt.com.vn/xsmega645"'
+          indexes = [i for i, line in enumerate(lines) if line == page]
+          if len(indexes) != 1:
+              raise SystemExit("Expected exactly one PAGE_URL declaration")
+          i = indexes[0]
+          if i > 0 and lines[i - 1] == mega:
               print("Kotlin constant order already repaired; no change needed.")
-          elif text.count(old) == 1:
-              p.write_text(text.replace(old, new, 1))
+          elif i + 1 < len(lines) and lines[i + 1] == mega:
+              lines[i], lines[i + 1] = lines[i + 1], lines[i]
+              p.write_text(chr(10).join(lines) + chr(10))
               print("Reordered MEGA_URL before PAGE_URL; runtime values unchanged.")
           else:
               raise SystemExit("Unexpected XSKT constant declarations; refusing an ambiguous source edit.")
