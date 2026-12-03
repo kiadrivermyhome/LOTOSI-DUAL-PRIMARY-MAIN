@@ -1,0 +1,87 @@
+package com.lotosi.app.domain
+
+import com.lotosi.app.data.PrimarySource
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.Instant
+
+class TwoOfThreeVerifierTest {
+    private val verifier = TwoOfThreeVerifier()
+    private val identity = DrawIdentity(
+        productId = "sample-product",
+        drawId = "draw-2026-12-03",
+        drawAt = Instant.parse("2026-12-03T12:00:00Z"),
+        drawSlot = "main"
+    )
+    private val time = Instant.parse("2026-12-03T12:01:00Z")
+
+    private fun observation(source: PrimarySource, result: String, draw: DrawIdentity = identity) =
+        SourceObservation(
+            source = source,
+            identity = draw,
+            normalizedResult = result,
+            retrievedAt = time,
+            parserVersion = "unconfigured-contract-v1",
+            sha256 = "a".repeat(64)
+        )
+
+    @Test fun twoMatchingSourcesAreTrueAndTrainingEligible() {
+        val decision = verifier.verify(identity, listOf(
+            observation(PrimarySource.XSKT_COM_VN, "01,02,03"),
+            observation(PrimarySource.MINH_CHINH, "01,02,03")
+        ))
+        assertEquals(VerificationStatus.TRUE, decision.status)
+        assertTrue(decision.trainingEligible)
+        assertEquals(2, decision.agreeingSources.size)
+    }
+
+    @Test fun twoMatchingSourcesRemainTrueWhenThirdDissents() {
+        val decision = verifier.verify(identity, listOf(
+            observation(PrimarySource.XSKT_COM_VN, "01,02,03"),
+            observation(PrimarySource.MINH_CHINH, "01,02,03"),
+            observation(PrimarySource.XOSO_XYZ, "01,02,04")
+        ))
+        assertEquals(VerificationStatus.TRUE, decision.status)
+        assertTrue(decision.trainingEligible)
+        assertEquals(setOf(PrimarySource.XOSO_XYZ), decision.dissentingSources)
+    }
+
+    @Test fun oneAvailableSourceIsPendingNotEligible() {
+        val decision = verifier.verify(identity, listOf(
+            observation(PrimarySource.XSKT_COM_VN, "01,02,03")
+        ))
+        assertEquals(VerificationStatus.PENDING, decision.status)
+        assertFalse(decision.trainingEligible)
+    }
+
+    @Test fun twoDifferentSourcesWithoutPairAreConflict() {
+        val decision = verifier.verify(identity, listOf(
+            observation(PrimarySource.XSKT_COM_VN, "01,02,03"),
+            observation(PrimarySource.MINH_CHINH, "01,02,04")
+        ))
+        assertEquals(VerificationStatus.CONFLICT, decision.status)
+        assertFalse(decision.trainingEligible)
+    }
+
+    @Test fun wrongDrawIdentityCannotCreateQuorum() {
+        val otherDraw = identity.copy(drawId = "different-draw")
+        val decision = verifier.verify(identity, listOf(
+            observation(PrimarySource.XSKT_COM_VN, "01,02,03"),
+            observation(PrimarySource.MINH_CHINH, "01,02,03", otherDraw)
+        ))
+        assertEquals(VerificationStatus.PENDING, decision.status)
+        assertFalse(decision.trainingEligible)
+    }
+
+    @Test fun conflictingDuplicateFromOneSourceIsExcluded() {
+        val decision = verifier.verify(identity, listOf(
+            observation(PrimarySource.XSKT_COM_VN, "01,02,03"),
+            observation(PrimarySource.XSKT_COM_VN, "01,02,04"),
+            observation(PrimarySource.MINH_CHINH, "01,02,03"),
+            observation(PrimarySource.XOSO_XYZ, "01,02,04")
+        ))
+        assertEquals(VerificationStatus.PENDING, decision.status)
+        assertFalse(decision.trainingEligible)
+        assertEquals(setOf(PrimarySource.XSKT_COM_VN), decision.unusableSources)
+    }
+}
