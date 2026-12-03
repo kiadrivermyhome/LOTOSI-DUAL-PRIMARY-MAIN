@@ -8,6 +8,28 @@
 4. **BACKUP SOURCES.** Any other source is backup/reference only for comparison. It cannot replace the 2-of-3 primary-source quorum or be silently promoted into the primary trio.
 5. **NO PROHIBITED LEGACY SOURCE.** No excluded legacy source, endpoint, adapter, test fixture, imported record, configuration, workflow or provenance may participate in runtime, canonical history, Feature Store, backtest/OOS, forecasting or AI training. Historical evidence required for audit must remain quarantined and outside operational/model paths.
 
+## Canonical product scope — XỔ SỐ KIỂU MỸ
+
+LOTOSI covers these five products only. Do not model them as provincial/station-based regional lottery draws:
+
+| Product ID | Display name | Scheduled days | Published draw window/session |
+|---|---|---|---|
+| POWER_6_55 | Power 6/55 | Tuesday, Thursday, Saturday | 18:00–18:30 |
+| MAX_3D_PRO | Max 3D Pro | Tuesday, Thursday, Saturday | 18:00–18:30 |
+| MEGA_6_45 | Mega 6/45 | Wednesday, Friday, Sunday | 18:00–18:30 |
+| MAX_3D | Max 3D | Monday, Wednesday, Friday | 18:00–18:30 |
+| LOTTO_5_35 | Lotto 5/35 | Every day | 13:00 and 21:00 |
+
+The schedule above is the user-approved product configuration. Treat 18:00–18:30 as the stated publication/draw window, not as proof of an exact draw timestamp. Preserve the actual published draw timestamp when available. Lotto 5/35 has two distinct daily draw slots; never merge the 13:00 and 21:00 results.
+
+Canonical draw identity must include:
+- product ID;
+- the source-confirmed draw ID (or a deterministic product/date/slot identity when the source has no draw ID);
+- local draw date and actual draw timestamp when available;
+- explicit draw slot/session (especially Lotto 5/35 13:00 versus 21:00).
+
+Do not use province, region, station, or regional draw identity as a LOTOSI product key. Adapters must extract only these five approved products from the three primary sources and must reject unrelated lottery categories/pages. Do not infer a product result from a schedule entry alone.
+
 ## Reconciliation rules
 
 - Reconcile only records sharing the same product and canonical draw identity, including exact draw date/time and slot.
