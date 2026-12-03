@@ -1,0 +1,47 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.lotosi.app"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.lotosi.app"
+        minSdk = 30
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+}
+
+tasks.register("verifyMinimumAndroidPlatform") {
+    group = "verification"
+    description = "Verifies LOTOSI minimum Android API is 30 or newer."
+    doLast {
+        check(android.defaultConfig.minSdk!! >= 30) {
+            "LOTOSI must support Android API 30 or newer only."
+        }
+    }
+}
