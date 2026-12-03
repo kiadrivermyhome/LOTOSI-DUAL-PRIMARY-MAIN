@@ -6,15 +6,9 @@ on:
     branches: [main]
     paths:
       - 'app/**'
-      - 'gradle/**'
-      - 'gradlew'
-      - 'settings.gradle'
       - 'settings.gradle.kts'
-      - 'build.gradle'
       - 'build.gradle.kts'
       - 'gradle.properties'
-      - '**/*.gradle'
-      - '**/*.gradle.kts'
       - '.github/workflows/main.yml'
 
 permissions:
@@ -38,21 +32,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ ! -f settings.gradle && ! -f settings.gradle.kts ]]; then
-            echo "::error::No Gradle settings file exists on canonical main. The reference ZIP is not a source input."
-            exit 1
-          fi
-          if [[ ! -x ./gradlew || ! -f gradle/wrapper/gradle-wrapper.jar || ! -d app/src/main ]]; then
-            echo "::error::Canonical Android source tree is incomplete; refusing ZIP bootstrap."
-            exit 1
-          fi
+          test -f settings.gradle.kts
+          test -f build.gradle.kts
+          test -f app/build.gradle.kts
+          test -f app/src/main/AndroidManifest.xml
+          test -d app/src/main/java
+          echo "Canonical Android source tree detected."
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -61,19 +57,24 @@ jobs:
         run: sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Verify Android 11+ minimum platform
-        run: ./gradlew --no-daemon :app:verifyMinimumAndroidPlatform
+        run: gradle --no-daemon :app:verifyMinimumAndroidPlatform
 
       - name: Compile Kotlin
-        run: ./gradlew --no-daemon :app:compileDebugKotlin
+        run: gradle --no-daemon :app:compileDebugKotlin
 
       - name: Run unit tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        run: gradle --no-daemon :app:testDebugUnitTest
 
-      - name: Run instrumentation tests
-        run: ./gradlew --no-daemon :app:connectedDebugAndroidTest
+      - name: Run Android 11 instrumentation test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          profile: pixel_2
+          script: gradle --no-daemon :app:connectedDebugAndroidTest
 
       - name: Build Debug APK
-        run: ./gradlew --no-daemon :app:assembleDebug
+        run: gradle --no-daemon :app:assembleDebug
 
       - name: Upload APK and test reports
         if: always()
