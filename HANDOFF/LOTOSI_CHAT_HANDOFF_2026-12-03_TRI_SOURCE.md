@@ -70,3 +70,25 @@ Date: 2026-12-03
 - Always inspect actual repository HEAD and Actions logs before making claims.
 - Report PASS only for completed successful jobs.
 - Keep one canonical source tree on `main`; do not recreate the removed ZIP baseline.
+
+## Confirmed product scope — 2026-12-03
+
+The user confirmed LOTOSI's product category is **XỔ SỐ KIỂU MỸ**, not traditional provincial/regional lottery. Do not implement province/station-based draw identities.
+
+Approved product schedule:
+- Power 6/55 — Tuesday, Thursday, Saturday; 18:00–18:30.
+- Max 3D Pro — Tuesday, Thursday, Saturday; 18:00–18:30.
+- Mega 6/45 — Wednesday, Friday, Sunday; 18:00–18:30.
+- Max 3D — Monday, Wednesday, Friday; 18:00–18:30.
+- Lotto 5/35 — daily at 13:00 and 21:00 as separate sessions.
+
+Implemented on canonical `main`:
+- `LotteryProduct.kt`: five product definitions, weekday schedules and explicit draw slots.
+- `LotteryProductScheduleTest.kt`: six schedule/catalog tests.
+- `SOURCE_POLICY.md`: canonical product scope and draw identity rules.
+- Draw identity remains product + source draw ID + actual draw timestamp/date + explicit slot; 18:00–18:30 is a window, not an exact timestamp.
+- Primary-source adapters remain unimplemented pending validation of each site's actual product-specific page/feed and parser format. Do not scrape regional/provincial result tables as substitutes.
+
+Latest main HEAD after this scope update: `17f8755f5f85c8c115ea7e354b43c4e24ecdce74`.
+Android Build and Test run for the product catalog/test commit: https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47154967237 (in progress at handoff update).
+Clean Source Guard for the latest documentation commit: https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47154975620 (in progress at handoff update).
