@@ -72,11 +72,11 @@ class TwoOfThreeVerifier {
             val dissenting = usableBySource.keys - agreeing
             return VerificationDecision(
                 status = VerificationStatus.TRUE,
-                trainingEligible = true,
+                trainingEligible = false,
                 agreeingSources = agreeing,
                 dissentingSources = dissenting,
                 unusableSources = unusable,
-                reason = "At least two primary sources match the exact draw identity."
+                reason = "Quorum reached; training admission is blocked until schema, provenance, SHA-256 evidence and chronology are validated."
             )
         }
 
