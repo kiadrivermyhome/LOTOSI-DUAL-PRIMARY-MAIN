@@ -2,7 +2,6 @@ package com.lotosi.app
 
 import android.app.Activity
 import android.os.Bundle
-import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.lifecycle.ViewModelProvider
@@ -40,7 +39,7 @@ class MainActivity : Activity() {
 
             viewModel.uiState.products.forEach { product ->
                 addView(TextView(context).apply {
-                    text = product.name + "\\n" + product.schedule
+                    text = product.name + "\n" + product.schedule
                     textSize = 16f
                     setPadding(0, 12, 0, 12)
                 }, ViewGroup.LayoutParams(
