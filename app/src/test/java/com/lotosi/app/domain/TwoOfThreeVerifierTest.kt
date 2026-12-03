@@ -73,6 +73,23 @@ class TwoOfThreeVerifierTest {
         assertFalse(decision.trainingEligible)
     }
 
+
+    @Test fun everyPossiblePairAmongTheThreePrimarySourcesCanReachTrue() {
+        val pairs = listOf(
+            PrimarySource.XSKT_COM_VN to PrimarySource.MINH_CHINH,
+            PrimarySource.XSKT_COM_VN to PrimarySource.XOSO_XYZ,
+            PrimarySource.MINH_CHINH to PrimarySource.XOSO_XYZ
+        )
+        pairs.forEach { (first, second) ->
+            val decision = verifier.verify(identity, listOf(
+                observation(first, "01,02,03"),
+                observation(second, "01,02,03")
+            ))
+            assertEquals("$first + $second", VerificationStatus.TRUE, decision.status)
+            assertTrue("$first + $second", decision.trainingEligible)
+        }
+    }
+
     @Test fun conflictingDuplicateFromOneSourceIsExcluded() {
         val decision = verifier.verify(identity, listOf(
             observation(PrimarySource.XSKT_COM_VN, "01,02,03"),
