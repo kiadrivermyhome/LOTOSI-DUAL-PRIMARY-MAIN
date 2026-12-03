@@ -73,9 +73,32 @@ jobs:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 30
+          target: google_apis
           arch: x86_64
           profile: pixel_2
-          script: gradle --no-daemon :app:connectedDebugAndroidTest
+          force-avd-creation: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none -cores 4 -memory 4096 -accel off
+          script: |
+            adb wait-for-device
+            for attempt in $(seq 1 180); do
+              booted="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+              api="$(adb shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r' || true)"
+              if [ "$booted" = "1" ] && [ "$api" = "30" ]; then
+                echo "Android emulator booted successfully: API $api"
+                break
+              fi
+              if [ "$attempt" -eq 180 ]; then
+                echo "Emulator failed to become ready; booted=$booted api=$api"
+                adb devices -l
+                exit 1
+              fi
+              sleep 5
+            done
+            adb shell settings put global window_animation_scale 0
+            adb shell settings put global transition_animation_scale 0
+            adb shell settings put global animator_duration_scale 0
+            gradle --no-daemon :app:connectedDebugAndroidTest
 
       - name: Build Debug APK
         run: gradle --no-daemon :app:assembleDebug
