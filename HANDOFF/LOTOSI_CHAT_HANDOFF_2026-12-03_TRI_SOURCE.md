@@ -1,96 +1,72 @@
-# LOTOSI — CHAT HANDOFF / MASTER WORK STATE
-Date: 2026-12-03 (Asia/Ho_Chi_Minh)
-Handoff revision: TRI-SOURCE UPDATE
+# LOTOSI — CURRENT CHAT HANDOFF
+Date: 2026-12-03
 
-## 1. Current user-confirmed decisions (mandatory)
+## Immutable user rules
+1. One canonical source tree and one accepted Master Baseline. Continue on `main`; no unnecessary branches, duplicate ZIP baselines or parallel source trees.
+2. Three primary data sources: XSKT.com.vn, Minh Chính, XoSo.xyz.
+3. At least two of three sources matching for the exact same product, draw identity, date/time and slot means `TRUE`; data is eligible for AI training after schema, provenance, SHA-256 and chronology validation. All three sources are not required.
+4. Any other source is backup/reference only and cannot replace the 2-of-3 primary quorum.
+5. No excluded legacy data, endpoints, adapters, provenance, tests, fixtures, or CI paths in the project.
+6. Android API 30 (Android 11)+ only.
+7. Do not change forecasting algorithms, AI weights or production pipeline outside the minimum approved work.
 
-- Continue autonomously in the agreed sequential workflow. Do not ask for routine approvals.
-- Maintain ONE canonical source tree and ONE accepted Master Baseline. Do not create unnecessary branches, duplicate projects, or parallel ZIP packages.
-- Canonical GitHub repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`, default branch `main`, currently Private. This is the correct new project repository per the user's explicit confirmation. Do not modify the old repository.
-- The ZIP `LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03.zip` is only a temporary project-confirmation/reference package. It is NOT the canonical source of truth and must be replaced later. Do not extract it to populate or overwrite application source.
-- Vietlott is prohibited as a data source in any form. Remove its operational logic and reject legacy Vietlott provenance. Preserve historical records only where needed for audit, quarantined/excluded from canonical history and all model inputs.
-- Latest source policy is THREE sources:
-  1. `XSKT.com.vn`
-  2. `Minh Chính`
-  3. `XoSo.xyz`
-- User-confirmed tri-source behavior: `TRI_SOURCE_INTERCHANGEABLE=true`. The three sources may substitute for one another when a source is down or missing data; all three are NOT required for every draw. Normalize to a canonical schema and retain source provenance plus SHA-256 evidence. If source results disagree, set `CONFLICT`; never silently choose one result.
-- Do not silently add a fourth source. Do not revive Vietlott.
-- Important unresolved precision: the latest explicit instruction establishes interchangeable sources and conflict handling, but does not fully specify the minimum matching-source quorum required to mark a draw `VERIFIED` / `learningEligible`. Do not invent a quorum. Preserve fail-closed admission until the exact quorum is documented and tested. A missing source is not itself a conflict; disagreement is.
-- Do not change prediction algorithms, AI weights, production pipeline, or training data except the minimum changes required for source-policy enforcement, provenance isolation, and source integration.
-- Android minimum API 30 (Android 11)+ only.
-- Preserve future-leakage safeguards, source evidence, provenance, persistent neural checkpoints, and training receipts.
+## Canonical repository
+- https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN
+- Private; default branch `main`.
+- Continue from the latest HEAD; do not assume an earlier SHA is still current.
+- The prior confirmation ZIP was audited and found unsuitable as a source baseline. It has been removed from the repository and must not be extracted or used by CI.
+- The only accepted application source tree is now the clean Android project committed directly to `main`.
 
-## 2. Verified GitHub state at handoff
+## Changes already committed
+- Replaced the source policy with the definitive 3-source, 2-of-3 `TRUE` admission rule.
+- Removed the old ZIP bootstrap and self-publishing behavior from Android CI.
+- Reworked Source Guard to scan operational paths and reject the reference ZIP being wired into build steps.
+- Added a clean Android Gradle project:
+  - `settings.gradle.kts`
+  - `build.gradle.kts`
+  - `gradle.properties`
+  - `app/build.gradle.kts`
+  - `app/src/main/AndroidManifest.xml`
+  - `MainActivity.kt`
+- Added the primary source identity enum and source adapter contract.
+- Added deterministic `TwoOfThreeVerifier` with these rules:
+  - 2 matching sources => `TRUE`, training eligible.
+  - 2 matching plus one dissent => `TRUE`, retain dissenting source for audit.
+  - 1 available source => `PENDING`, not training eligible.
+  - no matching pair => `CONFLICT`, not training eligible.
+  - mismatched draw identity cannot form a quorum.
+  - contradictory duplicate observations from one source are quarantined.
+- Added six unit tests and an Android instrumentation smoke test.
+- Corrected the duplicate-source test expectation.
 
-Repository: `https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`
-- Default branch: `main`
-- Repository visibility at latest check: Private
-- Previous observed HEAD before this tri-source handoff update: `387063e4f47e24f2b3f3ea27f575f533c4ce3252`
-- Prior files added: `README.md`, `SOURCE_POLICY.md`, `.github/workflows/source-policy.yml`.
-- This handoff update replaces `SOURCE_POLICY.md` with the three-source policy and adds this handoff file under `HANDOFF/`.
-- Existing files still present at last tree inspection:
-  - `.github/workflows/main.yml` (legacy workflow; NOT yet disabled or replaced)
-  - `.github/workflows/source-policy.yml` (created; successful run not yet verified)
-  - `LOTOSI_CI_TRIGGER.txt`
-  - `LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03.zip` (reference only; must be replaced later)
-- The repository does NOT yet contain the clean Android application source tree. Do not claim an Android build or test PASS.
-- The old `main.yml` workflow extracts/builds the ZIP and attempts source edits/repackaging. This conflicts with the user's instruction that the ZIP is only for confirmation. Disable or replace this workflow before triggering it again. Do not run it against the ZIP.
-- Audit `.github/workflows/source-policy.yml` for scan scope and self-matching before relying on it.
+## CI evidence and current state
+- Clean Source Guard PASS on:
+  - https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47153239685
+  - https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47153274103
+- Android workflow run for commit `97b4eb30b098985459abd4b1ddd3494784243819` was still in progress at the last check:
+  https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47153239648
+- Android workflow run for corrected unit-test commit `80710944bf83f9602c5b7f38e5742b07b88d08b0` was queued at the last check:
+  https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47153274035
+- Do not report compile, unit, instrumentation or APK as PASS until these workflow runs finish successfully.
+- Latest source/policy guard PASS is confirmed; full Android test PASS is not yet confirmed.
 
-## 3. Uploaded confirmation ZIP audit (not canonical source)
+## Source integration research
+- XSKT.com.vn publishes RSS references for regional and provincial result feeds: https://xskt.com.vn/rss
+- Minh Chính publishes region result pages with prize tables, e.g. https://www.minhchinh.com/ket-qua-xo-so-mien-bac.html
+- XoSo.xyz homepage displays separate regional result tables: https://xoso.xyz/
+- Only approved traditional result pages/feeds may be parsed. Sites may contain unrelated sections; adapters must isolate permitted paths and must not crawl or ingest unrelated product categories.
+- Concrete endpoint routes, selectors/feed payloads, canonical product/draw schema and sample fixtures still need direct validation. Do not invent endpoint paths or mark adapters complete based only on search results.
 
-Uploaded file: `LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03.zip`
-- Size: 2,454,949 bytes
-- SHA-256: `0fa79b05eb62c64f71bdb21ee70370fdad20b6b35eab19d8cadab3c9b121b35c`
-- ZIP integrity test: PASS (`testzip()` returned no corrupt member)
-- Entries: 1,405
-- Kotlin files: 521
-- Kotlin test files: 231
-- 11 paths contain Vietlott-related traces.
-- 99 files contain Vietlott-related text matches in the scanned text formats.
-- At least 12 production-source files and 21 test files contain Vietlott-related traces.
-- Therefore this ZIP is NOT a clean source package and must not be published/extracted as the new source tree.
-- Earlier baseline path `/mnt/data/lotosi_base/LOTOSI_FINAL_REPAIR_PACKAGE` was not present in the runtime when checked. Do not assume it exists.
+## Next sequence
+1. Recheck the active Android Actions runs and fix all compile/test/instrumentation failures on `main`.
+2. Capture the same draw/date/region from each of the three primary sources and create sanitized parser fixtures.
+3. Implement the three independent source adapters with parser versions, fetch timestamps, exact draw identity, SHA-256 evidence and robust failure handling.
+4. Integrate adapters into the 2-of-3 verifier and prove positive, missing-source, disagreement, third-source dissent, wrong-date/region, partial-result and leading-zero cases.
+5. Persist source evidence and verification receipts; only `TRUE` records may enter canonical history/Feature Store/training.
+6. Add receipt lineage and no-future-leakage controls for training and backtest/OOS.
+7. Produce APK/archive only after successful CI. Report real commit SHA, changed file counts and test logs.
 
-## 4. Required next work sequence
-
-1. Re-fetch repository `main` tree and HEAD before writing; preserve one mainline and avoid creating extra branches.
-2. Keep `SOURCE_POLICY.md` aligned with the three-source policy and verify this handoff file is present.
-3. Explicitly document and test the minimum independent-source quorum for `VERIFIED` and `learningEligible` before allowing any record into canonical history or model inputs. Until specified, fail closed.
-4. Disable/replace `.github/workflows/main.yml`; it must never extract, build from, or republish the confirmation ZIP.
-5. Audit and repair `.github/workflows/source-policy.yml` so it scans application/runtime/test/config files without self-matching the policy text. The guard must fail on prohibited-source traces in executable or data-admission paths.
-6. Build the clean Android project directly in the canonical repository `main`, not by copying the old ZIP. Preserve useful architecture, neural training, receipts, audit and statistical components only after individual review and provenance scrub.
-7. Perform a repository-wide case-insensitive source scan across Kotlin/Java, tests, resources, manifests, Gradle, workflows, SQL/DB migrations, bundled datasets, caches, backups, checkpoint metadata and docs. Explicitly reject legacy prohibited provenance.
-8. Inspect and verify actual XSKT.com.vn, Minh Chính, and XoSo.xyz ownership/identity, endpoints, formats, supported game coverage, draw IDs/dates/times, cadence, and capture evidence. Never invent endpoints or parser contracts.
-9. Implement independent adapters and deterministic normalization/reconciliation. Retain raw capture hashes, parser versions, retrieval timestamps, source identity, draw identity, and chronology guards. Disagreement => `CONFLICT`; missing source => pending/unverified as appropriate, not silent acceptance.
-10. Trace source provenance through canonical history, receipt issuance, learning admission, Feature Store, training, backtest/OOS, and prospective forecast. Add negative tests for legacy and prohibited provenance.
-11. Run Android API 30+ minimum-platform check, Kotlin compile, unit tests, instrumentation tests where available, APK build, secret scan, source scans. Report only observed results; no unsupported PASS claims.
-12. Only after clean scans and test evidence, replace the temporary confirmation ZIP with a newly built clean Master package. Record SHA-256, ZIP CRC, file counts, Kotlin source/test counts, commit SHA and CI run.
-13. Maintain one accepted Master Baseline and provide a new handoff with verified status and remaining blockers.
-
-## 5. Product and data requirements to preserve
-
-- Products: Mega 6/45, Power 6/55, Lotto 5/35 (bonus 1–12; two daily draws at 13:00 and 21:00), and 3D / Max 3D products.
-- Mega schedule: Monday/Wednesday/Friday/Sunday.
-- Power schedule: Tuesday/Thursday/Saturday.
-- Lotto 5/35: daily 13:00 and 21:00; keep the two draw slots distinct.
-- Experimental horizons: Mega/Power 3, 6, 9 months (~39/78/117 draws); Lotto 5/35 15/30/60/90 days (~30/60/120/180 draws). Experimental only.
-- Existing statistical requirements remain unchanged unless explicitly scoped: Student-t critical values and at least 10,000 bootstrap iterations; closed-form hypergeometric baseline; Welford variance with Bessel correction; Chi-square GOF; Runs/Ljung-Box; multiple-testing correction; block/stationary bootstrap; Diebold-Mariano with HAC/Newey-West.
-- Preserve 3D zero-padding and exact product/result schema; do not normalize away leading zeros or collapse draw slots.
-
-## 6. Acceptance/reporting rules
-
-Every completed handoff must report:
-- One canonical branch/repository and exact commit SHA.
-- Baseline identity and whether it is accepted or provisional.
-- Changelog.
-- ZIP CRC and SHA-256 for a generated package.
-- Total file count, Kotlin source count, Kotlin test count.
-- Source-scan results and secret-scan results.
-- Compile, unit, instrumentation and APK-build evidence with CI run links.
-- Verified items separately from pending items and blockers.
-- No claim that tri-source ingestion, clean Android source, or test PASS exists until actually implemented and verified.
-
-## 7. Immediate state
-
-Current state is a policy/documentation scaffold on `main`, not a completed clean Android application. Continue from this repository and this handoff. The latest policy is tri-source: XSKT.com.vn, Minh Chính, XoSo.xyz; do not revert to the earlier two-source policy.
+## Reporting rules
+- Always inspect actual repository HEAD and Actions logs before making claims.
+- Report PASS only for completed successful jobs.
+- Keep one canonical source tree on `main`; do not recreate the removed ZIP baseline.
