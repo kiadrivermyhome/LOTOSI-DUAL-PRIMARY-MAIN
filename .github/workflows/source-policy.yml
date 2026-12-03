@@ -1,0 +1,40 @@
+name: LOTOSI Clean Source Guard
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout canonical repository
+        uses: actions/checkout@v4
+
+      - name: Reject prohibited source traces in tracked files
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The temporary confirmation ZIP is explicitly not source code.
+          # Do not extract it or inspect its legacy contents in this clean-source gate.
+          if git ls-files -z | grep -zv '^LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03\.zip$' | xargs -0 -r grep -nI -i -E 'vietlott|viet[._-]?l[oô]t|vietl[oô]t' --; then
+            echo "::error::Prohibited source trace detected in tracked repository files."
+            exit 1
+          fi
+          echo "Clean-source scan passed."
+
+      - name: Ensure confirmation ZIP is not wired into build or extraction
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -nI -E 'unzip|extractall|LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03\.zip|EXPECTED_SHA256' .github/workflows/*.yml .github/workflows/*.yaml 2>/dev/null; then
+            echo "::error::Confirmation ZIP must not be extracted or used as build input."
+            exit 1
+          fi
+          echo "ZIP is not used as source input."
