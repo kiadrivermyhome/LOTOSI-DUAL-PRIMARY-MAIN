@@ -1,0 +1,102 @@
+package com.lotosi.app.domain
+
+import com.lotosi.app.data.PrimarySource
+import java.time.Instant
+
+data class DrawIdentity(
+    val productId: String,
+    val drawId: String,
+    val drawAt: Instant,
+    val drawSlot: String
+) {
+    init {
+        require(productId.isNotBlank())
+        require(drawId.isNotBlank())
+        require(drawSlot.isNotBlank())
+    }
+}
+
+data class SourceObservation(
+    val source: PrimarySource,
+    val identity: DrawIdentity,
+    val normalizedResult: String,
+    val retrievedAt: Instant,
+    val parserVersion: String,
+    val sha256: String
+) {
+    init {
+        require(normalizedResult.isNotBlank())
+        require(parserVersion.isNotBlank())
+        require(sha256.matches(Regex("[a-fA-F0-9]{64}")))
+    }
+}
+
+enum class VerificationStatus {
+    TRUE,
+    PENDING,
+    CONFLICT
+}
+
+data class VerificationDecision(
+    val status: VerificationStatus,
+    val trainingEligible: Boolean,
+    val agreeingSources: Set<PrimarySource>,
+    val dissentingSources: Set<PrimarySource>,
+    val unusableSources: Set<PrimarySource>,
+    val reason: String
+)
+
+class TwoOfThreeVerifier {
+    fun verify(
+        expectedIdentity: DrawIdentity,
+        observations: List<SourceObservation>
+    ): VerificationDecision {
+        val matchingIdentity = observations.filter { it.identity == expectedIdentity }
+        val groupedBySource = matchingIdentity.groupBy { it.source }
+
+        val unusable = groupedBySource
+            .filterValues { rows -> rows.map { it.normalizedResult }.distinct().size > 1 }
+            .keys
+
+        val usableBySource = groupedBySource
+            .filterKeys { it !in unusable }
+            .mapValues { (_, rows) -> rows.first() }
+
+        val resultGroups = usableBySource.values.groupBy { it.normalizedResult }
+        val quorum = resultGroups.values
+            .filter { it.map(SourceObservation::source).distinct().size >= 2 }
+            .maxByOrNull { it.map(SourceObservation::source).distinct().size }
+
+        if (quorum != null) {
+            val agreeing = quorum.map(SourceObservation::source).toSet()
+            val dissenting = usableBySource.keys - agreeing
+            return VerificationDecision(
+                status = VerificationStatus.TRUE,
+                trainingEligible = true,
+                agreeingSources = agreeing,
+                dissentingSources = dissenting,
+                unusableSources = unusable,
+                reason = "At least two primary sources match the exact draw identity."
+            )
+        }
+
+        val distinctResults = usableBySource.values.map { it.normalizedResult }.distinct()
+        val status = if (distinctResults.size >= 2) {
+            VerificationStatus.CONFLICT
+        } else {
+            VerificationStatus.PENDING
+        }
+
+        return VerificationDecision(
+            status = status,
+            trainingEligible = false,
+            agreeingSources = emptySet(),
+            dissentingSources = emptySet(),
+            unusableSources = unusable,
+            reason = when (status) {
+                VerificationStatus.CONFLICT -> "No matching pair among available primary sources."
+                else -> "Fewer than two matching primary sources are available."
+            }
+        )
+    }
+}
