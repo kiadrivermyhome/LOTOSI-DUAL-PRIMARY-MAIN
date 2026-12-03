@@ -1,6 +1,6 @@
 package com.lotosi.app
 
-import android.app.Activity
+import androidx.activity.ComponentActivity
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -9,7 +9,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.lotosi.app.presentation.DashboardViewModel
 import com.lotosi.app.presentation.DashboardViewModelFactory
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
