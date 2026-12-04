@@ -1,0 +1,201 @@
+# LOTOSI — TASK LOG & AI / LEGACY ALGORITHM AUDIT
+Ngày: 04/12/2026 (Asia/Ho_Chi_Minh)
+Mã tác vụ: AUDIT-2026-12-04-001
+Phạm vi: kiểm toán chỉ đọc; không sửa thuật toán, AI weights, dữ liệu, pipeline hay mã nguồn ứng dụng.
+
+## 0. Kết quả thực hiện tác vụ
+- Đã đọc lại hai bản bàn giao được cung cấp và kiểm tra chính sách đang có trên GitHub.
+- Đã kiểm tra toàn bộ cây tệp của canonical repository tại thời điểm audit; đã đọc các thành phần nguồn, xác minh, admission, snapshot, checkpoint, receipt, P9 audit và UI hiện hành.
+- Đã đối chiếu gói nguồn A1 từng được CI của repository cũ kiểm thử, chỉ dùng làm tài liệu tham khảo lịch sử.
+- Đã lập danh mục thuật toán, cấu trúc P7 Neural Shadow, ABC descriptors và các hạng mục D5 còn thiếu.
+- **Không có mã nguồn ứng dụng nào bị sửa trong tác vụ này. Không kích hoạt AI Training. Không thay đổi thuật toán hoặc trọng số.**
+
+## 1. Nguyên tắc bắt buộc — khóa lại
+1. Một canonical source tree, một Master Baseline, một nhánh chuẩn `main`. Không tạo nhánh, cây mã nguồn hoặc ZIP baseline song song khi chưa được cho phép.
+2. Ba nguồn dữ liệu chính hiện hành: XSKT.com.vn, Minh Chính và Xổ Số Minh Ngọc (`xosominhngoc.net.vn`). Nội dung bàn giao ngày 03/12 ghi nguồn thứ ba cũ đã lỗi thời; `SOURCE_POLICY.md` trên main đã cập nhật nguồn thay thế.
+3. Chỉ kết quả khớp ít nhất 2/3 nguồn chính cho đúng sản phẩm, Draw ID, ngày/giờ, slot và cấu trúc payload mới đạt `TRUE`. Phải qua kiểm tra schema, raw evidence, provenance, SHA-256 và chronology trước khi Admission.
+4. Nguồn thiếu/không truy cập không tự động là conflict. Nguồn thứ ba bất đồng phải lưu dấu vết; không xóa evidence.
+5. **NO VIETLOTT**: cấm đưa bất kỳ dữ liệu, adapter, endpoint, fixture, mock, test, workflow hay provenance của nguồn bị loại trừ trở lại luồng vận hành. Chỉ tiếp tục các thuật toán thuần, độc lập nguồn sau khi rà soát và kiểm thử lại.
+6. Android tối thiểu API 30 (Android 11+).
+7. Không thay đổi prediction algorithms, AI weights, pipeline production hoặc training inputs ngoài phạm vi được người dùng cho phép.
+8. Sau mỗi tác vụ hoàn thành phải ghi một mục mới trong file log này, có baseline SHA, thay đổi, tệp, CI và trạng thái PASS/NOT RUN/BLOCKED. Không ghi PASS khi thiếu log đúng commit.
+
+## 2. Canonical main — trạng thái GitHub được xác minh
+Repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`
+Branch: `main`
+HEAD tại thời điểm audit: `07708e2be792cd44ce7a06b5abd1e42696a48530`
+Cây mã nguồn: 96 tracked files; 37 Kotlin production files; 25 Kotlin unit/instrumentation test files.
+
+CI cùng HEAD:
+- Android CI #190: SUCCESS — https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47314745822
+  - API 30+ verification: PASS
+  - Kotlin compilation: PASS
+  - Unit tests: PASS
+  - Debug APK: PASS
+  - Android API 35 instrumentation: 11/11 tests completed; job SUCCESS
+  - Artifact: `LOTOSI-Android-CI-Results`, ID `15830955925`, SHA-256 `7735de570b97d9dc7731edc4ed5bc5d4b4b0b012ffde6cb1faba19263d4e3d12`
+- Clean Source Guard #281: SUCCESS — https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47314745708
+  - Operational-path source scan: 77 files scanned, PASS
+  - Reference ZIP is not wired into workflow source/build steps: PASS
+
+**Cảnh báo cấu hình repository:** GitHub API hiện trả `visibility=public`, trái với yêu cầu repository Private; branch protection cũng đang disabled. Đây là rủi ro cấu hình cần chủ repository xử lý trong GitHub Settings. Không thay đổi được visibility/protection bằng công cụ đang dùng.
+
+## 3. Kiểm tra AI hiện hành trên main — đang có gì thực sự?
+### 3.1 Thành phần đang tồn tại
+- `AppContainer`: DI/wiring cho nguồn, repository và UseCase; đây là composition root, **không phải Global AI Manager hoàn chỉnh**.
+- Ba HTTP source adapters active: cùng dùng allowlisted HTTP client và parser.
+- `ManualRefreshCoordinator`: gọi các adapter, lưu immutable raw evidence, đánh giá 2/3, lưu reconciliation audit; chỉ ghi canonical history sau khi admission thành công. Không gọi AI Training.
+- `TrainingAdmissionPolicy` / `EvaluateStoredTrainingAdmissionUseCase`: kiểm chứng lại quorum, product/draw identity, payload, nguồn, URL, raw SHA-256 và chronology.
+- `DatasetSnapshot`: đóng băng dữ liệu theo product/slot, fingerprint nội dung, giới hạn cutoff và chặn future leakage.
+- `NeuralCheckpointStore` và `TrainingReceiptStore`: có hợp đồng lưu checkpoint/receipt bất biến, định danh run, product, snapshot, fingerprint và digest.
+- `P9NeuralTrainingAuditReport`: chỉ đọc, đối chiếu receipt/checkpoint/snapshot và báo record thiếu, lỗi, orphan hoặc sai lineage.
+- Dashboard/Activity hiện tại chỉ hiển thị danh mục sản phẩm. Chưa có giao diện vận hành Global Manager và ba Game Managers.
+
+### 3.2 Những gì chưa tồn tại hoặc chưa được bật
+- **Số tầng neural network đang cấu hình trong main: 0 tầng đã xác định.** `NeuralCheckpoint` chỉ giữ payload opaque; nó không định nghĩa architecture hoặc weights.
+- Neural Training Executor trong `AppContainer` hiện là disabled stub, luôn trả kết quả `completed=false` với thông báo chưa có production trainer được nối.
+- Chưa có model registry/runtime engine trên main để khôi phục toàn bộ các predictor cũ.
+- Chưa có bằng chứng một lượt live ingestion hoàn chỉnh từ ba nguồn; CI hiện xác nhận code và captured DOM contracts, không chứng minh nguồn live luôn sẵn sàng.
+- Snapshot/checkpoint/receipt storage **không đồng nghĩa** với trainer thật đã chạy hoặc model đã học.
+
+**Kết luận:** main hiện có các cổng dữ liệu, admission, snapshot, checkpoint, receipt và audit; chưa có neural architecture/trainer production. Không được báo “AI đã huấn luyện” hoặc “đã có N tầng neural” ở trạng thái này.
+
+## 4. Cấu trúc quản lý đích theo yêu cầu “1 tổng thể + 3 quản lý trò chơi”
+Đây là kiến trúc đích được đề xuất để triển khai có kiểm soát; **chưa phải chức năng đã tồn tại trên main**.
+
+### Tầng tổng thể — LOTOSI Global Supervisor
+Quản lý chính sách nguồn 2/3, lịch và draw discovery, run ID, thứ tự pipeline, concurrency/lock, registry, trạng thái từng game, admission, provenance, thống kê chất lượng, cảnh báo, báo cáo, checkpoint/receipt và quyền cho phép promotion. Không trực tiếp trộn dữ liệu hoặc weights giữa game.
+
+### Game Manager 1 — Nhóm 6 số
+- Mega 6/45 và Power 6/55 thuộc cùng nhóm thuật toán 6 số.
+- Mỗi game vẫn có product ID, miền số, lịch quay, dataset, model state, weights, backtest và checkpoint riêng.
+- Chỉ dùng chung engine thuần khi đã chứng minh schema và ý nghĩa dữ liệu tương đương.
+
+### Game Manager 2 — Lotto 5/35
+- Là nhóm riêng vì có 5 số chính và special/bonus.
+- Hai slot 13:00 và 21:00 phải là hai draw identity riêng; snapshot, forecast, backtest/OOS và lineage không được gộp.
+- Không được lấy một cửa sổ dữ liệu của slot này để thay thế slot kia.
+
+### Game Manager 3 — Nhóm 3D
+- Max 3D và Max 3D Pro dùng cùng miền mã ba chữ số nhưng phải giữ product ID và schema riêng.
+- Mã 000–999 phải lưu dạng String; bảo toàn số 0 đầu, thứ tự và nhóm giải.
+- Feature Store, prospective, feedback, adaptive backtest, OOS, checkpoint và audit phải được tách theo product/lineage.
+
+**Không nhầm ba Game Managers với A/B/C:** trong phiên bản cũ, A/B/C là ba nhóm mô hình thực nghiệm cho từng game, không phải ba tầng quản trị. Lotto 5/35 có hai slot vẫn nằm trong một Game Manager nhưng dữ liệu slot phải tách.
+
+## 5. Đối chiếu thuật toán và thiết lập AI từ phiên bản trước
+Nguồn đối chiếu: A1 candidate lấy từ artifact CI-2 của repository cũ, không phải canonical source hiện tại.
+- Artifact run: https://github.com/kiadrivermyhome/LOTOSI-Android-Test/actions/runs/47021274553/artifacts/15680465710
+- Outer artifact: 8,062,716 bytes; SHA-256 `6cb89350898361ee18d3dd54efda08b2c9a8e3f6538fd0cf513069fb613e9f85`.
+- Inner source package: `LOTOSI_A1_P7_BackupRestore_Candidate.zip`; 2,465,358 bytes; SHA-256 `6ea741825d145ccbd2f3ac793a1df4a9d4d472168c0349402be82e9d10a2a052`; ZIP CRC PASS; 1,390 entries; 514 Kotlin files (277 production paths, 230 unit/instrumentation paths, 7 Kotlin paths ngoài hai nhóm này).
+- Đây là archive lịch sử để kiểm toán; không phải baseline mới, không được giải nén vào main hoặc dùng để bootstrap mã nguồn. Source scan cho thấy archive cũ có dấu vết phụ thuộc nguồn không còn được phép; chỉ được xem xét thuật toán thuần sau khi cách ly và rà soát từng phụ thuộc.
+
+### 5.1 Prediction Engine Registry cũ
+Registry chứa 19 descriptors, không có nghĩa 19 engine production đang chạy:
+- PRODUCTION_ENGINE: 2 entries; chỉ **1** được gắn `productionEligible=true`.
+- SHADOW_ENGINE: 5.
+- RESEARCH_ENGINE: 4.
+- BASELINE: 3.
+- LEARNER: 2.
+- UTILITY: 1.
+- EVALUATOR: 1.
+- MODEL_DESCRIPTOR: 1.
+Tổng 19.
+
+Nội dung registry gồm:
+- Sáu số: online logistic scorer; special-number frequency/gap path; long-frequency; recent-20; fixed/adaptive; online-logistic shadow; random-uniform baseline; exact hypergeometric baseline; Monte Carlo baseline; shadow meta-learner; walk-forward stability evaluator.
+- 3D: pooled occurrence ranking; special-prize frequency blend 60/40; positional digit-feedback selection; prospective snapshot; online-learning replay; model-learning/ranking helper.
+- Neural six-number shadow ranker và ABC experimental descriptor registry.
+
+Lưu ý: second special-number path có trạng thái UNKNOWN; 3D prediction/selection/prospective paths phần lớn là UNKNOWN hoặc RESEARCH_ONLY; 3D learner/helper và evaluator có thể ACTIVE trong vai trò riêng nhưng không được đăng ký là production predictor. Registry cũ là metadata inventory, không phải runtime supervisor.
+
+### 5.2 Thuật toán 6 số và kiểm định thống kê
+- Main scorer cũ: online logistic learning theo từng draw, features gồm tần suất toàn lịch sử, recent-20 và gap; khởi tạo weights `[-1.4, 0.25, 0.15, 0.10]`, learning rate 0.035 và L2 0.0005. Đây là mô tả code lịch sử, **không phải cấu hình đã được khôi phục trên main**.
+- Special-number baseline cũ: trộn tín hiệu tần suất và gap; trạng thái registry vẫn UNKNOWN, không tự nâng thành production.
+- Shadow candidates: long frequency, recent-20 frequency, fixed/adaptive blend và online-logistic shadow. Shadow meta-learner chọn/đánh giá candidate; không tự động promote.
+- Baselines: random-uniform ticket, exact hypergeometric và Monte Carlo comparison.
+- Statistical audit đã có trong archive:
+  - Student-t confidence interval và Bessel correction (n-1);
+  - Welford online sample variance;
+  - circular Moving Block Bootstrap, mặc định 10.000 replicates;
+  - Diebold–Mariano với Newey–West HAC/Bartlett;
+  - block sign-flip permutation, mặc định 10.000 replicates;
+  - Holm, Bonferroni và Benjamini–Hochberg FDR;
+  - Chi-square goodness-of-fit và Runs test.
+- Các kết quả này chỉ phục vụ baseline/đánh giá walk-forward hoặc locked holdout. Không chứng minh có lợi thế dự báo bền vững trong một hệ thống ngẫu nhiên.
+
+### 5.3 Thuật toán 3D cũ
+- Pooled occurrence rank: tổng hợp mã hợp lệ theo từng sản phẩm, giữ chuỗi ba ký tự.
+- Special-prize frequency blend: phương pháp nghiên cứu kết hợp tần suất toàn lịch sử và cửa sổ gần đây theo tỷ lệ 60/40.
+- Positional digit feedback: học riêng hàng trăm, hàng chục và hàng đơn vị; phản hồi chỉ dùng forecast đã được chấm từ kỳ trước.
+- Online learning V3.2: pool các mã 3D hợp lệ trong từng sản phẩm; dùng Empirical-Bayes prior strength 1, cửa sổ 30/100/300 kỳ, exponential decay (half-life xấp xỉ 41.6 kỳ), trọng số tổng hợp 30% all-history, 20% recent-30, 20% recent-100, 10% recent-300, 20% decay; kết hợp ba method bằng adaptive weights tính từ hits/tested.
+- Có Monte Carlo random-control validation và Chi-square uniformity diagnostic; kết quả xếp hạng không được diễn giải như xác suất trúng đã calibration.
+- Prospective forecast, feedback ledger, Feature Store, Adaptive Backtest, Special OOS và Adaptive OOS là các luồng riêng; không gộp schema khác ý nghĩa.
+
+### 5.4 Neural Shadow và ABC cũ
+- P7 Neural Shadow learner: 4 đầu vào (all-history frequency, recent-20 rate, recent-5 rate, gap) → 1 hidden layer có 6 units → 1 sigmoid output. Nếu đếm input + hidden + output thì là **3 lớp tổng cộng, 1 lớp ẩn**.
+- Hyperparameters lịch sử: epochs=4, learningRate=0.04; minimum training history 30 draws; checkpoint theo game và history fingerprint.
+- Có 3 instance tách biệt: Mega 6/45, Power 6/55, Lotto 5/35. Report ghi `SHADOW_ONLY`, `promotionAllowed=false`, `productionModelModified=false`.
+- ABC registry có 9 descriptor: 3 game × A/B/C, groupSize lần lượt 3/4/5. Descriptor khởi tạo `CREATED_NOT_TRAINED`, `trainingRuns=0`, `eligibleForEnsemble=false`, `productionModel=false`. Đây là 9 định danh thực nghiệm, không phải 9 model đã huấn luyện.
+- P7 Shadow và ABC không được coi là model production; phải giữ cách ly cho đến khi có acceptance gate riêng.
+
+## 6. Hạng mục nâng cấp dang dở đã xác minh ở source cũ
+Các mục sau được kiểm tra trên A1 candidate archive và tài liệu audit D5; không được mặc định rằng chúng đã tồn tại trên main hiện tại.
+
+| Mã | Hạng mục | Kết quả trên A1 reference |
+|---|---|---|
+| D5-01 | Một migration entry cho prospective dùng chung foreground và P8 | **Chưa hoàn tất** — migration call được thấy ở P8; foreground path không gọi cùng entry boundary |
+| D5-02 | Một repository chuẩn cho prospective read/write | **Chưa hoàn tất** — còn nhiều adapters/lambdas, chưa có một repository abstraction duy nhất |
+| D5-03 | Semantic row validators cho từng loại Backtest/OOS | **Chưa hoàn tất** — reader kiểm tra JSON array/object cơ bản, chưa kiểm đủ identity/result/prediction/frozen-weight/pipelineRunId trên từng row |
+| D5-04 | Đồng nhất verified-receipt admission cho Manual Adaptive Backtest và Pipeline Adaptive OOS | **Chưa hoàn tất trong candidate đã kiểm tra** — Pipeline lọc receipt-eligible trước; manual `toValidDraws` chưa áp dụng cùng gate. Contract decision cũ yêu cầu parity, không được làm yếu Pipeline gate |
+| D5-05 | Lưu source-history fingerprint trong Feature Store | **Đã có trong A1 reference** — optional `sourceHistorySha256`, giữ khả năng đọc store legacy; cần kiểm chứng lại nếu port sang architecture mới |
+| ABC Replay | Journal durability, read-after-write, retention, recovery/quarantine, production caller | **BLOCKED / SHADOW_ONLY** — chưa đủ bằng chứng để bật hoặc đưa vào production learning |
+
+Các mục D5-01 đến D5-04 là backlog cần được tái kiểm toán và hoàn thiện khi tái áp dụng. D5-05 là cải tiến đã có trên archive cũ nhưng chưa được đưa vào canonical main hiện tại. ABC Replay tiếp tục bị khóa ở shadow-only.
+
+## 7. Kết luận kiểm toán và thứ tự tiếp tục
+### Kết luận
+1. **Main hiện tại chưa có AI manager tổng thể hoặc ba Game Managers.** `AppContainer` chỉ là composition root; cần xây tầng quản lý thật sau khi xác định contract.
+2. **Neural network trên main hiện tại: chưa được cấu hình/bật.** P7 cũ là một MLP shadow 3 lớp tổng, 1 hidden layer; không phải network production.
+3. Registry cũ có 19 descriptors nhưng chỉ một entry được đánh dấu productionEligible; phần lớn là baseline, shadow, research, learner, utility hoặc metadata.
+4. Các engine 6 số, 3D V3.2, statistical audit, P7 shadow và ABC cần được phục hồi có chọn lọc; không thể copy nguyên archive cũ vì có code/test/data adapters không đáp ứng chính sách nguồn mới.
+5. Không được kích hoạt trainer hoặc promotion chỉ vì đã có checkpoint/receipt storage.
+
+### Thứ tự đề xuất — tuần tự trên main
+1. Chốt contract cho Global Supervisor và ba Game Managers như Mục 4; quản lý riêng data/model/weights/receipt/checkpoint từng product và slot.
+2. Lập nguồn thuần algorithm inventory + dependency map; cách ly hoàn toàn adapters/fixtures/workflows nguồn cũ bị loại trừ.
+3. Phục hồi 6-number algorithm family và statistical baselines bằng input contract mới; parity test trên synthetic fixtures và approved-source verified snapshots.
+4. Phục hồi 3D V3.2, positional feedback, prospective, Feature Store, Adaptive Backtest và OOS; bảo toàn chuỗi mã 3 chữ số, product separation và no-future-leakage.
+5. Hoàn thành D5-01 đến D5-04; giữ D5-05 compatibility; ABC Replay vẫn shadow-only cho đến khi hoàn thiện durability/recovery/caller tests.
+6. P7 Neural Shadow chỉ được khôi phục ở shadow mode sau audit source/data và checkpoint schema; tuyệt đối không promotion.
+7. Chỉ thiết kế/nối production trainer khi các bước trên PASS và có phê duyệt rõ ràng; không đổi model weights hiện hành ngoài phạm vi.
+
+## 8. Bằng chứng và giới hạn
+- Canonical code baseline: `07708e2be792cd44ce7a06b5abd1e42696a48530`.
+- Android CI #190 và Source Guard #281 đều SUCCESS trên đúng HEAD nêu trên.
+- Old A1 archive: CI artifact run #47021274553; inner source SHA-256 nêu tại Mục 5. Không phải canonical code, không được merge/overwrite.
+- Kiểm toán source cũ là static inspection đối với archive và D5 audit files; không chạy lại toàn bộ tests của old archive trong tác vụ này.
+- CI current main không kiểm tra việc thuật toán cũ đã được migrate; vì các module đó không có trên current main, không được lấy PASS CI hiện tại làm bằng chứng chúng đã được khôi phục.
+
+## 9. Quy ước GitHub Task Log cho mọi tác vụ tiếp theo
+Mỗi tác vụ hoàn thành phải append một entry mới vào file này, tối thiểu gồm:
+- Task ID + timestamp.
+- Baseline HEAD trước khi sửa.
+- Phạm vi / file thay đổi / lý do.
+- Commit SHA.
+- Compile, unit, instrumentation và workflow run ID tương ứng.
+- Số file thay đổi và Kotlin source/test counts nếu liên quan.
+- PASS / FAIL / NOT RUN / BLOCKED; nêu đúng bằng chứng.
+Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nhánh hoặc baseline mới để thay thế log.
+
+---
+
+## TASK RECORD — AUDIT-2026-12-04-001
+- Baseline: `07708e2be792cd44ce7a06b5abd1e42696a48530`.
+- Tác vụ: đọc nguyên tắc, kiểm kê main, đối chiếu AI/algorithm/unfinished work từ A1 reference.
+- Application source changed: 0.
+- Documentation change: báo cáo audit này.
+- Android CI #190: PASS trên baseline code HEAD trước thay đổi tài liệu.
+- Clean Source Guard #281: PASS trên baseline code HEAD trước thay đổi tài liệu.
+- AI Training / model promotion: NOT RUN / DISABLED.
+- Kết luận: audit hoàn tất; implementation backlog được ghi ở Mục 7, chưa triển khai trong task này.
