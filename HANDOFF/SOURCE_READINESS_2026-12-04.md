@@ -93,3 +93,15 @@ Important limits:
 - Do not implement or mark a production XoSo.xyz adapter ready until live page/API payloads are captured and parser fixtures validate product, draw ID, date/time/session, result structure and freshness.
 
 Current decision remains: XoSo.xyz is a configured primary source; current live automated retrieval and production parser remain NOT VERIFIED / NOT IMPLEMENTED.
+
+
+## Primary source change — 2026-12-04
+
+User-approved source change: replace XoSo.xyz with Xổ Số Minh Ngọc, canonical host `xosominhngoc.net.vn`. The website navigation lists all five LOTOSI products. Candidate product URLs:
+- https://xosominhngoc.net.vn/lotto535
+- https://xosominhngoc.net.vn/mega
+- https://xosominhngoc.net.vn/power
+- https://xosominhngoc.net.vn/max3d
+- https://xosominhngoc.net.vn/max3dpro
+
+The public pages were inspected through web retrieval, but returned content is several months old. This verifies page existence and product routing only, not current-data freshness or parser correctness. The active third primary source is now `MINH_NGOC_NET_VN`. Historical `XOSO_XYZ` evidence identity is retained as archived-only for immutable-store decoding and is explicitly excluded from active quorum. No source adapter is marked implemented or PASS. No screenshot-derived observations are admitted as source evidence.
