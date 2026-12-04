@@ -12,6 +12,9 @@ import com.lotosi.app.domain.LotteryDataPool
 import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.VerifiedPoolRecord
+import com.lotosi.app.domain.SourceObservation
+import com.lotosi.app.domain.VerificationDecision
+import com.lotosi.app.domain.VerificationStatus
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -47,7 +50,8 @@ interface CanonicalDrawHistoryWriter {
 class SqliteCanonicalDrawHistoryRepository(context: Context) :
     SQLiteOpenHelper(context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION),
     CanonicalDrawHistoryReader,
-    CanonicalDrawHistoryWriter {
+    CanonicalDrawHistoryWriter,
+    SourceReconciliationAuditStore {
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -92,12 +96,57 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
         db.execSQL(
             "CREATE INDEX idx_canonical_draws_pool_time ON canonical_draws(pool_id, draw_at_epoch_ms DESC)"
         )
+        createReconciliationAuditTables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Version 1 is the initial durable schema. Future migrations must be
-        // additive and preserve canonical history and evidence references.
+        // Migrations are additive: preserve the canonical history and immutable evidence.
         if (oldVersion < 1) error("Unsupported canonical history migration path.")
+        if (oldVersion < 2) createReconciliationAuditTables(db)
+    }
+
+    private fun createReconciliationAuditTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS source_reconciliation_audits (
+                attempt_id TEXT PRIMARY KEY NOT NULL,
+                product_id TEXT NOT NULL,
+                draw_id TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL,
+                evaluated_at_iso TEXT NOT NULL,
+                verification_status TEXT,
+                training_eligible INTEGER NOT NULL CHECK (training_eligible IN (0, 1)),
+                agreeing_sources TEXT NOT NULL,
+                dissenting_sources TEXT NOT NULL,
+                unusable_sources TEXT NOT NULL,
+                verification_reason TEXT NOT NULL,
+                detail TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS source_reconciliation_source_audits (
+                attempt_id TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                outcome TEXT NOT NULL,
+                evidence_record_id TEXT,
+                normalized_result TEXT,
+                retrieved_at_iso TEXT,
+                parser_version TEXT,
+                raw_sha256 TEXT,
+                PRIMARY KEY (attempt_id, source_id),
+                FOREIGN KEY (attempt_id)
+                    REFERENCES source_reconciliation_audits(attempt_id)
+                    ON DELETE RESTRICT,
+                CHECK (evidence_record_id IS NULL OR length(evidence_record_id) = 64)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_reconciliation_identity ON source_reconciliation_audits(product_id, draw_id, draw_at_epoch_ms, draw_slot, evaluated_at_iso)"
+        )
     }
 
     override fun save(record: VerifiedPoolRecord): CanonicalDrawWriteResult {
@@ -254,6 +303,176 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
 
 
     /**
+     * Persists a complete reconciliation attempt, including dissenting and
+     * unavailable-provider outcomes. Audit rows are append-only and independent
+     * of whether a canonical draw was admitted.
+     */
+    override fun append(audit: SourceReconciliationAudit): String {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val existing = readReconciliationAudit(db, audit.attemptId)
+            if (existing != null) {
+                require(existing == audit) {
+                    "Reconciliation attempt ID already exists with different content."
+                }
+                db.setTransactionSuccessful()
+                return audit.attemptId
+            }
+
+            val decision = audit.verification
+            val values = ContentValues().apply {
+                put("attempt_id", audit.attemptId)
+                put("product_id", audit.identity.productId)
+                put("draw_id", audit.identity.drawId)
+                put("draw_at_epoch_ms", audit.identity.drawAt.toEpochMilli())
+                put("draw_slot", audit.identity.drawSlot)
+                put("evaluated_at_iso", audit.evaluatedAt.toString())
+                put("verification_status", decision?.status?.name)
+                put("training_eligible", if (decision?.trainingEligible == true) 1 else 0)
+                put("agreeing_sources", encodeSourceSet(decision?.agreeingSources.orEmpty()))
+                put("dissenting_sources", encodeSourceSet(decision?.dissentingSources.orEmpty()))
+                put("unusable_sources", encodeSourceSet(decision?.unusableSources.orEmpty()))
+                put("verification_reason", decision?.reason.orEmpty())
+                put("detail", audit.detail)
+            }
+            db.insertOrThrow("source_reconciliation_audits", null, values)
+
+            audit.sourceOutcomes.entries.sortedBy { it.key.name }.forEach { (source, outcome) ->
+                val observation = audit.observationsBySource[source]
+                val evidence = ContentValues().apply {
+                    put("attempt_id", audit.attemptId)
+                    put("source_id", source.name)
+                    put("outcome", outcome)
+                    put("evidence_record_id", audit.evidenceRecordIdsBySource[source])
+                    put("normalized_result", observation?.normalizedResult)
+                    put("retrieved_at_iso", observation?.retrievedAt?.toString())
+                    put("parser_version", observation?.parserVersion)
+                    put("raw_sha256", observation?.sha256)
+                }
+                db.insertOrThrow("source_reconciliation_source_audits", null, evidence)
+            }
+            db.setTransactionSuccessful()
+            return audit.attemptId
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    override fun readForIdentity(
+        identity: com.lotosi.app.domain.DrawIdentity
+    ): List<SourceReconciliationAudit> {
+        val db = readableDatabase
+        val attemptIds = db.rawQuery(
+            """
+            SELECT attempt_id FROM source_reconciliation_audits
+            WHERE product_id = ? AND draw_id = ? AND draw_at_epoch_ms = ? AND draw_slot = ?
+            ORDER BY evaluated_at_iso ASC, attempt_id ASC
+            """.trimIndent(),
+            arrayOf(
+                identity.productId,
+                identity.drawId,
+                identity.drawAt.toEpochMilli().toString(),
+                identity.drawSlot
+            )
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.getString(0))
+            }
+        }
+        return attemptIds.mapNotNull { readReconciliationAudit(db, it) }
+    }
+
+    private fun readReconciliationAudit(
+        db: SQLiteDatabase,
+        attemptId: String
+    ): SourceReconciliationAudit? {
+        val parent = db.rawQuery(
+            """
+            SELECT product_id, draw_id, draw_at_epoch_ms, draw_slot, evaluated_at_iso,
+                   verification_status, training_eligible, agreeing_sources,
+                   dissenting_sources, unusable_sources, verification_reason, detail
+            FROM source_reconciliation_audits
+            WHERE attempt_id = ?
+            """.trimIndent(),
+            arrayOf(attemptId)
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) null else {
+                val identity = com.lotosi.app.domain.DrawIdentity(
+                    cursor.getString(0),
+                    cursor.getString(1),
+                    java.time.Instant.ofEpochMilli(cursor.getLong(2)),
+                    cursor.getString(3)
+                )
+                val verification = cursor.getString(5)?.let { status ->
+                    VerificationDecision(
+                        status = VerificationStatus.valueOf(status),
+                        trainingEligible = cursor.getInt(6) == 1,
+                        agreeingSources = decodeSourceSet(cursor.getString(7)),
+                        dissentingSources = decodeSourceSet(cursor.getString(8)),
+                        unusableSources = decodeSourceSet(cursor.getString(9)),
+                        reason = cursor.getString(10)
+                    )
+                }
+                Triple(identity, verification, cursor.getString(4)) to cursor.getString(11)
+            }
+        } ?: return null
+
+        val (identity, verification, evaluatedAt) = parent.first
+        val sourceOutcomes = linkedMapOf<PrimarySource, String>()
+        val evidenceIds = linkedMapOf<PrimarySource, String>()
+        val observations = linkedMapOf<PrimarySource, SourceObservation>()
+        db.rawQuery(
+            """
+            SELECT source_id, outcome, evidence_record_id, normalized_result,
+                   retrieved_at_iso, parser_version, raw_sha256
+            FROM source_reconciliation_source_audits
+            WHERE attempt_id = ?
+            ORDER BY source_id ASC
+            """.trimIndent(),
+            arrayOf(attemptId)
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val source = PrimarySource.valueOf(cursor.getString(0))
+                sourceOutcomes[source] = cursor.getString(1)
+                val evidenceId = cursor.getString(2)
+                if (evidenceId != null) {
+                    val normalized = requireNotNull(cursor.getString(3))
+                    val retrievedAt = java.time.Instant.parse(requireNotNull(cursor.getString(4)))
+                    val parserVersion = requireNotNull(cursor.getString(5))
+                    val rawSha = requireNotNull(cursor.getString(6))
+                    evidenceIds[source] = evidenceId
+                    observations[source] = SourceObservation(
+                        source = source,
+                        identity = identity,
+                        normalizedResult = normalized,
+                        retrievedAt = retrievedAt,
+                        parserVersion = parserVersion,
+                        sha256 = rawSha
+                    )
+                }
+            }
+        }
+        return SourceReconciliationAudit(
+            attemptId = attemptId,
+            identity = identity,
+            evaluatedAt = java.time.Instant.parse(evaluatedAt),
+            verification = verification,
+            sourceOutcomes = sourceOutcomes,
+            evidenceRecordIdsBySource = evidenceIds,
+            observationsBySource = observations,
+            detail = parent.second
+        )
+    }
+
+    private fun encodeSourceSet(sources: Set<PrimarySource>): String =
+        sources.map { it.name }.sorted().joinToString(",")
+
+    private fun decodeSourceSet(encoded: String): Set<PrimarySource> =
+        if (encoded.isBlank()) emptySet()
+        else encoded.split(",").mapTo(linkedSetOf()) { PrimarySource.valueOf(it) }
+
+    /**
      * Reads all currently implemented products routed to one logical pool.
      * ABC subsets remain query-time classifications over these canonical rows;
      * this method never creates or persists child-pool copies.
@@ -349,6 +568,6 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "lotosi-canonical-history.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 2
     }
 }
