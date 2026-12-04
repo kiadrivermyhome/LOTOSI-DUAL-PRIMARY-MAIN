@@ -19,7 +19,6 @@ data class TrainingAdmissionRequest(
     val expectedIdentity: DrawIdentity,
     val expectedNormalizedResult: String,
     val payload: LotteryResultPayload,
-    val payloadValidation: PayloadValidation,
     val verification: VerificationDecision,
     val observations: List<SourceObservation>,
     val evidence: List<TrainingSourceEvidence>,
@@ -44,14 +43,15 @@ class TrainingAdmissionPolicy {
         if (request.verification.agreeingSources.size < 2) {
             return reject("Training blocked: fewer than two agreeing primary sources.")
         }
-        if (request.payloadValidation != PayloadValidation.Valid) {
+        if (LotteryResultPayloadValidator.validate(request.payload) != PayloadValidation.Valid) {
             return reject("Training blocked: result schema validation did not pass.")
         }
         if (request.payload.productId != request.expectedIdentity.productId) {
             return reject("Training blocked: payload product does not match draw identity.")
         }
-        if (request.expectedNormalizedResult.isBlank()) {
-            return reject("Training blocked: canonical result is missing.")
+        val canonicalPayload = canonicalResult(request.payload)
+        if (request.expectedNormalizedResult.isBlank() || canonicalPayload != request.expectedNormalizedResult) {
+            return reject("Training blocked: canonical result does not match the validated payload.")
         }
 
         val agreeing = request.verification.agreeingSources
@@ -105,6 +105,13 @@ class TrainingAdmissionPolicy {
             rejectedSources = emptySet(),
             reason = "Training admission passed: schema, exact-draw quorum, source provenance, raw SHA-256 and chronology are valid."
         )
+    }
+
+    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
+        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
+            (payload.specialNumber?.let { "|S:$it" } ?: "")
+        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
+            .entries.joinToString("|") { (prize, values) -> "${prize}:${values.joinToString(",")}" }
     }
 
     private fun sha256(bytes: ByteArray): String =
