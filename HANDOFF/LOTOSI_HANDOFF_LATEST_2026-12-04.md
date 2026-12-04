@@ -301,3 +301,14 @@ Detailed test evidence and boundaries: `HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md`, 
 2. Run Manual Refresh for only a published product/date/slot; capture each provider outcome, exact draw identity, HTTP metadata including Age, raw SHA-256 and result.
 3. Verify only two distinct matching approved sources can yield quorum TRUE; no-pair, identity mismatch, malformed Age, chronology failure, duplicate write or history conflict must not mutate canonical history.
 4. Keep AI Training/Promotion disabled until physical-device/live-source acceptance and approved Age freshness policy are complete.
+---
+
+# G1 POLICY AND PHYSICAL DEVICE ACCEPTANCE CHECKLIST — 04/12/2026
+
+- `SOURCE_POLICY.md` now records the approved HTTP `Age` validation semantics. Missing Age is not zero; one non-negative ASCII decimal is valid; malformed/duplicate values invalidate the source for quorum and immutable storage. No maximum Age cutoff is defined; do not invent one.
+- Added `HANDOFF/G1_PHYSICAL_DEVICE_ACCEPTANCE_2026-12-04.md`. It contains the device/build identity, five products/six slots, live capture metadata, positive and negative 2-of-3 scenarios, before/after canonical history verification and evidence-pack requirements.
+- Checklist status is **NOT RUN** and is explicitly a procedure, not test evidence.
+- Tested code commit remains `83803533d874e95f975dc52afeffb66b52e8b6caf`; Android CI #47372116245 **SUCCESS**, 176 Unit + 15 API 35 instrumentation = **191/191 PASS**, zero failures/errors/skips.
+- Verified APK: `LOTOSI-debug-8380353.apk`, 6,541,304 bytes, SHA-256 `551f660a8c4e0d91d6fcab2dfd25f27204fb7c5acfc4053ed8f37d5aaa97f90a`.
+- Remaining G1 gate: actual Android 11+ phone + live approved-provider Manual Refresh. No emulator substitution, no research-to-canonical write, no Training Receipt or AI Promotion.
+- GitHub Private repository warning means branch protection is not effectively enforced on current plan. Keep Private and main-only.
