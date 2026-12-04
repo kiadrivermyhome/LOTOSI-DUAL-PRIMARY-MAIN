@@ -6,6 +6,10 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.lotosi.app.domain.CanonicalDrawHistoryIntegrity
 import com.lotosi.app.domain.CanonicalDrawHistoryIntegrityValidator
+import com.lotosi.app.domain.CanonicalDrawHistoryReader
+import com.lotosi.app.domain.CanonicalDrawHistoryRecord
+import com.lotosi.app.domain.LotteryDataPool
+import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.VerifiedPoolRecord
 import org.json.JSONArray
@@ -33,7 +37,8 @@ enum class CanonicalDrawWriteResult {
  * while a different payload, pool, or evidence set is rejected.
  */
 class SqliteCanonicalDrawHistoryRepository(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION) {
+    SQLiteOpenHelper(context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION),
+    CanonicalDrawHistoryReader {
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -236,6 +241,48 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 }
             }
         }
+    }
+
+
+    /**
+     * Reads all currently implemented products routed to one logical pool.
+     * ABC subsets remain query-time classifications over these canonical rows;
+     * this method never creates or persists child-pool copies.
+     */
+    override fun readPoolHistory(
+        poolId: String,
+        fromEpochMs: Long?,
+        toEpochMs: Long?,
+        drawSlot: String?
+    ): List<CanonicalDrawHistoryRecord> {
+        val pool = LotteryDataPool.entries.singleOrNull { it.poolId == poolId }
+            ?: throw IllegalArgumentException("Unknown LOTOSI data pool.")
+        val implementedProductIds = pool.supportedProductIds.filter { productId ->
+            LotteryProduct.entries.any { it.productId == productId }
+        }
+        return implementedProductIds
+            .flatMap { productId ->
+                readHistory(
+                    productId = productId,
+                    fromEpochMs = fromEpochMs,
+                    toEpochMs = toEpochMs,
+                    drawSlot = drawSlot
+                ).map { row ->
+                    CanonicalDrawHistoryRecord(
+                        identity = row.identity,
+                        poolId = row.poolId,
+                        payload = row.payload,
+                        verificationStatus = row.verificationStatus,
+                        evidenceSha256BySource = row.evidenceSha256BySource
+                    )
+                }
+            }
+            .sortedWith(
+                compareBy<CanonicalDrawHistoryRecord> { it.identity.drawAt }
+                    .thenBy { it.identity.productId }
+                    .thenBy { it.identity.drawId }
+                    .thenBy { it.identity.drawSlot }
+            )
     }
 
     private fun decodePayload(productId: String, kind: String, data: String): LotteryResultPayload {
