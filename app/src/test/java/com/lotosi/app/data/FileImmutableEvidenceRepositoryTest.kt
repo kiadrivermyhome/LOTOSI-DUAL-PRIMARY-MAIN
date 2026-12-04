@@ -12,14 +12,14 @@ import java.time.Instant
 class FileImmutableEvidenceRepositoryTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
 
-    private fun record(raw: ByteArray = "source bytes".toByteArray()): ImmutableSourceEvidenceRecord {
+    private fun record(raw: ByteArray = "source bytes".toByteArray()): StoredSourceEvidence {
         val digest = MessageDigest.getInstance("SHA-256").digest(raw)
             .joinToString("") { "%02x".format(it) }
         val identity = DrawIdentity(
             "MEGA_6_45", "mega-2026-12-02",
             Instant.parse("2026-12-02T11:00:00Z"), "EVENING"
         )
-        return ImmutableSourceEvidenceRecord(
+        return StoredSourceEvidence(
             SourceObservation(
                 PrimarySource.XSKT_COM_VN, identity, "1,2,3,4,5,6",
                 Instant.parse("2026-12-02T11:30:00Z"), "fixture-v1", digest
