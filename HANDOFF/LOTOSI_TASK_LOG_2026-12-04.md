@@ -351,3 +351,25 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
   - Android CI run `47334707372`: Android API 30+ verification **PASS**; Kotlin compilation **PASS**; unit tests **PASS**; Debug APK build **PASS**; KVM setup **PASS**; Android API 35 instrumentation was **IN_PROGRESS** at report time.
 - Inventory at code HEAD remains: 101 tracked files; 39 Kotlin production; 25 Kotlin unit tests; 2 instrumentation test files.
 - Overall status: **RAW CAPTURE INTEGRITY + HISTORICAL QUORUM AUDIT PASS; IDENTITY NORMALIZATION IMPLEMENTED; COMPILE/UNIT/APK PASS; FULL ANDROID ACCEPTANCE PENDING API 35 INSTRUMENTATION**.
+
+---
+
+## TASK RECORD — TWO-OF-THREE-ADAPTER-OPTIONALITY-2026-12-04-007
+- Timestamp: 04/12/2026 (Asia/Ho_Chi_Minh).
+- Baseline HEAD before code change: `48e1a6a674b98ed1face0418f2de906de57296a5`.
+- Code commit on canonical `main`: `b28eba28d3fbaff55149e2397715db4c1ca8973a`.
+- User decision implemented: exactly two matching observations from the fixed three-source approved set are sufficient for verification `TRUE`; a third source response is not required.
+- Implementation:
+  - Added shared `PrimarySource.MINIMUM_PRIMARY_QUORUM = 2`; verifier and Training Admission use this single threshold.
+  - Discovery accepts any two or three unique adapters from the approved active trio. Manual Refresh uses the same rule.
+  - An active source without a configured adapter is explicitly recorded as `UNAVAILABLE: adapter not configured`; it is never represented as `NOT_PUBLISHED`.
+  - A missing source cannot authorize older-date fallback. With two configured sources, both must explicitly return NOT_PUBLISHED and the missing third still keeps the newest-date frontier uncertain; with two matching captures, Discovery returns `QUORUM_TRUE`.
+  - Manual Refresh records the absent provider in the reconciliation audit and can save only when the two matching sources independently pass raw-evidence, payload, provenance, SHA-256 and chronology validation.
+- Files changed in code commit: 8 total (5 production Kotlin, 2 Kotlin unit-test files, 1 source-policy document).
+- Regression tests added: Discovery accepts two configured matching adapters; missing third adapter does not count as NOT_PUBLISHED or permit older-date fallback; Manual Refresh saves with two configured matching adapters and records the third as unavailable.
+- Repository inventory after code commit: 101 tracked files; 39 Kotlin production files; 25 Kotlin unit-test files; 2 Kotlin instrumentation-test files.
+- Branch inventory: only `main`. Repository remains **Private**.
+- Clean Source Guard run `47337440706`: **SUCCESS** on commit `b28eba2...`.
+- Android CI run `47337440503`: **IN_PROGRESS** when this record was written. Do not mark compile/unit/API 35 instrumentation PASS until the workflow reports its final result.
+- Prediction algorithms, model weights, historical results, source trio, schedule, database schema and training code were not changed. Neural training was not run or enabled.
+- Overall status at record time: **2/3 policy implementation committed; Source Guard PASS; Android CI PENDING**.

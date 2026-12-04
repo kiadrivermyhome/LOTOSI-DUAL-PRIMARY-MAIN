@@ -213,3 +213,18 @@ Các trang Minh Ngọc được trình duyệt lập chỉ mục với kết qu�
 - Latest integrated historical capture workflow run `47263595796` on commit `f3df15446737444bdf54a3c643ee0400b9717258` is pending behind the prior capture run; do not report it PASS until completed. Android CI was not triggered because no Android production source changed.
 - Repository visibility is currently reported by GitHub API as `public`, conflicting with the Private requirement in this handoff. No supported repository-visibility write action was available in this session; owner must set repository visibility to Private in GitHub settings.
 - Next gate: obtain final result of run `47263595796`; inspect its logs/artifact and reconcile any new provider DOM drift. Keep 29/11 quarantined, keep 01/12 stale mismatch quarantined, and do not enable parser/production ingestion or AI Training.
+
+---
+
+## SOURCE QUORUM IMPLEMENTATION UPDATE — 04/12/2026
+
+The fixed active provider list remains three sources: XSKT.com.vn, Minh Chính and Xổ Số Minh Ngọc. The quorum threshold is **two matching sources**, not three successful responses.
+
+- Any two unique active-source adapters may run Discovery and Manual Refresh.
+- Two matching source observations for the same product, draw ID, date and slot produce `TRUE`.
+- A missing/unconfigured third adapter is audited as `UNAVAILABLE: adapter not configured`. It is never treated as `NOT_PUBLISHED`.
+- A missing third adapter does not block a valid 2-source quorum, and it cannot authorize fallback to an older draw.
+- Manual Refresh still re-fetches both quorum sources and rechecks the immutable raw evidence, schema, provenance, SHA-256 and chronology before canonical history write.
+- Implementation commit: `b28eba28d3fbaff55149e2397715db4c1ca8973a`.
+- CI: Clean Source Guard PASS; Android CI pending final result at the time of this handoff update.
+- No prediction algorithm, model weights, historical data or training behavior was changed; training remains disabled.
