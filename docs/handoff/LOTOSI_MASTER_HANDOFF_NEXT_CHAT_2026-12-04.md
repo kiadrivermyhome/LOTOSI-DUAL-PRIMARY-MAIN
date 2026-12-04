@@ -494,3 +494,46 @@ This layer is a deterministic product-to-manager/pool/model routing registry. It
 - Clean Source Guard run `47330357482`: SUCCESS.
 - Android CI run `47330357443`: started on the exact code HEAD above; API 30+ verification, Kotlin compilation, unit-test job and Debug APK build completed successfully. Android API 35 instrumentation was still in progress at the time this note was prepared; do not claim the full Android CI PASS until the workflow concludes.
 - Inventory at code HEAD: 99 tracked files; 38 Kotlin production files; 24 Kotlin unit-test files; 2 Kotlin instrumentation-test files.
+
+
+## 18. DATE-SCOPED LATEST DRAW DISCOVERY + DASHBOARD — VERIFIED CODE UPDATE 04/12/2026
+
+This section records the next implementation step after the Global Supervisor/three-manager topology. It supersedes the earlier statement that date-scoped live-source discovery and Dashboard Manual Refresh UI were not yet implemented. It does not claim that every provider can currently produce a usable timestamp or that ingestion is fully operational for every product.
+
+### Implemented
+- Code HEAD: `d60fe26ff364f76225965b9cda733fa8c924f3ea`.
+- Date-scoped resolver already existed; a discovery parser now extracts exact draw ID, date, slot and provider-published timestamp from the date-scoped page.
+- `PrimarySourceDiscoveryAdapter` contract and `HttpPrimarySourceAdapter.discover()` now use the same approved-host HTTPS client and raw response bytes.
+- `LatestDrawDiscoveryCoordinator` scans scheduled dates newest-first for one product/slot and queries the three active primary providers concurrently.
+- It looks back to an older date only when all three providers explicitly return NOT_PUBLISHED for the newer date.
+- If any newer provider observation, invalid parse/capture or transport failure exists, that date closes the frontier. It does not substitute an older draw with quorum.
+- The existing `DiscoverLatestDrawUseCase` evaluates only captures for the newest observed date and exact Product ID + Draw ID + timestamp + slot.
+- Dashboard now has one row per Product ID/slot. Lotto 5/35 DAY_13 and NIGHT_21 are separate.
+- Discovery action only reads and evaluates; it never writes history or triggers AI Training.
+- The explicit history-update button appears only after QUORUM_TRUE. It calls `ManualRefreshCoordinator.refresh(identity)`, which re-fetches and revalidates all evidence/schema/2-of-3/admission constraints before writing canonical history.
+
+### Timestamp integrity
+- Draw timestamp is taken only from an explicit time in provider HTML and validated against the configured product slot.
+- The schedule window (e.g. 18:00–18:30) is **not** converted into an assumed exact timestamp.
+- If the source page does not expose a parseable exact time, discovery returns INVALID/PENDING. This can block quorum for a product/date until enough approved sources publish exact same-draw timestamps. Do not loosen this gate by guessing a time or by replacing the newest date with an older draw.
+- Current captured fixture tests prove exact timestamps for both Lotto sessions and one Minh Ngọc Mega example; they deliberately confirm that the XSKT Mega fixture without an exact time is rejected.
+- Further raw captures are required to verify exact timestamp coverage for every product/provider.
+
+### Files changed in the implementation
+- Added `app/src/main/java/com/lotosi/app/data/LatestDrawDiscoveryCoordinator.kt`.
+- Added `app/src/test/java/com/lotosi/app/data/LatestDrawDiscoveryCoordinatorTest.kt`.
+- Modified `PrimarySourceAdapter.kt`, `HttpPrimarySourceAdapter.kt`, `PrimarySourceHtmlParser.kt`, `AppContainer.kt`, `DashboardUiState.kt`, `DashboardViewModel.kt`, `DashboardViewModelFactory.kt`, `MainActivity.kt`, and `PrimarySourceHtmlParserTest.kt`.
+
+### Tests / CI at code HEAD
+- Parser tests added: exact timestamp discovery; Lotto day/night timestamp separation; rejection when non-Lotto page has no published exact timestamp.
+- Coordinator tests added: newest one-source observation blocks older quorum; exact newest 2-of-3 returns a refresh candidate; unavailable provider blocks fallback; only three NOT_PUBLISHED responses allow searching an older scheduled date.
+- Clean Source Guard run `47332796083`: **SUCCESS** on code HEAD `d60fe26...`.
+- Android CI run `47332796110`: Android API 30+, Kotlin compile, unit tests, Debug APK and KVM setup all **PASS**. Android API 35 instrumentation was **IN_PROGRESS** at report time; do not claim full Android CI PASS until workflow conclusion is SUCCESS.
+- Code inventory: 101 tracked files; 39 Kotlin production files; 25 Kotlin unit tests; 2 instrumentation test files.
+
+### Remaining work
+1. Verify the final Android API 35 instrumentation conclusion on run `47332796110`.
+2. Capture/validate exact provider-published timestamps for all five products across the three active providers. Where the source does not publish exact time, keep the result pending; do not infer.
+3. Add product/slot-specific dashboard and manual-refresh tests, including invalid/stale pages, no matching pair, newest-one-source versus older-quorum, duplicate provider records and canonical write rejection.
+4. Verify the runtime flow on a real Android 11+ device and inspect per-source outcomes. This is not yet device-tested.
+5. Do not enable neural training. The production trainer remains a disabled stub.
