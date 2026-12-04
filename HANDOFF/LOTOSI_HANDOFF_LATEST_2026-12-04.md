@@ -363,3 +363,17 @@ Detailed test evidence and boundaries: `HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md`, 
 - Branch inventory: only `main`; HEAD was verified as `1bac8e144fe55c477a031d3183ca54aa09841375` before this documentation-only update. No extra branch or parallel baseline created.
 - Physical Android 11+ device/live-provider G1 acceptance remains **NOT RUN**. Android Emulator API 35 PASS is not physical-device evidence. AI Training and Promotion remain **DISABLED**. No maximum HTTP `Age` threshold is approved.
 - No lottery product/schedule, provider roster, 2-of-3 quorum, prediction algorithm, AI weights, historical training input, or production training behavior was changed by this transport fix.
+
+
+## CURRENT VERIFIED STATE — 2026-12-05 (SUPERSEDES OLDER CI AND G1 LABELS)
+
+- Current canonical code commit: `be702c606149029cde183ae253f0cca8114a2f7c`; repository branch inventory is only `main`.
+- Android CI [#47387776607](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47387776607): **SUCCESS** on that exact SHA. Kotlin compile, all unit tests, Debug APK build and SQLite instrumentation on Android Emulator API 35 all succeeded.
+- Independent XML audit: **181/181 Unit Tests + 15/15 Instrumentation Tests = 196/196 PASS**; failures=0, errors=0, skipped=0. Includes the sale/first-draw date metadata test and device/emulator SQLite tests for five products, six slots, manual-refresh persistence, conflicts, stale evidence and distinct Lotto slots.
+- Source Guard [#47387776543](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47387776543): **SUCCESS** on the same commit.
+- CI artifact ID `15869353141`, 103 ZIP entries, CRC PASS, ZIP SHA-256 `ad86b97392d85ab6411db71576be873ed53bb28d84ff018793a866b1d4aaaf7a`.
+- Exact CI APK `LOTOSI-debug-be702c6.apk`: 6,544,300 bytes; SHA-256 `32430af544ffefe0905152704d5a5278903fd75ac33d879ba085ee5967c6670a`.
+- Owner supplied photographs confirming the app is installed, launched and has run discovery on a physical phone. G1 status is therefore **PARTIALLY EXECUTED**, not NOT RUN.
+- Screenshots show Power 6/55 PENDING on 2026-12-05; Max 3D Pro QUORUM 2/3 on 2026-12-03; Mega 6/45 and Max 3D QUORUM 2/3 on 2026-12-04; Lotto DAY_13 and NIGHT_21 PENDING on 2026-12-05. Screenshots show XSKT INVALID for all displayed cases; Minh Chính and Minh Ngọc CAPTURED for the three 2/3 candidates; all three sources INVALID for Power/Lotto PENDING cases.
+- The physical handset model/API, installed build version/hash, Manual Refresh completion, actual SQLite before/after state, immutable evidence read-back and negative-path storage outcomes are not established by the photographs. Emulator API 35 results do not replace those handset-specific gates.
+- AI Training and Promotion remain **DISABLED**. Do not promote research captures or candidates to canonical history without the approved live Manual Refresh and admission path. The 2-of-3 quorum, product schedule and provider roster remain unchanged.

@@ -1,32 +1,45 @@
 # LOTOSI G1 — PHYSICAL ANDROID DEVICE ACCEPTANCE
 
-**Status:** NOT RUN — this checklist is a procedure, not evidence of execution.
-**APK to test:** CI-tested code commit `1bac8e144fe55c477a031d3183ca54aa09841375`.
+**Status:** PARTIALLY EXECUTED — owner supplied photographs confirming LOTOSI is installed, open and has run live discovery on a physical handset. Manual Refresh / canonical-history verification remains unproven.
+**Latest CI-tested APK:** code commit `be702c606149029cde183ae253f0cca8114a2f7c`; APK SHA-256 `32430af544ffefe0905152704d5a5278903fd75ac33d879ba085ee5967c6670a` (6,544,300 bytes). The APK hash of the build currently installed on the handset has not yet been matched.
 **Minimum platform:** Android 11 / API 30.
 **Repository:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`, branch `main`.
 
 ## A. Device and build identity
 
+- [x] Owner confirmed LOTOSI is installed and launched on a physical phone; photographs show the live app screen, not an emulator.
 - [ ] Record device manufacturer/model.
 - [ ] Record Android version and API level (must be API 30+).
-- [ ] Record app version/build identifier and APK SHA-256: `5f9a6a9b46c230013c68f5a45e6a040b43efe7eb25d30b0509b67c5af261c29d` (6,543,124 bytes; CI artifact ID `15863917487`).
+- [ ] Read installed app version/build identifier and compare the installed APK SHA-256 with the latest CI APK above; the screenshots alone do not prove which commit is installed.
 - [ ] Confirm fresh install or record whether app data was retained. Do not clear production user data without approval.
 - [ ] Record local timezone is `Asia/Ho_Chi_Minh` and capture device date/time.
 
 ## B. Dashboard — five products and six draw slots
 
-| Product | Slot | Display present | Discover tapped | Status/date recorded |
+| Product | Slot | Display present | Discovery evidence | Status/date visible in handset photos |
 |---|---|---|---|---|
-| Power 6/55 | EVENING | [ ] | [ ] |  |
-| Max 3D Pro | EVENING | [ ] | [ ] |  |
-| Mega 6/45 | EVENING | [ ] | [ ] |  |
-| Max 3D | EVENING | [ ] | [ ] |  |
-| Lotto 5/35 | DAY_13 | [ ] | [ ] |  |
-| Lotto 5/35 | NIGHT_21 | [ ] | [ ] |  |
+| Power 6/55 | EVENING | [x] | [x] | PENDING · 2026-12-05 · three providers INVALID |
+| Max 3D Pro | EVENING | [x] | [x] | QUORUM 2/3 · 2026-12-03 · XSKT INVALID; Minh Chính + Minh Ngọc CAPTURED |
+| Mega 6/45 | EVENING | [x] | [x] | QUORUM 2/3 · 2026-12-04 · XSKT INVALID; Minh Chính + Minh Ngọc CAPTURED |
+| Max 3D | EVENING | [x] | [x] | QUORUM 2/3 · 2026-12-04 · XSKT INVALID; Minh Chính + Minh Ngọc CAPTURED |
+| Lotto 5/35 | DAY_13 | [x] | [x] | PENDING · 2026-12-05 · three providers INVALID |
+| Lotto 5/35 | NIGHT_21 | [x] | [x] | PENDING · 2026-12-05 · three providers INVALID |
 
-Confirm Lotto 13:00 and 21:00 are independent rows and never share a draw identity.
+All six product/slot rows are visible across the supplied physical-phone photographs. The Lotto 13:00 and 21:00 labels are visibly independent. SQLite identity separation is additionally covered by API 35 emulator instrumentation, but the handset's own persisted rows have not yet been read back.
+
+**Interpretation:** the screenshots prove the app displayed discovery outcomes on a physical device. They do not prove that the displayed `QUORUM 2/3` candidates were committed to canonical history or that the button `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` was tapped.
 
 ## C. Live discovery and refresh evidence
+
+**Received physical-device evidence (owner photographs; screen dates are local app values):**
+
+- Power 6/55 / EVENING: `PENDING`, checked `2026-12-05`; XSKT, Minh Chính and Minh Ngọc all displayed `INVALID` because exactly one matching result structure was not found.
+- Max 3D Pro / EVENING: `QUORUM 2/3`, checked `2026-12-03`; Minh Chính and Minh Ngọc displayed `CAPTURED`; XSKT displayed `INVALID`.
+- Mega 6/45 / EVENING: `QUORUM 2/3`, checked `2026-12-04`; Minh Chính and Minh Ngọc displayed `CAPTURED`; XSKT displayed `INVALID`.
+- Max 3D / EVENING: `QUORUM 2/3`, checked `2026-12-04`; Minh Chính and Minh Ngọc displayed `CAPTURED`; XSKT displayed `INVALID`.
+- Lotto 5/35 / DAY_13 and NIGHT_21: both `PENDING`, checked `2026-12-05`; the UI displayed provider parser/structure failures for all three providers.
+
+These screenshots are evidence of physical-device discovery execution. They do not include provider raw-response SHA-256, result payloads, source draw IDs, full URLs, or the APK version/hash running on the handset. Also, the `QUORUM 2/3 — ready for explicit Manual Refresh validation` wording is a candidate state, not proof of a completed Manual Refresh or history write.
 
 For each published product/date/slot, record:
 
@@ -56,8 +69,9 @@ For each published product/date/slot, record:
 
 ## E. Final evidence pack
 
-- [ ] Screenshot of dashboard with all six rows.
-- [ ] Screenshot/export of each tested source outcome and exact draw identity.
+- [x] Physical-phone screenshots showing all five product cards and six product/slot rows across the supplied images.
+- [x] Physical-phone screenshots showing discovery state, checked date and provider outcome labels for the visible products.
+- [ ] Export of each tested source outcome with exact draw ID, payload, raw evidence hash and final URLs.
 - [ ] App log/export containing redacted provider metadata and SHA-256; never include cookies, authorization headers or private credentials.
 - [ ] Before/after canonical history counts and exact stored identity keys.
 - [ ] Immutable evidence record IDs and successful read-back/integrity verification for admitted captures.
@@ -66,10 +80,33 @@ For each published product/date/slot, record:
 
 ## F. Release gates
 
-- Emulator CI on commit `1bac8e1…`, run [#47380365343](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47380365343): **195/195 PASS** (180 Unit + 15 API 35 instrumentation); APK SHA-256 above. Artifact ZIP SHA-256: `396691d33dcecdd984ae90a434f67c85f36c866adf681e17886e426d5c4a1169`.
-- Source Guard for tested code commit [#47380365352](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47380365352): **PASS**. Prior checklist commit `e0e1b52cea0c36005d4924e0243c6a4739d1abe3` also passed Source Guard #47378436974. The current checklist was updated after CI verification; its documentation commit is subject to the newly triggered Source Guard run.
-- Physical-device live-provider Manual Refresh: **NOT RUN until this checklist is executed**.
+- Android CI on code commit `be702c606149029cde183ae253f0cca8114a2f7c`, run [#47387776607](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47387776607): **SUCCESS**; 181/181 Unit Tests + 15/15 Android Emulator API 35 Instrumentation Tests = **196/196 PASS**, failures=0, errors=0, skipped=0.
+- CI artifact ID `15869353141`; 103 ZIP entries; CRC PASS; ZIP SHA-256 `ad86b97392d85ab6411db71576be873ed53bb28d84ff018793a866b1d4aaaf7a`.
+- Exact tested APK: `LOTOSI-debug-be702c6.apk`; 6,544,300 bytes; SHA-256 `32430af544ffefe0905152704d5a5278903fd75ac33d879ba085ee5967c6670a`.
+- Unit test `catalogRetainsSaleStartAndFirstDrawDatesFromReference` passed. Instrumentation includes dashboard launch with five products/six slots, SQLite independent Lotto slots, admitted Manual Refresh persistence, stale/conflict rejection and canonical-history integrity.
+- Source Guard for exact code commit [#47387776543](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47387776543): **PASS**.
+- Emulator/API 35 PASS is CI evidence, not handset live-provider or handset SQLite evidence.
+- Physical-device installation, launch and discovery: **PARTIALLY EXECUTED — photograph evidence received**. Physical-device Manual Refresh, canonical-history write/read-back, before/after row counts, installed APK SHA match and negative-path storage checks: **NOT YET EVIDENCED**.
 - Maximum HTTP `Age` threshold: **NOT APPROVED**. No numeric cutoff may be inferred.
 - Branch protection: **not effective** while GitHub warns rules will not be enforced for this Private repository under the current plan.
 - No research capture may be promoted to canonical history without the live Manual Refresh acceptance path. No Training Receipt, AI training or model promotion until separate owner approval.
 - Do not change source roster, 2-of-3 invariant, schedules, algorithm, AI weights or historical training inputs during this acceptance.
+
+## PHYSICAL DEVICE EVIDENCE RECEIVED — 2026-12-05
+
+Owner explicitly confirmed that the APK is installed on a physical phone and supplied photographs of the running LOTOSI app. This supersedes the previous blanket `NOT RUN` wording: G1 is now **PARTIALLY EXECUTED**.
+
+Observed on-device screens:
+
+| Product / slot | Date displayed | State displayed | Provider state visible |
+|---|---|---|---|
+| Power 6/55 / EVENING | 2026-12-05 | PENDING | All three INVALID |
+| Max 3D Pro / EVENING | 2026-12-03 | QUORUM 2/3 candidate | XSKT INVALID; Minh Chính and Minh Ngọc CAPTURED |
+| Mega 6/45 / EVENING | 2026-12-04 | QUORUM 2/3 candidate | XSKT INVALID; Minh Chính and Minh Ngọc CAPTURED |
+| Max 3D / EVENING | 2026-12-04 | QUORUM 2/3 candidate | XSKT INVALID; Minh Chính and Minh Ngọc CAPTURED |
+| Lotto 5/35 / DAY_13 | 2026-12-05 | PENDING | All three INVALID |
+| Lotto 5/35 / NIGHT_21 | 2026-12-05 | PENDING | All three INVALID |
+
+The app's `QUORUM 2/3 — ready for explicit Manual Refresh validation` text is not a completed Manual Refresh or a canonical-history write. The supplied photographs do not identify handset make/model, Android API level, app build version or installed APK hash. Consequently, the photographed build cannot yet be mapped to the currently CI-tested APK.
+
+Do not mark Manual Refresh, handset SQLite persistence, evidence read-back, or negative-path tests as passed until their own on-device evidence is supplied. The latest CI-tested artifact is separately identified above.
