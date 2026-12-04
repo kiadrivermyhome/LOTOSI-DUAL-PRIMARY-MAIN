@@ -33,13 +33,16 @@ jobs:
           import json
           import time
           from datetime import datetime, timezone
+          from zoneinfo import ZoneInfo
           import urllib.error
           import urllib.parse
           import urllib.request
           from pathlib import Path
 
+          local_date = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+          xskt_date = f"{local_date.day}-{local_date.month}-{local_date.year}"
           targets = [
-              ("xskt_aggregate", "https://xskt.com.vn/ngay/3-12-2026"),
+              ("xskt_aggregate", f"https://xskt.com.vn/ngay/{xskt_date}"),
               ("minhchinh_daily", "https://www.minhchinh.com/xo-so-dien-toan.html"),
               ("minhngoc_lotto535", "https://xosominhngoc.net.vn/lotto535"),
               ("minhngoc_mega", "https://xosominhngoc.net.vn/mega"),
@@ -79,6 +82,8 @@ jobs:
           manifest = {
               "captureKind": "raw-http-response",
               "notice": "Unreviewed capture only; not a production parser fixture or training evidence.",
+              "targetLocalDate": local_date.isoformat(),
+              "timezone": "Asia/Ho_Chi_Minh",
               "capturedAtEpoch": int(time.time()),
               "items": [],
           }
@@ -92,6 +97,8 @@ jobs:
                   headers={
                       "User-Agent": "LOTOSI-Source-Research/1.0 (public-page-format-validation)",
                       "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.1",
+                      "Cache-Control": "no-cache",
+                      "Pragma": "no-cache",
                   },
                   method="GET",
               )
