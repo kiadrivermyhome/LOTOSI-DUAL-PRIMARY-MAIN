@@ -51,7 +51,10 @@ class TwoOfThreeVerifier {
         expectedIdentity: DrawIdentity,
         observations: List<SourceObservation>
     ): VerificationDecision {
-        val matchingIdentity = observations.filter { it.identity == expectedIdentity }
+        val activeObservations = observations.filter {
+            it.source in PrimarySource.ACTIVE_PRIMARY_SOURCES
+        }
+        val matchingIdentity = activeObservations.filter { it.identity == expectedIdentity }
         val groupedBySource = matchingIdentity.groupBy { it.source }
 
         val unusable = groupedBySource
@@ -94,8 +97,8 @@ class TwoOfThreeVerifier {
             dissentingSources = emptySet(),
             unusableSources = unusable,
             reason = when (status) {
-                VerificationStatus.CONFLICT -> "No matching pair among available primary sources."
-                else -> "Fewer than two matching primary sources are available."
+                VerificationStatus.CONFLICT -> "No matching pair among available active primary sources."
+                else -> "Fewer than two matching active primary sources are available."
             }
         )
     }
