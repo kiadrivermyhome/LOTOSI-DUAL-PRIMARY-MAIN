@@ -107,7 +107,7 @@ class AdmittedNeuralTrainingPipelineTest {
 
         val result = pipeline(evidence, snap, executor, receipts).run(command(), request)
 
-        assertTrue(result is NeuralTrainingPipelineResult.Executed)
+        assertTrue("Pipeline did not execute: ${(result as? NeuralTrainingPipelineResult.Blocked)?.admission?.reason ?: result}", result is NeuralTrainingPipelineResult.Executed)
         val receipt = (result as NeuralTrainingPipelineResult.Executed).receipt
         assertEquals(snap.snapshotId, receipt.datasetSnapshotId)
         assertEquals(snap.historyFingerprint, receipt.historyFingerprint)
@@ -161,7 +161,8 @@ class AdmittedNeuralTrainingPipelineTest {
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
         val pipeline = pipeline(evidence, snap, executor, receipts)
 
-        assertTrue(pipeline.run(command(), request) is NeuralTrainingPipelineResult.Executed)
+        val first = pipeline.run(command(), request)
+        assertTrue("First run did not execute: ${(first as? NeuralTrainingPipelineResult.Blocked)?.admission?.reason ?: first}", first is NeuralTrainingPipelineResult.Executed)
         val replay = pipeline.run(command(), request)
 
         assertTrue(replay is NeuralTrainingPipelineResult.Blocked)
