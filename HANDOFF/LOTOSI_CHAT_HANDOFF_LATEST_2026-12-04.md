@@ -138,3 +138,41 @@ Giới hạn: đã xác minh đường dẫn/điều hướng năm sản phẩm 
 - Không thay đổi thuật toán, AI weights, production pipeline hoặc dữ liệu huấn luyện.
 
 **Việc tiếp theo:** chờ Android CI trên đúng code SHA kết luận; sau đó tiếp tục thu thập raw payload mới cho đủ năm sản phẩm Minh Ngọc, kiểm tra schema/draw identity và chỉ triển khai adapter khi có evidence trực tiếp có thể xác minh.
+
+
+## IX. ĐỐI CHIẾU NGUỒN HIỆN TẠI — 04/12/2026
+**Phân biệt:** Đây là kết quả tra cứu công khai để xác định tình trạng nguồn; không phải raw HTTP payload, không phải immutable evidence và không được tự động nhập vào canonical history/AI Training.
+
+### Kết quả 2 nguồn hiện hành khớp
+| Sản phẩm | Kỳ/ngày/slot | XSKT.com.vn | Minh Chính | Kết luận tra cứu |
+|---|---|---|---|---|
+| Mega 6/45 | #01596 · 02/12/2026 | 04 15 29 36 39 40 | 04 15 29 36 39 40 | Match |
+| Power 6/55 | #01432 · 03/12/2026 | 02 08 09 11 28 37 + 19 | 02 08 09 11 28 37 + 19 | Match |
+| Lotto 5/35 | #01045 · 03/12/2026 · 13:00 | 02 06 11 17 19 + 04 | 02 06 11 17 19 + 04 | Match |
+| Lotto 5/35 | #01046 · 03/12/2026 · 21:00 | 18 19 20 29 30 + 07 | 18 19 20 29 30 + 07 | Match |
+| Max 3D | #01166 · 02/12/2026 | 20 bộ số theo giải; kết quả ĐB 871 254 | 20 bộ số theo giải; kết quả ĐB 871 254 | Match |
+| Max 3D Pro | #00813 · 03/12/2026 | ĐB 505 379; các giải tiếp theo khớp | ĐB 505 379; các giải tiếp theo khớp | Match |
+
+Nguồn tham chiếu:
+- XSKT 03/12/2026: https://xskt.com.vn/ngay/3-12-2026
+- XSKT 02/12/2026: https://xskt.com.vn/ngay/2-12-2026
+- XSKT Max 3D Pro 03/12/2026: https://xskt.com.vn/xsmax3dpro/ngay-3-12-2026
+- Minh Chính Lotto 5/35: https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-lotto-535.html
+- Minh Chính Power 6/55: https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-power-655.html
+- Minh Chính Mega 6/45: https://www.minhchinh.com/xs-mega-645-ket-qua-mega-645-ngay-02-12-2026.html
+- Minh Chính Max 3D: https://www.minhchinh.com/xs-max-3d-ket-qua-max-3d-ngay-02-12-2026.html
+- Minh Chính Max 3D Pro: https://www.minhchinh.com/xs-max3d-pro-ket-qua-max3d-pro-ngay-03-12-2026.html
+
+### Minh Ngọc — chưa đủ điều kiện xác nhận nguồn thứ ba
+Các trang Minh Ngọc được trình duyệt lập chỉ mục với kết quả tháng 07–08/2026, không phải kỳ mới nhất 02–03/12/2026. Vì vậy trạng thái hiện tại là `STALE / NOT VERIFIED FOR CURRENT DRAWS`; không dùng các kết quả cũ để tạo quorum hoặc fixture hiện hành.
+
+### Kết luận và giới hạn
+- Với các kỳ trong bảng, XSKT + Minh Chính cung cấp cặp kết quả công khai khớp nhau; theo quy tắc 2/3, đây là **quorum tra cứu 2 nguồn**. Nguồn thứ ba không được xem là bất đồng chỉ vì dữ liệu chưa cập nhật.
+- Chưa đủ điều kiện đánh dấu bất kỳ bản ghi nào là `TRAINING_ELIGIBLE`: cần raw payload trực tiếp, HTTP status/headers/final URL, retrieval timestamp, parser version, SHA-256 và lưu trữ bất biến.
+- Không tạo fixture từ kết quả search snippet hoặc bản crawl đã render.
+- Một số trang nguồn bên ngoài gắn nhãn danh mục riêng của họ. LOTOSI không được sao chép taxonomy/brand đó vào code, tên module, test, workflow hoặc UI. Chỉ trích xuất dữ liệu sản phẩm theo schema LOTOSI và kiểm soát host/path theo SOURCE_POLICY.
+- **Không thay đổi code parser trong bước này** vì chưa có raw payload và cấu trúc HTML/API gốc đủ để viết adapter an toàn.
+
+## X. CI ĐANG CHỜ
+- Android CI run `47246756085`, commit `0fb9f42d67a5281fb3c7dc4902ab2b7e803b57f1`, tiếp tục trả trạng thái `in_progress` tại lần kiểm tra cuối; chưa có kết luận. Không được gắn PASS cho commit này.
+- Source Guard run `47246828466`, commit `065b5e227f8cd653da187c4cde7b4ceec9927602`: `success`.
