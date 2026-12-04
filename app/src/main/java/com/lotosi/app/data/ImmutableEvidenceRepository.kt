@@ -37,6 +37,9 @@ class FileImmutableEvidenceRepository(private val directory: File) : ImmutableEv
         require(record.rawEvidence.isNotEmpty())
         require(record.rawEvidence.size <= MAX_EVIDENCE_BYTES)
 
+        require(record.observation.sha256.equals(sha256(record.rawEvidence), ignoreCase = true)) {
+            "Observation digest does not match raw source evidence."
+        }
         val encoded = encode(record)
         val id = sha256(encoded)
         if (fileFor(id).exists()) {
@@ -51,10 +54,9 @@ class FileImmutableEvidenceRepository(private val directory: File) : ImmutableEv
         val temporary = File(directory, ".$id.tmp")
         try {
             FileOutputStream(temporary).use { stream ->
-                BufferedOutputStream(stream).use { buffered ->
-                    buffered.write(encoded)
-                    buffered.flush()
-                }
+                val buffered = BufferedOutputStream(stream)
+                buffered.write(encoded)
+                buffered.flush()
                 stream.fd.sync()
             }
             try {
