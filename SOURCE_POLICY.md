@@ -84,3 +84,27 @@ The active third primary source is **Xổ Số Minh Ngọc**, canonical host `xo
 - Max 3D Pro: https://xosominhngoc.net.vn/max3dpro
 
 The old XoSo.xyz enum identity is retained only to decode historical immutable evidence; it is excluded from the active primary-source set and cannot contribute to 2-of-3 verification or training admission. Do not treat old XoSo.xyz evidence as Minh Ngoc evidence. The Minh Ngoc production adapter and live parser fixtures remain pending direct HTTP payload capture and validation.
+
+## Adapter discovery notes — 2026-12-04
+
+The following public page routes and presentation shapes have been observed during source reconnaissance. These are discovery references, not validated production parser contracts or raw-response fixtures.
+
+| Provider | Observed page route | Observed content |
+|---|---|---|
+| XSKT.com.vn | `https://xskt.com.vn/kqxs-vietlott/` | Aggregate page with Mega 6/45, Power 6/55, Max 3D, Max 3D Pro, Lotto 13h and Lotto 21h sections. Results include draw numbers/IDs and prize data. |
+| Minh Chính | `https://www.minhchinh.com/xo-so-dien-toan.html` and dated `/xo-so-dien-toan/DD-MM-YYYY.html` pages | Daily page presents Lotto 5/35, Mega 6/45, Power 6/55, Max 3D and Max3D Pro results; Lotto includes an explicit 13:00/21:00 session. |
+| Xổ Số Minh Ngọc | `https://xosominhngoc.net.vn/vietlott` and product routes `/lotto535`, `/mega`, `/power`, `/max3d`, `/max3dpro` | Product pages expose draw IDs, date/time, number tokens and prize-group tables. |
+
+### Parser invariants established from observed pages
+
+- Mega 6/45: exactly six main-number tokens; no special number.
+- Power 6/55: six main-number tokens plus one distinct special-number token.
+- Lotto 5/35: five main-number tokens plus one distinct special-number token; 13:00 and 21:00 are separate draw slots and identities.
+- Max 3D and Max 3D Pro: retain prize-group names and every exact three-character token as strings; never parse these tokens as integers or drop leading zeroes.
+- A parser must bind a result to the requested product and draw identity, not merely extract the first six or seven numbers on a page.
+- A page that lacks the requested draw, product label, draw ID/date, or required number structure must return an unusable/invalid result; it must not guess from nearby page content.
+- Store the exact fetched URL, retrieval timestamp, parser version and SHA-256 of the raw response. The same raw response must be the evidence hashed and stored for admission.
+
+### Remaining gate before production adapter implementation
+
+Search-indexed page text and rendered browser extracts are not raw HTTP response fixtures. They are insufficient to validate CSS selectors, embedded JSON/API payloads, pagination, anti-bot responses, or parser stability. Before enabling network adapters, capture representative raw HTTP responses from all three approved providers for all five products, including both Lotto slots and leading-zero 3D cases. Commit sanitized, immutable fixtures and tests first. Until then, ingestion remains disabled and training admission remains governed by the existing 2-of-3 plus evidence checks.
