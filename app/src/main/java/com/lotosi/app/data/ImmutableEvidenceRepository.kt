@@ -2,6 +2,8 @@ package com.lotosi.app.data
 
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.SourceObservation
+import com.lotosi.app.domain.SourceEvidenceStore
+import com.lotosi.app.domain.StoredSourceEvidence
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -14,25 +16,13 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.time.Instant
 
-data class ImmutableSourceEvidenceRecord(
-    val observation: SourceObservation,
-    val sourceUrl: String,
-    val rawEvidence: ByteArray
-)
-
-interface ImmutableEvidenceRepository {
-    fun append(record: ImmutableSourceEvidenceRecord): String
-    fun read(recordId: String): ImmutableSourceEvidenceRecord?
-    fun listRecordIds(): List<String>
-}
-
 /**
  * Content-addressed, append-only evidence storage.
  * A record ID is the SHA-256 of its complete encoded content. Existing records
  * are never overwritten; identical appends are idempotent.
  */
-class FileImmutableEvidenceRepository(private val directory: File) : ImmutableEvidenceRepository {
-    override fun append(record: ImmutableSourceEvidenceRecord): String {
+class FileImmutableEvidenceRepository(private val directory: File) : SourceEvidenceStore {
+    override fun append(record: StoredSourceEvidence): String {
         require(record.sourceUrl.isNotBlank())
         require(record.rawEvidence.isNotEmpty())
         require(record.rawEvidence.size <= MAX_EVIDENCE_BYTES)
