@@ -134,7 +134,7 @@ def group_from_label(label: str, product: str, source: str) -> str | None:
             ("nhì", "SECOND"),
             ("ba", "THIRD"),
         )
-    if "phụ đb" in label or "max 3d+" in label:
+    if "phụ đb" in label or "max 3d+" in label or "trùng" in label:
         return None
     for marker, group in mapping:
         if marker in label:
