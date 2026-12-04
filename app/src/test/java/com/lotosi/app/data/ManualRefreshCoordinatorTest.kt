@@ -39,7 +39,11 @@ class ManualRefreshCoordinatorTest {
     private fun found(
         source: PrimarySource,
         numbers: List<String> = matchingNumbers,
-        captureIdentity: DrawIdentity = identity
+        captureIdentity: DrawIdentity = identity,
+        responseHeaders: Map<String, String> = mapOf(
+            "content-type" to "text/html; charset=UTF-8",
+            "etag" to "manual-${source.name}"
+        )
     ): SourceFetchResult.Found {
         val payload = LotteryResultPayload.NumberDraw("MEGA_6_45", numbers)
         val raw = "captured:${source.name}:${numbers.joinToString(",")}".toByteArray()
@@ -55,10 +59,7 @@ class ManualRefreshCoordinatorTest {
                 payload = payload,
                 requestedUrl = sourceUrl(source).replace("/result", "/requested"),
                 httpStatusCode = 200,
-                responseHeaders = mapOf(
-                    "content-type" to "text/html; charset=UTF-8",
-                    "etag" to "manual-${source.name}"
-                )
+                responseHeaders = responseHeaders
             )
         )
     }
@@ -246,6 +247,45 @@ class ManualRefreshCoordinatorTest {
         assertEquals(ManualRefreshStatus.INVALID_SOURCE_SET, report.status)
         assertTrue(fixture.calls.isEmpty())
         assertEquals(0, fixture.history.calls)
+    }
+
+    @Test
+    fun malformedAgeFromSourcesIsExcludedBeforeEvidenceAndQuorumAdmission() {
+        val malformedAge = mapOf(
+            "content-type" to "text/html; charset=UTF-8",
+            "age" to "seven-hundred"
+        )
+        val fixture = fixture(
+            mapOf(
+                PrimarySource.XSKT_COM_VN to found(
+                    PrimarySource.XSKT_COM_VN,
+                    responseHeaders = malformedAge
+                ),
+                PrimarySource.MINH_CHINH to found(
+                    PrimarySource.MINH_CHINH,
+                    responseHeaders = malformedAge
+                ),
+                PrimarySource.MINH_NGOC_NET_VN to SourceFetchResult.NotPublished
+            )
+        )
+
+        val report = refresh(fixture)
+
+        assertEquals(ManualRefreshStatus.PENDING, report.status)
+        assertEquals(
+            "INVALID: malformed Age response metadata; cache freshness is uncertain",
+            report.sourceOutcomes[PrimarySource.XSKT_COM_VN]
+        )
+        assertEquals(
+            "INVALID: malformed Age response metadata; cache freshness is uncertain",
+            report.sourceOutcomes[PrimarySource.MINH_CHINH]
+        )
+        assertTrue(report.evidenceRecordIds.isEmpty())
+        assertTrue(fixture.evidenceStore.listRecordIds().isEmpty())
+        assertEquals(1, fixture.auditStore.audits.size)
+        assertTrue(fixture.auditStore.audits.single().evidenceRecordIdsBySource.isEmpty())
+        assertEquals(0, fixture.history.calls)
+        assertTrue(fixture.history.savedRecords.isEmpty())
     }
 
     @Test
