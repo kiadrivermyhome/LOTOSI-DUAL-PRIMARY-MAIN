@@ -20,10 +20,15 @@ data class NeuralTrainingCommand(
     }
 }
 
+/**
+ * Trainer output is opaque. The pipeline persists the checkpoint bytes and binds
+ * them to the exact run, product, snapshot, history fingerprint and model version.
+ */
 data class NeuralTrainingExecutionResult(
     val runId: String,
     val completed: Boolean,
-    val detail: String
+    val detail: String,
+    val checkpointCandidate: NeuralCheckpointCandidate? = null
 )
 
 interface NeuralTrainingExecutor {
@@ -42,12 +47,13 @@ sealed class NeuralTrainingPipelineResult {
 
 /**
  * Mandatory fail-closed boundary. Snapshot identity/integrity and source
- * admission are checked before the trainer is invoked. A durable immutable
- * receipt links the run to its exact snapshot and history fingerprint.
+ * admission are checked before the trainer is invoked. A durable checkpoint,
+ * when emitted, is verified before a receipt can refer to it.
  */
 class AdmittedNeuralTrainingPipeline(
     private val admission: EvaluateStoredTrainingAdmissionUseCase,
     private val snapshotStore: DatasetSnapshotStore,
+    private val checkpointStore: NeuralCheckpointStore,
     private val receiptStore: TrainingReceiptStore,
     private val executor: NeuralTrainingExecutor
 ) {
@@ -82,7 +88,7 @@ class AdmittedNeuralTrainingPipeline(
             executor.execute(command)
         } catch (error: Exception) {
             return NeuralTrainingPipelineResult.ReceiptRejected(
-                "Trainer threw before producing an execution result; no success receipt was written: " +
+                "Trainer threw before producing an execution result; no receipt was written: " +
                     (error.message ?: error.javaClass.simpleName)
             )
         }
@@ -90,6 +96,64 @@ class AdmittedNeuralTrainingPipeline(
             "Training executor returned a result for a different run ID."
         }
         val completedAt = Instant.now()
+        val candidate = execution.checkpointCandidate
+        if (execution.completed && candidate == null) {
+            return NeuralTrainingPipelineResult.ReceiptRejected(
+                "Trainer reported success without a checkpoint payload; success receipt was blocked."
+            )
+        }
+        if (candidate != null && (candidate.createdAt.isBefore(startedAt) ||
+                candidate.createdAt.isAfter(completedAt))) {
+            return NeuralTrainingPipelineResult.ReceiptRejected(
+                "Checkpoint timestamp falls outside the training run; receipt was blocked."
+            )
+        }
+
+        val checkpoint = candidate?.let {
+            runCatching {
+                NeuralCheckpoint.create(
+                    runId = command.runId,
+                    productId = command.productId,
+                    datasetSnapshotId = snapshot.snapshotId,
+                    historyFingerprint = snapshot.historyFingerprint,
+                    modelVersion = command.modelVersion,
+                    candidate = it
+                )
+            }.getOrElse { error ->
+                return NeuralTrainingPipelineResult.ReceiptRejected(
+                    "Checkpoint metadata or payload validation failed: " +
+                        (error.message ?: error.javaClass.simpleName)
+                )
+            }
+        }
+        if (checkpoint != null) {
+            val checkpointWrite = checkpointStore.append(checkpoint)
+            if (checkpointWrite !in listOf(
+                    NeuralCheckpointWriteResult.INSERTED,
+                    NeuralCheckpointWriteResult.ALREADY_IDENTICAL
+                )
+            ) {
+                val reason = (checkpointWrite as? NeuralCheckpointWriteResult.REJECTED)?.reason
+                    ?: "Unknown checkpoint persistence result."
+                return NeuralTrainingPipelineResult.ReceiptRejected(
+                    "Checkpoint persistence failed; no receipt was written: $reason"
+                )
+            }
+            val persisted = checkpointStore.read(checkpoint.checkpointId)
+            if (persisted == null ||
+                persisted.checkpointId != checkpoint.checkpointId ||
+                persisted.runId != command.runId ||
+                persisted.datasetSnapshotId != snapshot.snapshotId ||
+                persisted.historyFingerprint != snapshot.historyFingerprint ||
+                persisted.payloadSha256 != checkpoint.payloadSha256 ||
+                !persisted.payload.contentEquals(checkpoint.payload)
+            ) {
+                return NeuralTrainingPipelineResult.ReceiptRejected(
+                    "Checkpoint read-back lineage or payload verification failed; no receipt was written."
+                )
+            }
+        }
+
         val receipt = TrainingReceipt(
             runId = command.runId,
             productId = command.productId,
@@ -99,7 +163,8 @@ class AdmittedNeuralTrainingPipeline(
             status = if (execution.completed) TrainingReceiptStatus.SUCCEEDED else TrainingReceiptStatus.FAILED,
             startedAt = startedAt,
             completedAt = completedAt,
-            detail = execution.detail.take(16_384)
+            detail = execution.detail.take(16_384),
+            checkpointId = checkpoint?.checkpointId
         )
         return when (val saved = receiptStore.append(receipt)) {
             TrainingReceiptWriteResult.INSERTED,
