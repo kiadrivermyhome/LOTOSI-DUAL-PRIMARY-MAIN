@@ -326,7 +326,6 @@ class PrimarySourceHtmlParser {
         requireData(main.distinct().size == count, product + " has duplicate main numbers.")
         val special = rawSpecial?.let { canonicalNumber(it, specialMaximum) }
         requireData((specialMaximum != 0) == (special != null), product + " special-number presence is invalid.")
-        requireData(special == null || special !in main, product + " special number duplicates a main number.")
         return LotteryResultPayload.NumberDraw(product, main, special)
     }
 
@@ -340,7 +339,6 @@ class PrimarySourceHtmlParser {
                 requireData(THREE_DIGIT.matches(token), "3D values must remain exact three-digit strings.")
                 token
             }.sorted()
-            requireData(canonical.distinct().size == count, "3D group " + name + " contains duplicates.")
             canonical
         }
         return LotteryResultPayload.ThreeDigitDraw(product, groups)

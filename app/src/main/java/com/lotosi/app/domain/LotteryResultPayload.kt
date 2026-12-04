@@ -62,9 +62,7 @@ object LotteryResultPayloadValidator {
         if (payload.specialNumber != null && !isCanonicalInteger(payload.specialNumber, 1, specialMax)) {
             return PayloadValidation.Invalid("Special number is outside the product range.")
         }
-        if (payload.specialNumber != null && payload.specialNumber in payload.mainNumbers) {
-            return PayloadValidation.Invalid("Special number must be distinct from main numbers.")
-        }
+        // Jackpot/bonus is an independent field and may repeat one of the main six/five.
         return PayloadValidation.Valid
     }
 
@@ -72,11 +70,12 @@ object LotteryResultPayloadValidator {
         if (payload !is LotteryResultPayload.ThreeDigitDraw) {
             return PayloadValidation.Invalid("Max 3D products require prize-group schema.")
         }
-        if (payload.prizeGroups.isEmpty()) {
-            return PayloadValidation.Invalid("At least one prize group is required.")
+        val values = payload.prizeGroups.values.flatten()
+        if (values.size != 20) {
+            return PayloadValidation.Invalid("3D results must contain exactly 20 three-digit values.")
         }
-        if (payload.prizeGroups.any { (name, values) ->
-                name.isBlank() || values.isEmpty() || values.any { !it.matches(Regex("\\d{3}")) }
+        if (payload.prizeGroups.any { (name, groupValues) ->
+                name.isBlank() || groupValues.isEmpty() || groupValues.any { !it.matches(Regex("\\d{3}")) }
             }) {
             return PayloadValidation.Invalid("Every 3D prize value must be an exact three-digit token.")
         }

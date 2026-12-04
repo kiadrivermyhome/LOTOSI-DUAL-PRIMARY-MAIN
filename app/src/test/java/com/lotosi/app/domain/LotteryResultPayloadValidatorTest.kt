@@ -13,15 +13,15 @@ class LotteryResultPayloadValidatorTest {
         ) is PayloadValidation.Invalid)
     }
 
-    @Test fun powerKeepsJackpot2SeparateFromSixMainNumbers() {
+    @Test fun powerAllowsJackpot2ToRepeatAMainNumberButMainSixRemainUnique() {
         assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
-            LotteryResultPayload.NumberDraw("POWER_6_55", listOf("13", "16", "38", "40", "49", "52"), "30")
+            LotteryResultPayload.NumberDraw("POWER_6_55", listOf("13", "16", "38", "40", "49", "52"), "13")
         ))
     }
 
-    @Test fun lottoRequiresFiveMainNumbersAndSeparateBonus() {
+    @Test fun lottoAllowsBonusToRepeatAMainNumberButMainFiveRemainUnique() {
         assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
-            LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("12", "13", "20", "21", "24"), "1")
+            LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("12", "13", "20", "21", "24"), "12")
         ))
         assertTrue(LotteryResultPayloadValidator.validate(
             LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("12", "13", "20", "21", "24"))
@@ -34,24 +34,32 @@ class LotteryResultPayloadValidatorTest {
         ) is PayloadValidation.Invalid)
     }
 
-    @Test fun threeDigitProductsPreserveLeadingZeroes() {
+    @Test fun threeDigitProductsRequireTwentyValuesAndAllowRepeatedValues() {
         val payload = LotteryResultPayload.ThreeDigitDraw(
             "MAX_3D_PRO",
-            mapOf("SPECIAL" to listOf("088", "091"), "FIRST" to listOf("822", "468"))
+            mapOf(
+                "SPECIAL" to listOf("088", "088"),
+                "FIRST" to listOf("822", "468", "468", "900"),
+                "SECOND" to listOf("001", "002", "003", "004", "005", "006"),
+                "THIRD" to listOf("101", "102", "103", "104", "105", "106", "107", "108")
+            )
         )
         assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(payload))
+        assertTrue(LotteryResultPayloadValidator.validate(
+            LotteryResultPayload.ThreeDigitDraw("MAX_3D", mapOf("FIRST" to listOf("001")))
+        ) is PayloadValidation.Invalid)
     }
 
     @Test fun threeDigitProductsRejectNumericLossAndWrongSchema() {
         assertTrue(LotteryResultPayloadValidator.validate(
-            LotteryResultPayload.ThreeDigitDraw("MAX_3D", mapOf("FIRST" to listOf("88")))
+            LotteryResultPayload.ThreeDigitDraw("MAX_3D", mapOf("SPECIAL" to listOf("88")))
         ) is PayloadValidation.Invalid)
         assertTrue(LotteryResultPayloadValidator.validate(
             LotteryResultPayload.NumberDraw("MAX_3D", listOf("1", "2", "3"))
         ) is PayloadValidation.Invalid)
     }
 
-    @Test fun numberDrawRejectsDuplicatesAndOutOfRangeValues() {
+    @Test fun sixMainNumbersRejectDuplicatesAndOutOfRangeValues() {
         assertTrue(LotteryResultPayloadValidator.validate(
             LotteryResultPayload.NumberDraw("MEGA_6_45", listOf("1", "2", "3", "4", "5", "5"))
         ) is PayloadValidation.Invalid)
