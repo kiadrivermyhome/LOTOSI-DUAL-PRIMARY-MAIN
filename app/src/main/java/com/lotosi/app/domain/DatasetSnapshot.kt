@@ -28,6 +28,7 @@ data class DatasetSnapshot(
     val historyFingerprint: String,
     val productId: String,
     val poolId: String,
+    val drawSlot: String,
     val cutoffAt: Instant,
     val draws: List<DatasetSnapshotDraw>
 )
@@ -73,10 +74,11 @@ object DatasetSnapshotCodec {
     fun create(
         productId: String,
         poolId: String,
+        drawSlot: String,
         cutoffAt: Instant,
         draws: List<DatasetSnapshotDraw>
     ): DatasetSnapshot {
-        validateContent(productId, poolId, cutoffAt, draws)?.let { error(it) }
+        validateContent(productId, poolId, drawSlot, cutoffAt, draws)?.let { error(it) }
         val immutableDraws = draws.map { draw ->
             val payload = when (val original = draw.payload) {
                 is LotteryResultPayload.NumberDraw -> original.copy(mainNumbers = original.mainNumbers.toList())
@@ -90,19 +92,20 @@ object DatasetSnapshotCodec {
             )
         }
         val fingerprint = sha256(encodeHistory(productId, poolId, immutableDraws))
-        val snapshotBytes = encodeSnapshotPayload(productId, poolId, cutoffAt, fingerprint, immutableDraws)
+        val snapshotBytes = encodeSnapshotPayload(productId, poolId, drawSlot, cutoffAt, fingerprint, immutableDraws)
         return DatasetSnapshot(
             snapshotId = sha256(snapshotBytes),
             historyFingerprint = fingerprint,
             productId = productId,
             poolId = poolId,
+            drawSlot = drawSlot,
             cutoffAt = cutoffAt,
             draws = immutableDraws.toList()
         )
     }
 
     fun validate(snapshot: DatasetSnapshot): String? {
-        validateContent(snapshot.productId, snapshot.poolId, snapshot.cutoffAt, snapshot.draws)?.let {
+        validateContent(snapshot.productId, snapshot.poolId, snapshot.drawSlot, snapshot.cutoffAt, snapshot.draws)?.let {
             return it
         }
         if (!snapshot.historyFingerprint.matches(SHA256)) {
@@ -121,6 +124,7 @@ object DatasetSnapshotCodec {
             encodeSnapshotPayload(
                 snapshot.productId,
                 snapshot.poolId,
+                snapshot.drawSlot,
                 snapshot.cutoffAt,
                 snapshot.historyFingerprint,
                 snapshot.draws
@@ -137,6 +141,7 @@ object DatasetSnapshotCodec {
         return encodeSnapshotPayload(
             snapshot.productId,
             snapshot.poolId,
+            snapshot.drawSlot,
             snapshot.cutoffAt,
             snapshot.historyFingerprint,
             snapshot.draws
@@ -152,13 +157,14 @@ object DatasetSnapshotCodec {
             require(input.readInt() == FORMAT_VERSION) { "Dataset snapshot version is unsupported." }
             val productId = input.readUTF()
             val poolId = input.readUTF()
+            val drawSlot = input.readUTF()
             val cutoffAt = Instant.ofEpochMilli(input.readLong())
             val storedFingerprint = input.readUTF()
             val count = input.readInt()
             require(count in 1..MAX_DRAW_COUNT) { "Dataset snapshot draw count is invalid." }
             val draws = List(count) { readDraw(input) }
             require(input.read() == -1) { "Trailing bytes in dataset snapshot." }
-            create(productId, poolId, cutoffAt, draws).also {
+            create(productId, poolId, drawSlot, cutoffAt, draws).also {
                 require(it.historyFingerprint == storedFingerprint) {
                     "Dataset snapshot history fingerprint failed verification."
                 }
@@ -173,6 +179,7 @@ object DatasetSnapshotCodec {
     private fun validateContent(
         productId: String,
         poolId: String,
+        drawSlot: String,
         cutoffAt: Instant,
         draws: List<DatasetSnapshotDraw>
     ): String? {
@@ -181,6 +188,9 @@ object DatasetSnapshotCodec {
         val expectedPool = LotteryDataPool.forProduct(productId)
             ?: return "Dataset snapshot product has no configured logical pool."
         if (poolId != expectedPool.poolId) return "Dataset snapshot pool does not match its product."
+        if (drawSlot.isBlank() || product.drawSlots.none { it.slotId == drawSlot }) {
+            return "Dataset snapshot draw slot is not configured for its product."
+        }
         if (cutoffAt.nano % 1_000_000 != 0) {
             return "Dataset snapshot cutoff must use exact millisecond precision."
         }
@@ -197,6 +207,9 @@ object DatasetSnapshotCodec {
         for (draw in draws) {
             if (draw.identity.productId != product.productId || draw.payload.productId != product.productId) {
                 return "Dataset snapshot contains a draw from another product."
+            }
+            if (draw.identity.drawSlot != drawSlot) {
+                return "Dataset snapshot mixes draw slots; separate sessions must use separate snapshots."
             }
             if (draw.identity.drawAt.isAfter(cutoffAt)) {
                 return "Dataset snapshot contains a draw after its cutoff; future-data leakage blocked."
@@ -225,6 +238,7 @@ object DatasetSnapshotCodec {
     private fun encodeHistory(
         productId: String,
         poolId: String,
+        drawSlot: String,
         draws: List<DatasetSnapshotDraw>
     ): ByteArray = ByteArrayOutputStream().also { bytes ->
         DataOutputStream(bytes).use { output ->
@@ -232,6 +246,7 @@ object DatasetSnapshotCodec {
             output.writeInt(FORMAT_VERSION)
             output.writeUTF(productId)
             output.writeUTF(poolId)
+            output.writeUTF(drawSlot)
             output.writeInt(draws.size)
             draws.forEach { writeDraw(output, it) }
         }
@@ -240,6 +255,7 @@ object DatasetSnapshotCodec {
     private fun encodeSnapshotPayload(
         productId: String,
         poolId: String,
+        drawSlot: String,
         cutoffAt: Instant,
         historyFingerprint: String,
         draws: List<DatasetSnapshotDraw>
@@ -249,6 +265,7 @@ object DatasetSnapshotCodec {
             output.writeInt(FORMAT_VERSION)
             output.writeUTF(productId)
             output.writeUTF(poolId)
+            output.writeUTF(drawSlot)
             output.writeLong(cutoffAt.toEpochMilli())
             output.writeUTF(historyFingerprint)
             output.writeInt(draws.size)
@@ -353,11 +370,18 @@ class CreateDatasetSnapshotUseCase(
             ?: return rejected("Snapshot product is unknown or not implemented.")
         val pool = LotteryDataPool.forProduct(product.productId)
             ?: return rejected("Snapshot product has no configured data pool.")
+        val configuredSlots = product.drawSlots.map { it.slotId }
+        val drawSlot = request.drawSlot ?: configuredSlots.singleOrNull()
+            ?: return rejected("This product has multiple draw slots; snapshot creation must specify one slot.")
+        if (drawSlot !in configuredSlots) {
+            return rejected("Requested draw slot is not configured for this product.")
+        }
 
         val queryResult = ReadCanonicalPoolHistoryUseCase(historyReader).execute(
             CanonicalPoolHistoryQuery(
                 poolId = pool.poolId,
-                toEpochMs = request.cutoffAt.toEpochMilli()
+                toEpochMs = request.cutoffAt.toEpochMilli(),
+                drawSlot = drawSlot
             )
         )
         val poolRows = when (queryResult) {
@@ -415,6 +439,7 @@ class CreateDatasetSnapshotUseCase(
             DatasetSnapshotCodec.create(
                 productId = product.productId,
                 poolId = pool.poolId,
+                drawSlot = drawSlot,
                 cutoffAt = request.cutoffAt,
                 draws = draws
             )
