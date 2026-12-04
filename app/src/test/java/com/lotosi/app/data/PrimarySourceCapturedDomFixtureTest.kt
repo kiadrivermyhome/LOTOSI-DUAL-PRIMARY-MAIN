@@ -128,7 +128,7 @@ class PrimarySourceCapturedDomFixtureTest {
             assertEquals(item.expected, capture.observation.normalizedResult)
             assertEquals(sha256(body), capture.observation.sha256)
             assertArrayEquals(body, capture.rawEvidence)
-            assertEquals("approved-html-dom-v1", capture.observation.parserVersion)
+            assertEquals("approved-html-dom-v2", capture.observation.parserVersion)
         }
     }
 
