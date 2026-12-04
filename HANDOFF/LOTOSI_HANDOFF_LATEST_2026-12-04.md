@@ -241,3 +241,22 @@ Detailed test evidence and boundaries: `HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md`, 
 1. Check the final conclusion and JUnit artifact for Android CI #47363334577 on exact commit `c443ff0...`.
 2. If API 35 instrumentation is SUCCESS, record the JUnit totals and artifact digest in the task log. If it fails, fix only the reported failure on `main`, then re-run relevant CI.
 3. Continue G1 physical-device Manual Refresh acceptance only with actual Android 11+ device evidence and live-provider raw-response/provenance checks. Do not promote research captures to canonical history or training.
+---
+
+# G0 ANDROID CI FINAL ACCEPTANCE — 04/12/2026
+
+- Implementation commit under test: `c443ff027c38a816591cf040b46b4759505acb83`.
+- Android CI [#47363334577](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47363334577): **SUCCESS**; all workflow steps, including fixture scanning and Android API 35 SQLite instrumentation, completed successfully.
+- Independently parsed JUnit reports: **168/168 unit tests PASS** and **14/14 API 35 instrumentation PASS**; total **182/182 PASS**, with 0 failures/errors/skips.
+- Artifact ID `15855953253`; 2,504,741 bytes; SHA-256 `c318f1685542698c87e8476eb1cb041a986a802a09dda5466a8064f1c389a26f`; downloaded ZIP CRC PASS (98 members), digest matches GitHub.
+- Debug APK from the same artifact: 6,536,604 bytes; SHA-256 `7d81ef21e9d97d3fed4c1115b22524ea29a477046cbe5ee46f829d0856bad6b6`.
+- Clean Source Guard #47363334728: SUCCESS on implementation commit; documentation guard #47364123894: SUCCESS on the then-current handoff commit `321ec0d...`.
+- This does not close G1 live-device validation: physical Android 11+ Manual Refresh against current live providers remains NOT RUN. A fixture/emulator PASS is not live-source acceptance.
+- HTTP `Age` response metadata is retained and tested, but the maximum-age threshold is still undefined. Do not invent a cutoff; define policy before implementing age-based rejection.
+- Branch protection is still disabled / owner-admin action required. AI Training/Promotion remains disabled.
+
+## Immediate G1 continuation
+1. Use the verified Debug APK for a physical Android 11+ acceptance run, without writing research captures as canonical history.
+2. Test all five product cards and six draw slots; record each provider outcome, exact identity, 2/3 result, refresh status, and canonical row count.
+3. Test no matching pair, one source unavailable, third-source dissent, stale/uncertain HTTP Age, duplicate refresh, and existing-history conflict; confirm failed cases create audit only and never overwrite history.
+4. Hold age-based admission decisions until the maximum HTTP Age policy is approved. Keep AI Training/Promotion disabled.
