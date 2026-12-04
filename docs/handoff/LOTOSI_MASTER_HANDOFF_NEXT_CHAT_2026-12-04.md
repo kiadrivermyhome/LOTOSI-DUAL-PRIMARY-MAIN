@@ -22,10 +22,11 @@ Không được biến nội dung `DESIGN-PENDING` thành tuyên bố đã tri�
 - Repository chuẩn: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`
 - Branch chuẩn: `main`
 - Visibility đã kiểm tra: **Public**.
-- Code/audit baseline đã xác minh (các cập nhật sau đây chỉ sửa tài liệu handoff):  
-  `223ccb914e813149ff04d7d11cd87f8535abdcc2`
-- Commit message: `audit(source): promote Max 3D quorum after historical validation`
-- Commit time: `2026-12-04T07:53:17Z`.
+- Baseline lúc khởi tạo tài liệu: `223ccb914e813149ff04d7d11cd87f8535abdcc2` (lịch sử).
+- **Current verified HEAD on 2026-12-04:** `5e3522618524e3277c8d24040ac836e6cf2b2aa9`.
+- Latest Android CI: run `47307994950` — PASS.
+- Latest Clean Source Guard: run `47307994863` — PASS.
+- Latest accepted code remains on `main`; no additional branch or PR.
 - Quy tắc tuyệt đối: **ONE SOURCE TREE / ONE MASTER BASELINE / ONE `main`**.
 
 ### Quy tắc GitHub
@@ -393,14 +394,14 @@ Không gộp các module chỉ vì tên tương tự; phải chứng minh schema
 Thực hiện tuần tự trên canonical `main`, không làm song song tràn lan:
 
 1. **Refresh baseline:** fetch HEAD `main`, tree, workflow runs và exact file SHA trước mỗi lần thay đổi.
-2. **Promote audited source evidence to reviewed fixtures:** chọn capture hợp lệ từ 47-response historical artifact; tạo sanitized immutable fixtures có source URL, provider, capture time, body SHA-256 và parser version. Không commit raw personal/environment noise hoặc dùng dữ liệu giả.
-3. **Complete parser contract:** kiểm thử từng source/product; wrong product/draw/date/slot, stale/missing response, duplicate, conflicting payload, malformed bonus, derived 3D rows và leading-zero tokens. Giữ Lotto 13h/21h tách riêng.
-4. **Implement concrete HTTP adapters:** mỗi provider adapter chỉ gọi domain được duyệt, kiểm soát redirect/final host, timeout/status/content type/body size; trả raw bytes và exact URL cùng parsed observation. Không nới quorum 2/3.
-5. **Wire Manual Refresh safely:** nối ba adapter vào `ManualRefreshCoordinator`/AppContainer; chỉ expose thao tác sau khi adapter fixtures/tests đạt đủ cổng. Không ghi canonical history nếu thiếu raw proof, exact identity, 2/3, schema, admission hoặc chronology. Không ghi đè draw đã có.
-6. **End-to-end tests:** xác nhận missing source, one dissenting source, no matching pair, wrong product/slot, SHA tamper, stale page, idempotent replay và canonical conflict; xác nhận không kích hoạt AI Training.
+2. **Raw evidence + parser contract — CODE/CI VERIFIED for the current representative capture set:** 18 captured-DOM parser cases cover all five products, all three active providers, and both Lotto slots. Keep extending date/DOM drift coverage only from SHA-256-verified raw capture; do not treat a bounded sample as proof of all future pages.
+3. **Concrete HTTP transport/adapters — CODE-WIRED:** `AppContainer` instantiates one `HttpPrimarySourceAdapter` for each active primary provider. Each uses the allowlisted HTTPS transport and `PrimarySourceHtmlParser`. Runtime freshness and live-provider availability still require real captured responses; CI tests do not assert live network service availability.
+4. **Manual Refresh orchestration — CODE-WIRED, UI NOT DONE:** `AppContainer` connects those three adapters to `ManualRefreshCoordinator`, immutable evidence storage, verified-pool admission and SQLite canonical history. `refresh(identity)` requires an exact `DrawIdentity`, re-fetches all three providers, and only saves after raw evidence/schema/chronology/exact 2-of-3 admission. It never starts AI Training.
+5. **Latest-draw discovery + UI — NEXT:** `DiscoverLatestDrawUseCase` now selects the newest observed timestamp per Product ID/slot and evaluates that frontier only. It is a pure domain component over supplied observations; it is not yet connected to date-scoped live-source discovery or the Dashboard UI. Build date/slot discovery from real provider pages, bind candidates to raw evidence, and expose Manual Refresh only after discovery returns a candidate with exact quorum. Do not substitute an older quorum for a newer pending draw.
+6. **End-to-end tests:** retain and extend cases for missing source, one dissenting source, no matching pair, wrong product/slot, SHA tamper, stale page, duplicate-source disagreement, idempotent replay and canonical conflict; confirm no AI Training is triggered.
 7. **Pool/ABC and forecast:** giữ logical pools và ABC set-intersection; hoàn thiện routing và trigger dự đoán kỳ tiếp theo khi ít nhất 3 số chính trùng; đóng timestamp chống future leakage.
 8. **3D+ contract:** chỉ thêm Product ID/schedule/schema/source sau khi có bằng chứng; chưa tự suy diễn từ Max 3D.
-9. **Model/training completion:** model registry sáu game, executor thật, resume, evaluation/OOS, monitor và supervisor; giữ model weights riêng. Snapshot/receipt/checkpoint stores đã có một phần, không làm lại các repository đã PASS.
+9. **Model/training completion:** model registry sáu game, executor thật, resume, evaluation/OOS, monitor và supervisor; giữ model weights riêng. Snapshot/receipt/checkpoint stores đã có một phần, không làm lại các repository đã PASS. Production neural trainer remains a disabled stub.
 10. **Verify and report:** chỉ ghi PASS khi có log thật; báo commit, changed files, file counts, test counts, run IDs và trạng thái. Không tạo nhánh mới hoặc ZIP baseline song song.
 
 ## 15. CHECKLIST BẮT BUỘC KHI MỞ NEXT CHAT
@@ -412,12 +413,51 @@ Thực hiện tuần tự trên canonical `main`, không làm song song tràn la
 - [ ] Historical Capture: 47/47 raw HTTP responses; Lotto 244/244 slot checks; 12/12 scheduled product draws TRUE; ghi rõ nguồn thiếu ở Mega #01595 và Lotto 29/11.
 - [ ] Max 3D group mapping đã có bằng chứng ba kỳ × ba nguồn; không còn CANDIDATE trong snapshot audit.
 - [ ] Canonical SQLite history, immutable evidence, dataset snapshot, receipt/checkpoint stores và read-only P9 audit đã có trong source tree.
-- [ ] Concrete HTTP adapters và Manual Refresh wiring vẫn chưa hoàn tất; không bật Manual Update khi chưa qua production gates.
+- [x] Three HTTP adapters are instantiated and ManualRefreshCoordinator is wired in AppContainer; do not confuse this with a completed Dashboard UI or latest-draw discovery path.
+- [ ] Date/slot-based live draw discovery and Dashboard Manual Refresh UI are still pending; discovery must retain the newest observed frontier and fail closed below 2/3.
 - [ ] Năm Product ID hiện có; 3D+ vẫn chưa có contract và chưa được thêm vào catalog.
 - [ ] Không bật AI Training: production executor vẫn là disabled stub; snapshot/receipt/checkpoint persistence không đồng nghĩa trainer thật đã chạy.
 - [ ] Không đổi thuật toán/weights/quorum; không lấy ZIP làm source tree; chỉ báo PASS khi có CI/test logs thực tế.
 
 **Mệnh lệnh tiếp nối:** tiếp tục từ trạng thái `main` thực tế; không lặp lại hạng mục đã PASS. Nếu handoff và code lệch nhau, báo `HANDOFF DRIFT`, xác minh GitHub trước rồi mới sửa.
+
+---
+
+## 16. CURRENT STATE ADDENDUM — VERIFIED 04/12/2026
+
+This addendum supersedes older status statements above where they say that concrete provider adapters or AppContainer/Manual Refresh wiring are not implemented.
+
+### Current canonical GitHub state
+- Repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`
+- Branch: `main`; it is the only branch. Open PRs: **0**.
+- Current HEAD: `5e3522618524e3277c8d24040ac836e6cf2b2aa9`.
+- File inventory: **95 files**; **36 Kotlin production files**, **23 Kotlin unit-test files**, **2 Kotlin instrumentation-test files**.
+
+### Latest verified CI
+- Android CI run [47307994950](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47307994950): **SUCCESS** at the exact HEAD above.
+- Clean Source Guard run [47307994863](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47307994863): **SUCCESS** at the same HEAD.
+- Android CI result: Android API 30+ check PASS; Kotlin compile PASS; **147/147 unit tests PASS**; Debug APK build PASS; KVM setup PASS; **9/9 instrumentation cases PASS** on Android API 35; result artifact upload PASS.
+- Android CI artifact ID: `15826289813`, name `LOTOSI-Android-CI-Results`.
+- Latest changes added `LatestDrawDiscovery.kt` and `DiscoverLatestDrawUseCaseTest.kt`; 8 discovery unit tests cover the newest observed frontier, 2/3 quorum, dissent, one-source pending, older-quorum non-substitution, conflict, duplicate-source rejection, ambiguity, Lotto 13:00/21:00 separation, inactive sources and schedule validation.
+
+### Current production wiring — distinguish code from UI
+- `AppContainer` instantiates `HttpPrimarySourceAdapter` for each member of `PrimarySource.ACTIVE_PRIMARY_SOURCES`.
+- Those adapters share `ApprovedPrimarySourceHttpClient` and `PrimarySourceHtmlParser`. The transport restricts HTTPS hosts/redirects and bounds response size/time.
+- `AppContainer` also wires `ManualRefreshCoordinator` to the immutable evidence repository, `CreateVerifiedPoolRecordUseCase` and SQLite canonical history.
+- `ManualRefreshCoordinator.refresh(identity)` requires a known exact `DrawIdentity`. It re-fetches the three active primary sources, validates capture identity/payload/raw SHA-256, evaluates exact 2-of-3 and admission, then writes only through the immutable SQLite history contract. Pending/conflict/admission/storage rejection do not write a new canonical draw. It never triggers AI training.
+- **Not yet implemented:** date/slot-based provider discovery that obtains the unknown latest draw ID; wiring the pure `DiscoverLatestDrawUseCase` to those live captures; Dashboard UI to display discovery state and invoke Manual Refresh.
+- `DiscoverLatestDrawUseCase` is currently a pure function over supplied `SourceObservation` values. It selects the newest observed timestamp for the requested product/slot, returns AMBIGUOUS when different draw identities share that timestamp, and never falls back to an older draw with quorum when the newest observed draw is only PENDING. It performs no HTTP, persistence or training.
+- The current Dashboard shows the product catalog only. Do not describe Manual Refresh as user-accessible yet.
+- The production neural training executor remains the explicit disabled stub. Snapshot/checkpoint/receipt persistence does not mean a real training run occurred.
+
+### Mandatory next actions
+1. Add date-scoped discovery URL resolution for each provider/product/slot using the observed raw-page routes; keep Lotto 13:00 and 21:00 separate.
+2. Add a discovery parser that extracts the current product card and draw ID/date/slot from the exact fetched raw HTML; use the current SHA-256 manifest/captured-DOM workflow for contract tests.
+3. Combine per-source discoveries through `DiscoverLatestDrawUseCase`; a newer single-source observation must remain PENDING even if an older draw has a two-source quorum.
+4. Only when a candidate is QUORUM_TRUE, allow an explicit user action to call `ManualRefreshCoordinator.refresh(candidateIdentity)`, which re-fetches and revalidates raw evidence before canonical write.
+5. Add Dashboard UI with per-product/slot status, source outcomes and disabled states for PENDING/CONFLICT/AMBIGUOUS. No automatic AI Training.
+
+All user-locked rules remain unchanged: one source tree/one `main`; three active sources XSKT.com.vn, Minh Chính, Xổ Số Minh Ngọc; five LOTOSI products only; exact 2-of-3; API 30+; no Vietlott; no changes to algorithms or weights; no training activation without a separate approved task.
 
 ---
 
