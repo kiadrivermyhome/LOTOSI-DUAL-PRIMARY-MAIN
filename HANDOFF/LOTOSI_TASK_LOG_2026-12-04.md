@@ -389,3 +389,15 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - `TRUE` is quorum status only; schema, raw evidence/provenance, SHA-256 and chronology remain separate Training Admission gates.
 - No algorithm, weights, training dataset, history schema or product schedule changed. Training was not run.
 - CI for this lock commit must pass the new Source Guard and Android unit tests before acceptance.
+
+
+## HANDOFF + CONTINUATION UPDATE — 04/12/2026
+- Đã lưu handoff mới nhất: `HANDOFF/LOTOSI_HANDOFF_LATEST_2026-12-04.md`.
+- Đã lưu báo cáo audit đầy đủ: `docs/source-audit/LOTOSI_FULL_PROJECT_AUDIT_2026-12-04.md`.
+- Handoff ngày 03/12 ghi XoSo.xyz và trạng thái repository chưa có Android source là snapshot lịch sử; trạng thái hiện tại dùng active trio XSKT.com.vn, Minh Chính, Xổ Số Minh Ngọc.
+- Baseline trước các commit tài liệu: `3cde0cb6601b566e47c905152d12e344a443289e`.
+- Source Guard #47342079670 SUCCESS trên baseline. Android CI #47341879236 SUCCESS trên commit `358fc3c...`; app/Kotlin source không thay đổi trong commit sửa workflow tiếp theo.
+- GitHub trả `main.protected=false`; chưa bật được protection qua connector trong phiên này. Chủ repo cần bật Branch Protection/Ruleset, required checks, cấm force-push và xóa nhánh.
+- Không thay đổi app source, thuật toán, weights, training data hoặc production pipeline. Không kích hoạt AI Training.
+- Tiếp tục G0 governance/docs, sau đó G1 raw live capture và xác minh ingestion cho 5 sản phẩm/6 slots. Test mới cho các commit tài liệu: NOT RUN.
+- Số file Kotlin thay đổi: 0 production, 0 test. Chỉ thay đổi tài liệu.
