@@ -2,6 +2,7 @@ package com.lotosi.app.data
 
 import com.lotosi.app.domain.NeuralCheckpoint
 import com.lotosi.app.domain.NeuralCheckpointStore
+import com.lotosi.app.domain.NeuralCheckpointReadResult
 import com.lotosi.app.domain.NeuralCheckpointWriteResult
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -104,6 +105,25 @@ class FileNeuralCheckpointRepository(private val directory: File) : NeuralCheckp
         }.getOrNull()
     }
 
+    override fun readAll(): List<NeuralCheckpointReadResult> {
+        if (!directory.isDirectory) return emptyList()
+        return directory.listFiles { file -> file.isFile && file.name.endsWith(CHECKPOINT_SUFFIX) }
+            .orEmpty()
+            .sortedBy { it.name }
+            .map { file ->
+                val id = file.name.removeSuffix(CHECKPOINT_SUFFIX)
+                val checkpoint = read(id)
+                if (checkpoint != null) {
+                    NeuralCheckpointReadResult.Valid(checkpoint)
+                } else {
+                    NeuralCheckpointReadResult.Invalid(
+                        id,
+                        "Checkpoint is corrupt, oversized, unsupported, or failed content-address verification."
+                    )
+                }
+            }
+    }
+
     private fun encode(value: NeuralCheckpoint): ByteArray =
         ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use { out ->
@@ -125,7 +145,7 @@ class FileNeuralCheckpointRepository(private val directory: File) : NeuralCheckp
             }
         }.toByteArray()
 
-    private fun fileFor(id: String) = File(directory, "$id.checkpoint")
+    private fun fileFor(id: String) = File(directory, "$id$CHECKPOINT_SUFFIX")
 
     private fun sameCheckpoint(a: NeuralCheckpoint, b: NeuralCheckpoint): Boolean =
         a.checkpointId == b.checkpointId &&
@@ -146,6 +166,7 @@ class FileNeuralCheckpointRepository(private val directory: File) : NeuralCheckp
         const val MAX_PAYLOAD_BYTES = 64 * 1024 * 1024
         const val MAX_FILE_BYTES = MAX_PAYLOAD_BYTES + 16 * 1024L
         const val MIN_FILE_BYTES = 100
+        const val CHECKPOINT_SUFFIX = ".checkpoint"
         val SHA256_PATTERN = Regex("[a-f0-9]{64}")
     }
 }
