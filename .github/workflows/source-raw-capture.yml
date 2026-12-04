@@ -38,7 +38,7 @@ jobs:
           from pathlib import Path
 
           targets = [
-              ("xskt_aggregate", "https://xskt.com.vn/kqxs-vietlott/"),
+              ("xskt_aggregate", "https://xskt.com.vn/ngay/3-12-2026"),
               ("minhchinh_daily", "https://www.minhchinh.com/xo-so-dien-toan.html"),
               ("minhngoc_lotto535", "https://xosominhngoc.net.vn/lotto535"),
               ("minhngoc_mega", "https://xosominhngoc.net.vn/mega"),
