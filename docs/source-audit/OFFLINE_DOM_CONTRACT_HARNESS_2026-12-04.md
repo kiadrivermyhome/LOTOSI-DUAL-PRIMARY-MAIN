@@ -2,9 +2,10 @@
 
 ## Result
 
-The offline audit harness was executed against the exact raw capture archive from Actions artifact `15805391902`.
+The offline audit harness was executed against the exact raw capture archive from Actions artifact `15805391902`. A local rerun in this session confirmed the committed harness logic against the archive.
 
 - Result: **29/29 structural checks PASS**
+- Negative mutation suite: **6/6 tests PASS** (missing draw ID, wrong product root, missing leading-zero token, tampered SHA-256, missing Lotto slot, missing Minh Chính Lotto table)
 - Archive: `LOTOSI-Approved-Provider-Raw-Capture.zip`
 - Archive SHA-256: `897b573b0f5f64b371a8958b9dc61dcf49b6ec159116ccb4fe0bb6217b120a00`
 - Capture run: [47258186563](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47258186563)
@@ -37,6 +38,14 @@ This is a structural contract smoke test against one raw snapshot, not a product
 The Minh Chính Lotto tables are prize summaries; the result-number block and draw heading are outside those tables. The harness deliberately does not claim a safe result selector for Minh Chính. XSKT product binding also still requires heading-to-table ancestor relationship tests and broader capture coverage.
 
 The harness reads the archive only. It makes no network calls, canonical-history writes, adapter activation, Android INTERNET permission changes, or AI Training admissions. Raw response bodies remain in the short-lived Actions artifact and are not committed as fixtures.
+
+## Negative mutation tests
+
+The companion test file `tools/source-audit/test_dom_contract.py` creates temporary mutated copies of the raw capture archive and asserts that the contract harness rejects each corrupted case. It never modifies the original archive. Run it with:
+
+```bash
+python tools/source-audit/test_dom_contract.py LOTOSI-Approved-Provider-Raw-Capture.zip
+```
 
 ## Next gate
 
