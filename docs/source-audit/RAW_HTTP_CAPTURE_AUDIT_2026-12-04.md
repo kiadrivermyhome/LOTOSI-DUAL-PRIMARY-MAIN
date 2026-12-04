@@ -48,4 +48,4 @@ Do not enable production adapters, INTERNET permission, canonical ingestion, or 
 
 ## Source boundary
 
-The capture workflow uses only the three approved third-party provider domains: `xskt.com.vn`, `minhchinh.com`, and `xosominhngoc.net.vn`. It does not fetch from the official Vietlott domain. Product labels appearing on provider pages do not change provider identity.
+The capture workflow uses only the three approved third-party provider domains: `xskt.com.vn`, `minhchinh.com`, and `xosominhngoc.net.vn`. It does not fetch from the official lottery operator domain. External product labels do not change provider identity.
