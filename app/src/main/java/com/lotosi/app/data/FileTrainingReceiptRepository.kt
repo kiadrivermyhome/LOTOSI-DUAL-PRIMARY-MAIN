@@ -1,6 +1,7 @@
 package com.lotosi.app.data
 
 import com.lotosi.app.domain.TrainingReceipt
+import com.lotosi.app.domain.TrainingReceiptReadResult
 import com.lotosi.app.domain.TrainingReceiptStatus
 import com.lotosi.app.domain.TrainingReceiptStore
 import com.lotosi.app.domain.TrainingReceiptWriteResult
@@ -18,7 +19,7 @@ import java.time.Instant
 /** Append-only receipt journal keyed by a one-way run-ID filename. */
 class FileTrainingReceiptRepository(private val directory: File) : TrainingReceiptStore {
     override fun append(receipt: TrainingReceipt): TrainingReceiptWriteResult {
-        val bytes = encode(receipt)
+        val bytes = encode(receipt, VERSION_WITH_CHECKPOINT)
         if (!directory.exists() && !directory.mkdirs()) {
             return TrainingReceiptWriteResult.REJECTED("Cannot create training receipt directory.")
         }
@@ -56,14 +57,35 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
 
     override fun read(runId: String): TrainingReceipt? {
         if (runId.isBlank()) return null
-        val file = fileFor(runId)
+        return decodeFile(fileFor(runId))
+    }
+
+    override fun readAll(): List<TrainingReceiptReadResult> {
+        if (!directory.isDirectory) return emptyList()
+        return directory.listFiles { file -> file.isFile && file.name.endsWith(RECEIPT_SUFFIX) }
+            .orEmpty()
+            .sortedBy { it.name }
+            .map { file ->
+                val receipt = decodeFile(file)
+                if (receipt != null) {
+                    TrainingReceiptReadResult.Valid(receipt)
+                } else {
+                    TrainingReceiptReadResult.Invalid(
+                        file.name.removeSuffix(RECEIPT_SUFFIX),
+                        "Receipt is corrupt, unsupported, oversized, or failed canonical verification."
+                    )
+                }
+            }
+    }
+
+    private fun decodeFile(file: File): TrainingReceipt? {
         if (!file.isFile || file.length() !in 1..MAX_BYTES.toLong()) return null
         return runCatching {
             val bytes = file.readBytes()
             DataInputStream(ByteArrayInputStream(bytes)).use { input ->
                 require(input.readInt() == MAGIC)
                 val version = input.readInt()
-                require(version == VERSION_MILLIS || version == VERSION_NANOS)
+                require(version in VERSION_MILLIS..VERSION_WITH_CHECKPOINT)
                 val receipt = TrainingReceipt(
                     runId = input.readUTF(),
                     productId = input.readUTF(),
@@ -73,21 +95,22 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
                     status = TrainingReceiptStatus.valueOf(input.readUTF()),
                     startedAt = readInstant(input, version),
                     completedAt = readInstant(input, version),
-                    detail = input.readUTF()
+                    detail = input.readUTF(),
+                    checkpointId = if (version >= VERSION_WITH_CHECKPOINT && input.readBoolean()) {
+                        input.readUTF()
+                    } else null
                 )
                 require(input.read() == -1)
-                val canonical = if (version == VERSION_MILLIS) encodeV1(receipt) else encode(receipt)
-                require(canonical.contentEquals(bytes))
+                require(file.name == fileFor(receipt.runId).name) {
+                    "Receipt storage key does not match the embedded run ID."
+                }
+                require(encode(receipt, version).contentEquals(bytes))
                 receipt
             }
         }.getOrNull()
     }
 
-    private fun encode(receipt: TrainingReceipt): ByteArray = encodeWithVersion(receipt, VERSION_NANOS)
-
-    private fun encodeV1(receipt: TrainingReceipt): ByteArray = encodeWithVersion(receipt, VERSION_MILLIS)
-
-    private fun encodeWithVersion(receipt: TrainingReceipt, version: Int): ByteArray =
+    private fun encode(receipt: TrainingReceipt, version: Int): ByteArray =
         ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use { out ->
                 out.writeInt(MAGIC)
@@ -101,6 +124,10 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
                 writeInstant(out, receipt.startedAt, version)
                 writeInstant(out, receipt.completedAt, version)
                 out.writeUTF(receipt.detail)
+                if (version >= VERSION_WITH_CHECKPOINT) {
+                    out.writeBoolean(receipt.checkpointId != null)
+                    receipt.checkpointId?.let(out::writeUTF)
+                }
             }
         }.toByteArray()
 
@@ -120,7 +147,7 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
             Instant.ofEpochSecond(input.readLong(), input.readInt().toLong())
         }
 
-    private fun fileFor(runId: String) = File(directory, "${key(runId)}.receipt")
+    private fun fileFor(runId: String) = File(directory, "${key(runId)}$RECEIPT_SUFFIX")
     private fun key(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
         .joinToString("") { "%02x".format(it) }
 
@@ -128,6 +155,8 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
         const val MAGIC = 0x4C545243
         const val VERSION_MILLIS = 1
         const val VERSION_NANOS = 2
+        const val VERSION_WITH_CHECKPOINT = 3
         const val MAX_BYTES = 32 * 1024
+        const val RECEIPT_SUFFIX = ".receipt"
     }
 }
