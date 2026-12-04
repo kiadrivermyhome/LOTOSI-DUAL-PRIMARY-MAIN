@@ -16,6 +16,7 @@ import com.lotosi.app.domain.SourceObservation
 import com.lotosi.app.domain.StoredSourceEvidence
 import com.lotosi.app.domain.StoredTrainingAdmissionRequest
 import com.lotosi.app.domain.TwoOfThreeVerifier
+import com.lotosi.app.domain.VerifiedPoolRecord
 import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
@@ -130,7 +131,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     @Test
     fun sqlitePoolReadAndAbcQueriesUseSameCanonicalRows() {
         val reference = listOf("1", "2", "3", "4", "5", "6")
-        val rows = listOf(
+        val rows: List<VerifiedPoolRecord> = listOf(
             numberRecord("power-three", listOf("1", "2", "3", "40", "41", "42")),
             numberRecord("power-four", listOf("1", "2", "3", "4", "40", "41")),
             numberRecord("power-five", listOf("1", "2", "3", "4", "5", "40")),
