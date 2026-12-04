@@ -41,6 +41,9 @@ jobs:
           # approved-provider raw captures. The 13h/21h XSKT routes are
           # included only for the directly observed 03-12-2026 page.
           dates = [
+              # 27/28 November routes were observed as links in captured provider DOMs.
+              ("27-11-2026", "27-11-2026", "27-11-2026"),
+              ("28-11-2026", "28-11-2026", "28-11-2026"),
               ("29-11-2026", "29-11-2026", "29-11-2026"),
               ("30-11-2026", "30-11-2026", "30-11-2026"),
               ("01-12-2026", "1-12-2026", "01-12-2026"),
@@ -54,10 +57,17 @@ jobs:
                   (f"minhchinh_daily_{mc_date}", f"https://www.minhchinh.com/xo-so-dien-toan/{mc_date}.html"),
                   (f"minhngoc_lotto_{mn_date}", f"https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-{mn_date}"),
               ])
-          targets.extend([
-              ("xskt_lotto_13h_03-12-2026", "https://xskt.com.vn/xslotto-13h/ngay-3-12-2026"),
-              ("xskt_lotto_21h_03-12-2026", "https://xskt.com.vn/xslotto-21h/ngay-3-12-2026"),
-          ])
+          for date_key, day, month in [
+              ("27-11-2026", 27, 11), ("28-11-2026", 28, 11),
+              ("29-11-2026", 29, 11), ("30-11-2026", 30, 11),
+              ("01-12-2026", 1, 12), ("02-12-2026", 2, 12),
+              ("03-12-2026", 3, 12),
+          ]:
+              for slot in ("13h", "21h"):
+                  targets.append((
+                      "xskt_lotto_" + slot + "_" + date_key,
+                      "https://xskt.com.vn/xslotto-" + slot + "/ngay-" + str(day) + "-" + str(month) + "-2026",
+                  ))
 
           allowed_hosts = {
               "xskt.com.vn", "www.xskt.com.vn",
