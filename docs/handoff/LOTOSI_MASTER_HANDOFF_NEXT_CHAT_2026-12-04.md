@@ -633,3 +633,20 @@ This section supersedes every older statement in this master handoff that labels
 - CI ZIP SHA-256: `ad86b97392d85ab6411db71576be873ed53bb28d84ff018793a866b1d4aaaf7a`; 103 entries; CRC PASS.
 - Owner's physical-phone photographs prove install/launch and discovery execution. G1 upgraded from NOT RUN to PARTIALLY EXECUTED. The app build installed on the phone is not yet hash-matched; Manual Refresh and SQLite persistence/read-back are not established.
 - No source roster, quorum, algorithm, weights, schedules or training data changed in this evidence update.
+
+
+## ADDENDUM — LATEST PHYSICAL HANDSET CAPTURE — 2026-12-05 00:49 LOCAL (USER-PROVIDED BUILD LABEL: be702c6)
+
+New screenshots IMG_8815.jpeg, IMG_8816.jpeg and IMG_8817.jpeg were supplied by the owner. The owner identifies the running build as `be702c6`; this is an owner-provided label and is not yet a binary SHA-256 verification of the installed package.
+
+Observed latest outcomes:
+
+| Product / slot | App checked date | UI status | Provider labels |
+|---|---|---|---|
+| Power 6/55 / EVENING | 2026-12-05 | PENDING | XSKT, Minh Chính, Minh Ngọc: INVALID |
+| Max 3D Pro / EVENING | 2026-12-05 | PENDING | XSKT, Minh Chính, Minh Ngọc: INVALID |
+| Mega 6/45 / EVENING | 2026-12-04 | QUORUM 2/3 — ready for explicit Manual Refresh | XSKT, Minh Chính, Minh Ngọc: CAPTURED |
+
+This latest Mega 6/45 screen is a material improvement over the prior handset capture: XSKT changed from `INVALID` to `CAPTURED` for the displayed Mega 6/45 date while the UI retained the exact 2-of-3 matching-pair candidate status. This is product/date-specific evidence only; it does not establish XSKT parsing for Power 6/55, Max 3D Pro, Max 3D or Lotto 5/35.
+
+The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still present, but the screenshots do not show a post-tap success result, database before/after state or immutable evidence read-back. Therefore G1 remains PARTIALLY EXECUTED. AI Training and Promotion remain DISABLED.

@@ -10,7 +10,8 @@
 - [x] Owner confirmed LOTOSI is installed and launched on a physical phone; photographs show the live app screen, not an emulator.
 - [ ] Record device manufacturer/model.
 - [ ] Record Android version and API level (must be API 30+).
-- [ ] Read installed app version/build identifier and compare the installed APK SHA-256 with the latest CI APK above; the screenshots alone do not prove which commit is installed.
+- [x] Owner identifies the build currently running on the handset as `be702c6` (owner-provided build label).
+- [ ] Cryptographically compare the installed APK SHA-256 with the CI APK `32430af544ffefe0905152704d5a5278903fd75ac33d879ba085ee5967c6670a`; the owner-provided label and screenshots do not independently prove binary identity.
 - [ ] Confirm fresh install or record whether app data was retained. Do not clear production user data without approval.
 - [ ] Record local timezone is `Asia/Ho_Chi_Minh` and capture device date/time.
 
@@ -33,11 +34,11 @@ All six product/slot rows are visible across the supplied physical-phone photogr
 
 **Received physical-device evidence (owner photographs; screen dates are local app values):**
 
-- Power 6/55 / EVENING: `PENDING`, checked `2026-12-05`; XSKT, Minh Chính and Minh Ngọc all displayed `INVALID` because exactly one matching result structure was not found.
-- Max 3D Pro / EVENING: `QUORUM 2/3`, checked `2026-12-03`; Minh Chính and Minh Ngọc displayed `CAPTURED`; XSKT displayed `INVALID`.
-- Mega 6/45 / EVENING: `QUORUM 2/3`, checked `2026-12-04`; Minh Chính and Minh Ngọc displayed `CAPTURED`; XSKT displayed `INVALID`.
-- Max 3D / EVENING: `QUORUM 2/3`, checked `2026-12-04`; Minh Chính and Minh Ngọc displayed `CAPTURED`; XSKT displayed `INVALID`.
-- Lotto 5/35 / DAY_13 and NIGHT_21: both `PENDING`, checked `2026-12-05`; the UI displayed provider parser/structure failures for all three providers.
+- Power 6/55 / EVENING: `PENDING`, checked `2026-12-05`; XSKT, Minh Chính and Minh Ngọc displayed `INVALID`.
+- Max 3D Pro / EVENING: latest image `PENDING`, checked `2026-12-05`; all three providers displayed `INVALID`. Earlier image had a 2/3 candidate on `2026-12-03`; the new scheduled date is a separate discovery state.
+- Mega 6/45 / EVENING: `QUORUM 2/3`, checked `2026-12-04`; the newest image shows **XSKT, Minh Chính and Minh Ngọc all `CAPTURED`**. This is the first received handset image showing XSKT successfully captured on this product after the `be702c6` build was reported.
+- Max 3D / EVENING: an earlier physical-device image showed `QUORUM 2/3`, checked `2026-12-04`, with XSKT `INVALID` and Minh Chính / Minh Ngọc `CAPTURED`; the newest images do not show enough of this card to update its outcome.
+- Lotto 5/35 / DAY_13 and NIGHT_21: the earlier physical-device images show `PENDING`, checked `2026-12-05`; three-provider parser/structure failures were displayed for the visible slots.
 
 These screenshots are evidence of physical-device discovery execution. They do not include provider raw-response SHA-256, result payloads, source draw IDs, full URLs, or the APK version/hash running on the handset. Also, the `QUORUM 2/3 — ready for explicit Manual Refresh validation` wording is a candidate state, not proof of a completed Manual Refresh or history write.
 
@@ -70,7 +71,7 @@ For each published product/date/slot, record:
 ## E. Final evidence pack
 
 - [x] Physical-phone screenshots showing all five product cards and six product/slot rows across the supplied images.
-- [x] Physical-phone screenshots showing discovery state, checked date and provider outcome labels for the visible products.
+- [x] Physical-phone screenshots showing discovery state, checked date and provider outcome labels for the visible products, including the new Mega 6/45 capture where XSKT is `CAPTURED`.
 - [ ] Export of each tested source outcome with exact draw ID, payload, raw evidence hash and final URLs.
 - [ ] App log/export containing redacted provider metadata and SHA-256; never include cookies, authorization headers or private credentials.
 - [ ] Before/after canonical history counts and exact stored identity keys.
@@ -100,13 +101,30 @@ Observed on-device screens:
 
 | Product / slot | Date displayed | State displayed | Provider state visible |
 |---|---|---|---|
-| Power 6/55 / EVENING | 2026-12-05 | PENDING | All three INVALID |
-| Max 3D Pro / EVENING | 2026-12-03 | QUORUM 2/3 candidate | XSKT INVALID; Minh Chính and Minh Ngọc CAPTURED |
-| Mega 6/45 / EVENING | 2026-12-04 | QUORUM 2/3 candidate | XSKT INVALID; Minh Chính and Minh Ngọc CAPTURED |
-| Max 3D / EVENING | 2026-12-04 | QUORUM 2/3 candidate | XSKT INVALID; Minh Chính and Minh Ngọc CAPTURED |
+| Power 6/55 / EVENING | 2026-12-05 | PENDING | XSKT, Minh Chính and Minh Ngọc INVALID |
+| Max 3D Pro / EVENING | 2026-12-05 | PENDING | XSKT, Minh Chính and Minh Ngọc INVALID |
+| Mega 6/45 / EVENING | 2026-12-04 | QUORUM 2/3 candidate | **XSKT, Minh Chính and Minh Ngọc CAPTURED** (newer handset photo) |
+| Max 3D / EVENING | 2026-12-04 | QUORUM 2/3 candidate (earlier photo) | XSKT INVALID; Minh Chính and Minh Ngọc CAPTURED (not re-confirmed in latest photo) |
 | Lotto 5/35 / DAY_13 | 2026-12-05 | PENDING | All three INVALID |
 | Lotto 5/35 / NIGHT_21 | 2026-12-05 | PENDING | All three INVALID |
 
 The app's `QUORUM 2/3 — ready for explicit Manual Refresh validation` text is not a completed Manual Refresh or a canonical-history write. The supplied photographs do not identify handset make/model, Android API level, app build version or installed APK hash. Consequently, the photographed build cannot yet be mapped to the currently CI-tested APK.
 
 Do not mark Manual Refresh, handset SQLite persistence, evidence read-back, or negative-path tests as passed until their own on-device evidence is supplied. The latest CI-tested artifact is separately identified above.
+
+
+## ADDENDUM — LATEST PHYSICAL HANDSET CAPTURE — 2026-12-05 00:49 LOCAL (USER-PROVIDED BUILD LABEL: be702c6)
+
+New screenshots IMG_8815.jpeg, IMG_8816.jpeg and IMG_8817.jpeg were supplied by the owner. The owner identifies the running build as `be702c6`; this is an owner-provided label and is not yet a binary SHA-256 verification of the installed package.
+
+Observed latest outcomes:
+
+| Product / slot | App checked date | UI status | Provider labels |
+|---|---|---|---|
+| Power 6/55 / EVENING | 2026-12-05 | PENDING | XSKT, Minh Chính, Minh Ngọc: INVALID |
+| Max 3D Pro / EVENING | 2026-12-05 | PENDING | XSKT, Minh Chính, Minh Ngọc: INVALID |
+| Mega 6/45 / EVENING | 2026-12-04 | QUORUM 2/3 — ready for explicit Manual Refresh | XSKT, Minh Chính, Minh Ngọc: CAPTURED |
+
+This latest Mega 6/45 screen is a material improvement over the prior handset capture: XSKT changed from `INVALID` to `CAPTURED` for the displayed Mega 6/45 date while the UI retained the exact 2-of-3 matching-pair candidate status. This is product/date-specific evidence only; it does not establish XSKT parsing for Power 6/55, Max 3D Pro, Max 3D or Lotto 5/35.
+
+The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still present, but the screenshots do not show a post-tap success result, database before/after state or immutable evidence read-back. Therefore G1 remains PARTIALLY EXECUTED. AI Training and Promotion remain DISABLED.

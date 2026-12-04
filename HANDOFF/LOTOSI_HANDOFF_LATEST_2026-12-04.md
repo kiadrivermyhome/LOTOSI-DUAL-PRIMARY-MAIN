@@ -377,3 +377,20 @@ Detailed test evidence and boundaries: `HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md`, 
 - Screenshots show Power 6/55 PENDING on 2026-12-05; Max 3D Pro QUORUM 2/3 on 2026-12-03; Mega 6/45 and Max 3D QUORUM 2/3 on 2026-12-04; Lotto DAY_13 and NIGHT_21 PENDING on 2026-12-05. Screenshots show XSKT INVALID for all displayed cases; Minh Chính and Minh Ngọc CAPTURED for the three 2/3 candidates; all three sources INVALID for Power/Lotto PENDING cases.
 - The physical handset model/API, installed build version/hash, Manual Refresh completion, actual SQLite before/after state, immutable evidence read-back and negative-path storage outcomes are not established by the photographs. Emulator API 35 results do not replace those handset-specific gates.
 - AI Training and Promotion remain **DISABLED**. Do not promote research captures or candidates to canonical history without the approved live Manual Refresh and admission path. The 2-of-3 quorum, product schedule and provider roster remain unchanged.
+
+
+## ADDENDUM — LATEST PHYSICAL HANDSET CAPTURE — 2026-12-05 00:49 LOCAL (USER-PROVIDED BUILD LABEL: be702c6)
+
+New screenshots IMG_8815.jpeg, IMG_8816.jpeg and IMG_8817.jpeg were supplied by the owner. The owner identifies the running build as `be702c6`; this is an owner-provided label and is not yet a binary SHA-256 verification of the installed package.
+
+Observed latest outcomes:
+
+| Product / slot | App checked date | UI status | Provider labels |
+|---|---|---|---|
+| Power 6/55 / EVENING | 2026-12-05 | PENDING | XSKT, Minh Chính, Minh Ngọc: INVALID |
+| Max 3D Pro / EVENING | 2026-12-05 | PENDING | XSKT, Minh Chính, Minh Ngọc: INVALID |
+| Mega 6/45 / EVENING | 2026-12-04 | QUORUM 2/3 — ready for explicit Manual Refresh | XSKT, Minh Chính, Minh Ngọc: CAPTURED |
+
+This latest Mega 6/45 screen is a material improvement over the prior handset capture: XSKT changed from `INVALID` to `CAPTURED` for the displayed Mega 6/45 date while the UI retained the exact 2-of-3 matching-pair candidate status. This is product/date-specific evidence only; it does not establish XSKT parsing for Power 6/55, Max 3D Pro, Max 3D or Lotto 5/35.
+
+The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still present, but the screenshots do not show a post-tap success result, database before/after state or immutable evidence read-back. Therefore G1 remains PARTIALLY EXECUTED. AI Training and Promotion remain DISABLED.
