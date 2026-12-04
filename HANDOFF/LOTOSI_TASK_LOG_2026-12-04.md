@@ -237,3 +237,32 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - Source files changed: 0. Application code changed: 0.
 - Android compile/unit/instrumentation: **NOT RUN** (no app source change).
 - Next steps: (1) verify/generate App Private Key; (2) capture Installation ID from the installation page URL/details; (3) select a trusted backend/secret manager and implement short-lived token broker; (4) test read/write against this single private repository; (5) record each completed action and CI evidence here.
+
+
+---
+
+## TASK RECORD — MGMT-TOPOLOGY-2026-12-04-004
+- Timestamp: 04/12/2026 (Asia/Ho_Chi_Minh).
+- Baseline before code changes: `f2e6789c65c85173bc4eae775e5d7e115bf08bc7`.
+- Code HEAD under Android CI: `301df040d01761f7c6b475850a8b5c622269acaf`.
+- Documentation handoff update: `6e452807427f7166eff5646bfa2456fe3db7652c`.
+- User scope: implement one overall LOTOSI management layer and three game managers; preserve one repository and one `main`.
+- Files:
+  - Added `app/src/main/java/com/lotosi/app/domain/LOTOSIManagementTopology.kt`.
+  - Added `app/src/test/java/com/lotosi/app/domain/LOTOSIManagementTopologyTest.kt`.
+  - Modified `app/src/main/java/com/lotosi/app/AppContainer.kt`.
+  - Updated `docs/handoff/LOTOSI_MASTER_HANDOFF_NEXT_CHAT_2026-12-04.md`.
+- Code routing:
+  - One `LOTOSI_GLOBAL_SUPERVISOR`.
+  - `SIX_NUMBER_MANAGER`: Power 6/55 + Mega 6/45; separate pools and model IDs `AI_POWER` / `AI_MEGA`.
+  - `LOTTO_5_35_MANAGER`: Lotto 5/35; preserves `DAY_13` and `NIGHT_21` in the route.
+  - `THREE_DIGIT_MANAGER`: Max 3D + Max 3D Pro; separate pools and model IDs `AI_MAX3D` / `AI_MAX3D_PRO`.
+  - Current five catalog products must be assigned exactly once; product model IDs must be unique; pool IDs must match canonical pools. `3D_PLUS` remains unrouteable until it has a verified Product ID/schema/schedule/source contract.
+- Scope boundary: deterministic management/routing layer only. It does not contain production predictors, training executors, monitor agents, forecast logic or autonomous model changes. Production neural trainer remains disabled.
+- No lottery prediction algorithm, AI weight, training input, source policy, 2-of-3 quorum, schedule, historical record or pipeline stage was changed. No credentials or separate GitHub App linking were performed.
+- Unit tests added: 6 topology tests. GitHub Android CI steps: Android API 30+ verification **PASS**; Kotlin compilation **PASS**; unit-test step **PASS**; Debug APK build **PASS**; KVM setup **PASS**.
+- Clean Source Guard run `47330357482` on code HEAD `301df...`: **SUCCESS**. Clean Source Guard run `47330887980` on documentation commit `6e452...`: **SUCCESS**.
+- Android CI run `47330357443` on exact code HEAD `301df...`: Android API 35 instrumentation step was **IN_PROGRESS** at log time; workflow overall conclusion not yet available. Do not mark full Android CI PASS until the run concludes.
+- Inventory at code HEAD: 99 tracked files; 38 production Kotlin files; 24 unit-test Kotlin files; 2 instrumentation-test Kotlin files.
+- Branch inventory: exactly `main`; repository remains **Private**.
+- Overall status: **IMPLEMENTATION + UNIT TESTS PASS; FULL ANDROID ACCEPTANCE BLOCKED/PENDING INSTRUMENTATION RESULT**.
