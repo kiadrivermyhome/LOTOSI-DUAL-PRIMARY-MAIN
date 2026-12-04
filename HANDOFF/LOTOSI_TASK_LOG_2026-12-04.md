@@ -535,3 +535,19 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - No canonical history write, Training Receipt, AI Training, Production Promotion, schema, schedule, algorithm, weight or training-input change.
 - Prior task record 012 (initial raw audit) and task record 014 (initial blocker statement) remain as chronological history; this task record supersedes their pending #01598 conclusion.
 - State: raw source identity audit corrected; Mega #01597 TRUE 3/3; on-device Manual Refresh acceptance remains NOT RUN; branch protection remains BLOCKED.
+
+
+## TASK RECORD — G1-MANUAL-REFRESH-SQLITE-INTEGRATION-2026-12-04-016
+- Timestamp: 04/12/2026 (Asia/Ho_Chi_Minh).
+- Baseline main HEAD before test addition: 0b03f1987c54bfb32a89825ec2334526edb12bb3.
+- Added exactly one test file: `app/src/androidTest/java/com/lotosi/app/data/ManualRefreshSqliteIntegrationTest.kt` (327 lines; 3 instrumentation tests). No production Kotlin, schema, workflow, algorithm, weight or training input changed.
+- Code/test commit: `3e2a159467d6cec68e34266c52a85fda2671c385`.
+- Test coverage: full ManualRefreshCoordinator -> immutable evidence -> production Training Admission -> reconciliation audit -> real Android SQLite chain using deterministic fixture adapters; success for six draw identities across five products (including separate Lotto DAY_13/NIGHT_21); three-provider conflict remains audit-only; retrieved-at timestamp before drawAt is rejected by chronology admission with no canonical write.
+- Android CI [#47358281970](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47358281970): **SUCCESS** on exact code commit `3e2a159...`; all steps completed including Android API 30+ verification, Kotlin compile, unit tests, Debug APK, Android API 35 SQLite instrumentation, and report upload.
+- Results from downloaded JUnit XML: **168/168 unit tests PASS** (26 XML suites); **14/14 API 35 instrumentation tests PASS** (including all 3 new integration cases); failures=0, errors=0, skipped=0.
+- CI artifact `LOTOSI-Android-CI-Results`, ID `15852154547`, size 2,481,622 bytes; GitHub SHA-256 `9ddf6e6f5c6f09261c1b1add29cfbcff944b0f685d9f9f830763495dcfa0cf98`. Downloaded ZIP: CRC PASS, 98 members; computed SHA-256 exactly matches artifact digest.
+- Clean Source Guard [#47358282101](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47358282101): **SUCCESS** on code commit.
+- Important test boundary: the `staleAgreeingEvidence...` fixture tests chronology rejection when retrievedAt predates drawAt. It does **not** prove enforcement of a maximum HTTP Age/cache freshness threshold. HTTP client requests no-cache and preserves Age response metadata, but no maximum-age threshold is defined in SOURCE_POLICY.md; do not invent one without an approved policy decision.
+- Manual on-device refresh against live sources remains **NOT RUN**. CI fixture tests are not live provider acceptance and do not authorize writing captured research rows to canonical production history. No Training Receipt, AI Training or Production Promotion occurred.
+- Repository remains one branch `main`; protection remains disabled (`main.protected=false`) and requires owner/admin configuration.
+- State: code CI + Source Guard PASS; six identity SQLite integration scenarios and conflict/chronology negative cases PASS; real-device/live-provider acceptance NOT RUN; stale HTTP Age threshold BLOCKED pending a defined policy.
