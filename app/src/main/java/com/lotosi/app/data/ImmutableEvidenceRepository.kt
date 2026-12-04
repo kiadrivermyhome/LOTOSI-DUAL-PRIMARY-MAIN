@@ -76,10 +76,10 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
                 val source = PrimarySource.valueOf(input.readUTF())
                 val productId = input.readUTF()
                 val drawId = input.readUTF()
-                val drawAt = Instant.ofEpochMilli(input.readLong())
+                val drawAt = readInstant(input, formatVersion)
                 val drawSlot = input.readUTF()
                 val normalizedResult = input.readUTF()
-                val retrievedAt = Instant.ofEpochMilli(input.readLong())
+                val retrievedAt = readInstant(input, formatVersion)
                 val parserVersion = input.readUTF()
                 val sourceSha = input.readUTF()
                 val requestedUrl: String
@@ -148,10 +148,10 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
             output.writeUTF(observation.source.name)
             output.writeUTF(identity.productId)
             output.writeUTF(identity.drawId)
-            output.writeLong(identity.drawAt.toEpochMilli())
+            writeInstant(output, identity.drawAt)
             output.writeUTF(identity.drawSlot)
             output.writeUTF(observation.normalizedResult)
-            output.writeLong(observation.retrievedAt.toEpochMilli())
+            writeInstant(output, observation.retrievedAt)
             output.writeUTF(observation.parserVersion)
             output.writeUTF(observation.sha256)
             output.writeUTF(record.requestedUrl)
@@ -183,6 +183,22 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
         }
     }
 
+    private fun writeInstant(output: DataOutputStream, value: Instant) {
+        output.writeLong(value.epochSecond)
+        output.writeInt(value.nano)
+    }
+
+    private fun readInstant(input: DataInputStream, formatVersion: Int): Instant {
+        if (formatVersion < 3) {
+            // v1/v2 stored epoch milliseconds. Preserve backward read compatibility.
+            return Instant.ofEpochMilli(input.readLong())
+        }
+        val seconds = input.readLong()
+        val nanos = input.readInt()
+        require(nanos in 0..999_999_999) { "Invalid Instant nanosecond component." }
+        return Instant.ofEpochSecond(seconds, nanos.toLong())
+    }
+
     private fun fileFor(id: String) = File(directory, "$id.evidence")
 
     private fun sha256(bytes: ByteArray): String =
@@ -191,7 +207,7 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
 
     private companion object {
         const val MAGIC = 0x4C4F5445
-        const val FORMAT_VERSION = 2
+        const val FORMAT_VERSION = 3
         const val MIN_SUPPORTED_FORMAT_VERSION = 1
         const val MAX_RESPONSE_HEADERS = 32
         const val MAX_RESPONSE_HEADER_VALUE_CHARS = 4096

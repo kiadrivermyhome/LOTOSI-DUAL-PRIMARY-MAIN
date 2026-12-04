@@ -26,7 +26,7 @@ class EvaluateStoredTrainingAdmissionUseCaseTest {
 
     private fun observation(source: PrimarySource) = SourceObservation(
         source, identity, "1,2,3,4,5,6",
-        Instant.parse("2026-12-02T11:30:00Z"), "fixture-v1", digest
+        Instant.parse("2026-12-02T11:30:00.123456789Z"), "fixture-v1", digest
     )
 
     private fun setup(): Pair<FileImmutableEvidenceRepository, Map<PrimarySource, String>> {
@@ -66,6 +66,15 @@ class EvaluateStoredTrainingAdmissionUseCaseTest {
         val decision = EvaluateStoredTrainingAdmissionUseCase(store).execute(request(ids))
         assertTrue(decision.eligible)
         assertEquals(setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH), decision.acceptedSources)
+    }
+
+    @Test fun nanosecondObservationSurvivesStoreRoundTripAndPassesAdmission() {
+        val (store, ids) = setup()
+        val storedObservation = store.read(ids.getValue(PrimarySource.XSKT_COM_VN))!!.observation
+        assertEquals(observation(PrimarySource.XSKT_COM_VN), storedObservation)
+        assertEquals(123_456_789, storedObservation.retrievedAt.nano)
+        val decision = EvaluateStoredTrainingAdmissionUseCase(store).execute(request(ids))
+        assertTrue(decision.eligible)
     }
 
     @Test fun missingEvidenceRecordBlocksAdmission() {

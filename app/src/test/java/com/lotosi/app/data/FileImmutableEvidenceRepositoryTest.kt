@@ -18,12 +18,12 @@ class FileImmutableEvidenceRepositoryTest {
             .joinToString("") { "%02x".format(it) }
         val identity = DrawIdentity(
             "MEGA_6_45", "mega-2026-12-02",
-            Instant.parse("2026-12-02T11:00:00Z"), "EVENING"
+            Instant.parse("2026-12-02T11:00:00.987654321Z"), "EVENING"
         )
         return StoredSourceEvidence(
             SourceObservation(
                 PrimarySource.XSKT_COM_VN, identity, "1,2,3,4,5,6",
-                Instant.parse("2026-12-02T11:30:00Z"), "fixture-v1", digest
+                Instant.parse("2026-12-02T11:30:00.123456789Z"), "fixture-v1", digest
             ),
             "https://xskt.com.vn/result",
             raw,
@@ -43,7 +43,9 @@ class FileImmutableEvidenceRepositoryTest {
         val id = repository.append(original)
         val restored = repository.read(id)!!
         assertArrayEquals(original.rawEvidence, restored.rawEvidence)
-        assertEquals(original.observation.identity, restored.observation.identity)
+        assertEquals(original.observation, restored.observation)
+        assertEquals(987_654_321, restored.observation.identity.drawAt.nano)
+        assertEquals(123_456_789, restored.observation.retrievedAt.nano)
         assertEquals(original.observation.sha256, restored.observation.sha256)
         assertEquals(original.requestedUrl, restored.requestedUrl)
         assertEquals(original.sourceUrl, restored.sourceUrl)
@@ -71,6 +73,50 @@ class FileImmutableEvidenceRepositoryTest {
     @Test fun invalidRecordIdCannotEscapeStorageDirectory() {
         val repository = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
         assertNull(repository.read("../outside"))
+    }
+
+    @Test fun versionTwoEvidenceRemainsReadableAfterNanosecondFormatUpgrade() {
+        val directory = temporaryFolder.newFolder()
+        val repository = FileImmutableEvidenceRepository(directory)
+        val raw = "legacy v2 evidence".toByteArray()
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw)
+            .joinToString("") { "%02x".format(it) }
+        val identity = DrawIdentity(
+            "MEGA_6_45", "legacy-v2-draw",
+            Instant.parse("2026-12-02T11:00:00.987654321Z"), "EVENING"
+        )
+        val retrievedAt = Instant.parse("2026-12-02T11:30:00.123456789Z")
+        val encoded = java.io.ByteArrayOutputStream().also { bytes ->
+            java.io.DataOutputStream(bytes).use { output ->
+                output.writeInt(0x4C4F5445)
+                output.writeInt(2)
+                output.writeUTF(PrimarySource.XSKT_COM_VN.name)
+                output.writeUTF(identity.productId)
+                output.writeUTF(identity.drawId)
+                output.writeLong(identity.drawAt.toEpochMilli())
+                output.writeUTF(identity.drawSlot)
+                output.writeUTF("1,2,3,4,5,6")
+                output.writeLong(retrievedAt.toEpochMilli())
+                output.writeUTF("legacy-v2-parser")
+                output.writeUTF(digest)
+                output.writeUTF("https://xskt.com.vn/requested")
+                output.writeUTF("https://xskt.com.vn/final")
+                output.writeInt(200)
+                output.writeInt(0)
+                output.writeInt(raw.size)
+                output.write(raw)
+            }
+        }.toByteArray()
+        val recordId = MessageDigest.getInstance("SHA-256").digest(encoded)
+            .joinToString("") { "%02x".format(it) }
+        java.io.File(directory, "$recordId.evidence").writeBytes(encoded)
+
+        val restored = repository.read(recordId)
+        assertNotNull(restored)
+        assertEquals(identity.drawAt.toEpochMilli(), restored!!.observation.identity.drawAt.toEpochMilli())
+        assertEquals(retrievedAt.toEpochMilli(), restored.observation.retrievedAt.toEpochMilli())
+        assertEquals("https://xskt.com.vn/requested", restored.requestedUrl)
+        assertTrue(restored.responseHeaders.isEmpty())
     }
 
     @Test fun malformedAgeCannotBePersistedAsImmutableEvidence() {
