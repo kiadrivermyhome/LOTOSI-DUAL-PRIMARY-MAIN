@@ -11,9 +11,10 @@ import re
 import sys
 import zipfile
 from pathlib import Path
+
 from bs4 import BeautifulSoup
 
-# draw ID, (13h main+special), (21h main+special)
+# Canonical draw ID and expected five main values plus one special value.
 EXPECTED = {
     "29-11-2026": ("01037", ["08", "13", "15", "16", "34", "04"],
                    "01038", ["01", "04", "08", "09", "10", "11"]),
@@ -27,17 +28,52 @@ EXPECTED = {
                    "01046", ["18", "19", "20", "29", "30", "07"]),
 }
 
-def text(node):
+
+def node_text(node):
     return " ".join(node.get_text(" ", strip=True).split())
 
+
 def numbers(node):
-    return re.findall(r"(?<!\d)\d{2}(?!\d)", text(node))
+    return re.findall(r"(?<!\\d)\\d{2}(?!\\d)", node_text(node))
+
+
+def parse_minchinh_blocks(raw):
+    soup = BeautifulSoup(raw, "html.parser")
+    parsed = {}
+    for block in soup.select("div.content_vl"):
+        title = block.select_one(".title")
+        identity = block.select_one(".ngay")
+        result = block.select_one(".box_ketqua")
+        if not title or "Lotto 5/35" not in node_text(title):
+            continue
+        if not identity or not result:
+            continue
+        identity_text = node_text(identity)
+        draw_match = re.search(r"ky\\s*#?(\\d{1,5})", identity_text, re.IGNORECASE)
+        date_match = re.search(r"(\\d{2}/\\d{2}/\\d{4})", identity_text)
+        time_match = re.search(r"(13:00|21:00)", identity_text)
+        tokens = [
+            span.get_text(strip=True)
+            for span in result.select("span.ball_lotto, span.ball_lotto_2")
+        ]
+        if not draw_match or not date_match or not time_match:
+            continue
+        slot = "13h" if time_match.group(1) == "13:00" else "21h"
+        parsed[slot] = {
+            "sourceDrawId": draw_match.group(1),
+            "date": date_match.group(1),
+            "numbers": tokens,
+            "hasPrizeTable": block.select_one("table.table-lotto") is not None,
+        }
+    return parsed
+
 
 def main(archive_path):
     with zipfile.ZipFile(archive_path) as archive:
         manifest = json.loads(archive.read("manifest.json"))
         entries = {item.get("bodyFile"): item for item in manifest["items"]}
         checks = 0
+
         def check(ok, message):
             nonlocal checks
             checks += 1
@@ -46,62 +82,85 @@ def main(archive_path):
             print("PASS", message)
 
         for date, (id13, nums13, id21, nums21) in EXPECTED.items():
+            expected_date = "/".join((date[:2], date[3:5], date[6:]))
             mn_name = f"minhngoc_lotto_{date}.response"
-            raw = archive.read(mn_name)
-            digest = hashlib.sha256(raw).hexdigest()
-            check(entries[mn_name]["sha256"] == digest, f"{date} Minh Ngoc manifest SHA-256")
-            soup = BeautifulSoup(raw, "html.parser")
-            articles = soup.select("article.vk.vk-niemyet.vkt-lotto")
+            mn_raw = archive.read(mn_name)
+            check(entries[mn_name]["sha256"] == hashlib.sha256(mn_raw).hexdigest(),
+                  f"{date} Minh Ngoc manifest SHA-256")
+            mn = BeautifulSoup(mn_raw, "html.parser")
+            articles = mn.select("article.vk.vk-niemyet.vkt-lotto")
             check(len(articles) == 2, f"{date} Minh Ngoc exactly two Lotto article blocks")
             found = {}
             for article in articles:
-                body = text(article)
+                body = node_text(article)
                 slot = "13h" if "13 giờ" in body else ("21h" if "21 giờ" in body else None)
-                match = re.search(r"Kỳ vé\s*#?(\d{5})", body)
-                result = numbers(article.select_one(".vk-so")) if article.select_one(".vk-so") else []
-                check(slot is not None and match is not None, f"{date} Minh Ngoc slot and draw identity present")
+                match = re.search(r"Ky ve\\s*#?(\\d{5})", body, re.IGNORECASE)
+                result_node = article.select_one(".vk-so")
+                result = numbers(result_node) if result_node else []
+                check(slot is not None and match is not None,
+                      f"{date} Minh Ngoc slot and draw identity present")
                 check(slot not in found, f"{date} Minh Ngoc unique {slot} block")
-                found[slot] = (match.group(1), result)
-            check(found.get("13h") == (id13, nums13), f"{date} Minh Ngoc 13h draw/result binding")
-            check(found.get("21h") == (id21, nums21), f"{date} Minh Ngoc 21h draw/result binding")
+                found[slot] = (match.group(1), result, expected_date in body)
+            check(found.get("13h") == (id13, nums13, True),
+                  f"{date} Minh Ngoc 13h draw/result/date binding")
+            check(found.get("21h") == (id21, nums21, True),
+                  f"{date} Minh Ngoc 21h draw/result/date binding")
 
             mc_name = f"minhchinh_daily_{date}.response"
             mc_raw = archive.read(mc_name)
-            mc_digest = hashlib.sha256(mc_raw).hexdigest()
-            check(entries[mc_name]["sha256"] == mc_digest, f"{date} Minh Chinh manifest SHA-256")
-            mc = BeautifulSoup(mc_raw, "html.parser")
-            ids = [a.get_text(" ", strip=True).strip().lstrip("#") for a in mc.select("a")
-                   if re.fullmatch(r"#?10\d{3}", a.get_text(" ", strip=True).strip())]
-            check(id13.lstrip("0") in ids and id21.lstrip("0") in ids,
-                  f"{date} Minh Chinh both source draw IDs present")
-            check(len(mc.select("table.table_vietlott.table-lotto")) == 2,
-                  f"{date} Minh Chinh two Lotto prize tables")
+            check(entries[mc_name]["sha256"] == hashlib.sha256(mc_raw).hexdigest(),
+                  f"{date} Minh Chinh manifest SHA-256")
+            mc_blocks = parse_minchinh_blocks(mc_raw)
+            check(set(mc_blocks) == {"13h", "21h"},
+                  f"{date} Minh Chinh has exactly both Lotto draw blocks")
+            for slot, expected_id, expected_numbers in (
+                ("13h", id13, nums13), ("21h", id21, nums21)
+            ):
+                item = mc_blocks.get(slot, {})
+                check(item.get("sourceDrawId", "").lstrip("0") == expected_id.lstrip("0"),
+                      f"{date} Minh Chinh {slot} source Draw ID")
+                check(item.get("date") == expected_date,
+                      f"{date} Minh Chinh {slot} date binding")
+                check(item.get("numbers") == expected_numbers,
+                      f"{date} Minh Chinh {slot} result binding")
+                check(item.get("hasPrizeTable") is True,
+                      f"{date} Minh Chinh {slot} scoped prize table")
 
-            xskt_name = "xskt_daily_" + date.replace("-11-", "-11-").replace("-12-", "-") + ".response"
-            # XSKT uses unpadded day/month in the observed route/file naming.
             day, month, year = date.split("-")
             xskt_name = f"xskt_daily_{int(day)}-{int(month)}-{year}.response"
             xskt_raw = archive.read(xskt_name)
-            xskt_digest = hashlib.sha256(xskt_raw).hexdigest()
-            check(entries[xskt_name]["sha256"] == xskt_digest, f"{date} XSKT manifest SHA-256")
+            check(entries[xskt_name]["sha256"] == hashlib.sha256(xskt_raw).hexdigest(),
+                  f"{date} XSKT manifest SHA-256")
             xskt = BeautifulSoup(xskt_raw, "html.parser")
             blocks = []
             for table in xskt.select("table.result"):
-                label = text(table.select_one(".kmt") or table)
-                if "(13h)" in label or "(21h)" in label:
-                    slot = "13h" if "(13h)" in label else "21h"
-                    m = re.search(r"#(\d{5})", label)
-                    result_text = re.search(r"Kết quả\\s+((?:\\d{2}\\s+){5}\\d{2})", text(table))
-                    result = result_text.group(1).split() if result_text else []
-                    blocks.append((slot, m.group(1) if m else None, result))
+                label_node = table.select_one(".kmt")
+                label = node_text(label_node or table)
+                if "(13h)" not in label and "(21h)" not in label:
+                    continue
+                slot = "13h" if "(13h)" in label else "21h"
+                draw_match = re.search(r"#(\\d{5})", label)
+                result_match = re.search(
+                    r"Kết quả\\s+((?:\\d{2}\\s+){5}\\d{2})",
+                    node_text(table),
+                    re.IGNORECASE,
+                )
+                result = result_match.group(1).split() if result_match else []
+                blocks.append((slot, draw_match.group(1) if draw_match else None, result))
+
             if date == "29-11-2026":
-                check(not blocks, "29/11 XSKT missing Lotto blocks explicitly retained as missing evidence")
+                check(not blocks,
+                      "29/11 XSKT missing Lotto blocks explicitly retained as missing evidence")
             else:
                 got = {slot: (draw_id, result) for slot, draw_id, result in blocks}
-                check(got.get("13h") == (id13, nums13), f"{date} XSKT 13h draw/result binding")
-                check(got.get("21h") == (id21, nums21), f"{date} XSKT 21h draw/result binding")
+                check(got.get("13h") == (id13, nums13),
+                      f"{date} XSKT 13h draw/result binding")
+                check(got.get("21h") == (id21, nums21),
+                      f"{date} XSKT 21h draw/result binding")
 
         print(f"PASS: {checks} historical Lotto slot contract checks")
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         raise SystemExit("Pass the historical capture ZIP path")
