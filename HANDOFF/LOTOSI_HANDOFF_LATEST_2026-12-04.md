@@ -280,3 +280,24 @@ Detailed test evidence and boundaries: `HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md`, 
 2. Perform G1 live Manual Refresh only for a date/slot with current provider publication. Record raw response metadata and Age; require exact identity agreement from two distinct active sources before canonical write.
 3. Verify negative cases: no pair, provider unavailable, third-provider dissent, identity/slot conflict, duplicate refresh, existing-history conflict, and rejected chronology; verify audit-only/no-write outcomes.
 4. Do not create Training Receipt, start AI training or promote a model until the live/device data path and freshness policy are approved.
+---
+
+# G1 HTTP AGE STORAGE GUARD — FINAL ANDROID CI ACCEPTANCE — 04/12/2026
+
+- Tested code HEAD: `83803533d874e95f975dc52afeff66b52e8b6caf`.
+- Android CI [#47372116245](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47372116245): **SUCCESS**, all 25 workflow steps, including API 35 SQLite instrumentation and artifact upload.
+- Clean Source Guard [#47372116281](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47372116281): **SUCCESS**.
+- JUnit reports: **176/176 Unit PASS** + **15/15 API 35 instrumentation PASS** = **191/191 PASS**; zero failures/errors/skips.
+- Targeted suites: HTTP Age validator 5/5; Manual Refresh coordinator 11/11; immutable evidence repository 9/9. Malformed Age is rejected at transport, coordinator/quorum and immutable storage boundaries. Missing Age is distinct from Age 0; valid decimal metadata is preserved as text. No maximum-age cutoff is asserted.
+- Artifact ID `15858384814`; 2,490,316 bytes; SHA-256 `9078cdafd2e3d99ae95c59b783028348973595f9caca72398069c925686df53d`. Downloaded ZIP CRC PASS, 103 entries; digest matches GitHub.
+- Debug APK: `LOTOSI-debug-8380353.apk`; 6,541,304 bytes; SHA-256 `551f660a8c4e0d91d6fcab2dfd25f27204fb7c5acfc4053ed8f37d5aaa97f90a`.
+- Source tree inventory: 144 entries, 111 blobs, 40 production Kotlin, 27 unit-test Kotlin, 4 instrumentation Kotlin. One branch only: `main`.
+- Live Android 11+ provider Manual Refresh is still **NOT RUN**; fixture/emulator pass does not establish real phone/live-provider acceptance.
+- Maximum HTTP Age policy remains undefined; no policy threshold is inferred. Branch protection remains ineffective per GitHub Private repository warning (Team/Enterprise organization eligibility required).
+- No canonical research data/history write, training receipt, AI Training/Promotion, algorithm/weights, schedule, source roster or quorum change.
+
+## G1 next actions
+1. Install and run this APK on a physical Android 11+ device. Capture dashboard screen and six discovery rows.
+2. Run Manual Refresh for only a published product/date/slot; capture each provider outcome, exact draw identity, HTTP metadata including Age, raw SHA-256 and result.
+3. Verify only two distinct matching approved sources can yield quorum TRUE; no-pair, identity mismatch, malformed Age, chronology failure, duplicate write or history conflict must not mutate canonical history.
+4. Keep AI Training/Promotion disabled until physical-device/live-source acceptance and approved Age freshness policy are complete.
