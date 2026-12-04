@@ -60,3 +60,14 @@ The 29/11 daily page did not expose a Lotto `.result` block in this capture desp
 **NOT PASSED — production parser readiness:** these five dates are a bounded sample, not a long-range stability proof. The current workflow must be expanded only after this audit to capture more historical days and more than one draw per product. Selector ancestry, date normalization and missing-page handling still require offline contract tests.
 
 **Training admission:** NOT AUTHORIZED by this audit. The capture is not yet a canonical verified history record or a training receipt. Existing 2-of-3, schema, provenance, chronology and admission controls remain mandatory.
+
+## Follow-up offline slot contract
+
+Added `tools/source-audit/test_historical_lotto_slots.py` to verify the five captured dates against the raw artifact. Local execution of the same checks against artifact `15804944411` produced **49/49 PASS**:
+
+- Minh Ngọc: exact two article blocks per date, explicit time, five-digit draw ID, six result tokens, and per-body manifest SHA-256.
+- Minh Chính: both observed source draw IDs and two Lotto prize tables per date, with source-specific four-digit display IDs normalized only for comparison.
+- XSKT: per-body manifest SHA-256; exact 13h/21h draw IDs and six result tokens for 30/11–03/12; 29/11 missing Lotto blocks explicitly retained as missing evidence.
+- The harness remains offline/read-only. Minh Chính's result table binding is not claimed by this test: it verifies the two source draw anchors and the presence of two prize tables, while the draw/result cross-source reconciliation remains the separately documented manual DOM audit.
+
+The 49/49 result was a local execution against the downloaded Actions artifact. The GitHub Clean Source Guard for the new test file is tracked separately by commit SHA and run status. No production parser or training admission is enabled.
