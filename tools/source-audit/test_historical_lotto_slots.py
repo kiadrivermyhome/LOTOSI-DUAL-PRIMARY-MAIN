@@ -91,7 +91,8 @@ def main(archive_path):
                 if "(13h)" in label or "(21h)" in label:
                     slot = "13h" if "(13h)" in label else "21h"
                     m = re.search(r"#(\d{5})", label)
-                    result = numbers(table)
+                    result_text = re.search(r"Kết quả\\s+((?:\\d{2}\\s+){5}\\d{2})", text(table))
+                    result = result_text.group(1).split() if result_text else []
                     blocks.append((slot, m.group(1) if m else None, result))
             if date == "29-11-2026":
                 check(not blocks, "29/11 XSKT missing Lotto blocks explicitly retained as missing evidence")
