@@ -342,7 +342,7 @@ class PrimarySourceHtmlParser {
 
     private fun validateIdentity(identity: DrawIdentity, parsed: ParsedDraw) {
         requireData(parsed.drawId == normalizeDrawId(identity.drawId), "Provider draw ID does not match the requested draw.")
-        requireData(parsed.drawDate == expectedDate(identity), "Provider draw date does not match the requested date.")
+        requireData(parsed.drawDate == expectedDate(identity), "Provider draw date " + parsed.drawDate + " does not match requested date " + expectedDate(identity) + ".")
         requireData(parsed.drawSlot == identity.drawSlot, "Provider draw slot does not match the requested slot.")
     }
 
