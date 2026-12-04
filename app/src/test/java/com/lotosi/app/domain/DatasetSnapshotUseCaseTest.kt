@@ -335,6 +335,7 @@ class DatasetSnapshotUseCaseTest {
             DatasetSnapshotCodec.create(
                 "POWER_6_55",
                 LotteryDataPool.POWER_POOL.poolId,
+                "EVENING",
                 cutoff,
                 listOf(toSnapshotDraw(first), toSnapshotDraw(first))
             )
@@ -343,6 +344,7 @@ class DatasetSnapshotUseCaseTest {
             DatasetSnapshotCodec.create(
                 "POWER_6_55",
                 LotteryDataPool.POWER_POOL.poolId,
+                "EVENING",
                 cutoff.plusNanos(1),
                 listOf(toSnapshotDraw(first))
             )
