@@ -196,3 +196,29 @@ The earlier handoff addendum described an XSKT-only Mega #01598 as pending. **Th
 - No canonical write from the raw research capture; no Training Receipt, AI Training or Production Promotion.
 - Branch protection remains disabled; owner/admin action is still required.
 - Next: do not spend effort investigating #01597/#01598; that apparent mismatch is resolved. Continue the on-device Manual Refresh acceptance gate only after inspecting the exact production flow and test hooks.
+
+
+---
+
+# G1 MANUAL REFRESH INTEGRATION TEST UPDATE — 04/12/2026
+
+## Verified CI
+- Test code commit: `3e2a159467d6cec68e34266c52a85fda2671c385` (one added instrumentation test file only).
+- Android CI [#47358281970](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47358281970): **SUCCESS**; Android API 30+, Kotlin compile, 168 unit tests, Debug APK, API 35 SQLite instrumentation and report upload all PASS.
+- JUnit report: 168/168 Unit PASS; 14/14 API 35 instrumentation PASS; zero failures/errors/skips. The three new `ManualRefreshSqliteIntegrationTest` cases all passed.
+- Artifact ID `15852154547`, size 2,481,622 bytes, SHA-256 `9ddf6e6f5c6f09261c1b1add29cfbcff944b0f685d9f9f830763495dcfa0cf98`; downloaded archive CRC PASS, 98 members, digest match.
+- Clean Source Guard [#47358282101](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47358282101): SUCCESS.
+
+## What the new instrumentation proves
+- Six deterministic exact draw identities across five product IDs, including separate LOTTO_5_35 DAY_13 and NIGHT_21 identities, passed the actual Coordinator -> immutable evidence -> Training Admission -> SQLite write path.
+- Third provider unavailable with two matching distinct sources: admitted.
+- Three providers disagree: conflict audit persists and canonical history remains empty.
+- Evidence retrieved before the draw timestamp: admission rejects; canonical history remains empty.
+
+## Explicit remaining gates
+- **NOT RUN:** physical-device Android 11+ Manual Refresh against the live three providers. The emulator uses deterministic fake adapters; it does not certify current live pages, network behavior or all app navigation paths.
+- **Not yet defined:** maximum provider HTTP Age/cache freshness threshold. The app sends Cache-Control/Pragma no-cache and preserves the provider Age header. SOURCE_POLICY.md does not define a maximum-age threshold. The new chronology test is not an HTTP Age test; do not state that stale CDN responses are fully blocked or invent a threshold.
+- Branch protection on main remains disabled; owner/admin action needed.
+- AI Training/Promotion remains disabled. No canonical history write from research captures and no Training Receipt has been created.
+
+Detailed test evidence and boundaries: `HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md`, Task 016.
