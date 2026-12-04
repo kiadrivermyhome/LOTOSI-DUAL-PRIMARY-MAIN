@@ -22,7 +22,7 @@ Không được biến nội dung `DESIGN-PENDING` thành tuyên bố đã tri�
 - Repository chuẩn: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`
 - Branch chuẩn: `main`
 - Visibility đã kiểm tra: **Public**.
-- HEAD mới nhất đã xác minh lúc lập handoff:  
+- Code/audit baseline đã xác minh (các cập nhật sau đây chỉ sửa tài liệu handoff):  
   `223ccb914e813149ff04d7d11cd87f8535abdcc2`
 - Commit message: `audit(source): promote Max 3D quorum after historical validation`
 - Commit time: `2026-12-04T07:53:17Z`.
@@ -416,8 +416,6 @@ Thực hiện tuần tự trên canonical `main`, không làm song song tràn la
 - [ ] Năm Product ID hiện có; 3D+ vẫn chưa có contract và chưa được thêm vào catalog.
 - [ ] Không bật AI Training: production executor vẫn là disabled stub; snapshot/receipt/checkpoint persistence không đồng nghĩa trainer thật đã chạy.
 - [ ] Không đổi thuật toán/weights/quorum; không lấy ZIP làm source tree; chỉ báo PASS khi có CI/test logs thực tế.
-
-**Mệnh lệnh tiếp nối:** tiếp tục từ trạng thái `main` thực tế; không lặp lại hạng mục đã PASS. Nếu handoff và code lệch nhau, báo `HANDOFF DRIFT`, xác minh GitHub trước rồi mới sửa.
 
 **Mệnh lệnh tiếp nối:** tiếp tục từ trạng thái `main` thực tế; không lặp lại hạng mục đã PASS. Nếu handoff và code lệch nhau, báo `HANDOFF DRIFT`, xác minh GitHub trước rồi mới sửa.
 
