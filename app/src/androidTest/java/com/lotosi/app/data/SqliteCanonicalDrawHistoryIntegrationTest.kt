@@ -20,6 +20,7 @@ import com.lotosi.app.domain.StoredSourceEvidence
 import com.lotosi.app.domain.StoredTrainingAdmissionRequest
 import com.lotosi.app.domain.TwoOfThreeVerifier
 import com.lotosi.app.domain.VerifiedPoolRecord
+import com.lotosi.app.domain.VerificationStatus
 import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
