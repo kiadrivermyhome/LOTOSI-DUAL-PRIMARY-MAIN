@@ -144,6 +144,40 @@ class TrainingAdmissionPolicyTest {
         val decision = policy.evaluate(request(status = VerificationStatus.PENDING))
         assertFalse(decision.eligible)
     }
+
+    @Test fun conflictingDuplicateObservationCannotBeHiddenByForgedTrueDecision() {
+        val base = request()
+        val forged = base.copy(
+            observations = base.observations + observation(
+                PrimarySource.XSKT_COM_VN,
+                result = "1,2,3,4,5,7"
+            )
+        )
+
+        val decision = policy.evaluate(forged)
+
+        assertFalse(decision.eligible)
+        assertTrue(decision.reason.contains("independently recomputed"))
+    }
+
+    @Test fun forgedAgreeingSourceSetMustMatchRecomputedQuorum() {
+        val base = request()
+        val observations = listOf(
+            observation(PrimarySource.XSKT_COM_VN),
+            observation(PrimarySource.MINH_NGOC_NET_VN)
+        )
+        val forged = base.copy(
+            observations = observations,
+            verification = base.verification.copy(
+                agreeingSources = setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH)
+            )
+        )
+
+        val decision = policy.evaluate(forged)
+
+        assertFalse(decision.eligible)
+        assertTrue(decision.reason.contains("independently recomputed"))
+    }
     @Test fun historicalSourceCannotContributeToTrainingQuorum() {
         val base = request()
         val historical = PrimarySource.XOSO_XYZ
