@@ -99,6 +99,11 @@ class ManualRefreshCoordinator(
                 is SourceFetchResult.Found -> {
                     val capture = result.capture
                     val observation = capture.observation
+                    if (HttpAgeHeaderValidator.inspect(capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                        outcomes[adapter.source] =
+                            "INVALID: malformed Age response metadata; cache freshness is uncertain"
+                        return@forEach
+                    }
                     if (observation.source != adapter.source ||
                         observation.identity != identity ||
                         capture.payload.productId != identity.productId ||
