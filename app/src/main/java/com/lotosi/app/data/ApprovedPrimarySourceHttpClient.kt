@@ -128,16 +128,23 @@ class ApprovedPrimarySourceHttpClient(
     }
 
     /** Retain non-sensitive response metadata; never store cookies or auth headers. */
-    private fun captureResponseHeaders(connection: HttpURLConnection): Map<String, String> =
-        connection.headerFields.entries
+    private fun captureResponseHeaders(connection: HttpURLConnection): Map<String, String> {
+        // HTTP field names are case-insensitive. Group after normalization so
+        // differently-cased duplicate fields cannot overwrite one another.
+        val valuesByName = connection.headerFields.entries
             .mapNotNull { (rawName, values) ->
                 val name = rawName?.trim()?.lowercase(Locale.ROOT) ?: return@mapNotNull null
                 if (name !in CAPTURED_RESPONSE_HEADERS) return@mapNotNull null
-                val value = values.orEmpty().joinToString(", ").trim()
-                if (value.isBlank() && name != "age") null else name to value.take(MAX_HEADER_VALUE_CHARS)
+                name to values.orEmpty()
             }
-            .toMap()
-            .toSortedMap()
+            .groupBy({ it.first }, { it.second })
+
+        return valuesByName.mapNotNull { (name, valueLists) ->
+            val value = valueLists.flatten().joinToString(", ").trim()
+            if (value.isBlank() && name != "age") null
+            else name to value.take(MAX_HEADER_VALUE_CHARS)
+        }.toMap().toSortedMap()
+    }
 
     private fun isAllowed(url: URL, hosts: Set<String>): Boolean {
         val host = url.host.lowercase()
