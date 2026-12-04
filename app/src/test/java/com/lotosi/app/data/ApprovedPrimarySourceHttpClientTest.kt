@@ -57,6 +57,31 @@ class ApprovedPrimarySourceHttpClientTest {
         assertTrue(connections.single().disconnected)
     }
 
+    @Test fun rejectsMalformedAgeHeaderAndDisconnects() = runBlocking {
+        val opened = mutableListOf<FakeConnection>()
+        val client = ApprovedPrimarySourceHttpClient(connectionFactory = { url ->
+            FakeConnection(
+                url,
+                200,
+                mapOf("Content-Type" to "text/html", "Age" to "not-a-number"),
+                "<html/>".toByteArray()
+            ).also(opened::add)
+        })
+
+        val result = client.fetch(
+            PrimarySource.XSKT_COM_VN,
+            "https://xskt.com.vn/draw"
+        )
+
+        assertEquals(
+            PrimarySourceHttpResult.Invalid(
+                "Provider returned malformed Age metadata; cache freshness is uncertain."
+            ),
+            result
+        )
+        assertTrue(opened.single().disconnected)
+    }
+
     @Test fun blocksUnapprovedRedirect() = runBlocking {
         var opened = 0
         val client = ApprovedPrimarySourceHttpClient(connectionFactory = { url ->
