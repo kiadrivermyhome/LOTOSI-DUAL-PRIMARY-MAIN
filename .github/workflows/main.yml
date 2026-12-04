@@ -92,6 +92,8 @@ jobs:
 
       - name: Extract SHA-256-verified parser DOM fixtures
         run: python tools/source-audit/extract_parser_dom_fixtures.py provider-capture app/src/test/resources/provider-fixtures/LOTOSI_Parser_DOM_Fixtures_2026-12-04.bin
+      - name: Scan extracted provider fixture and admission paths
+        run: python tools/source-audit/scan_operational_sources.py --extra-path app/src/test/resources/provider-fixtures/LOTOSI_Parser_DOM_Fixtures_2026-12-04.bin
 
       - name: Verify Android 11+ minimum platform
         run: gradle --no-daemon :app:verifyMinimumAndroidPlatform
