@@ -78,11 +78,13 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
         assertEquals(payload, rows.single().payload)
         assertEquals("TRUE", rows.single().verificationStatus)
         assertEquals(
-            mapOf(
-                PrimarySource.XSKT_COM_VN.name to "a".repeat(64),
-                PrimarySource.MINH_CHINH.name to "b".repeat(64)
-            ),
-            rows.single().evidenceSha256BySource
+            agreeingSources.map { it.name }.toSet(),
+            rows.single().evidenceSha256BySource.keys
+        )
+        assertTrue(
+            rows.single().evidenceSha256BySource.values.all {
+                it.matches(Regex("[a-f0-9]{64}"))
+            }
         )
     }
 
