@@ -3,8 +3,8 @@ package com.lotosi.app.domain
 /**
  * Logical storage routing for LOTOSI result pools.
  *
- * This contract deliberately does not persist or mutate canonical history.
- * Persistence is added only after the canonical history/read path is established.
+ * Logical pools are read views over one canonical history. This contract does
+ * not persist or duplicate draws in parent or ABC child pools.
  */
 enum class LotteryDataPool(
     val poolId: String,
@@ -19,11 +19,20 @@ enum class LotteryDataPool(
 
     fun accepts(productId: String): Boolean = productId in supportedProductIds
 
+    fun abcSubsets(): Set<LotteryPoolAbcSubset> =
+        if (!abcEnabled) emptySet()
+        else AbcOverlapGroup.entries.mapTo(linkedSetOf()) { LotteryPoolAbcSubset(poolId, it) }
+
     companion object {
         fun forProduct(productId: String): LotteryDataPool? =
             entries.singleOrNull { it.accepts(productId) }
     }
 }
+
+data class LotteryPoolAbcSubset(
+    val poolId: String,
+    val group: AbcOverlapGroup
+)
 
 /** Child classifications are cumulative thresholds, not mutually exclusive bins. */
 enum class AbcOverlapGroup(val minimumMatchingNumbers: Int) {
