@@ -92,4 +92,45 @@ class FileImmutableEvidenceRepositoryTest {
             // Expected fail-closed behavior.
         }
     }
+
+    @Test fun legacyPersistedXosoEnumLiteralsRemainDecodable() {
+        val directory = temporaryFolder.newFolder()
+        val repository = FileImmutableEvidenceRepository(directory)
+        val raw = "legacy immutable evidence".toByteArray()
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw)
+            .joinToString("") { "%02x".format(it) }
+        val identity = DrawIdentity(
+            "MEGA_6_45", "legacy-draw-2026-01-01",
+            Instant.parse("2026-01-01T11:00:00Z"), "EVENING"
+        )
+
+        listOf("XOSO_XYZ", "XOSO_XYZ_ARCHIVED").forEach { legacySourceName ->
+            val encoded = java.io.ByteArrayOutputStream().also { bytes ->
+                java.io.DataOutputStream(bytes).use { output ->
+                    output.writeInt(0x4C4F5445)
+                    output.writeInt(1)
+                    output.writeUTF(legacySourceName)
+                    output.writeUTF(identity.productId)
+                    output.writeUTF(identity.drawId)
+                    output.writeLong(identity.drawAt.toEpochMilli())
+                    output.writeUTF(identity.drawSlot)
+                    output.writeUTF("01,02,03,04,05,06")
+                    output.writeLong(Instant.parse("2026-01-01T11:30:00Z").toEpochMilli())
+                    output.writeUTF("legacy-fixture-v1")
+                    output.writeUTF(digest)
+                    output.writeUTF("https://historical.invalid/evidence")
+                    output.writeInt(raw.size)
+                    output.write(raw)
+                }
+            }.toByteArray()
+            val recordId = MessageDigest.getInstance("SHA-256").digest(encoded)
+                .joinToString("") { "%02x".format(it) }
+            java.io.File(directory, "$recordId.evidence").writeBytes(encoded)
+
+            val restored = repository.read(recordId)
+            assertNotNull("Could not decode persisted source $legacySourceName", restored)
+            assertEquals(legacySourceName, restored!!.observation.source.name)
+            assertArrayEquals(raw, restored.rawEvidence)
+        }
+    }
 }
