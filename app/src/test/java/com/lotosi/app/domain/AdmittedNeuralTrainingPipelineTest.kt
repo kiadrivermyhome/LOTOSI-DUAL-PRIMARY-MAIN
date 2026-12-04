@@ -1,6 +1,7 @@
 package com.lotosi.app.domain
 
 import com.lotosi.app.data.FileImmutableEvidenceRepository
+import com.lotosi.app.data.FileNeuralCheckpointRepository
 import com.lotosi.app.data.FileTrainingReceiptRepository
 import com.lotosi.app.data.PrimarySource
 import org.junit.Assert.*
@@ -33,7 +34,15 @@ class AdmittedNeuralTrainingPipelineTest {
         var calls = 0
         override fun execute(command: NeuralTrainingCommand): NeuralTrainingExecutionResult {
             calls++
-            return NeuralTrainingExecutionResult(command.runId, true, "accepted by test executor")
+            return NeuralTrainingExecutionResult(
+                command.runId, true, "accepted by test executor",
+                NeuralCheckpointCandidate(
+                    payload = "opaque-test-model-state".toByteArray(),
+                    epoch = 3L,
+                    trainingStep = 120L,
+                    createdAt = Instant.now()
+                )
+            )
         }
     }
 
@@ -87,13 +96,15 @@ class AdmittedNeuralTrainingPipelineTest {
         evidence: FileImmutableEvidenceRepository,
         snapshot: DatasetSnapshot,
         executor: NeuralTrainingExecutor,
-        receipts: FileTrainingReceiptRepository
+        receipts: FileTrainingReceiptRepository,
+        checkpoints: FileNeuralCheckpointRepository = FileNeuralCheckpointRepository(temporaryFolder.newFolder())
     ) = AdmittedNeuralTrainingPipeline(
         EvaluateStoredTrainingAdmissionUseCase(evidence),
         object : DatasetSnapshotStore {
             override fun save(value: DatasetSnapshot) = DatasetSnapshotWriteResult.ALREADY_IDENTICAL
             override fun read(snapshotId: String) = snapshot.takeIf { it.snapshotId == snapshotId }
         },
+        checkpoints,
         receipts,
         executor
     )
@@ -104,13 +115,20 @@ class AdmittedNeuralTrainingPipelineTest {
         val snap = snapshot()
         val executor = RecordingExecutor()
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
+        val checkpoints = FileNeuralCheckpointRepository(temporaryFolder.newFolder())
 
-        val result = pipeline(evidence, snap, executor, receipts).run(command(), request)
+        val result = pipeline(evidence, snap, executor, receipts, checkpoints).run(command(), request)
 
         assertTrue("Pipeline did not execute: ${(result as? NeuralTrainingPipelineResult.Blocked)?.admission?.reason ?: result}", result is NeuralTrainingPipelineResult.Executed)
         val receipt = (result as NeuralTrainingPipelineResult.Executed).receipt
         assertEquals(snap.snapshotId, receipt.datasetSnapshotId)
         assertEquals(snap.historyFingerprint, receipt.historyFingerprint)
+        assertNotNull(receipt.checkpointId)
+        val checkpoint = checkpoints.read(requireNotNull(receipt.checkpointId))
+        assertNotNull(checkpoint)
+        assertEquals(receipt.runId, checkpoint?.runId)
+        assertEquals(receipt.datasetSnapshotId, checkpoint?.datasetSnapshotId)
+        assertEquals(receipt.historyFingerprint, checkpoint?.historyFingerprint)
         assertEquals(1, executor.calls)
         assertEquals(receipt, receipts.read("run-001"))
     }
@@ -167,6 +185,24 @@ class AdmittedNeuralTrainingPipelineTest {
 
         assertTrue(replay is NeuralTrainingPipelineResult.Blocked)
         assertEquals(1, executor.calls)
+    }
+
+
+    @Test fun successfulExecutionWithoutCheckpointCannotWriteSuccessReceipt() {
+        val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
+        val request = configured(evidence)
+        val executor = object : NeuralTrainingExecutor {
+            override fun execute(command: NeuralTrainingCommand) =
+                NeuralTrainingExecutionResult(command.runId, true, "claimed success without state")
+        }
+        val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
+        val checkpoints = FileNeuralCheckpointRepository(temporaryFolder.newFolder())
+
+        val result = pipeline(evidence, snapshot(), executor, receipts, checkpoints).run(command(), request)
+
+        assertTrue(result is NeuralTrainingPipelineResult.ReceiptRejected)
+        assertNull(receipts.read("run-001"))
+        assertTrue(checkpoints.readAll().isEmpty())
     }
 
     @Test fun executorRunIdMustMatchCommand() {
