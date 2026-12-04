@@ -450,3 +450,52 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - Chờ Android CI #47351051864 kết thúc và ghi trạng thái instrumentation cuối.
 - Tiếp tục kiểm thử live end-to-end trên Android 11+ cho đủ năm sản phẩm/sáu slots; xác minh stale/missing/conflict, discovery frontier, Manual Refresh 2/3 + Training Admission và đúng một canonical row.
 - Raw capture research artifact không tự cấp quyền canonical write hoặc AI Training.
+
+
+---
+
+## TASK RECORD — G1-CURRENT-DATE-AND-LOTTO-SESSION-CAPTURE-2026-12-04-011
+- Timestamp: 04/12/2026 (Asia/Ho_Chi_Minh).
+- Workflow changes on canonical `main`:
+  - `6a6d23190a70e003db9cced6f56105bce16e5a08`: XSKT aggregate URL now follows the current Vietnam local date instead of fixed 03/12; capture manifest records `targetLocalDate` and timezone; sends `Cache-Control: no-cache` and `Pragma: no-cache`.
+  - `5345a3c7dd80d7161d89443bbf950b9a6ea5dfcf`: add two dedicated XSKT Lotto routes for `DAY_13` and `NIGHT_21`.
+  - `d0ad751452a86496586e79a29db6d4e4f9b5af4b`: add one bounded retry for transient GET transport errors/timeouts; HTTP 4xx is not retried.
+- Capture run #47353591806: **FAIL / 8 of 9**, Minh Ngọc Lotto page timed out. Partial artifact was retained; do not count as complete capture.
+- Capture retry run #47354036547: **SUCCESS / 9 of 9**; artifact ID `15851302325`.
+- Raw artifact independently inspected:
+  - ZIP size 198,653 bytes; ZIP CRC **PASS**; 10 members (manifest + 9 bodies).
+  - ZIP SHA-256: `586a4edf3f7cb4cf6916f7db3bfba545c1b9c0cd9dcad4b2819313b03c28f31b`.
+  - 9/9 responses HTTP 200; 9/9 byte counts and raw body SHA-256 match manifest.
+  - Target date `2026-12-04`, timezone `Asia/Ho_Chi_Minh`.
+  - XSKT current aggregate response Age=0; direct Lotto 13h Age=150; direct Lotto 21h Age=710. Preserve these headers as source freshness metadata; no claim that HTTP 200 alone proves page freshness.
+- Clean Source Guard #47354036483: **SUCCESS** on `d0ad751...`.
+- No parser, canonical history, training admission, prediction algorithm or model weight changed in these workflow-only commits.
+
+## TASK RECORD — G1-LIVE-SOURCE-IDENTITY-AUDIT-2026-12-04-012
+- Timestamp: 04/12/2026 (Asia/Ho_Chi_Minh).
+- Audit report committed: `docs/source-audit/LOTOSI_LIVE_CAPTURE_AUDIT_2026-12-04.md`.
+- Report commit: `d1b8ee9449c7e1fa16238428ac9f206a6cc91c58`.
+- Raw artifact audited: run #47354036547, artifact #15851302325, ZIP SHA-256 `586a4edf3f7cb4cf6916f7db3bfba545c1b9c0cd9dcad4b2819313b03c28f31b`.
+- Exact-identity research findings for 04/12/2026:
+  - Lotto 5/35 `#01047`, `DAY_13`: XSKT + Minh Chính match exact draw identity and payload — **TRUE 2/3**; Minh Ngọc page has no matching 13:00 block.
+  - Lotto 5/35 `#01048`, `NIGHT_21`: XSKT + Minh Chính + Minh Ngọc match — **TRUE 3/3**.
+  - Mega 6/45 `#01597`: Minh Chính + Minh Ngọc match payload `13,23,30,32,33,40` — **TRUE 2/3**.
+  - XSKT labels the same payload/date as separate draw ID `#01598`. That one-source identity is **PENDING**; do not merge it with `#01597` even though the payload matches. Investigate provider draw-ID sequence separately.
+  - Max 3D `#01167`: all three sources match all four groups exactly — **TRUE 3/3**. Three-digit values such as `047`, `098`, `055` remain strings.
+- Summary: four exact current-day identities TRUE; one additional XSKT-only Mega `#01598` remains PENDING.
+- Power 6/55 and Max 3D Pro content on the category pages is dated 03/12; excluded from the 04/12 draw-identity quorum as prior-date observations.
+- These are manual/raw DOM research findings from SHA-256-verified captures; not evidence of an in-app Manual Refresh write. No canonical history row was written, no Training Receipt was created, and AI Training/Promotion was not run.
+- The report commit triggered Clean Source Guard #47354783825: **SUCCESS** on `d1b8ee9...`.
+
+## TASK RECORD — G1-HTTP-CACHE-REVALIDATION-2026-12-04-013
+- Timestamp: 04/12/2026 (Asia/Ho_Chi_Minh).
+- Baseline before production change: `d0ad751452a86496586e79a29db6d4e4f9b5af4b`.
+- Code commit on `main`: `e4715c9a1f2f4e81f49df2ce10d834a82de2238c`.
+- Files changed: 2 (1 production Kotlin, 1 Kotlin unit-test file).
+- `ApprovedPrimarySourceHttpClient` now sends `Cache-Control: no-cache` and `Pragma: no-cache` on every provider GET/redirect hop, in addition to `useCaches=false`.
+- `ApprovedPrimarySourceHttpClientTest` asserts both request headers and that client caching is disabled.
+- This is transport/cache-revalidation hardening only. No parser rules, evidence schema, SQLite history schema, quorum, algorithm, weights or training input changed.
+- Clean Source Guard #47354611086: **SUCCESS** on exact code commit `e4715c9...`.
+- Android CI #47354610906: Android API 30+ verification **PASS**; Kotlin compilation **PASS**; unit tests **PASS**; Debug APK **PASS**; API 35 SQLite instrumentation was **IN_PROGRESS** at the time of this log entry. Do not mark full Android CI PASS until the workflow reports final SUCCESS.
+- Inventory before the documentation append: 137 tree entries; 39 production Kotlin; 26 unit-test Kotlin; 2 instrumentation-test Kotlin. One main branch only; repository Private.
+- Branch protection remains **BLOCKED**: `main.protected=false`. Owner/admin action is required to enable required checks and disallow force-push/branch deletion.

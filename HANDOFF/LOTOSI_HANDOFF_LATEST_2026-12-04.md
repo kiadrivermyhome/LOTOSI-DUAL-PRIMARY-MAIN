@@ -109,3 +109,32 @@ Các kiểm định cần triển khai riêng: exact hypergeometric/joint bonus 
 Continue G1 live tests on Android 11+ for all five products and six draw slots. Verify stale/missing/conflict handling, discovery frontier, manual refresh 2/3 + Admission, and exactly one canonical write. Do not treat research raw-capture artifacts as canonical history or training evidence.
 
 Task details and CI run references are recorded in `HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md`.
+
+
+---
+
+# LATEST G1 ADDENDUM — 04/12/2026
+
+## Current code and CI
+- Latest production code commit: `e4715c9a1f2f4e81f49df2ce10d834a82de2238c`.
+- Android CI [#47354610906](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47354610906): Android API 30+ verification, Kotlin compile, unit tests and Debug APK **PASS**; Android API 35 instrumentation must be checked for its final conclusion.
+- Clean Source Guard [#47354611086](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47354611086): **SUCCESS** on code commit.
+- Latest audit-document commit: `d1b8ee9449c7e1fa16238428ac9f206a6cc91c58`; document guard [#47354783825](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47354783825): **SUCCESS**.
+
+## Live capture and identity audit
+- Current-date raw capture now resolves XSKT date using `Asia/Ho_Chi_Minh`, includes separate XSKT Lotto 13h/21h routes and uses a bounded transient GET retry.
+- Raw capture [#47354036547](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47354036547): **SUCCESS 9/9**, artifact #15851302325; ZIP CRC PASS; SHA-256 `586a4edf3f7cb4cf6916f7db3bfba545c1b9c0cd9dcad4b2819313b03c28f31b`; all body sizes and SHA-256 values match the manifest.
+- Audit report: [LOTOSI_LIVE_CAPTURE_AUDIT_2026-12-04.md](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/blob/main/docs/source-audit/LOTOSI_LIVE_CAPTURE_AUDIT_2026-12-04.md).
+- 04/12 exact-draw identities: Lotto #01047 DAY_13 TRUE 2/3; Lotto #01048 NIGHT_21 TRUE 3/3; Mega #01597 TRUE 2/3 (Minh Chính + Minh Ngọc); Max 3D #01167 TRUE 3/3. XSKT's Mega #01598 with the same numeric payload is a separate identity and remains PENDING; never merge different draw IDs.
+- No canonical history write, no Training Receipt, no AI Training/Promotion. These are research raw-capture findings.
+- Prior raw capture failure #47353591806 was 8/9 due to a Minh Ngọc Lotto timeout. Bounded retry was added; the next run #47354036547 succeeded 9/9.
+
+## Transport freshness hardening
+- Commit `e4715c9...` adds `Cache-Control: no-cache` and `Pragma: no-cache` to every approved-provider GET hop, while keeping `useCaches=false`.
+- Test asserts both request headers. Android CI #47354610906 verifies the change; final API 35 instrumentation conclusion remains to be checked.
+- No database schema, parser contract, quorum, algorithm, weight or training data changes.
+
+## Fixed project governance state
+- Repository Private; canonical branch `main` only.
+- Branch protection remains NOT ENABLED (`main.protected=false`); owner/admin must configure required Android CI + Clean Source Guard checks, disable force-push and branch deletion.
+- No excluded historical source is reactivated.
