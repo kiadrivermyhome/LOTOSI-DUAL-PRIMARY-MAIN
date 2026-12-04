@@ -1,0 +1,126 @@
+# LOTOSI — BIÊN BẢN BÀN GIAO CHAT MỚI NHẤT
+**Cập nhật:** 04/12/2026 (Asia/Ho_Chi_Minh)  
+**Trạng thái:** Quy tắc bắt buộc cho mọi Chat mới. Đọc toàn bộ trước khi thao tác.
+
+> **NGUYÊN TẮC KHÔNG THỂ THAY THẾ — ƯU TIÊN CAO NHẤT.** Không tự ý diễn giải, nới lỏng, thay đổi hoặc bỏ qua. Chỉ người dùng mới có quyền yêu cầu thay đổi. Các handoff cũ có nội dung nguồn XoSo.xyz đã lỗi thời; quyết định mới ngày 04/12/2026 thay thế nội dung đó.
+
+## I. NGUYÊN TẮC KHÔNG THỂ THAY THẾ
+
+### 1. Một mã nguồn chuẩn duy nhất
+- Repository chuẩn: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`; nhánh chuẩn: `main`.
+- Chỉ một cây mã nguồn chuẩn và một Master Baseline được chấp nhận.
+- Không tự ý tạo nhánh, cây mã nguồn, ZIP hoặc baseline song song; không lặp tác vụ đã hoàn tất.
+- ZIP/handoff chỉ là tài liệu tham khảo, không được CI giải nén, dựng mã nguồn, sửa mã nguồn hoặc push trở lại `main`.
+- Trước mỗi lần ghi GitHub phải fetch HEAD mới nhất và file hiện hành. Mọi thay đổi phải ghi commit, phạm vi, test và bằng chứng.
+- Chỉ tạo nhánh tạm khi người dùng cho phép hoặc thật sự bắt buộc về kỹ thuật; phải có kế hoạch tích hợp/dọn nhánh.
+
+### 2. Ba nguồn dữ liệu chính — cố định theo quyết định mới nhất
+1. **XSKT.com.vn**
+2. **Minh Chính** — `minhchinh.com`
+3. **Xổ Số Minh Ngọc** — host chuẩn `xosominhngoc.net.vn`
+
+Xổ Số Minh Ngọc đã thay XoSo.xyz theo quyết định ngày 04/12/2026. XoSo.xyz không còn là nguồn chính, không được tham gia quorum, ingestion, canonical history, Feature Store hoặc AI Training. Chỉ giữ định danh XoSo.xyz nếu cần giải mã evidence bất biến cũ; không được relabel evidence cũ thành Minh Ngọc.
+
+### 3. Quy tắc đối chiếu 2/3
+- Ít nhất **2 trong 3 nguồn chính** khớp chính xác cùng sản phẩm, draw ID, ngày, timestamp/slot và toàn bộ cấu trúc kết quả thì xác nhận `TRUE`.
+- Không bắt buộc cả ba nguồn phản hồi. Một nguồn thiếu/chậm/không truy cập được không tự động tạo `CONFLICT`.
+- Hai nguồn khớp, nguồn thứ ba bất đồng: vẫn áp dụng 2/3, đồng thời lưu đầy đủ dấu vết bất đồng/provenance.
+- Không có cặp khớp: không được `TRUE`, không được đưa vào huấn luyện.
+- `TRUE` xác nhận quorum; AI Training chỉ được nhận dữ liệu sau khi schema, provenance, raw evidence, SHA-256, parser version và chronology đều hợp lệ.
+- Không ghép khác sản phẩm, kỳ, ngày hoặc slot để tạo quorum.
+
+### 4. Phạm vi sản phẩm — chỉ 5 sản phẩm LOTOSI
+- Power 6/55
+- Max 3D Pro
+- Mega 6/45
+- Max 3D
+- Lotto 5/35 — hai phiên 13:00 và 21:00 là hai kỳ riêng.
+Không trộn xổ số tỉnh/thành, đài, khu vực hoặc sản phẩm ngoài danh mục. Giữ đúng schema, bonus/special và số 0 ở đầu mã 3D.
+
+### 5. Loại trừ nguồn/dữ liệu ngoài phạm vi
+- LOTOSI là dự án độc lập; không phụ thuộc, kiểm thử, nhập dữ liệu hoặc dùng nguồn Vietlott trong bất kỳ luồng vận hành nào.
+- Nguồn ngoài ba nguồn chính chỉ là tham khảo/dự phòng; không được tự ý nâng thành nguồn chính hoặc thay thế quorum.
+- XoSo.xyz chỉ có thể tồn tại trong vùng evidence lịch sử được cách ly.
+- Khi phát hiện dấu vết nguồn bị loại trừ trong code, test, fixture, mock, workflow, cấu hình, dữ liệu hoặc provenance: truy nguyên và xử lý tận gốc; không chỉ bỏ test/thêm ngoại lệ để CI xanh.
+
+### 6. Không tự ý thay đổi lõi AI
+- Không thay thuật toán dự đoán, AI weights, production pipeline hoặc dữ liệu huấn luyện, trừ thay đổi tối thiểu cần thiết để thực thi chính sách nguồn/provenance hoặc có chỉ thị rõ của người dùng.
+- Bảo toàn no-future-leakage trong backtest/OOS.
+- Phân biệt dữ liệu lịch sử với model weights/checkpoints.
+- Duy trì truy vết Pipeline Run ID ↔ Neural Training Receipt/checkpoint.
+
+### 7. Nền tảng và tính trung thực
+- Android tối thiểu API 30 (Android 11+); không hỗ trợ Android 10 trở xuống.
+- Chỉ ghi PASS khi có log đúng commit/job/lệnh. Phân biệt PASS, FAIL, NOT RUN, BLOCKED.
+- Không tuyên bố đã sửa/commit/push/merge/build/test nếu chưa xác minh bằng công cụ và bằng chứng thực tế.
+
+## II. TRẠNG THÁI GITHUB ĐÃ XÁC MINH
+- Repository Private: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`.
+- HEAD `main` tại thời điểm lập biên bản: `62ecea8dc128838351597ba629071d677c6b452f`.
+- Snapshot cây: **66 entries**, **18 Kotlin files ngoài đường dẫn unit-test**, **9 Kotlin test/instrumentation files** theo bộ đếm đường dẫn.
+- Có Gradle project, `app/build.gradle.kts`, `app/src/main`, unit tests và instrumentation test.
+- Handoff/audit liên quan: `HANDOFF/SOURCE_READINESS_2026-12-04.md`, `HANDOFF/MAINACTIVITY_RESPONSIBILITY_MAP_2026-12-04.md`, `HANDOFF/MAINACTIVITY_STATE_FIELD_AUDIT_2026-12-04.md`, `HANDOFF/MAINACTIVITY_SYMBOL_DEPENDENCY_LEDGER_2026-12-04.md`, `SOURCE_POLICY.md`.
+- Các handoff 03/12 ghi XoSo.xyz là nguồn thứ ba đã lỗi thời ở nội dung nguồn chính.
+
+### Commit thay nguồn đã ghi nhận trên main
+- `3886b09408ee654370bc386a65182df93c09c87c` — thêm Minh Ngọc và active source set.
+- `4e017b8609461e0b803567a707dfc48f1b54c103` — verifier chỉ xét nguồn chính hoạt động.
+- `2e276062d7310455f6a2a1bd648666e15c47ae1c` — host Minh Ngọc trong Training Admission.
+- `5f5444c59c76858e3ea3baa1cf79d6de6cbd179f` — test loại evidence XoSo.xyz khỏi quorum.
+- `62ecea8dc128838351597ba629071d677c6b452f` — cập nhật SOURCE_POLICY, README, SOURCE_READINESS.
+Các thay đổi được ghi trực tiếp trên `main`; không tạo nhánh mới.
+
+## III. TRẠNG THÁI NGUỒN MINH NGỌC
+Các trang đã xác định:
+- Lotto 5/35: https://xosominhngoc.net.vn/lotto535
+- Mega 6/45: https://xosominhngoc.net.vn/mega
+- Power 6/55: https://xosominhngoc.net.vn/power
+- Max 3D: https://xosominhngoc.net.vn/max3d
+- Max 3D Pro: https://xosominhngoc.net.vn/max3dpro
+
+Giới hạn: đã xác minh đường dẫn/điều hướng năm sản phẩm qua lớp truy xuất web; nội dung trả về cũ vài tháng nên không chứng minh dữ liệu hiện tại, freshness hoặc cấu trúc API/HTML. Chưa có raw HTTP/API payload đầy đủ kèm status, headers, final URL, retrieval timestamp và SHA-256. Chưa có adapter/parser production hoặc fixture trực tiếp đạt kiểm định. **Minh Ngọc adapter = NOT IMPLEMENTED / NOT VERIFIED.** Không tuyên bố ingestion/source PASS.
+
+## IV. ĐIỂM KỸ THUẬT PHẢI KIỂM TRA
+1. `PrimarySource.kt` hiện đặt tên định danh cũ là `XOSO_XYZ_ARCHIVED`. Kiểm tra serializer/deserializer và dữ liệu lưu cũ có dùng literal `XOSO_XYZ` không; đổi tên enum có thể phá khả năng đọc evidence lịch sử. Không sửa trước khi hiểu schema/migration.
+2. Quét mọi tham chiếu `XOSO_XYZ`, `XOSO_XYZ_ARCHIVED` và host XoSo.xyz; xác nhận chỉ còn trong vùng lịch sử cách ly.
+3. Kiểm tra verifier: nguồn lịch sử không thể tham gia quorum. Kiểm tra Admission: host, exact identity, raw evidence, SHA-256 và chronology.
+4. Kiểm tra `PrimarySourceAdapter`, `AppContainer` và wiring thực tế; enum/policy không đồng nghĩa adapter đã hoàn thành.
+5. Truy vấn workflow runs mới nhất và đối chiếu SHA. CI của commit `62ecea8...` chưa được xác nhận PASS trong snapshot này.
+
+## V. CÔNG VIỆC CÒN DANG DỞ — THỨ TỰ BẮT BUỘC
+1. Fetch lại HEAD `main`; xác nhận có/không commit mới hơn.
+2. Rà serializer/schema để bảo toàn định danh evidence cũ.
+3. Quét code/test/fixture/config/workflow/data/provenance: không có nguồn bị loại trừ trong vận hành.
+4. Đọc adapter contract/wiring; thu thập raw HTML/API thật của Minh Ngọc cho đủ năm sản phẩm. Không viết parser dựa trên crawl cũ hoặc phỏng đoán.
+5. Tạo immutable fixtures có provenance, retrieval time, parser version, SHA-256; test số 0 đầu, bonus/special, Lotto 13:00/21:00, thiếu dữ liệu, trang cũ, sai kỳ/sản phẩm, duplicate và conflict.
+6. Hoàn thiện adapter + AppContainer wiring; không đổi thuật toán AI.
+7. Test 2/3: cặp khớp, chỉ một nguồn, nguồn thứ ba vắng mặt, nguồn thứ ba bất đồng, không có cặp khớp, duplicate, sai identity.
+8. Truy vết provenance tới canonical history, Feature Store, AI Training, Neural receipt/checkpoint, backtest/OOS.
+9. Chạy policy scan, compile, unit tests, instrumentation, APK build, secret scan; lưu log và URL run.
+10. Cập nhật handoff sau khi trạng thái thực tế thay đổi.
+
+## VI. LỊCH SẢN PHẨM
+| Sản phẩm | Ngày | Khung giờ/phiên |
+|---|---|---|
+| Power 6/55 | Thứ Ba, Năm, Bảy | 18:00–18:30 |
+| Max 3D Pro | Thứ Ba, Năm, Bảy | 18:00–18:30 |
+| Mega 6/45 | Thứ Tư, Sáu, Chủ Nhật | 18:00–18:30 |
+| Max 3D | Thứ Hai, Tư, Sáu | 18:00–18:30 |
+| Lotto 5/35 | Hằng ngày | 13:00 và 21:00, hai kỳ riêng |
+
+18:00–18:30 là khung giờ công bố/quay, không phải timestamp chính xác. Lưu timestamp thực tế nếu nguồn cung cấp.
+
+## VII. CHECKLIST BẮT BUỘC CHO CHAT MỚI
+- [ ] Đọc và tuân thủ tuyệt đối Mục I.
+- [ ] Fetch HEAD mới nhất của đúng repository và nhánh `main`.
+- [ ] Kiểm tra commit và CI thực tế; không dùng trạng thái cũ làm hiện trạng.
+- [ ] Xác nhận nguồn chính: XSKT.com.vn, Minh Chính, Xổ Số Minh Ngọc.
+- [ ] XoSo.xyz chỉ là evidence lịch sử cách ly.
+- [ ] Xác nhận 2/3 và kiểm tra provenance/schema trước Training.
+- [ ] Chỉ năm sản phẩm LOTOSI; Lotto 13:00/21:00 tách riêng.
+- [ ] Không dùng Vietlott hoặc nguồn ngoài phạm vi trong vận hành.
+- [ ] Không tạo nhánh/ZIP/baseline song song khi chưa được phép.
+- [ ] Tiếp tục Mục V, không lặp tác vụ đã hoàn tất nếu không có lý do hồi quy.
+
+### Lệnh tiếp nối
+“Tiếp tục LOTOSI từ HEAD mới nhất của `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN` trên `main`. Trước hết đọc và tuân thủ tuyệt đối Mục I — NGUYÊN TẮC KHÔNG THỂ THAY THẾ; kiểm tra GitHub/CI thực tế, sau đó làm đúng thứ tự Mục V. Không tự tạo nhánh, không đổi nguồn/quy tắc, không thay thuật toán AI, không báo PASS khi chưa có bằng chứng.”
