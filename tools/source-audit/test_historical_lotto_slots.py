@@ -39,10 +39,11 @@ def numbers(node):
 def parse_minchinh_blocks(raw):
     soup = BeautifulSoup(raw, "html.parser")
     parsed = {}
-    for block in soup.select("div.content_vl"):
-        title = block.select_one(".title")
-        identity = block.select_one(".ngay")
-        result = block.select_one(".box_ketqua")
+    for content in soup.select("div.content_vl"):
+        block = content.parent
+        title = block.select_one(".title") if block else None
+        identity = content.select_one(".ngay")
+        result = content.select_one(".box_ketqua")
         if not title or "Lotto 5/35" not in node_text(title):
             continue
         if not identity or not result:
@@ -62,7 +63,7 @@ def parse_minchinh_blocks(raw):
             "sourceDrawId": draw_match.group(1),
             "date": date_match.group(1),
             "numbers": tokens,
-            "hasPrizeTable": block.select_one("table.table-lotto") is not None,
+            "hasPrizeTable": content.select_one("table.table-lotto") is not None,
         }
     return parsed
 
