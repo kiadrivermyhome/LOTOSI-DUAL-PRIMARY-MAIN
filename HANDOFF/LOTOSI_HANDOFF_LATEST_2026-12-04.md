@@ -138,3 +138,37 @@ Task details and CI run references are recorded in `HANDOFF/LOTOSI_TASK_LOG_2026
 - Repository Private; canonical branch `main` only.
 - Branch protection remains NOT ENABLED (`main.protected=false`); owner/admin must configure required Android CI + Clean Source Guard checks, disable force-push and branch deletion.
 - No excluded historical source is reactivated.
+
+
+---
+
+# VERIFIED STATUS UPDATE — 04/12/2026 21:xx (Asia/Ho_Chi_Minh)
+
+## Canonical repository
+- Canonical repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN` (Private).
+- Exactly one branch: `main`; HEAD before this documentation update: `464c81a6a553bc458326d808552705a7d272061c`.
+- Branch protection remains **NOT ENABLED** (`main.protected=false`). Repository owner/admin must enable required Android CI + Clean Source Guard checks and prohibit force-push/deletion.
+
+## Final Android CI verification
+- Production commit: `e4715c9a1f2f4e81f49df2ce10d834a82de2238c`.
+- Android CI [#47354610906](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47354610906): **SUCCESS**; all workflow stages completed, including API 35 SQLite instrumentation and artifact upload.
+- Test evidence from downloaded JUnit XML:
+  - Unit: **168/168 PASS**, failures/errors/skips = 0.
+  - Android API 35 instrumentation: **11/11 PASS**, failures/errors/skips = 0.
+- Artifact [LOTOSI-Android-CI-Results](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47354610906): ID `15851257236`; 2,522,502 bytes; SHA-256 `8fc2f3b6ae722eb96c48b63b109726f880825b6ab4cedd9d86e623afdf750995`. Downloaded ZIP CRC PASS, 94 members, digest independently matches GitHub.
+- Clean Source Guard [#47354611086](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47354611086): SUCCESS on production commit.
+- Clean Source Guard [#47355612451](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47355612451): SUCCESS on documentation HEAD `464c81a...`.
+
+## G1 status — remaining work
+- Transport revalidation hardening is tested: every approved-provider GET hop sends `Cache-Control: no-cache` and `Pragma: no-cache`, with client cache disabled.
+- The 04/12/2026 raw research audit remains evidence-only: four exact identities TRUE and one XSKT-only Mega identity PENDING. Mega #01597 (Minh Chính + Minh Ngọc) and XSKT #01598 have same payload/date but different Draw IDs; **never merge these identities** until provider sequence discrepancy is independently resolved.
+- **NOT RUN:** manual on-device Android 11+ end-to-end Manual Refresh for all five products/six slots; stale/missing/conflict cases; final 2/3 + Training Admission; exact one canonical row after successful admission.
+- No research capture has been written to canonical history. No Training Receipt, AI Training or Production Promotion was run.
+- Do not change algorithm, weights, schema, draw schedules or canonical data for this investigation.
+
+## Next execution order
+1. Resolve the Mega #01597/#01598 Draw-ID sequence using a later provider capture/history, with exact identity matching only.
+2. Complete instrumented/on-device Manual Refresh acceptance cases on Android 11+; preserve provenance and reject stale/conflicting identities.
+3. Only then evaluate whether G1 can be closed. Do not claim G1 complete from CI-only success.
+
+Detailed execution evidence: `HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md`.
