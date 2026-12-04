@@ -144,6 +144,30 @@ class TrainingAdmissionPolicyTest {
         val decision = policy.evaluate(request(status = VerificationStatus.PENDING))
         assertFalse(decision.eligible)
     }
+    @Test fun historicalSourceCannotContributeToTrainingQuorum() {
+        val base = request()
+        val historical = PrimarySource.XOSO_XYZ
+        val observations = listOf(
+            observation(PrimarySource.XSKT_COM_VN),
+            observation(historical)
+        )
+        val proofs = listOf(
+            evidence(PrimarySource.XSKT_COM_VN, "https://xskt.com.vn/result"),
+            evidence(historical, "https://xoso.xyz/result")
+        )
+        val forgedVerification = base.verification.copy(
+            agreeingSources = setOf(PrimarySource.XSKT_COM_VN, historical)
+        )
+
+        val decision = policy.evaluate(base.copy(
+            verification = forgedVerification,
+            observations = observations,
+            evidence = proofs
+        ))
+
+        assertFalse(decision.eligible)
+        assertTrue(decision.reason.contains("historical or inactive sources"))
+    }
 
     @Test fun payloadProductMustMatchDrawIdentity() {
         val decision = policy.evaluate(request(payload = LotteryResultPayload.NumberDraw(
