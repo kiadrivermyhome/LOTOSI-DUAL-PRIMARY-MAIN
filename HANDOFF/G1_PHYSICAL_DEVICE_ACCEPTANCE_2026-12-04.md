@@ -67,7 +67,7 @@ For each published product/date/slot, record:
 ## F. Release gates
 
 - Emulator CI on commit `88c7807…`, run [#47376372982](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47376372982): **194/194 PASS** (179 Unit + 15 API 35 instrumentation); APK SHA-256 above.
-- Source Guard for tested code commit #47376373144: **PASS**. Latest handoff/checklist guard #47378331116 was checked before this checklist update; the update itself must pass the next Source Guard run.
+- Source Guard for tested code commit #47376373144: **PASS**. Prior checklist commit `e0e1b52cea0c36005d4924e0243c6a4739d1abe3` also passed Source Guard #47378436974. This documentation update must pass its newly triggered Source Guard run.
 - Physical-device live-provider Manual Refresh: **NOT RUN until this checklist is executed**.
 - Maximum HTTP `Age` threshold: **NOT APPROVED**. No numeric cutoff may be inferred.
 - Branch protection: **not effective** while GitHub warns rules will not be enforced for this Private repository under the current plan.

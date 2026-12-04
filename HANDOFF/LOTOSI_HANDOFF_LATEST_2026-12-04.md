@@ -338,3 +338,15 @@ Detailed test evidence and boundaries: `HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md`, 
 - Branch inventory remains one branch: `main`. Kotlin inventory: 40 production, 27 unit test, 4 instrumentation test.
 - Scope remained bounded: no changes to algorithm, AI weights, products/schedules, approved source roster, quorum 2/3, canonical history or training state.
 - IMPORTANT: the 15 instrumentation tests used Android Emulator API 35. They are not physical-device/live-provider acceptance. G1 physical handset Manual Refresh remains NOT RUN; AI Training and Promotion remain DISABLED. The maximum Age freshness threshold is still undefined and requires an approved owner policy.
+---
+
+# G1 END-TO-END STATIC BOUNDARY AUDIT — 04/12/2026
+
+- Production path re-reviewed: `AppContainer`, `MainActivity`, `DashboardViewModel`, `ManualRefreshCoordinator`, HTTP client/adapter, endpoint resolver, parser, stored Training Admission, dataset snapshot checks and transactional SQLite repository.
+- Dashboard provides only discovery and a separate Manual Refresh action. The refresh action is available only after one exact `QUORUM_TRUE` candidate and re-fetches source results before evidence admission and canonical write. No training action exists in the current Dashboard/MainActivity path.
+- `AppContainer` wires the neural pipeline to a stub executor returning `completed=false` and the explicit disabled reason that no production trainer is wired. AI training/promotion remain **DISABLED**.
+- Canonical write is fail-closed: source capture and raw SHA/schema/identity validation, immutable evidence persistence, independent 2-of-3 verification, durable reconciliation audit, stored-evidence admission, then a transactional SQLite insert. Identity key includes product, draw ID, timestamp and slot. Exact replay is idempotent only with matching payload/pool/evidence; conflicting replay is rejected.
+- API 35 integration tests passed on the tested code commit and cover canonical history and separate Lotto slots; they do not replace physical live-provider testing.
+- Physical acceptance checklist now points to the current CI-verified APK (`88c7807…`, SHA-256 `47e6eb9769abe7ad743bc62f506481cc5f4e2d3c10e1034b2e7202e74eade555`). Checklist status remains **NOT RUN** until device evidence is supplied.
+- Latest checklist version before this documentation update passed Source Guard #47378436974. This docs-only update must pass its newly triggered Source Guard.
+- Next gate is physical Android 11+ live-provider acceptance: all five products/six sessions, source metadata/raw SHA, exact quorum, manual re-fetch and canonical history before/after, plus negative cases. No algorithm, weights, source roster, schedules, quorum or training inputs changed.
