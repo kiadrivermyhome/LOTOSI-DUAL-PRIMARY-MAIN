@@ -37,6 +37,12 @@ class TrainingAdmissionPolicy {
         fun reject(reason: String, rejected: Set<PrimarySource> = emptySet()) =
             TrainingAdmissionDecision(false, emptySet(), rejected, reason)
 
+        if (request.verification.agreeingSources.any {
+                it !in PrimarySource.ACTIVE_PRIMARY_SOURCES
+            }) {
+            return reject("Training blocked: historical or inactive sources cannot contribute to the primary-source quorum.")
+        }
+
         // Never trust a caller-supplied quorum decision. Recompute it from every
         // observation so conflicting duplicates and forged source sets fail closed.
         val recomputedVerification = TwoOfThreeVerifier().verify(
