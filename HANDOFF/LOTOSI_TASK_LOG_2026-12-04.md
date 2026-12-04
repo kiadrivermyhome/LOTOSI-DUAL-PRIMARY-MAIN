@@ -610,3 +610,13 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - No canonical research capture write, production history mutation, Training Receipt, AI training, model promotion, prediction algorithm/weights, schedule, source roster or 2-of-3 quorum changes.
 - Effective branch protection remains **NOT ACTIVE** because GitHub UI for this Private repository warned rules are not enforced unless moved to a Team/Enterprise organization account. Repository remains Private; do not claim `main` is protected.
 - State: G0 binary-safe Source Guard PASS; G1 fixture/emulator pipeline PASS 191/191; G1 physical live-device/provider validation NOT RUN; Age maximum-age policy BLOCKED pending approved threshold; branch protection BLOCKED pending eligible GitHub plan/organization.
+## TASK RECORD — G1 POLICY AND PHYSICAL DEVICE ACCEPTANCE CHECKLIST — 2026-12-04-021
+- Policy commit: `68bdb9d12c5a5881fe03005798b7cc53d53e62db`.
+- Checklist commit: `2be6f0c1b19f3f628411d2d7660a2ba68136f0c1`.
+- Updated `SOURCE_POLICY.md` to define HTTP Age syntax semantics: missing is not zero; only one non-negative ASCII decimal value is valid; malformed/duplicate Age cannot contribute to quorum or be persisted; valid Age is retained without overflow/clamping; no maximum-age threshold is invented pending owner approval.
+- Added `HANDOFF/G1_PHYSICAL_DEVICE_ACCEPTANCE_2026-12-04.md` with device/build identity, five-product/six-slot checklist, live source evidence fields, positive/negative cases, canonical row count checks and final evidence pack. Checklist status is explicitly **NOT RUN**, not acceptance evidence.
+- Android CI #47372116245 on code commit `83803533d874e95f975dc52afeffb66b52e8b6caf`: **SUCCESS**; 176/176 Unit + 15/15 API 35 instrumentation = **191/191 PASS**. Artifact ID `15858384814`, 2,490,316 bytes, SHA-256 `9078cdafd2e3d99ae95c59b783028348973595f9caca72398069c925686df53d`, ZIP CRC PASS 103 entries.
+- APK from exact tested artifact: `LOTOSI-debug-8380353.apk`, 6,541,304 bytes, SHA-256 `551f660a8c4e0d91d6fcab2dfd25f27204fb7c5acfc4053ed8f37d5aaa97f90a`.
+- G1 physical-device/live-provider test remains **NOT RUN** pending actual Android 11+ device evidence. Emulator results are not substituted.
+- Repo remains Private with one branch `main`. Branch protection still not enforced per screenshot warning; no visibility change made.
+- No application algorithm, weights, historical rows, source roster, quorum, product scope/schedules, production training or promotion changed.
