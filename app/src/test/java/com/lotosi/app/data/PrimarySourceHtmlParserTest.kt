@@ -380,6 +380,115 @@ class PrimarySourceHtmlParserTest {
             result is SourceFetchResult.Invalid)
     }
 
+
+    @Test
+    fun xsktEmptyDailyPageIsNotPublishedBeforeTheEveningWindow() {
+        val html = """
+            <html><head><title>Kết quả xổ số toàn quốc ngày 5/12/2026- KQXS 5/12</title></head>
+            <body><main><h1>Kết quả xổ số toàn quốc ngày 5/12/2026</h1></main></body></html>
+        """.trimIndent()
+        val retrievedBeforeWindow = Instant.parse("2026-12-04T17:00:00Z") // 00:00 local, before 18:00
+        listOf("POWER_6_55", "MAX_3D_PRO").forEach { productId ->
+            val query = PrimarySourceDiscoveryQuery(
+                productId, java.time.LocalDate.of(2026, 12, 5), "EVENING"
+            )
+            val url = "https://xskt.com.vn/ngay/5-12-2026"
+            val result = parser.parseDiscovery(
+                PrimarySource.XSKT_COM_VN, query, url,
+                html.toByteArray(Charsets.UTF_8), retrievedBeforeWindow, requestedUrl = url
+            )
+            assertEquals("$productId before the configured window must be NOT_PUBLISHED",
+                SourceFetchResult.NotPublished, result)
+        }
+    }
+
+    @Test
+    fun xsktEmptyDailyPageAtOrAfterTheWindowRemainsUnavailable() {
+        val query = PrimarySourceDiscoveryQuery(
+            "POWER_6_55", java.time.LocalDate.of(2026, 12, 5), "EVENING"
+        )
+        val url = "https://xskt.com.vn/ngay/5-12-2026"
+        val html = """
+            <html><head><title>Kết quả xổ số toàn quốc ngày 5/12/2026- KQXS 5/12</title></head>
+            <body><main><h1>Kết quả xổ số toàn quốc ngày 5/12/2026</h1></main></body></html>
+        """.trimIndent()
+        val afterWindow = Instant.parse("2026-12-05T12:00:00Z") // 19:00 local, after 18:00 start
+        val result = parser.parseDiscovery(
+            PrimarySource.XSKT_COM_VN, query, url,
+            html.toByteArray(Charsets.UTF_8), afterWindow, requestedUrl = url
+        )
+        assertTrue("Do not infer NOT_PUBLISHED after the window: $result",
+            result is SourceFetchResult.Unavailable)
+    }
+
+    @Test
+    fun xsktLottoEmptyPagesRespectTheIndependentThirteenAndTwentyOneHourWindows() {
+        val urlBySlot = mapOf(
+            "DAY_13" to "https://xskt.com.vn/xslotto-13h/ngay-5-12-2026",
+            "NIGHT_21" to "https://xskt.com.vn/xslotto-21h/ngay-5-12-2026"
+        )
+        val htmlBySlot = mapOf(
+            "DAY_13" to """
+                <html><head><title>Kết quả xổ số Lotto 5/35 13h ngày 5/12/2026- XSL13 5/12</title></head>
+                <body><p>Nếu kqxs Lotto 5/35 13h không được tìm thấy, có thể do 1 trong các nguyên nhân sau đây</p>
+                <p>Xổ số Lotto 5/35 13h ngày 5/12/2026 chưa có kết quả</p></body></html>
+            """.trimIndent(),
+            "NIGHT_21" to """
+                <html><head><title>Kết quả xổ số Lotto 5/35 21h ngày 5/12/2026- XSL21 5/12</title></head>
+                <body><p>Nếu kqxs Lotto 5/35 21h không được tìm thấy, có thể do 1 trong các nguyên nhân sau đây</p>
+                <p>Xổ số Lotto 5/35 21h ngày 5/12/2026 chưa có kết quả</p></body></html>
+            """.trimIndent()
+        )
+        val queryDate = java.time.LocalDate.of(2026, 12, 5)
+        val beforeBothWindows = Instant.parse("2026-12-04T17:00:00Z")
+        listOf("DAY_13", "NIGHT_21").forEach { slot ->
+            val url = urlBySlot.getValue(slot)
+            val result = parser.parseDiscovery(
+                PrimarySource.XSKT_COM_VN,
+                PrimarySourceDiscoveryQuery("LOTTO_5_35", queryDate, slot),
+                url,
+                htmlBySlot.getValue(slot).toByteArray(Charsets.UTF_8),
+                beforeBothWindows,
+                requestedUrl = url
+            )
+            assertEquals("$slot must be identified independently as not yet published",
+                SourceFetchResult.NotPublished, result)
+        }
+
+        val dayQuery = PrimarySourceDiscoveryQuery("LOTTO_5_35", queryDate, "DAY_13")
+        val dayAfterWindow = parser.parseDiscovery(
+            PrimarySource.XSKT_COM_VN,
+            dayQuery,
+            urlBySlot.getValue("DAY_13"),
+            htmlBySlot.getValue("DAY_13").toByteArray(Charsets.UTF_8),
+            Instant.parse("2026-12-05T06:30:00Z"), // 13:30 local, after 13:00
+            requestedUrl = urlBySlot.getValue("DAY_13")
+        )
+        assertTrue("After the 13:00 slot, absent results are uncertain rather than not published",
+            dayAfterWindow is SourceFetchResult.Unavailable)
+    }
+
+    @Test
+    fun xsktEmptyDailyPageWithWrongDateUrlRemainsInvalid() {
+        val query = PrimarySourceDiscoveryQuery(
+            "POWER_6_55", java.time.LocalDate.of(2026, 12, 5), "EVENING"
+        )
+        val requested = "https://xskt.com.vn/ngay/4-12-2026"
+        val returned = "https://xskt.com.vn/ngay/4-12-2026"
+        val html = """
+            <html><head><title>Kết quả xổ số toàn quốc ngày 5/12/2026</title></head>
+            <body><main><h1>Kết quả xổ số toàn quốc ngày 5/12/2026</h1></main></body></html>
+        """.trimIndent()
+        val result = parser.parseDiscovery(
+            PrimarySource.XSKT_COM_VN, query, returned,
+            html.toByteArray(Charsets.UTF_8),
+            Instant.parse("2026-12-04T17:00:00Z"),
+            requestedUrl = requested
+        )
+        assertTrue("A mismatched source URL/date must not be classified as NOT_PUBLISHED",
+            result is SourceFetchResult.Invalid)
+    }
+
     private data class Case(
         val productId: String,
         val drawId: String,

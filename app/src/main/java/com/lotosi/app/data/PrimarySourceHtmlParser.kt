@@ -43,9 +43,10 @@ class PrimarySourceHtmlParser {
         return try {
             requireAllowedSourceUrl(source, sourceUrl)
             val document = Jsoup.parse(String(rawEvidence, StandardCharsets.UTF_8), sourceUrl)
-            if (isExplicitlyNotPublished(source, query, requestedUrl, sourceUrl, document)) {
-                return SourceFetchResult.NotPublished
-            }
+            val dateScopedResult = classifyDateScopedNoResult(
+                source, query, requestedUrl, sourceUrl, retrievedAt, document
+            )
+            if (dateScopedResult != null) return dateScopedResult
             val identity = discoverIdentity(source, query, document)
             parse(
                 source = source,
@@ -66,30 +67,112 @@ class PrimarySourceHtmlParser {
 
 
     /**
-     * Recognizes only provider-specific, date-bound evidence that a scheduled draw
-     * has not been published. Missing result blocks without this explicit evidence
-     * remain INVALID so a malformed page cannot authorize historical fallback.
+     * Classifies only date-scoped provider pages with a known no-result contract.
+     * Before the configured publication window, an empty valid XSKT page is
+     * NOT_PUBLISHED; at or after the window it is UNAVAILABLE, never a false
+     * permission to fall back to an older draw.
      */
-    private fun isExplicitlyNotPublished(
+    private fun classifyDateScopedNoResult(
         source: PrimarySource,
         query: PrimarySourceDiscoveryQuery,
         requestedUrl: String,
         sourceUrl: String,
+        retrievedAt: Instant,
         document: Document
-    ): Boolean {
+    ): SourceFetchResult? {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId } ?: return false
         if (query.localDate.dayOfWeek !in product.drawDays ||
             product.drawSlots.none { it.slotId == query.drawSlot }
         ) return false
 
         return when (source) {
+            PrimarySource.XSKT_COM_VN ->
+                classifyXsktEmptyDatePage(query, requestedUrl, sourceUrl, retrievedAt, document)
             PrimarySource.MINH_NGOC_NET_VN ->
-                isMinhNgocExplicitNoResult(query, requestedUrl, sourceUrl, document)
+                if (isMinhNgocExplicitNoResult(query, requestedUrl, sourceUrl, document)) {
+                    SourceFetchResult.NotPublished
+                } else null
             PrimarySource.MINH_CHINH ->
-                isMinhChinhPriorDayRedirect(query, requestedUrl, sourceUrl, document)
-            PrimarySource.XSKT_COM_VN,
+                if (isMinhChinhPriorDayRedirect(query, requestedUrl, sourceUrl, document)) {
+                    SourceFetchResult.NotPublished
+                } else null
             PrimarySource.XOSO_XYZ,
-            PrimarySource.XOSO_XYZ_ARCHIVED -> false
+            PrimarySource.XOSO_XYZ_ARCHIVED -> null
+        }
+    }
+
+    private fun classifyXsktEmptyDatePage(
+        query: PrimarySourceDiscoveryQuery,
+        requestedUrl: String,
+        sourceUrl: String,
+        retrievedAt: Instant,
+        document: Document
+    ): SourceFetchResult? {
+        val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId } ?: return null
+        val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot } ?: return null
+        val sourceDate = query.localDate.dayOfMonth.toString() + "-" +
+            query.localDate.monthValue + "-" + query.localDate.year
+        val expectedPath = if (query.productId == "LOTTO_5_35") {
+            val session = when (query.drawSlot) {
+                "DAY_13" -> "13h"
+                "NIGHT_21" -> "21h"
+                else -> return null
+            }
+            "/xslotto-" + session + "/ngay-" + sourceDate
+        } else {
+            "/ngay/" + sourceDate
+        }
+
+        fun approvedXsktPath(url: String): String? {
+            val uri = runCatching { URI(url) }.getOrNull() ?: return null
+            val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+            if (!uri.scheme.equals("https", true) ||
+                (host != "xskt.com.vn" && !host.endsWith(".xskt.com.vn"))
+            ) return null
+            return uri.path
+        }
+
+        if (approvedXsktPath(requestedUrl) != expectedPath ||
+            approvedXsktPath(sourceUrl) != expectedPath
+        ) return null
+
+        val displayDate = query.localDate.dayOfMonth.toString() + "/" +
+            query.localDate.monthValue + "/" + query.localDate.year
+
+        if (query.productId == "LOTTO_5_35") {
+            val session = if (query.drawSlot == "DAY_13") "13h" else "21h"
+            val title = document.title()
+            val bodyText = document.text()
+            if (!title.contains("Lotto 5/35 " + session, ignoreCase = true) ||
+                !title.contains(displayDate) ||
+                document.select("table.result").isNotEmpty() ||
+                document.select("div.box-ketqua").isNotEmpty()
+            ) return null
+
+            val noResultExplanation = bodyText.contains(
+                "Nếu kqxs Lotto 5/35 " + session + " không được tìm thấy",
+                ignoreCase = true
+            )
+            val exactDateNoResult = bodyText.contains(
+                "Lotto 5/35 " + session + " ngày " + displayDate + " chưa có kết quả",
+                ignoreCase = true
+            )
+            if (!noResultExplanation || !exactDateNoResult) return null
+        } else {
+            val title = document.title()
+            if (!title.contains("Kết quả xổ số toàn quốc", ignoreCase = true) ||
+                !title.contains(displayDate) ||
+                document.select("div.box-ketqua").isNotEmpty()
+            ) return null
+        }
+
+        val observedLocalTime = retrievedAt.atZone(LOTOSI_ZONE).toLocalTime()
+        return if (observedLocalTime.isBefore(slot.windowStart)) {
+            SourceFetchResult.NotPublished
+        } else {
+            SourceFetchResult.Unavailable(
+                "XSKT returned the exact date page without the requested result before/after its configured publication window; publication is not confirmed."
+            )
         }
     }
 
