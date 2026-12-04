@@ -67,7 +67,7 @@ def run(path):
     # Minh Chính result identity is not safely bound to these prize tables yet.
     raw = archive.read("minhchinh_daily.response")
     soup = BeautifulSoup(raw, "html.parser")
-    lotto_tables = soup.select("table.table_vietlott.table-lotto")
+    lotto_tables = soup.select("table.table-lotto")
     check("minhchinh:two-lotto-prize-tables", len(lotto_tables) == 2, f"tables={len(lotto_tables)}")
     return checks
 
