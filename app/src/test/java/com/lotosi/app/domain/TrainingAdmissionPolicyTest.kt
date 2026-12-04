@@ -91,6 +91,31 @@ class TrainingAdmissionPolicyTest {
         assertEquals(setOf(PrimarySource.XSKT_COM_VN), decision.rejectedSources)
     }
 
+    @Test fun nonHttpsSourceUrlBlocksAdmission() {
+        val decision = policy.evaluate(request(proofs = listOf(
+            evidence(PrimarySource.XSKT_COM_VN, "http://xskt.com.vn/result"),
+            evidence(PrimarySource.MINH_CHINH, "https://www.minhchinh.com/result")
+        )))
+        assertFalse(decision.eligible)
+        assertEquals(setOf(PrimarySource.XSKT_COM_VN), decision.rejectedSources)
+    }
+
+    @Test fun sourceUrlWithCredentialsBlocksAdmission() {
+        val decision = policy.evaluate(request(proofs = listOf(
+            evidence(PrimarySource.XSKT_COM_VN, "https://user@xskt.com.vn/result"),
+            evidence(PrimarySource.MINH_CHINH, "https://www.minhchinh.com/result")
+        )))
+        assertFalse(decision.eligible)
+    }
+
+    @Test fun sourceUrlWithUnapprovedPortBlocksAdmission() {
+        val decision = policy.evaluate(request(proofs = listOf(
+            evidence(PrimarySource.XSKT_COM_VN, "https://xskt.com.vn:8443/result"),
+            evidence(PrimarySource.MINH_CHINH, "https://www.minhchinh.com/result")
+        )))
+        assertFalse(decision.eligible)
+    }
+
     @Test fun modifiedRawEvidenceFailsSha256Check() {
         val decision = policy.evaluate(request(proofs = listOf(
             TrainingSourceEvidence(PrimarySource.XSKT_COM_VN, "https://xskt.com.vn/result", "tampered".toByteArray()),
