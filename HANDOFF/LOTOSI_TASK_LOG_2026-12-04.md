@@ -551,3 +551,20 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - Manual on-device refresh against live sources remains **NOT RUN**. CI fixture tests are not live provider acceptance and do not authorize writing captured research rows to canonical production history. No Training Receipt, AI Training or Production Promotion occurred.
 - Repository remains one branch `main`; protection remains disabled (`main.protected=false`) and requires owner/admin configuration.
 - State: code CI + Source Guard PASS; six identity SQLite integration scenarios and conflict/chronology negative cases PASS; real-device/live-provider acceptance NOT RUN; stale HTTP Age threshold BLOCKED pending a defined policy.
+
+## TASK RECORD — G0-BINARY-SAFE-SOURCE-GUARD-2026-12-04-017
+- Timestamp: 04/12/2026, Asia/Ho_Chi_Minh.
+- Baseline `main` HEAD: `c443ff027c38a816591cf040b46b4759505acb83`.
+- Purpose: close the Source Guard coverage gap for binary fixtures and explicit data-admission paths; no changes to source roster, quorum, product schema, schedules, prediction logic, AI weights, training inputs or production history.
+- Commits on the single canonical `main`:
+  - `5051b821a3513c47995fb2f7c57f8e27bd99ef9c`: add `tools/source-audit/scan_operational_sources.py`.
+  - `4a9a6eca9e745eb02d3d9af168838709c6590ceb`: route Clean Source Guard through the binary-safe scanner.
+  - `c443ff027c38a816591cf040b46b4759505acb83`: scan the SHA-256-verified extracted provider DOM `.bin` fixture in Android CI before platform/compile/test steps.
+- Changed files: exactly 3 (1 new Python scanner; 2 workflow YAML updates). Production Kotlin changed: 0. Kotlin unit-test files changed: 0. Instrumentation-test files changed: 0.
+- Scanner behavior: reads operational files as bytes (including binary content); explicitly includes the extracted DOM fixture in Android CI; verifies required Manual Refresh, immutable-evidence, draw-verification and Training Admission paths exist and are non-symlink files; fails closed on missing, unsafe or unreadable paths.
+- Clean Source Guard [#47363334728](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47363334728): **SUCCESS** on exact commit `c443ff0...`. Scanner reported 85 files scanned, 0 binary files in the checked-out tree; locked 2-of-3 quorum check PASS; reference-package workflow exclusion PASS.
+- Android CI [#47363334577](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47363334577), exact commit `c443ff0...`: extracted-fixture binary scan PASS; API 30+ verification PASS; Kotlin compile PASS; unit tests PASS; Debug APK build PASS; KVM setup PASS. **At this log update, API 35 SQLite instrumentation remains IN_PROGRESS; full Android workflow is not yet marked PASS.**
+- Repository inventory at this commit: 140 tree entries, 108 blobs, 39 production Kotlin, 26 unit-test Kotlin, 3 instrumentation-test Kotlin. Exactly one branch: `main`.
+- Earlier Age-metadata test commit `6a92f048745d888a4e42b1b75f05ee113fff9912` has separate full CI evidence: Android CI #47360417917 SUCCESS (168/168 unit, 14/14 API 35 instrumentation); Source Guard #47360417870 SUCCESS. That is not a substitute for the final result of #47363334577.
+- Remaining governance / acceptance gates: branch protection requires owner/admin action in GitHub Settings; maximum HTTP Age/cache-freshness threshold remains undefined and must not be invented; physical-device Android 11+ live-provider Manual Refresh acceptance remains NOT RUN. No research capture was written into canonical history; no Training Receipt, AI Training or Production Promotion occurred.
+- State: binary-safe scanner and Source Guard **PASS**; extracted fixture scan and Android build/test stages listed above **PASS**; current Android workflow final instrumentation **IN_PROGRESS at handoff**; live-device G1 acceptance **NOT RUN**.
