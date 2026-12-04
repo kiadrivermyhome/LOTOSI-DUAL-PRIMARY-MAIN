@@ -194,3 +194,22 @@ Các trang Minh Ngọc được trình duyệt lập chỉ mục với kết qu�
 2. Validate one source adapter at a time with immutable fixtures and parser tests before wiring it into `AppContainer`.
 3. Preserve exact draw identity and Lotto 13:00/21:00 separation; retain 2-of-3 quorum and training admission gates.
 4. Do not create a branch or change AI/pipeline behavior for this source investigation.
+
+## XIII. VERIFIED CONTINUATION — HISTORICAL CAPTURE AND SLOT AUDIT (04/12/2026)
+
+- Canonical repository remains `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`, branch `main`; branch inventory contains only `main`.
+- Current HEAD at this handoff update: `7b419925f666032fa436000d2acc9f6801efdd68`.
+- Current tracked tree: 51 files; 17 Kotlin production files and 9 Kotlin test/instrumentation files by path-based count.
+- Source Guard run `47263621177` on commit `7b419925f666032fa436000d2acc9f6801efdd68`: SUCCESS.
+- Historical capture was expanded to 7 dates (27/11–03/12/2026), 35 requested raw responses (21 dated pages + 14 dedicated sessions), with HTTPS/domain/redirect/2 MiB response limits and SHA-256 manifest. The 35/35 capture completed in run `47262802893`; its first integrated contract attempt failed on a real identity issue and was not marked PASS.
+- Corrected offline contract now covers seven dates, checks every captured body's byte count and SHA-256, binds product/date/slot/draw ID/result for the three provider pages, and preserves source-specific display IDs. Local execution against the captured artifact: 188 assertions PASS (local equivalent run; GitHub integrated run is still pending and must independently pass).
+- Observed data dispositions:
+  1. 28/11 XSKT: daily and dedicated 13h/21h pages contain no Lotto blocks in the current capture; preserve as missing evidence.
+  2. 29/11 XSKT: new raw capture now contains #01037/#01038 and matching results, but the earlier missing-evidence status remains quarantined; do not auto-fill or overwrite canonical history.
+  3. 01/12 XSKT: page title is 01/12, but Lotto blocks repeat 29/11 IDs #01037/#01038 and results. Mark `STALE / IDENTITY_MISMATCH`; quarantine from reconciliation and training.
+  4. 27/11 and 30/11–03/12 XSKT daily Lotto blocks match the expected identities/results in the captured sample. 28/11 and 29/11 remain as above.
+- Audit changes are limited to capture route, offline audit tests, Source Guard coverage, and audit documentation. No production parser, canonical history, Feature Store, AI Training, algorithm, AI weights or production pipeline were changed.
+- Raw capture artifact `15806728413` from run `47262802893` was retained for audit; it contains 35 response bodies and `manifest.json`. It is research evidence only.
+- Latest integrated historical capture workflow run `47263595796` on commit `f3df15446737444bdf54a3c643ee0400b9717258` is pending behind the prior capture run; do not report it PASS until completed. Android CI was not triggered because no Android production source changed.
+- Repository visibility is currently reported by GitHub API as `public`, conflicting with the Private requirement in this handoff. No supported repository-visibility write action was available in this session; owner must set repository visibility to Private in GitHub settings.
+- Next gate: obtain final result of run `47263595796`; inspect its logs/artifact and reconcile any new provider DOM drift. Keep 29/11 quarantined, keep 01/12 stale mismatch quarantined, and do not enable parser/production ingestion or AI Training.
