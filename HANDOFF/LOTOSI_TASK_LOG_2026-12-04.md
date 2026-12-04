@@ -631,3 +631,16 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - Earlier code baseline `8380353...` Android CI #47372116245: 176/176 Unit + 15/15 API 35 instrumentation = 191/191 PASS. This is not substituted for CI on `88c7807...`.
 - Repository branch inventory: only `main`. Current Kotlin inventory: 40 production, 27 unit-test, 4 instrumentation-test. No algorithms, weights, product schema, schedule, source set, historical data, training receipt, AI training or promotion changed.
 - Physical Android 11+ live-provider acceptance remains **NOT RUN**. Maximum HTTP Age threshold remains undefined; no numeric freshness cutoff is invented. GitHub Private-repository branch protection remains ineffective per UI warning.
+## TASK RECORD — G1-ANDROID-CI-VERIFIED-ARTIFACT-2026-12-04-023
+- Tested production-code commit: `88c7807e554aee98d5e02b5f0ffeb6e70e34b842`.
+- Android CI run [#47376372982](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47376372982): **SUCCESS**, all 25 workflow steps completed successfully, including Android API 35 SQLite instrumentation and artifact upload.
+- Source Guard for code commit [#47376373144](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47376373144): **SUCCESS**. Latest handoff-only commit `8b7774f...` Source Guard [#47377430184](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47377430184): **SUCCESS**.
+- Independently extracted and parsed JUnit XML from artifact ID `15861008944`: 179/179 unit tests PASS across 27 XML suites; 15/15 Android API 35 instrumentation PASS; aggregate 194/194, failures 0, errors 0, skipped 0.
+- Explicit regression tests present and PASS: `malformedAgeCaptureIsExcludedFromDiscoveryQuorum`, `malformedThirdSourceDoesNotVetoTwoValidMatchingDiscoverySources`, and `rejectsBlankAgeHeaderAndDisconnects`.
+- CI artifact ZIP: `LOTOSI-Android-CI-Results-47376372982.zip`; 2,501,530 bytes; SHA-256 `f587be70ec7c71f435562e0ef28cec1c1b352ec349c3b3dc075093c94b0ea07f`; ZIP integrity/CRC test PASS; 103 entries.
+- APK extracted from that exact artifact: `LOTOSI-debug-88c7807.apk`; 6,541,412 bytes; SHA-256 `47e6eb9769abe7ad743bc62f506481cc5f4e2d3c10e1034b2e7202e74eade555`; APK ZIP CRC PASS. This APK is built from tested commit `88c7807...`.
+- Downloaded artifact digest matches GitHub Actions artifact digest `sha256:f587be70ec7c71f435562e0ef28cec1c1b352ec349c3b3dc075093c94b0ea07f`.
+- Repository still has only branch `main`. Kotlin inventory: 40 production, 27 unit-test, 4 instrumentation-test files.
+- The CI's 15 instrumentation tests ran on Android Emulator API 35; they do not constitute G1 live-provider physical handset acceptance.
+- Physical Android 11+ G1 Manual Refresh / real-provider acceptance remains **NOT RUN**. AI Training and Promotion remain **DISABLED** until real-device acceptance and freshness policy are approved. HTTP Age max threshold remains unspecified; no threshold was introduced.
+- No algorithm, AI weights, product/schedule schema, source roster, locked 2-of-3 quorum, canonical history dataset, or training state was changed.

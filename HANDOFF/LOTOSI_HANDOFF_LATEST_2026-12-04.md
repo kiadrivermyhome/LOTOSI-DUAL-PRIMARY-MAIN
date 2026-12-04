@@ -324,3 +324,17 @@ Detailed test evidence and boundaries: `HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md`, 
 - The previous fully accepted APK is still the `8380353` artifact and does not include the new code. Do not issue a replacement APK until #47376372982 ends SUCCESS and its artifact/JUnit digest are verified.
 - Main-only invariant preserved. No changes to the 2-of-3 threshold, source roster, product schedule, algorithm, AI weights, canonical history or training.
 - G1 physical Android 11+ live-provider Manual Refresh remains NOT RUN; maximum HTTP Age threshold remains unapproved/undefined; branch protection is not effective under the current Private repository plan warning.
+---
+
+# G1 AUTOMATED ANDROID CI ACCEPTANCE — 04/12/2026
+
+- Tested code commit: `88c7807e554aee98d5e02b5f0ffeb6e70e34b842`.
+- Android CI [#47376372982](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47376372982): **SUCCESS**, all 25 steps PASS, including Android API 35 SQLite instrumentation and artifact upload.
+- Source Guard #47376373144 for code commit: **SUCCESS**. Source Guard #47377430184 for this handoff update: **SUCCESS**.
+- Independent JUnit audit: 179/179 Unit Tests PASS across 27 suites, 15/15 API 35 instrumentation PASS; total 194/194, zero failures/errors/skipped.
+- CI artifact ID `15861008944`, ZIP size 2,501,530 bytes, SHA-256 `f587be70ec7c71f435562e0ef28cec1c1b352ec349c3b3dc075093c94b0ea07f`; integrity PASS.
+- APK from exact tested commit: `LOTOSI-debug-88c7807.apk`, size 6,541,412 bytes, SHA-256 `47e6eb9769abe7ad743bc62f506481cc5f4e2d3c10e1034b2e7202e74eade555`.
+- Regression cases confirmed PASS: malformed `Age` capture excluded from discovery quorum; malformed third source does not veto two valid matching sources; blank/whitespace `Age` rejected by HTTP transport.
+- Branch inventory remains one branch: `main`. Kotlin inventory: 40 production, 27 unit test, 4 instrumentation test.
+- Scope remained bounded: no changes to algorithm, AI weights, products/schedules, approved source roster, quorum 2/3, canonical history or training state.
+- IMPORTANT: the 15 instrumentation tests used Android Emulator API 35. They are not physical-device/live-provider acceptance. G1 physical handset Manual Refresh remains NOT RUN; AI Training and Promotion remain DISABLED. The maximum Age freshness threshold is still undefined and requires an approved owner policy.
