@@ -3,7 +3,7 @@
 ## Immutable project rules
 
 1. **ONE CANONICAL SOURCE TREE.** The only accepted application source tree is this repository's `main` branch and its accepted Master Baseline. Do not create parallel source trees, duplicate ZIP baselines, or unnecessary branches.
-2. **THREE PRIMARY DATA SOURCES.** The fixed primary sources are XSKT.com.vn, Minh Chính, and XoSo.xyz.
+2. **THREE PRIMARY DATA SOURCES.** The fixed primary sources are XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc (`xosominhngoc.net.vn`).
 3. **2-OF-3 VERIFICATION.** At least two of the three primary sources must match for the same canonical product, draw ID, date/time and draw slot. When 2/3 match, verification is `TRUE` and the record is eligible for AI training, subject to schema validation, provenance capture and chronology controls. All three sources are not required to respond.
 4. **BACKUP SOURCES.** Any other source is backup/reference only for comparison. It cannot replace the 2-of-3 primary-source quorum or be silently promoted into the primary trio.
 5. **NO PROHIBITED LEGACY SOURCE.** No excluded legacy source, endpoint, adapter, test fixture, imported record, configuration, workflow or provenance may participate in runtime, canonical history, Feature Store, backtest/OOS, forecasting or AI training. Historical evidence required for audit must remain quarantined and outside operational/model paths.
@@ -61,3 +61,15 @@ Do not use province, region, station, or regional draw identity as a LOTOSI prod
 - Verify 2-of-3 reconciliation with positive, negative, missing-source and disagreement tests.
 - Trace verification/provenance through canonical history, receipts, Feature Store, training, forecasts and backtest/OOS.
 - Record actual CI run links, commit SHA, file counts, Kotlin source/test counts and archive SHA-256/CRC in each accepted handoff.
+
+
+## Primary-source replacement — 2026-12-04
+
+The active third primary source is **Xổ Số Minh Ngọc**, canonical host `xosominhngoc.net.vn`, replacing XoSo.xyz. Confirmed product page paths:
+- Lotto 5/35: https://xosominhngoc.net.vn/lotto535
+- Mega 6/45: https://xosominhngoc.net.vn/mega
+- Power 6/55: https://xosominhngoc.net.vn/power
+- Max 3D: https://xosominhngoc.net.vn/max3d
+- Max 3D Pro: https://xosominhngoc.net.vn/max3dpro
+
+The old XoSo.xyz enum identity is retained only to decode historical immutable evidence; it is excluded from the active primary-source set and cannot contribute to 2-of-3 verification or training admission. Do not treat old XoSo.xyz evidence as Minh Ngoc evidence. The Minh Ngoc production adapter and live parser fixtures remain pending direct HTTP payload capture and validation.
