@@ -11,7 +11,6 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import java.util.Locale
 import org.jsoup.Jsoup
@@ -22,9 +21,10 @@ import org.jsoup.nodes.Element
 class PrimarySourceHtmlParser {
     /**
      * Parses a date-scoped provider page before the draw ID is known.
-     * Discovery is fail-closed: the provider must expose an exact draw time
-     * inside the configured slot. The 18:00–18:30 schedule window is not
-     * converted into an assumed timestamp.
+     * Cross-provider identity is Product ID + Draw ID + local date + slot.
+     * DrawIdentity.drawAt carries a deterministic slot anchor (configured
+     * window start) for compatibility; it is not the provider's actual
+     * broadcast timestamp.
      */
     fun parseDiscovery(
         source: PrimarySource,
@@ -124,37 +124,18 @@ class PrimarySourceHtmlParser {
         requireData(actualDate == query.localDate, "Provider draw date does not match the requested date.")
         val actualSlot = if (query.productId == "LOTTO_5_35") lottoSlot(header) else "EVENING"
         requireData(actualSlot == query.drawSlot, "Provider draw slot does not match the requested slot.")
-        val time = exactPublishedDrawTime(header, query.productId, query.drawSlot)
-        requireData(!time.isBefore(slot.windowStart) && !time.isAfter(slot.windowEnd),
-            "Provider-published draw time is outside the configured slot window.")
+        // Audited raw captures match by Product ID + Draw ID + date + slot.
+        // Most provider pages do not publish the precise clock time. Use the
+        // configured slot start only as a deterministic identity anchor.
+        val canonicalSlotAnchor = actualDate.atTime(slot.windowStart)
+            .atZone(LOTOSI_ZONE).toInstant()
 
         return DrawIdentity(
             productId = query.productId,
             drawId = drawId(header),
-            drawAt = actualDate.atTime(time).atZone(LOTOSI_ZONE).toInstant(),
+            drawAt = canonicalSlotAnchor,
             drawSlot = query.drawSlot
         )
-    }
-
-    private fun exactPublishedDrawTime(text: String, productId: String, drawSlot: String): LocalTime {
-        if (productId == "LOTTO_5_35") {
-            val match = LOTTO_TIME.find(text)
-                ?: reject("Provider did not publish an exact Lotto 13:00 or 21:00 time.")
-            val hour = match.groupValues[1].toInt()
-            val expectedHour = if (drawSlot == "DAY_13") 13 else 21
-            requireData(hour == expectedHour, "Provider Lotto time does not match the requested slot.")
-            return LocalTime.of(hour, 0)
-        }
-
-        val named = PUBLISHED_DRAW_TIME.find(text)
-        val explicit = named ?: EXPLICIT_CLOCK_TIME.find(text)
-            ?: reject("Provider did not publish an exact draw time; schedule windows cannot be used as timestamps.")
-        val hour = explicit.groupValues[1].toInt()
-        val minute = listOf(2, 3, 4).firstNotNullOfOrNull { index ->
-            explicit.groupValues.getOrNull(index)?.toIntOrNull()
-        } ?: 0
-        return runCatching { LocalTime.of(hour, minute) }
-            .getOrElse { reject("Provider-published draw time is invalid.") }
     }
 
     fun parse(
@@ -579,13 +560,11 @@ class PrimarySourceHtmlParser {
     private class ParseRejected(message: String) : IllegalArgumentException(message)
 
     private companion object {
-        const val PARSER_VERSION = "approved-html-dom-v1"
+        const val PARSER_VERSION = "approved-html-dom-v2"
         val LOTOSI_ZONE: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
         val DRAW_ID = Regex("""#\s*(\d+)""")
         val DRAW_DATE = Regex("""(?<!\d)(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?!\d)""")
         val LOTTO_TIME = Regex("""(?i)(?:lúc\s*)?(13|21)\s*(?::00|h|giờ)""")
-        val PUBLISHED_DRAW_TIME = Regex("""(?i)(?:mở\s*thưởng|lúc|vào\s*lúc|quay\s*số\s*lúc)\s*(\d{1,2})(?::([0-5]\d)|\s*h(?:\s*([0-5]\d))?|\s*giờ(?:\s*([0-5]\d))?)""")
-        val EXPLICIT_CLOCK_TIME = Regex("""(?<!\d)(18):([0-5]\d)(?!\d)""")
         val NUMBER_TOKEN = Regex("""\d{1,3}""")
         val TWO_DIGIT_TOKEN = Regex("""(?<!\d)\d{1,2}(?!\d)""")
         val THREE_DIGIT = Regex("""\d{3}""")
