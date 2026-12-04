@@ -13,11 +13,11 @@ The fixed primary trio remains XSKT.com.vn, Minh Chính and XoSo.xyz. This asses
 ## Public page inspection
 
 ### XSKT.com.vn
-- Observed page: https://xskt.com.vn/kqxs-vietlott
-- Page title identifies Vietlott results and lists Mega 6/45, Power 6/55, Max 3D, Max 3D Pro, Lotto 13h and Lotto 21h.
+- Observed page: https://xskt.com.vn/ngay/3-12-2026
+- Page title identifies the five LOTOSI product results and lists Mega 6/45, Power 6/55, Max 3D, Max 3D Pro, Lotto 13h and Lotto 21h.
 - Retrieved content includes draw identifiers and results for multiple product types, and separately labels Lotto 13h and Lotto 21h.
 - This is sufficient to define a candidate page boundary for parser research, not sufficient by itself to certify a production adapter.
-- Inspection reference: web search result for https://xskt.com.vn/kqxs-vietlott, accessed 2026-12-04.
+- Inspection reference: observed daily result page https://xskt.com.vn/ngay/3-12-2026, accessed 2026-12-04.
 
 ### Minh Chính
 - Observed dated page pattern: https://www.minhchinh.com/xo-so-dien-toan/01-12-2026.html
