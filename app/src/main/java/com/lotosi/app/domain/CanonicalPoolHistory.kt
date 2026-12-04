@@ -98,13 +98,24 @@ class ReadCanonicalPoolHistoryUseCase(
         )
 
         if (rows.any { row ->
+                val drawAt = row.identity.drawAt.toEpochMilli()
                 row.poolId != pool.poolId ||
                     LotteryDataPool.forProduct(row.identity.productId) != pool ||
                     row.payload.productId != row.identity.productId ||
-                    row.verificationStatus != VerificationStatus.TRUE.name
+                    row.verificationStatus != VerificationStatus.TRUE.name ||
+                    (query.fromEpochMs != null && drawAt < query.fromEpochMs) ||
+                    (query.toEpochMs != null && drawAt > query.toEpochMs) ||
+                    (query.drawSlot != null && row.identity.drawSlot != query.drawSlot) ||
+                    CanonicalDrawHistoryIntegrityValidator.validate(
+                        identity = row.identity,
+                        poolId = row.poolId,
+                        payload = row.payload,
+                        verificationStatus = row.verificationStatus,
+                        evidenceSha256BySource = row.evidenceSha256BySource
+                    ) != CanonicalDrawHistoryIntegrity.Valid
             }
         ) {
-            return rejected("History reader returned a row outside the requested verified pool.")
+            return rejected("History reader returned a row outside the requested verified pool or failed integrity validation.")
         }
 
         if (query.abcGroup == null) {
