@@ -42,7 +42,8 @@ class TrainingAdmissionPolicy {
         }
         if (request.verification.agreeingSources.size < 2) {
             return reject("Training blocked: fewer than two agreeing primary sources.")
-        }        if (request.verification.agreeingSources.any { it !in PrimarySource.ACTIVE_PRIMARY_SOURCES }) {
+        }
+        if (request.verification.agreeingSources.any { it !in PrimarySource.ACTIVE_PRIMARY_SOURCES }) {
             return reject("Training blocked: historical or inactive sources cannot contribute to the primary-source quorum.")
         }
         if (request.verification.agreeingSources.size > PrimarySource.ACTIVE_PRIMARY_SOURCES.size) {
