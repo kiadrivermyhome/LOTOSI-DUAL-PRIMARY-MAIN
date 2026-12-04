@@ -1,0 +1,72 @@
+# LOTOSI — HANDOFF MỚI NHẤT
+**Ngày:** 04/12/2026 (Asia/Ho_Chi_Minh)  
+**Repository chuẩn:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`  
+**Nhánh duy nhất:** `main`  
+**Baseline trước cập nhật handoff:** `3cde0cb6601b566e47c905152d12e344a443289e`
+
+## 1. NGUYÊN TẮC KHÔNG ĐƯỢC THAY ĐỔI
+1. Một repository, một cây mã nguồn chuẩn, một nhánh `main`. Không tự tạo nhánh, baseline hoặc ZIP mã nguồn song song.
+2. Dự án độc lập mang tên **LOTOSI — XỔ SỐ KIỂU MỸ**. Không đưa Vietlott vào bất kỳ mã vận hành, dữ liệu, test, fixture, workflow, UI hoặc AI pipeline nào.
+3. Năm sản phẩm: Power 6/55, Max 3D Pro, Mega 6/45, Max 3D, Lotto 5/35. Lotto 5/35 có hai slot riêng 13:00 và 21:00.
+4. Ba nguồn chính hiện hành: XSKT.com.vn, Minh Chính, Xổ Số Minh Ngọc (`xosominhngoc.net.vn`). XoSo.xyz chỉ là định danh/evidence lịch sử cách ly, không được tham gia quorum.
+5. Khóa cứng `MINIMUM_PRIMARY_QUORUM = 2`: hai nguồn độc lập khớp đúng product + draw identity + date/slot + normalized payload là `TRUE`; nguồn thứ ba optional. Bất đồng phải lưu audit. `TRUE` không thay thế các kiểm tra Training Admission.
+6. Android API 30+ (Android 11+).
+7. Không tự ý thay thuật toán dự báo, AI weights, training inputs, lịch sử hoặc production pipeline. AI Training/Promotion vẫn DISABLED cho đến khi được phê duyệt riêng.
+8. Không báo PASS nếu không có log CI đúng commit.
+
+## 2. TRẠNG THÁI GITHUB ĐÃ KIỂM TRA
+- Repository Private; default branch `main`.
+- HEAD trước khi ghi handoff: `3cde0cb6601b566e47c905152d12e344a443289e`.
+- Tree snapshot: 134 entries, 102 blob files; 39 Kotlin production, 25 Kotlin unit-test, 2 Kotlin instrumentation-test; 5 workflow files.
+- Clean Source Guard run [47342079670](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47342079670): SUCCESS trên HEAD `3cde0cb...`.
+- Android CI run [47341879236](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47341879236): SUCCESS trên commit `358fc3c...`; Kotlin compile, unit tests, Debug APK và SQLite instrumentation Android API 35 đều PASS. Commit sau đó chỉ thay source-policy workflow/script, không đổi app/Kotlin source.
+- Branch protection hiện `false`. Mã nguồn + unit test + CI guard khóa quorum, nhưng bảo vệ ở tầng GitHub Ruleset/Branch Protection CHƯA BẬT. Cần chủ repo bật required checks, cấm force-push và xóa main trong Settings.
+
+## 3. KIẾN TRÚC THỰC TẾ
+Đã có: product catalog, source adapters/discovery, parser contracts, 2/3 verification, Training Admission, immutable evidence, SQLite canonical history, dataset snapshots/fingerprint, checkpoint/receipt storage, P9 read-only audit, dashboard cơ bản và LOTOSI Global Supervisor/3 Game Manager descriptors.
+Chưa hoàn tất: UI quản trị đầy đủ; predictor 6 số và 3D production; neural architecture/model runtime/trainer production. Trainer hiện disabled stub; checkpoint payload opaque bytes. Không tuyên bố AI đã huấn luyện hoặc đang tự dự báo.
+**Lưu ý về ingestion:** CI xác nhận compile/test và captured DOM contracts; không đồng nghĩa mọi provider đã được xác minh live end-to-end. Minh Ngọc raw response/parser contract còn phải qua capture trực tiếp, fixture bất biến và kiểm thử.
+
+## 4. THUẬT TOÁN VÀ KIỂM ĐỊNH
+Archive lịch sử có candidate logistic scorer, long-frequency, recent-20, adaptive blend, special-number path, random baseline, exact hypergeometric baseline; 3D occurrence rank, special-prize blend, positional feedback, Online Learner V3.2; P7 Neural Shadow và ABC descriptors. Đây không phải engine đang chạy trên `main`. Archive có dấu vết nguồn bị loại trừ; tuyệt đối không merge/extract nguyên gói. Chỉ phục hồi module thuần, cách ly nguồn, sau dependency/security/schema review.
+Các kiểm định cần triển khai riêng: exact hypergeometric/joint bonus distribution; Welford variance + Bessel correction; Student-t; bootstrap MBB/Stationary tối thiểu 10.000; Chi-square calibrated; Runs/Ljung–Box; Holm/Bonferroni/BH; Diebold–Mariano với Newey–West HAC. Không dùng các kiểm định này để tự đổi predictor/weights.
+
+## 5. BACKLOG VÀ THỨ TỰ TIẾP TỤC
+**G0 — Governance & docs**
+- [ ] Bật Branch Protection/Ruleset trên main; yêu cầu Android CI + Clean Source Guard; cấm force-push/xóa nhánh.
+- [ ] Đánh dấu handoff 03/12 ghi XoSo.xyz và repository chưa có Android source là tài liệu lịch sử/superseded.
+- [ ] Source Guard cần có kiểm tra nội dung binary fixture/fixture extracted và các đường dẫn data admission, không chỉ file text.
+**G1 — Live ingestion / canonical history**
+- [ ] Thu raw HTTP responses từ ba provider cho đủ 5 sản phẩm và 6 draw slots; lưu status, headers, final URL, retrieval time, parser version, SHA-256.
+- [ ] Kiểm parser contract, exact draw identity, stale/missing/conflict, Lotto 13:00/21:00, 3D leading zeros.
+- [ ] Manual Refresh phải ghi đúng một canonical record sau 2/3 + admission; discovery không tự ghi history.
+- [ ] Kiểm thử live trên Android 11+; không lấy search snippets/rendered text thay raw response.
+**G2 — Restore 6-number candidates in SHADOW**: parity tests, deterministic output, no-future-leakage, exact/random baselines.
+**G3 — Restore 3D candidates in SHADOW**: giữ token 3 ký tự dạng String; Max 3D và Max 3D Pro tách model/state.
+**G4 — D5 Feature Store / Prospective / Backtest-OOS**: D5-01 migration boundary; D5-02 canonical repository; D5-03 semantic validators; D5-04 shared verified-receipt gate; D5-05 source-history fingerprint.
+**G5 — Statistical validation suite**.
+**G6 — P7 Neural Shadow, model registry/runtime, UI quản trị**.
+**G7 — Production Training/Promotion** chỉ sau tất cả gates PASS và có phê duyệt riêng.
+
+## 6. VIỆC ĐANG LÀM / ĐIỂM TIẾP NỐI
+- Hoàn tất ghi báo cáo audit và handoff vào GitHub `main`.
+- Tiếp tục G0: chuẩn hóa tài liệu hiện hành và kiểm tra khả năng bật protection. Connector hiện chỉ cung cấp đọc branch-protection/ruleset; nếu không có quyền ghi admin, chủ repo phải thao tác trong GitHub Settings.
+- Sau đó bắt đầu G1 theo raw capture evidence, không viết parser dựa trên phỏng đoán.
+- Không tạo nhánh mới. Mọi commit ghi trực tiếp lên main theo quy trình hiện tại.
+
+## 7. BẰNG CHỨNG / LIÊN KẾT
+- [Repository](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN)
+- [SOURCE_POLICY.md](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/blob/main/SOURCE_POLICY.md)
+- [Latest Source Guard](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47342079670)
+- [Latest successful Android CI for unchanged app source](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47341879236)
+- [Full project audit](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/blob/main/docs/source-audit/LOTOSI_FULL_PROJECT_AUDIT_2026-12-04.md)
+
+## 8. CHECKLIST CHO CHAT MỚI
+- [ ] Đọc toàn bộ mục 1 trước khi làm việc.
+- [ ] Fetch HEAD mới nhất của `main` và Actions mới nhất.
+- [ ] Xác nhận 3 nguồn, 2/3, 5 sản phẩm, 6 slots, Android 11+.
+- [ ] Không khôi phục nguồn bị loại trừ; không thay đổi thuật toán/weights.
+- [ ] Tiếp tục đúng backlog, không lặp tác vụ PASS.
+- [ ] Ghi commit SHA, file count, CI run và trạng thái PASS/NOT RUN/BLOCKED.
+
+**Lệnh tiếp nối:** Tiếp tục LOTOSI từ HEAD mới nhất của repository chuẩn trên `main`; hoàn thiện G0 rồi G1, giữ nguyên mọi nguyên tắc bất biến nêu trên.
