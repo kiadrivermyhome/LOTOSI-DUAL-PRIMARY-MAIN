@@ -14,7 +14,6 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup
 
-# Canonical draw ID and expected five main values plus one special value.
 EXPECTED = {
     "29-11-2026": ("01037", ["08", "13", "15", "16", "34", "04"],
                    "01038", ["01", "04", "08", "09", "10", "11"]),
@@ -34,7 +33,7 @@ def node_text(node):
 
 
 def numbers(node):
-    return re.findall(r"(?<!\\d)\\d{2}(?!\\d)", node_text(node))
+    return re.findall(r"(?<!\d)\d{2}(?!\d)", node_text(node))
 
 
 def parse_minchinh_blocks(raw):
@@ -49,8 +48,8 @@ def parse_minchinh_blocks(raw):
         if not identity or not result:
             continue
         identity_text = node_text(identity)
-        draw_match = re.search(r"ky\\s*#?(\\d{1,5})", identity_text, re.IGNORECASE)
-        date_match = re.search(r"(\\d{2}/\\d{2}/\\d{4})", identity_text)
+        draw_match = re.search(r"kỳ\s*#?(\d{1,5})", identity_text, re.IGNORECASE)
+        date_match = re.search(r"(\d{2}/\d{2}/\d{4})", identity_text)
         time_match = re.search(r"(13:00|21:00)", identity_text)
         tokens = [
             span.get_text(strip=True)
@@ -94,7 +93,7 @@ def main(archive_path):
             for article in articles:
                 body = node_text(article)
                 slot = "13h" if "13 giờ" in body else ("21h" if "21 giờ" in body else None)
-                match = re.search(r"Ky ve\\s*#?(\\d{5})", body, re.IGNORECASE)
+                match = re.search(r"Kỳ vé\s*#?(\d{5})", body, re.IGNORECASE)
                 result_node = article.select_one(".vk-so")
                 result = numbers(result_node) if result_node else []
                 check(slot is not None and match is not None,
@@ -139,9 +138,9 @@ def main(archive_path):
                 if "(13h)" not in label and "(21h)" not in label:
                     continue
                 slot = "13h" if "(13h)" in label else "21h"
-                draw_match = re.search(r"#(\\d{5})", label)
+                draw_match = re.search(r"#(\d{5})", label)
                 result_match = re.search(
-                    r"Kết quả\\s+((?:\\d{2}\\s+){5}\\d{2})",
+                    r"Kết quả\s+((?:\d{2}\s+){5}\d{2})",
                     node_text(table),
                     re.IGNORECASE,
                 )
