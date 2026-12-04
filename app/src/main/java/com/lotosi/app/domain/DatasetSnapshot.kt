@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import com.lotosi.app.data.PrimarySource
 import java.security.MessageDigest
 import java.time.Instant
 
@@ -76,7 +77,18 @@ object DatasetSnapshotCodec {
         draws: List<DatasetSnapshotDraw>
     ): DatasetSnapshot {
         validateContent(productId, poolId, cutoffAt, draws)?.let { error(it) }
-        val immutableDraws = draws.map { it.copy(evidenceRecordIdsBySource = it.evidenceRecordIdsBySource.toSortedMap()) }
+        val immutableDraws = draws.map { draw ->
+            val payload = when (val original = draw.payload) {
+                is LotteryResultPayload.NumberDraw -> original.copy(mainNumbers = original.mainNumbers.toList())
+                is LotteryResultPayload.ThreeDigitDraw -> original.copy(
+                    prizeGroups = original.prizeGroups.toSortedMap().mapValues { (_, values) -> values.toList() }
+                )
+            }
+            draw.copy(
+                payload = payload,
+                evidenceRecordIdsBySource = draw.evidenceRecordIdsBySource.toSortedMap()
+            )
+        }
         val fingerprint = sha256(encodeHistory(productId, poolId, immutableDraws))
         val snapshotBytes = encodeSnapshotPayload(productId, poolId, cutoffAt, fingerprint, immutableDraws)
         return DatasetSnapshot(
@@ -169,6 +181,9 @@ object DatasetSnapshotCodec {
         val expectedPool = LotteryDataPool.forProduct(productId)
             ?: return "Dataset snapshot product has no configured logical pool."
         if (poolId != expectedPool.poolId) return "Dataset snapshot pool does not match its product."
+        if (cutoffAt.nano % 1_000_000 != 0) {
+            return "Dataset snapshot cutoff must use exact millisecond precision."
+        }
         if (draws.isEmpty() || draws.size > MAX_DRAW_COUNT) {
             return "Dataset snapshot must contain between 1 and $MAX_DRAW_COUNT draws."
         }
@@ -330,6 +345,7 @@ object DatasetSnapshotCodec {
  */
 class CreateDatasetSnapshotUseCase(
     private val historyReader: CanonicalDrawHistoryReader,
+    private val evidenceStore: SourceEvidenceStore,
     private val snapshotStore: DatasetSnapshotStore
 ) {
     fun execute(request: CreateDatasetSnapshotRequest): DatasetSnapshotCreateResult {
@@ -354,6 +370,38 @@ class CreateDatasetSnapshotUseCase(
         }
         if (productRows.any { it.identity.drawAt.isAfter(request.cutoffAt) }) {
             return rejected("History reader returned a future draw; snapshot creation blocked.")
+        }
+
+        for (row in productRows) {
+            val expectedResult = canonicalResult(row.payload)
+            val observations = mutableListOf<SourceObservation>()
+            for ((sourceId, recordId) in row.evidenceSha256BySource) {
+                val source = PrimarySource.entries.singleOrNull {
+                    it.name == sourceId && it in PrimarySource.ACTIVE_PRIMARY_SOURCES
+                } ?: return rejected("Snapshot evidence references an inactive or unknown source.")
+                val stored = evidenceStore.read(recordId)
+                    ?: return rejected("Snapshot evidence is missing or failed immutable-store integrity verification.")
+                val observation = stored.observation
+                if (observation.source != source ||
+                    observation.identity != row.identity ||
+                    observation.normalizedResult != expectedResult
+                ) {
+                    return rejected("Snapshot evidence metadata does not match its canonical draw.")
+                }
+                if (observation.retrievedAt.isBefore(row.identity.drawAt)) {
+                    return rejected("Snapshot evidence chronology predates the draw.")
+                }
+                if (!observation.sha256.equals(sha256(stored.rawEvidence), ignoreCase = true)) {
+                    return rejected("Snapshot raw evidence SHA-256 verification failed.")
+                }
+                observations += observation
+            }
+            val verification = TwoOfThreeVerifier().verify(row.identity, observations)
+            if (verification.status != VerificationStatus.TRUE ||
+                verification.agreeingSources.map { it.name }.toSet() != row.evidenceSha256BySource.keys
+            ) {
+                return rejected("Snapshot evidence does not independently reproduce the exact-draw 2-of-3 quorum.")
+            }
         }
 
         val draws = productRows.map { row ->
@@ -381,6 +429,17 @@ class CreateDatasetSnapshotUseCase(
             is DatasetSnapshotWriteResult.REJECTED -> rejected(saved.reason)
         }
     }
+
+    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
+        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
+            (payload.specialNumber?.let { "|S:$it" } ?: "")
+        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
+            .entries.joinToString("|") { (prize, values) -> "$prize:${values.joinToString(",")}" }
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
 
     private fun rejected(reason: String) = DatasetSnapshotCreateResult.REJECTED(reason)
 }
