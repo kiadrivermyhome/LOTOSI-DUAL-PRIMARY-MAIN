@@ -62,7 +62,7 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
         return id
     }
 
-    override fun read(recordId: String): ImmutableSourceEvidenceRecord? {
+    override fun read(recordId: String): StoredSourceEvidence? {
         if (!recordId.matches(Regex("[a-f0-9]{64}"))) return null
         val file = fileFor(recordId)
         if (!file.isFile) return null
@@ -90,7 +90,7 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
                 val observation = SourceObservation(
                     source, identity, normalizedResult, retrievedAt, parserVersion, sourceSha
                 )
-                ImmutableSourceEvidenceRecord(observation, sourceUrl, raw)
+                StoredSourceEvidence(observation, sourceUrl, raw)
             }
         }.getOrNull()
     }
@@ -104,7 +104,7 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
             .sorted()
     }
 
-    private fun encode(record: ImmutableSourceEvidenceRecord): ByteArray {
+    private fun encode(record: StoredSourceEvidence): ByteArray {
         val observation = record.observation
         val identity: DrawIdentity = observation.identity
         val bytes = java.io.ByteArrayOutputStream()
