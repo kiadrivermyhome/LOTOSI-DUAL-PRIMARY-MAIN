@@ -1,0 +1,237 @@
+package com.lotosi.app.data
+
+import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.LotteryResultPayload
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+
+class PrimarySourceHtmlParserTest {
+    private val parser = PrimarySourceHtmlParser()
+    private val retrievedAt = Instant.parse("2026-12-04T12:00:00Z")
+
+    // Representative DOM fragments extracted from the immutable 47-response
+    // capture artifact; draw IDs and result values are from the captured pages.
+    private val xsktFixture = """
+        <html><head><title>Kết quả xổ số ngày 27/11/2026</title></head><body>
+        <div class="box-ketqua">XS Mega 6/45 ngày 27-11-2026 Kỳ mở thưởng: #01594
+          <table class="result">
+            <tr><td class="kmt">Kỳ mở thưởng: <b>#01594</b></td></tr>
+            <tr><td>Kết quả</td><td class="megaresult"><em>05 23 27 35 38 45</em></td></tr>
+          </table>
+        </div>
+        <div class="box-ketqua">XS Max 3D ngày 27-11-2026 Kỳ MT: #01164
+          <table class="max3d">
+            <tr><td class="name">Giải nhất</td><td><b>953 827</b></td><td></td></tr>
+            <tr><td class="name">Giải nhì</td><td><b>542 998</b><br/><b>298 445</b></td><td></td></tr>
+            <tr><td class="name">Giải ba</td><td><b>093 139</b><br/><b>176 007</b><br/><b>526 207</b></td><td></td></tr>
+            <tr><td class="name">Giải tư (KK)</td><td><b>844 276</b><br/><b>560 733</b><br/><b>151 658</b><br/><b>378 189</b></td><td></td></tr>
+            <tr><td colspan="2"><p>Max 3D+: Trùng khớp 2 bộ số</p></td><td></td></tr>
+          </table>
+        </div>
+        <div class="box-ketqua">XS power 6/55 ngày 28-11-2026 Kỳ mở thưởng: #01430
+          <table class="result">
+            <tr><td class="kmt">Kỳ mở thưởng: <b>#01430</b></td></tr>
+            <tr><td>Kết quả</td><td class="megaresult"><em>04 27 37 39 42 49</em></td></tr>
+            <tr class="jp2"><td>Số JP2</td><td class="megaresult">23</td></tr>
+          </table>
+        </div>
+        <div class="box-ketqua">XS Max 3D Pro ngày 28-11-2026 Kỳ MT: #00811
+          <table class="max3d">
+            <tr><td class="name">Giải ĐB</td><td><b class="red">649 414</b></td><td class="name">Trúng giải</td></tr>
+            <tr><td class="name">G. phụ ĐB</td><td><b>414 649</b></td><td><em>0</em></td></tr>
+            <tr><td class="name">Giải nhất</td><td><b>160 460</b><br/><b>803 900</b></td><td><em>4</em></td></tr>
+            <tr><td class="name">Giải nhì</td><td><b>983 924</b><br/><b>526 972</b><br/><b>506 430</b></td><td><em>3</em></td></tr>
+            <tr><td class="name">Giải ba</td><td><b>053 828</b><br/><b>131 237</b><br/><b>579 878</b><br/><b>621 236</b></td><td><em>6</em></td></tr>
+          </table>
+        </div>
+        <section><h1>Kết quả xổ số Lotto 5/35 13h ngày 27/11/2026</h1>
+          <table class="result"><tr><td class="kmt">Kỳ mở thưởng: <b>#01033 (13h)</b></td></tr>
+          <tr><td class="megaresult"><em>03 12 18 28 33 <span>07</span></em></td></tr></table>
+        </section>
+        <section><h1>Kết quả xổ số Lotto 5/35 21h ngày 27/11/2026</h1>
+          <table class="result"><tr><td class="kmt">Kỳ mở thưởng: <b>#01034 (21h)</b></td></tr>
+          <tr><td class="megaresult"><em>02 13 23 32 33 <span>08</span></em></td></tr></table>
+        </section>
+        </body></html>
+    """.trimIndent()
+
+    private val minhChinhFixture = """
+        <html><body>
+        <section><div class="title">Kết quả Mega 6/45</div><div class="content_vl">
+          <div class="ngay">Kết quả QSMT kỳ #1594 ngày 27/11/2026</div>
+          <div class="box_ketqua"><span class="ball ball_mega">05</span><span class="ball ball_mega">23</span><span class="ball ball_mega">27</span><span class="ball ball_mega">35</span><span class="ball ball_mega">38</span><span class="ball ball_mega">45</span></div>
+        </div></section>
+        <section><div class="title">Kết quả Max 3D</div><div class="content_vl">
+          <div class="ngay">Kết quả QSMT kỳ #1164 ngày 27/11/2026</div>
+          <table class="table_max3d"><tbody>
+            <tr><td>Đặc biệt 1Tr: 46</td><td class="max3d_number"><div>953</div><div>827</div></td><td>0</td></tr>
+            <tr><td>Giải nhất 350K: 94</td><td class="max3d_number"><div>542</div><div>998</div><div>298</div><div>445</div></td><td>0</td></tr>
+            <tr><td>Giải nhì 210K: 160</td><td class="max3d_number"><div>093</div><div>139</div><div>176</div><div>007</div><div>526</div><div>207</div></td><td>0</td></tr>
+            <tr><td>Giải ba 100K: 290</td><td class="max3d_number"><div>844</div><div>276</div><div>560</div><div>733</div><div>151</div><div>658</div><div>378</div><div>189</div></td><td>0</td></tr>
+            <tr><td>Trùng 2 bộ số bất kỳ</td><td>Giải tư 1Tr: 18</td></tr>
+          </tbody></table>
+        </div></section>
+        <section><div class="title">Kết quả Lotto 5/35</div><div class="content_vl">
+          <div class="ngay">Kết quả QSMT kỳ #1033 ngày 27/11/2026 - Lúc 13:00</div>
+          <div class="box_ketqua"><span class="ball ball_lotto">03</span><span class="ball ball_lotto">12</span><span class="ball ball_lotto">18</span><span class="ball ball_lotto">28</span><span class="ball ball_lotto">33</span><span class="ball ball_lotto_2">07</span></div>
+        </div></section>
+        <section><div class="title">Kết quả Lotto 5/35</div><div class="content_vl">
+          <div class="ngay">Kết quả QSMT kỳ #1034 ngày 27/11/2026 - Lúc 21:00</div>
+          <div class="box_ketqua"><span class="ball ball_lotto">02</span><span class="ball ball_lotto">13</span><span class="ball ball_lotto">23</span><span class="ball ball_lotto">32</span><span class="ball ball_lotto">33</span><span class="ball ball_lotto_2">08</span></div>
+        </div></section>
+        <section><div class="title">Kết quả Power 6/55</div><div class="content_vl">
+          <div class="ngay">Kết quả QSMT kỳ #1430 ngày 28/11/2026</div>
+          <div class="box_ketqua"><span class="ball ball_power">04</span><span class="ball ball_power">27</span><span class="ball ball_power">37</span><span class="ball ball_power">39</span><span class="ball ball_power">42</span><span class="ball ball_power">49</span><span class="ball ball_power2">23</span></div>
+        </div></section>
+        <section><div class="title">Kết quả Max3D Pro</div><div class="content_vl">
+          <div class="ngay">Kết quả QSMT kỳ #811 ngày 28/11/2026</div>
+          <table class="table_max3d"><tbody>
+            <tr><td><strong>Đặc biệt</strong></td><td class="max3d_number"><div>649</div><div>414</div></td><td><strong>2 Tỷ</strong></td><td>0</td></tr>
+            <tr><td><strong>Giải nhất</strong></td><td class="max3d_number"><div>160</div><div>460</div><div>803</div><div>900</div></td><td><strong>30Tr</strong></td><td>4</td></tr>
+            <tr><td><strong>Giải nhì</strong></td><td class="max3d_number"><div>983</div><div>924</div><div>526</div><div>972</div><div>506</div><div>430</div></td><td><strong>10Tr</strong></td><td>3</td></tr>
+            <tr><td><strong>Giải ba</strong></td><td class="max3d_number"><div>053</div><div>828</div><div>131</div><div>237</div><div>579</div><div>878</div><div>621</div><div>236</div></td><td><strong>4Tr</strong></td><td>6</td></tr>
+            <tr><td><strong>ĐB Phụ</strong></td><td><span class="noteGiai">Trùng 02 bộ số giải Đặc biệt ngược thứ tự quay</span></td><td>400Tr</td><td>0</td></tr>
+          </tbody></table>
+        </div></section>
+        </body></html>
+    """.trimIndent()
+
+    private val minhNgocFixture = """
+        <html><body>
+        <article class="vk vk-niemyet vkt-mega">
+          <p>Xổ số Mega 6/45 Mở thưởng 18 giờ, thứ sáu ngày 27/11/2026 Kỳ vé #01594</p>
+          <div class="vk-so"><p>Bộ số trúng thưởng</p><ul class="vk-bong"><li>05</li><li>23</li><li>27</li><li>35</li><li>38</li><li>45</li></ul></div>
+        </article>
+        <article class="vk vk-niemyet vkt-power">
+          <p>Xổ số Power 6/55 Mở thưởng 18 giờ, thứ bảy ngày 28/11/2026 Kỳ vé #01430 Bộ số trúng thưởng, số cuối là số đặc biệt</p>
+          <div class="vk-so"><ul class="vk-bong"><li>04</li><li>27</li><li>37</li><li>39</li><li>42</li><li>49</li><li class="db">23</li></ul></div>
+        </article>
+        <article class="vk vk-niemyet vkt-lotto">
+          <p>Xổ số Lotto 5/35 Mở thưởng 13 giờ, thứ sáu ngày 27/11/2026 Kỳ vé #01033</p>
+          <div class="vk-so"><ul class="vk-bong"><li>03</li><li>12</li><li>18</li><li>28</li><li>33</li><li class="db">07</li></ul></div>
+        </article>
+        <article class="vk vk-niemyet vkt-lotto">
+          <p>Xổ số Lotto 5/35 Mở thưởng 21 giờ, thứ sáu ngày 27/11/2026 Kỳ vé #01034</p>
+          <div class="vk-so"><ul class="vk-bong"><li>02</li><li>13</li><li>23</li><li>32</li><li>33</li><li class="db">08</li></ul></div>
+        </article>
+        <article class="vk vk-niemyet vkt-max3d">
+          <p>Xổ số Max 3D Mở thưởng 18 giờ, thứ sáu ngày 27/11/2026 Kỳ vé #01164 Bộ số trúng thưởng theo giải</p>
+          <table class="vk-bo"><tbody>
+            <tr class="db"><th>Giải Đặc biệt</th><td><span>953</span><span>827</span></td></tr>
+            <tr><th>Giải Nhất</th><td><span>542</span><span>998</span><span>298</span><span>445</span></td></tr>
+            <tr><th>Giải Nhì</th><td><span>093</span><span>139</span><span>176</span><span>007</span><span>526</span><span>207</span></td></tr>
+            <tr><th>Giải Ba</th><td><span>844</span><span>276</span><span>560</span><span>733</span><span>151</span><span>658</span><span>378</span><span>189</span></td></tr>
+          </tbody></table>
+        </article>
+        <article class="vk vk-niemyet vkt-max3dpro">
+          <p>Xổ số Max 3D Pro Mở thưởng 18 giờ, thứ bảy ngày 28/11/2026 Kỳ vé #00811</p>
+          <table class="vk-bo"><tbody>
+            <tr class="db"><th>Giải Đặc biệt</th><td><span>649</span><span>414</span></td></tr>
+            <tr><th>Giải Nhất</th><td><span>160</span><span>460</span><span>803</span><span>900</span></td></tr>
+            <tr><th>Giải Nhì</th><td><span>983</span><span>924</span><span>526</span><span>972</span><span>506</span><span>430</span></td></tr>
+            <tr><th>Giải Ba</th><td><span>053</span><span>828</span><span>131</span><span>237</span><span>579</span><span>878</span><span>621</span><span>236</span></td></tr>
+          </tbody></table>
+        </article>
+        </body></html>
+    """.trimIndent()
+
+    private val cases = listOf(
+        Case("MEGA_6_45", "01594", "2026-11-27T11:00:00Z", "EVENING"),
+        Case("POWER_6_55", "01430", "2026-11-28T11:00:00Z", "EVENING"),
+        Case("LOTTO_5_35", "01033", "2026-11-27T06:00:00Z", "DAY_13"),
+        Case("LOTTO_5_35", "01034", "2026-11-27T14:00:00Z", "NIGHT_21"),
+        Case("MAX_3D", "01164", "2026-11-27T11:00:00Z", "EVENING"),
+        Case("MAX_3D_PRO", "00811", "2026-11-28T11:00:00Z", "EVENING")
+    )
+
+    @Test fun everyActiveProviderParsesAllFiveProductsAndBothLottoSlots() {
+        val fixtures = mapOf(
+            PrimarySource.XSKT_COM_VN to xsktFixture,
+            PrimarySource.MINH_CHINH to minhChinhFixture,
+            PrimarySource.MINH_NGOC_NET_VN to minhNgocFixture
+        )
+        fixtures.forEach { (source, html) ->
+            cases.forEach { item ->
+                val result = parser.parse(
+                    source,
+                    item.identity(),
+                    sourceUrl(source),
+                    html.toByteArray(Charsets.UTF_8),
+                    retrievedAt
+                )
+                assertTrue("case " + item.productId + " " + item.drawSlot + ": " + result, result is SourceFetchResult.Found)
+                val capture = (result as SourceFetchResult.Found).capture
+                assertEquals(source, capture.observation.source)
+                assertEquals(item.identity(), capture.observation.identity)
+                assertEquals(64, capture.observation.sha256.length)
+                assertEquals("approved-html-dom-v1", capture.observation.parserVersion)
+                assertEquals(item.expectedResult(), capture.observation.normalizedResult)
+            }
+        }
+    }
+
+    @Test fun rejectsWrongDrawIdAndWrongLottoSlot() {
+        val wrongId = DrawIdentity("MEGA_6_45", "01595", Instant.parse("2026-11-27T11:00:00Z"), "EVENING")
+        val idResult = parser.parse(
+            PrimarySource.XSKT_COM_VN, wrongId, "https://xskt.com.vn/ngay/27-11-2026",
+            xsktFixture.toByteArray(Charsets.UTF_8), retrievedAt
+        )
+        assertTrue(idResult is SourceFetchResult.Invalid)
+
+        val wrongSlot = DrawIdentity("LOTTO_5_35", "01033", Instant.parse("2026-11-27T06:00:00Z"), "NIGHT_21")
+        val slotResult = parser.parse(
+            PrimarySource.MINH_NGOC_NET_VN, wrongSlot,
+            "https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-27-11-2026",
+            minhNgocFixture.toByteArray(Charsets.UTF_8), retrievedAt
+        )
+        assertTrue(slotResult is SourceFetchResult.Invalid)
+    }
+
+    @Test fun rejectsHistoricalSourceAndPreservesThreeDigitLeadingZeroes() {
+        val identity = cases.last().identity()
+        val inactive = parser.parse(
+            PrimarySource.XOSO_XYZ, identity, "https://example.org/",
+            minhNgocFixture.toByteArray(Charsets.UTF_8), retrievedAt
+        )
+        assertTrue(inactive is SourceFetchResult.Invalid)
+        val parsed = parser.parse(
+            PrimarySource.MINH_NGOC_NET_VN,
+            identity,
+            "https://xosominhngoc.net.vn/kqxs-max3d-pro-ngay-28-11-2026",
+            minhNgocFixture.toByteArray(Charsets.UTF_8),
+            retrievedAt
+        ) as SourceFetchResult.Found
+        val threeDigit = parsed.capture.payload as LotteryResultPayload.ThreeDigitDraw
+        assertTrue(threeDigit.prizeGroups.getValue("THIRD").contains("053"))
+    }
+
+    private data class Case(
+        val productId: String,
+        val drawId: String,
+        val at: String,
+        val drawSlot: String
+    ) {
+        fun identity() = DrawIdentity(productId, drawId, Instant.parse(at), drawSlot)
+
+        fun expectedResult(): String = when (productId + "|" + drawSlot) {
+            "MEGA_6_45|EVENING" -> "5,23,27,35,38,45"
+            "POWER_6_55|EVENING" -> "4,27,37,39,42,49|S:23"
+            "LOTTO_5_35|DAY_13" -> "3,12,18,28,33|S:7"
+            "LOTTO_5_35|NIGHT_21" -> "2,13,23,32,33|S:8"
+            "MAX_3D|EVENING" ->
+                "FIRST:298,445,542,998|SECOND:007,093,139,176,207,526|SPECIAL:827,953|THIRD:151,189,276,378,560,658,733,844"
+            "MAX_3D_PRO|EVENING" ->
+                "FIRST:160,460,803,900|SECOND:430,506,526,924,972,983|SPECIAL:414,649|THIRD:053,131,236,237,579,621,828,878"
+            else -> error("No expected result for " + productId + " " + drawSlot)
+        }
+    }
+
+    private fun sourceUrl(source: PrimarySource): String = when (source) {
+        PrimarySource.XSKT_COM_VN -> "https://xskt.com.vn/ngay/27-11-2026"
+        PrimarySource.MINH_CHINH -> "https://www.minhchinh.com/xo-so-dien-toan/27-11-2026.html"
+        PrimarySource.MINH_NGOC_NET_VN -> "https://xosominhngoc.net.vn/kqxs-mega-645-ngay-27-11-2026"
+        else -> "https://example.org/"
+    }
+}

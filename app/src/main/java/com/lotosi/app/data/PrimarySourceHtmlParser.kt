@@ -1,0 +1,480 @@
+package com.lotosi.app.data
+
+import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.LotteryResultPayload
+import com.lotosi.app.domain.LotteryResultPayloadValidator
+import com.lotosi.app.domain.PayloadValidation
+import com.lotosi.app.domain.SourceObservation
+import java.net.URI
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+
+/** Read-only parser: verifies exact draw identity and returns raw source evidence. */
+class PrimarySourceHtmlParser {
+    fun parse(
+        source: PrimarySource,
+        identity: DrawIdentity,
+        sourceUrl: String,
+        rawEvidence: ByteArray,
+        retrievedAt: Instant
+    ): SourceFetchResult {
+        if (rawEvidence.isEmpty()) return SourceFetchResult.Invalid("Raw HTML response is empty.")
+        if (source !in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+            return SourceFetchResult.Invalid("Historical sources cannot be parsed for active ingestion.")
+        }
+        return try {
+            requireAllowedSourceUrl(source, sourceUrl)
+            requireData(!retrievedAt.isBefore(identity.drawAt), "Raw response retrieval predates the requested draw.")
+            val document = Jsoup.parse(String(rawEvidence, StandardCharsets.UTF_8), sourceUrl)
+            val parsed = when (source) {
+                PrimarySource.XSKT_COM_VN -> parseXskt(identity, document)
+                PrimarySource.MINH_CHINH -> parseMinhChinh(identity, document)
+                PrimarySource.MINH_NGOC_NET_VN -> parseMinhNgoc(identity, document)
+                PrimarySource.XOSO_XYZ,
+                PrimarySource.XOSO_XYZ_ARCHIVED -> reject("Historical source is inactive.")
+            }
+            validateIdentity(identity, parsed)
+            if (LotteryResultPayloadValidator.validate(parsed.payload) != PayloadValidation.Valid) {
+                return SourceFetchResult.Invalid("Parsed result does not satisfy the LOTOSI product schema.")
+            }
+            val observation = SourceObservation(
+                source = source,
+                identity = identity,
+                normalizedResult = canonicalResult(parsed.payload),
+                retrievedAt = retrievedAt,
+                parserVersion = PARSER_VERSION,
+                sha256 = sha256(rawEvidence)
+            )
+            SourceFetchResult.Found(
+                PrimarySourceCapture(
+                    observation = observation,
+                    sourceUrl = sourceUrl,
+                    rawEvidence = rawEvidence.copyOf(),
+                    payload = parsed.payload
+                )
+            )
+        } catch (error: ParseRejected) {
+            SourceFetchResult.Invalid(error.message ?: "Provider HTML did not match the expected DOM contract.")
+        } catch (error: Exception) {
+            SourceFetchResult.Invalid("Provider HTML parse failed: " + (error.message ?: error.javaClass.simpleName))
+        }
+    }
+
+    private data class ParsedDraw(
+        val drawId: String,
+        val drawDate: LocalDate,
+        val drawSlot: String,
+        val payload: LotteryResultPayload
+    )
+
+    private fun parseXskt(identity: DrawIdentity, document: Document): ParsedDraw {
+        val product = identity.productId
+        if (product == "LOTTO_5_35") {
+            val table = document.select("table.result").firstOrNull()
+                ?: reject("XSKT Lotto result table is missing.")
+            val meta = table.selectFirst(".kmt")?.text().orEmpty()
+            val pageText = document.title() + " " + document.body().text()
+            val id = drawId(meta)
+            val date = drawDate(pageText)
+            val slot = lottoSlot(meta + " " + pageText)
+            requireData(slot == identity.drawSlot, "XSKT Lotto page slot does not match the requested slot.")
+            val numbers = twoDigitTokens(table.selectFirst("td.megaresult")?.text().orEmpty())
+            requireData(numbers.size == 6, "XSKT Lotto requires five main numbers and one special number.")
+            return ParsedDraw(id, date, slot, numberPayload(product, numbers.take(5), numbers.last()))
+        }
+
+        val container = document.select("div.box-ketqua")
+            .firstOrNull { productFromText(it.text()) == product }
+            ?: reject("XSKT page has no result block for " + product + ".")
+        val table = when (product) {
+            "MAX_3D", "MAX_3D_PRO" -> container.selectFirst("table.max3d")
+            else -> container.selectFirst("table.result")
+        } ?: reject("XSKT result table is missing.")
+        val id = drawId(table.selectFirst(".kmt")?.text().orEmpty())
+        val date = drawDate(container.text())
+        val payload = when (product) {
+            "MEGA_6_45" -> {
+                val cell = table.select("td.megaresult")
+                    .firstOrNull { it.parent()?.hasClass("jp2") != true }
+                    ?: reject("XSKT Mega main-number cell is missing.")
+                numberPayload(product, twoDigitTokens(cell.text()), null)
+            }
+            "POWER_6_55" -> {
+                val mainCell = table.select("td.megaresult")
+                    .firstOrNull { it.parent()?.hasClass("jp2") != true }
+                    ?: reject("XSKT Power main-number cell is missing.")
+                val specialCell = table.selectFirst("tr.jp2 td.megaresult")
+                    ?: reject("XSKT Power special-number cell is missing.")
+                val special = twoDigitTokens(specialCell.text())
+                requireData(special.size == 1, "XSKT Power requires one special number.")
+                numberPayload(product, twoDigitTokens(mainCell.text()), special.single())
+            }
+            "MAX_3D", "MAX_3D_PRO" ->
+                threeDigitPayload(product, parseXsktThreeDigitGroups(table, product))
+            else -> reject("Unsupported XSKT product.")
+        }
+        return ParsedDraw(id, date, "EVENING", payload)
+    }
+
+    private fun parseMinhChinh(identity: DrawIdentity, document: Document): ParsedDraw {
+        val product = identity.productId
+        val candidates = document.select("div.content_vl").filter { content ->
+            productFromText(content.parent()?.selectFirst(".title")?.text().orEmpty()) == product
+        }
+        val matching = candidates.filter { content ->
+            val meta = content.selectFirst(".ngay")?.text().orEmpty()
+            val date = runCatching { drawDate(meta) }.getOrNull()
+            val slot = if (product == "LOTTO_5_35") runCatching { lottoSlot(meta) }.getOrNull() else "EVENING"
+            date == expectedDate(identity) && slot == identity.drawSlot
+        }
+        requireData(matching.size == 1, "Minh Chính must expose exactly one card for the requested product/date/slot.")
+        val content = matching.single()
+        val meta = content.selectFirst(".ngay")?.text().orEmpty()
+        val id = drawId(meta)
+        val date = drawDate(meta)
+        val slot = if (product == "LOTTO_5_35") lottoSlot(meta) else "EVENING"
+
+        val payload = when (product) {
+            "MEGA_6_45" -> numberPayload(
+                product,
+                content.select(".box_ketqua span.ball_mega").map { it.text() },
+                null
+            )
+            "POWER_6_55" -> {
+                val main = content.select(".box_ketqua span.ball_power").map { it.text() }
+                val special = content.select(".box_ketqua span.ball_power2").map { it.text() }
+                requireData(special.size == 1, "Minh Chính Power requires one special number.")
+                numberPayload(product, main, special.single())
+            }
+            "LOTTO_5_35" -> {
+                val main = content.select(".box_ketqua span.ball_lotto").map { it.text() }
+                val special = content.select(".box_ketqua span.ball_lotto_2").map { it.text() }
+                requireData(special.size == 1, "Minh Chính Lotto requires one special number.")
+                numberPayload(product, main, special.single())
+            }
+            "MAX_3D", "MAX_3D_PRO" -> {
+                val table = content.selectFirst("table.table_max3d")
+                    ?: reject("Minh Chính 3D prize table is missing.")
+                threeDigitPayload(product, parseMinhChinhThreeDigitGroups(table))
+            }
+            else -> reject("Unsupported Minh Chính product.")
+        }
+        return ParsedDraw(id, date, slot, payload)
+    }
+
+    private fun parseMinhNgoc(identity: DrawIdentity, document: Document): ParsedDraw {
+        val product = identity.productId
+        val articleClass = when (product) {
+            "MEGA_6_45" -> "vkt-mega"
+            "POWER_6_55" -> "vkt-power"
+            "LOTTO_5_35" -> "vkt-lotto"
+            "MAX_3D" -> "vkt-max3d"
+            "MAX_3D_PRO" -> "vkt-max3dpro"
+            else -> reject("Unsupported Minh Ngọc product.")
+        }
+        val candidates = document.select("article.vk-niemyet." + articleClass)
+        val matching = candidates.filter { article ->
+            val text = article.text()
+            val date = runCatching { drawDate(text) }.getOrNull()
+            val slot = if (product == "LOTTO_5_35") runCatching { lottoSlot(text) }.getOrNull() else "EVENING"
+            date == expectedDate(identity) && slot == identity.drawSlot
+        }
+        requireData(matching.size == 1, "Minh Ngọc must expose exactly one article for the requested product/date/slot.")
+        val article = matching.single()
+        val text = article.text()
+        val id = drawId(text)
+        val date = drawDate(text)
+        val slot = if (product == "LOTTO_5_35") lottoSlot(text) else "EVENING"
+
+        val payload = when (product) {
+            "MEGA_6_45" -> numberPayload(
+                product,
+                article.select(".vk-so ul li").map { it.text() },
+                null
+            )
+            "POWER_6_55", "LOTTO_5_35" -> {
+                val balls = article.select(".vk-so ul li")
+                val main = balls.filterNot { it.hasClass("db") }.map { it.text() }
+                val special = balls.filter { it.hasClass("db") }.map { it.text() }
+                requireData(special.size == 1, "Minh Ngọc requires exactly one special number.")
+                numberPayload(product, main, special.single())
+            }
+            "MAX_3D", "MAX_3D_PRO" -> {
+                val table = article.selectFirst("table.vk-bo")
+                    ?: reject("Minh Ngọc 3D prize-group table is missing.")
+                threeDigitPayload(product, parseMinhNgocThreeDigitGroups(table))
+            }
+            else -> reject("Unsupported Minh Ngọc product.")
+        }
+        return ParsedDraw(id, date, slot, payload)
+    }
+
+    private fun parseXsktThreeDigitGroups(table: Element, product: String): Map<String, List<String>> {
+        val groups = linkedMapOf<String, List<String>>()
+        table.select("tr").forEach { row ->
+            val cells = row.children().filter { it.tagName() == "td" }
+            if (cells.size < 2) return@forEach
+            val label = cells[0].text().lowercase(Locale.ROOT)
+            if (cells[0].hasAttr("colspan") || label.contains("max 3d+") || label.contains("trùng")) return@forEach
+            val group = if (product == "MAX_3D") {
+                when {
+                    label.contains("giải nhất") -> "SPECIAL"
+                    label.contains("giải nhì") -> "FIRST"
+                    label.contains("giải ba") -> "SECOND"
+                    label.contains("giải tư") -> "THIRD"
+                    else -> null
+                }
+            } else {
+                when {
+                    label.contains("đb phụ") || label.contains("phụ đb") -> null
+                    label.contains("giải đb") || label == "đb" -> "SPECIAL"
+                    label.contains("giải nhất") -> "FIRST"
+                    label.contains("giải nhì") -> "SECOND"
+                    label.contains("giải ba") -> "THIRD"
+                    else -> null
+                }
+            }
+            if (group != null) {
+                val values = threeDigitTokens(cells[1].text())
+                if (values.isNotEmpty()) {
+                    requireData(group !in groups, "XSKT contains a duplicate 3D prize group.")
+                    groups[group] = values
+                }
+            }
+        }
+        return groups
+    }
+
+    private fun parseMinhChinhThreeDigitGroups(table: Element): Map<String, List<String>> {
+        val groups = linkedMapOf<String, List<String>>()
+        table.select("tbody tr").forEach { row ->
+            val cells = row.children().filter { it.tagName() == "td" }
+            if (cells.size < 2) return@forEach
+            val label = cells[0].text().lowercase(Locale.ROOT)
+            if (label.contains("trùng") || label.contains("phụ")) return@forEach
+            val group = when {
+                label.contains("đặc biệt") -> "SPECIAL"
+                label.contains("giải nhất") -> "FIRST"
+                label.contains("giải nhì") -> "SECOND"
+                label.contains("giải ba") -> "THIRD"
+                else -> null
+            }
+            if (group != null) {
+                val values = threeDigitTokens(cells[1].text())
+                if (values.isNotEmpty()) {
+                    requireData(group !in groups, "Minh Chính contains a duplicate 3D prize group.")
+                    groups[group] = values
+                }
+            }
+        }
+        return groups
+    }
+
+    private fun parseMinhNgocThreeDigitGroups(table: Element): Map<String, List<String>> {
+        val groups = linkedMapOf<String, List<String>>()
+        table.select("tbody tr").forEach { row ->
+            val heading = row.selectFirst("th") ?: return@forEach
+            val valueCell = row.selectFirst("td") ?: return@forEach
+            val label = heading.text().lowercase(Locale.ROOT)
+            val group = when {
+                label.contains("đặc biệt") -> "SPECIAL"
+                label.contains("giải nhất") || label == "nhất" -> "FIRST"
+                label.contains("giải nhì") || label == "nhì" -> "SECOND"
+                label.contains("giải ba") || label == "ba" -> "THIRD"
+                else -> null
+            }
+            if (group != null) {
+                val values = valueCell.select("span").map { it.text() }
+                requireData(group !in groups, "Minh Ngọc contains a duplicate 3D prize group.")
+                groups[group] = values
+            }
+        }
+        return groups
+    }
+
+    private fun numberPayload(product: String, rawMain: List<String>, rawSpecial: String?): LotteryResultPayload.NumberDraw {
+        val (count, maximum, specialMaximum) = when (product) {
+            "MEGA_6_45" -> Triple(6, 45, 0)
+            "POWER_6_55" -> Triple(6, 55, 55)
+            "LOTTO_5_35" -> Triple(5, 35, 12)
+            else -> reject("Not a number-draw product.")
+        }
+        requireData(rawMain.size == count, product + " requires exactly " + count + " main numbers.")
+        val main = rawMain.map { canonicalNumber(it, maximum) }.sortedBy { it.toInt() }
+        requireData(main.distinct().size == count, product + " has duplicate main numbers.")
+        val special = rawSpecial?.let { canonicalNumber(it, specialMaximum) }
+        requireData((specialMaximum != 0) == (special != null), product + " special-number presence is invalid.")
+        requireData(special == null || special !in main, product + " special number duplicates a main number.")
+        return LotteryResultPayload.NumberDraw(product, main, special)
+    }
+
+    private fun threeDigitPayload(product: String, rawGroups: Map<String, List<String>>): LotteryResultPayload.ThreeDigitDraw {
+        val expected = linkedMapOf("SPECIAL" to 2, "FIRST" to 4, "SECOND" to 6, "THIRD" to 8)
+        requireData(rawGroups.keys == expected.keys, "3D result must contain exactly SPECIAL/FIRST/SECOND/THIRD groups.")
+        val groups = expected.mapValues { (name, count) ->
+            val values = rawGroups.getValue(name)
+            requireData(values.size == count, "3D group " + name + " requires exactly " + count + " values.")
+            val canonical = values.map { token ->
+                requireData(THREE_DIGIT.matches(token), "3D values must remain exact three-digit strings.")
+                token
+            }.sorted()
+            requireData(canonical.distinct().size == count, "3D group " + name + " contains duplicates.")
+            canonical
+        }
+        return LotteryResultPayload.ThreeDigitDraw(product, groups)
+    }
+
+    private fun validateIdentity(identity: DrawIdentity, parsed: ParsedDraw) {
+        requireData(parsed.drawId == normalizeDrawId(identity.drawId), "Provider draw ID does not match the requested draw.")
+        requireData(parsed.drawDate == expectedDate(identity), "Provider draw date does not match the requested date.")
+        requireData(parsed.drawSlot == identity.drawSlot, "Provider draw slot does not match the requested slot.")
+    }
+
+    private fun expectedDate(identity: DrawIdentity): LocalDate =
+        identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
+
+    private fun productFromText(raw: String): String? {
+        val text = raw.lowercase(Locale.ROOT).replace("max3d", "max 3d")
+        return when {
+            text.contains("max 3d pro") -> "MAX_3D_PRO"
+            text.contains("max 3d") -> "MAX_3D"
+            text.contains("mega 6/45") -> "MEGA_6_45"
+            text.contains("power 6/55") -> "POWER_6_55"
+            text.contains("lotto 5/35") -> "LOTTO_5_35"
+            else -> null
+        }
+    }
+
+    private fun drawId(text: String): String {
+        val value = DRAW_ID.find(text)?.groupValues?.get(1) ?: reject("Provider draw ID is missing.")
+        return normalizeDrawId(value)
+    }
+
+    private fun normalizeDrawId(value: String): String {
+        val number = value.toIntOrNull() ?: reject("Provider draw ID is not numeric.")
+        requireData(number >= 0, "Provider draw ID is invalid.")
+        return number.toString().padStart(5, '0')
+    }
+
+    private fun drawDate(text: String): LocalDate {
+        val match = DRAW_DATE.find(text) ?: reject("Provider draw date is missing.")
+        return runCatching {
+            LocalDate.of(match.groupValues[3].toInt(), match.groupValues[2].toInt(), match.groupValues[1].toInt())
+        }.getOrElse { reject("Provider draw date is invalid.") }
+    }
+
+    private fun lottoSlot(text: String): String {
+        val match = LOTTO_TIME.find(text) ?: reject("Lotto source does not label a 13:00 or 21:00 draw slot.")
+        return when (match.groupValues[1].toInt()) {
+            13 -> "DAY_13"
+            21 -> "NIGHT_21"
+            else -> reject("Unsupported Lotto draw time.")
+        }
+    }
+
+    private fun twoDigitTokens(text: String): List<String> =
+        TWO_DIGIT_TOKEN.findAll(text).map { it.value }.toList()
+
+    private fun threeDigitTokens(text: String): List<String> =
+        THREE_DIGIT_TOKEN.findAll(text).map { it.value }.toList()
+
+    private fun canonicalNumber(raw: String, maximum: Int): String {
+        requireData(NUMBER_TOKEN.matches(raw), "Number token is malformed.")
+        val value = raw.toIntOrNull() ?: reject("Number token is not numeric.")
+        requireData(value in 1..maximum, "Number token is outside the configured product range.")
+        return value.toString()
+    }
+
+    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
+        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
+            (payload.specialNumber?.let { "|S:" + it } ?: "")
+        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
+            .entries.joinToString("|") { it.key + ":" + it.value.joinToString(",") }
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun requireAllowedSourceUrl(source: PrimarySource, sourceUrl: String) {
+        val uri = runCatching { URI(sourceUrl) }.getOrNull() ?: reject("Source URL is malformed.")
+        val hosts = when (source) {
+            PrimarySource.XSKT_COM_VN -> setOf("xskt.com.vn")
+            PrimarySource.MINH_CHINH -> setOf("minhchinh.com")
+            PrimarySource.MINH_NGOC_NET_VN -> setOf("xosominhngoc.net.vn")
+            else -> emptySet()
+        }
+        val host = uri.host?.lowercase(Locale.ROOT)
+        requireData(
+            uri.scheme.equals("https", true) && uri.rawUserInfo == null &&
+                (uri.port == -1 || uri.port == 443) && host != null &&
+                hosts.any { host == it || host.endsWith("." + it) },
+            "Source URL is outside the approved HTTPS host."
+        )
+    }
+
+    private fun requireData(condition: Boolean, message: String) {
+        if (!condition) reject(message)
+    }
+
+    private fun reject(message: String): Nothing = throw ParseRejected(message)
+    private class ParseRejected(message: String) : IllegalArgumentException(message)
+
+    private companion object {
+        const val PARSER_VERSION = "approved-html-dom-v1"
+        val LOTOSI_ZONE: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
+        val DRAW_ID = Regex("""#\s*(\d+)""")
+        val DRAW_DATE = Regex("""(?<!\d)(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?!\d)""")
+        val LOTTO_TIME = Regex("""(?i)(?:lúc\s*)?(13|21)\s*(?::00|h|giờ)""")
+        val NUMBER_TOKEN = Regex("""\d{1,3}""")
+        val TWO_DIGIT_TOKEN = Regex("""(?<!\d)\d{1,2}(?!\d)""")
+        val THREE_DIGIT = Regex("""\d{3}""")
+        val THREE_DIGIT_TOKEN = Regex("""(?<!\d)\d{3}(?!\d)""")
+    }
+}
+
+private class ProviderPrimarySourceAdapter(
+    override val source: PrimarySource,
+    private val httpClient: ApprovedPrimarySourceHttpClient,
+    private val parser: PrimarySourceHtmlParser,
+    private val clock: () -> Instant
+) : PrimarySourceAdapter {
+    override suspend fun fetch(identity: DrawIdentity): SourceFetchResult {
+        val endpoint = when (val resolution = PrimarySourceEndpointResolver.resolve(source, identity)) {
+            is PrimarySourceEndpointResolution.Resolved -> resolution.url
+            is PrimarySourceEndpointResolution.Rejected -> return SourceFetchResult.Invalid(resolution.reason)
+        }
+        return when (val result = httpClient.fetch(source, endpoint)) {
+            is PrimarySourceHttpResult.Success -> parser.parse(
+                source, identity, result.response.finalUrl, result.response.body, clock()
+            )
+            PrimarySourceHttpResult.NotPublished -> SourceFetchResult.NotPublished
+            is PrimarySourceHttpResult.Unavailable -> SourceFetchResult.Unavailable(result.reason)
+            is PrimarySourceHttpResult.Invalid -> SourceFetchResult.Invalid(result.reason)
+        }
+    }
+}
+
+class XsktPrimarySourceAdapter(
+    httpClient: ApprovedPrimarySourceHttpClient,
+    parser: PrimarySourceHtmlParser = PrimarySourceHtmlParser(),
+    clock: () -> Instant = Instant::now
+) : PrimarySourceAdapter by ProviderPrimarySourceAdapter(PrimarySource.XSKT_COM_VN, httpClient, parser, clock)
+
+class MinhChinhPrimarySourceAdapter(
+    httpClient: ApprovedPrimarySourceHttpClient,
+    parser: PrimarySourceHtmlParser = PrimarySourceHtmlParser(),
+    clock: () -> Instant = Instant::now
+) : PrimarySourceAdapter by ProviderPrimarySourceAdapter(PrimarySource.MINH_CHINH, httpClient, parser, clock)
+
+class MinhNgocPrimarySourceAdapter(
+    httpClient: ApprovedPrimarySourceHttpClient,
+    parser: PrimarySourceHtmlParser = PrimarySourceHtmlParser(),
+    clock: () -> Instant = Instant::now
+) : PrimarySourceAdapter by ProviderPrimarySourceAdapter(PrimarySource.MINH_NGOC_NET_VN, httpClient, parser, clock)
