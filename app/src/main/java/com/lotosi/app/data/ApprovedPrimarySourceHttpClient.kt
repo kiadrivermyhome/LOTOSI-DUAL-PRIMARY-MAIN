@@ -1,0 +1,141 @@
+package com.lotosi.app.data
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
+
+data class PrimarySourceHttpResponse(
+    val requestedUrl: String,
+    val finalUrl: String,
+    val statusCode: Int,
+    val contentType: String,
+    val body: ByteArray
+)
+sealed interface PrimarySourceHttpResult {
+    data class Success(val response: PrimarySourceHttpResponse) : PrimarySourceHttpResult
+    data object NotPublished : PrimarySourceHttpResult
+    data class Unavailable(val reason: String) : PrimarySourceHttpResult
+    data class Invalid(val reason: String) : PrimarySourceHttpResult
+}
+
+/** Approved-host-only HTTP transport. Redirects are validated hop by hop. */
+class ApprovedPrimarySourceHttpClient(
+    private val connectionFactory: (URL) -> HttpURLConnection = { url -> url.openConnection() as HttpURLConnection },
+    private val connectTimeoutMs: Int = 10_000,
+    private val readTimeoutMs: Int = 15_000,
+    private val maxResponseBytes: Int = 2 * 1024 * 1024,
+    private val maxRedirects: Int = 4
+) {
+    init {
+        require(connectTimeoutMs > 0 && readTimeoutMs > 0 && maxResponseBytes > 0)
+        require(maxRedirects in 0..8)
+    }
+
+    suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult =
+        withContext(Dispatchers.IO) { execute(source, requestedUrl) }
+
+    private fun execute(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
+        val allowed = ALLOWED_HOSTS[source]
+            ?: return PrimarySourceHttpResult.Invalid("Source is not an active approved provider.")
+        var current = runCatching { URL(requestedUrl) }.getOrElse {
+            return PrimarySourceHttpResult.Invalid("Requested source URL is malformed.")
+        }
+        if (!isAllowed(current, allowed)) {
+            return PrimarySourceHttpResult.Invalid("Requested URL is outside the approved HTTPS host.")
+        }
+        var redirects = 0
+        while (true) {
+            val connection = try {
+                connectionFactory(current)
+            } catch (error: Exception) {
+                return PrimarySourceHttpResult.Unavailable("Connection open failed: " + (error.message ?: "unknown"))
+            }
+            try {
+                connection.instanceFollowRedirects = false
+                connection.requestMethod = "GET"
+                connection.connectTimeout = connectTimeoutMs
+                connection.readTimeout = readTimeoutMs
+                connection.useCaches = false
+                connection.setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                connection.setRequestProperty("Accept-Encoding", "identity")
+                connection.setRequestProperty("User-Agent", USER_AGENT)
+                val status = connection.responseCode
+                if (status in REDIRECTS) {
+                    if (redirects >= maxRedirects) return PrimarySourceHttpResult.Invalid("Redirect limit exceeded.")
+                    val location = connection.getHeaderField("Location")
+                        ?: return PrimarySourceHttpResult.Invalid("Redirect response has no Location.")
+                    val destination = runCatching { URL(current, location) }.getOrElse {
+                        return PrimarySourceHttpResult.Invalid("Redirect destination is malformed.")
+                    }
+                    if (!isAllowed(destination, allowed)) {
+                        return PrimarySourceHttpResult.Invalid("Redirect destination is outside the approved HTTPS host.")
+                    }
+                    current = destination
+                    redirects += 1
+                    continue
+                }
+                if (status == 404 || status == 410) return PrimarySourceHttpResult.NotPublished
+                if (status != 200) return PrimarySourceHttpResult.Unavailable("Provider returned HTTP " + status + ".")
+                val contentType = connection.getHeaderField("Content-Type").orEmpty()
+                if (!contentType.substringBefore(';').trim().equals("text/html", true)) {
+                    return PrimarySourceHttpResult.Invalid("Provider response is not text/html.")
+                }
+                val body = try {
+                    connection.inputStream.use { readBounded(it, maxResponseBytes) }
+                } catch (error: SocketTimeoutException) {
+                    return PrimarySourceHttpResult.Unavailable("Provider response timed out.")
+                } catch (error: IOException) {
+                    return PrimarySourceHttpResult.Unavailable("Provider response could not be read: " + (error.message ?: "I/O error"))
+                } ?: return PrimarySourceHttpResult.Invalid("Provider response exceeded the configured size limit.")
+                if (body.isEmpty()) return PrimarySourceHttpResult.Invalid("Provider returned an empty HTML response.")
+                return PrimarySourceHttpResult.Success(
+                    PrimarySourceHttpResponse(requestedUrl, current.toExternalForm(), status, contentType, body)
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: SocketTimeoutException) {
+                return PrimarySourceHttpResult.Unavailable("Provider connection timed out.")
+            } catch (error: IOException) {
+                return PrimarySourceHttpResult.Unavailable("Provider connection failed: " + (error.message ?: "I/O error"))
+            } catch (error: Exception) {
+                return PrimarySourceHttpResult.Unavailable("Provider request failed: " + (error.message ?: error.javaClass.simpleName))
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
+    private fun isAllowed(url: URL, hosts: Set<String>): Boolean {
+        val host = url.host.lowercase()
+        return url.protocol.equals("https", true) &&
+            (url.port == -1 || url.port == 443) &&
+            url.userInfo == null &&
+            hosts.any { host == it || host.endsWith("." + it) }
+    }
+
+    private fun readBounded(input: java.io.InputStream, limit: Int): ByteArray? {
+        val output = ByteArrayOutputStream(minOf(limit, 16 * 1024))
+        val buffer = ByteArray(8 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (output.size() + count > limit) return null
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
+    private companion object {
+        const val USER_AGENT = "LOTOSI-Android/1.0 (approved-source-refresh)"
+        val REDIRECTS = setOf(301, 302, 303, 307, 308)
+        val ALLOWED_HOSTS = mapOf(
+            PrimarySource.XSKT_COM_VN to setOf("xskt.com.vn"),
+            PrimarySource.MINH_CHINH to setOf("minhchinh.com"),
+            PrimarySource.MINH_NGOC_NET_VN to setOf("xosominhngoc.net.vn")
+        )
+    }
+}

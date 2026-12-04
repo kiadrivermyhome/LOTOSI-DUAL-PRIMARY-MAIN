@@ -1,0 +1,91 @@
+package com.lotosi.app.data
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+class ApprovedPrimarySourceHttpClientTest {
+    private class FakeConnection(
+        url: URL,
+        private val status: Int,
+        private val headers: Map<String, String> = emptyMap(),
+        private val bytes: ByteArray = ByteArray(0)
+    ) : HttpURLConnection(url) {
+        var disconnected = false
+        override fun connect() = Unit
+        override fun disconnect() { disconnected = true }
+        override fun usingProxy(): Boolean = false
+        override fun getResponseCode(): Int = status
+        override fun getHeaderField(name: String?): String? =
+            headers.entries.firstOrNull { it.key.equals(name, true) }?.value
+        override fun getInputStream() = ByteArrayInputStream(bytes)
+    }
+
+    @Test fun returnsRawBytesAndDisconnects() = runBlocking {
+        val body = "<html>exact response</html>".toByteArray()
+        val connections = mutableListOf<FakeConnection>()
+        val client = ApprovedPrimarySourceHttpClient(connectionFactory = { url ->
+            FakeConnection(url, 200, mapOf("Content-Type" to "text/html; charset=UTF-8"), body).also(connections::add)
+        })
+        val result = client.fetch(PrimarySource.XSKT_COM_VN, "https://xskt.com.vn/draw") as PrimarySourceHttpResult.Success
+        assertArrayEquals(body, result.response.body)
+        assertEquals("https://xskt.com.vn/draw", result.response.finalUrl)
+        assertTrue(connections.single().disconnected)
+    }
+
+    @Test fun blocksUnapprovedRedirect() = runBlocking {
+        var opened = 0
+        val client = ApprovedPrimarySourceHttpClient(connectionFactory = { url ->
+            opened++
+            FakeConnection(url, 302, mapOf("Location" to "https://example.org/"))
+        })
+        assertTrue(client.fetch(PrimarySource.XSKT_COM_VN, "https://xskt.com.vn/draw") is PrimarySourceHttpResult.Invalid)
+        assertEquals(1, opened)
+    }
+
+    @Test fun allowsSameProviderHttpsRedirect() = runBlocking {
+        val opened = mutableListOf<FakeConnection>()
+        val client = ApprovedPrimarySourceHttpClient(connectionFactory = { url ->
+            val response = if (opened.isEmpty())
+                FakeConnection(url, 302, mapOf("Location" to "https://www.xskt.com.vn/final"))
+            else FakeConnection(url, 200, mapOf("Content-Type" to "text/html"), "<html/>".toByteArray())
+            opened += response
+            response
+        })
+        val result = client.fetch(PrimarySource.XSKT_COM_VN, "https://xskt.com.vn/start") as PrimarySourceHttpResult.Success
+        assertEquals("https://www.xskt.com.vn/final", result.response.finalUrl)
+        assertTrue(opened.all { it.disconnected })
+    }
+
+    @Test fun classifies404AsNotPublished() = runBlocking {
+        val client = ApprovedPrimarySourceHttpClient(connectionFactory = { url -> FakeConnection(url, 404) })
+        assertEquals(PrimarySourceHttpResult.NotPublished,
+            client.fetch(PrimarySource.MINH_CHINH, "https://www.minhchinh.com/missing"))
+    }
+
+    @Test fun rejectsNonHtmlAndOversizedResponses() = runBlocking {
+        val nonHtml = ApprovedPrimarySourceHttpClient(connectionFactory = { url ->
+            FakeConnection(url, 200, mapOf("Content-Type" to "application/json"), "{}".toByteArray())
+        })
+        assertTrue(nonHtml.fetch(PrimarySource.MINH_NGOC_NET_VN, "https://xosominhngoc.net.vn/data") is PrimarySourceHttpResult.Invalid)
+        val oversized = ApprovedPrimarySourceHttpClient(connectionFactory = { url ->
+            FakeConnection(url, 200, mapOf("Content-Type" to "text/html"), ByteArray(65))
+        }, maxResponseBytes = 64)
+        assertTrue(oversized.fetch(PrimarySource.XSKT_COM_VN, "https://xskt.com.vn/large") is PrimarySourceHttpResult.Invalid)
+    }
+
+    @Test fun rejectsHttpAndLookalikeHostsBeforeNetworkAccess() = runBlocking {
+        var opened = 0
+        val client = ApprovedPrimarySourceHttpClient(connectionFactory = { url ->
+            opened++
+            FakeConnection(url, 200, mapOf("Content-Type" to "text/html"), "<html/>".toByteArray())
+        })
+        assertTrue(client.fetch(PrimarySource.XSKT_COM_VN, "http://xskt.com.vn/") is PrimarySourceHttpResult.Invalid)
+        assertTrue(client.fetch(PrimarySource.XSKT_COM_VN, "https://xskt.com.vn.example.org/") is PrimarySourceHttpResult.Invalid)
+        assertEquals(0, opened)
+    }
+}
