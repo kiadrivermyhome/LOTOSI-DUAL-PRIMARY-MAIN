@@ -6,9 +6,17 @@ enum class PrimarySource {
     MINH_NGOC_NET_VN,
 
     /**
-     * Retained only so previously stored evidence records remain decodable.
-     * This identity is not part of the active primary-source quorum.
+     * Historical enum literal used by previously persisted evidence records.
+     * Retained for valueOf() compatibility only; never an active source.
      */
+    @Deprecated("Historical persisted identity; excluded from active source quorum.")
+    XOSO_XYZ,
+
+    /**
+     * Historical alias introduced during source retirement.
+     * Retained for records already written with this literal; never active.
+     */
+    @Deprecated("Historical archived identity; excluded from active source quorum.")
     XOSO_XYZ_ARCHIVED;
 
     companion object {
