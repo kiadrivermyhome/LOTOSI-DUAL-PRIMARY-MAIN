@@ -1,0 +1,120 @@
+package com.lotosi.app.domain
+
+import com.lotosi.app.data.PrimarySource
+import java.net.URI
+import java.security.MessageDigest
+import java.time.Instant
+
+/**
+ * Raw source bytes are supplied by the ingestion boundary and hashed here.
+ * A caller-provided digest alone is never accepted as proof of evidence integrity.
+ */
+data class TrainingSourceEvidence(
+    val source: PrimarySource,
+    val sourceUrl: String,
+    val rawEvidence: ByteArray
+)
+
+data class TrainingAdmissionRequest(
+    val expectedIdentity: DrawIdentity,
+    val expectedNormalizedResult: String,
+    val payload: LotteryResultPayload,
+    val payloadValidation: PayloadValidation,
+    val verification: VerificationDecision,
+    val observations: List<SourceObservation>,
+    val evidence: List<TrainingSourceEvidence>,
+    val evaluatedAt: Instant
+)
+
+data class TrainingAdmissionDecision(
+    val eligible: Boolean,
+    val acceptedSources: Set<PrimarySource>,
+    val rejectedSources: Set<PrimarySource>,
+    val reason: String
+)
+
+class TrainingAdmissionPolicy {
+    fun evaluate(request: TrainingAdmissionRequest): TrainingAdmissionDecision {
+        fun reject(reason: String, rejected: Set<PrimarySource> = emptySet()) =
+            TrainingAdmissionDecision(false, emptySet(), rejected, reason)
+
+        if (request.verification.status != VerificationStatus.TRUE) {
+            return reject("Training blocked: exact-draw 2-of-3 verification is not TRUE.")
+        }
+        if (request.verification.agreeingSources.size < 2) {
+            return reject("Training blocked: fewer than two agreeing primary sources.")
+        }
+        if (request.payloadValidation != PayloadValidation.Valid) {
+            return reject("Training blocked: result schema validation did not pass.")
+        }
+        if (request.payload.productId != request.expectedIdentity.productId) {
+            return reject("Training blocked: payload product does not match draw identity.")
+        }
+        if (request.expectedNormalizedResult.isBlank()) {
+            return reject("Training blocked: canonical result is missing.")
+        }
+
+        val agreeing = request.verification.agreeingSources
+        val matching = request.observations.filter {
+            it.identity == request.expectedIdentity &&
+                it.source in agreeing &&
+                it.normalizedResult == request.expectedNormalizedResult
+        }.groupBy { it.source }
+
+        val rejected = linkedSetOf<PrimarySource>()
+        val accepted = linkedSetOf<PrimarySource>()
+        val evidenceBySource = request.evidence.groupBy { it.source }
+
+        agreeing.forEach { source ->
+            val rows = matching[source].orEmpty()
+            val proofs = evidenceBySource[source].orEmpty()
+            if (rows.size != 1 || proofs.size != 1) {
+                rejected += source
+                return@forEach
+            }
+
+            val observation = rows.single()
+            val proof = proofs.single()
+            val host = runCatching { URI(proof.sourceUrl).host?.lowercase() }.getOrNull()
+            val allowedHost = host != null && allowedHosts.getValue(source).any {
+                host == it || host.endsWith(".$it")
+            }
+            val digest = sha256(proof.rawEvidence)
+            val chronologyValid = !observation.retrievedAt.isBefore(request.expectedIdentity.drawAt) &&
+                !observation.retrievedAt.isAfter(request.evaluatedAt)
+            val metadataValid = observation.parserVersion.isNotBlank() &&
+                observation.sha256.equals(digest, ignoreCase = true)
+
+            if (proof.rawEvidence.isEmpty() || !allowedHost || !chronologyValid || !metadataValid) {
+                rejected += source
+            } else {
+                accepted += source
+            }
+        }
+
+        if (accepted.size < 2 || rejected.isNotEmpty()) {
+            return reject(
+                "Training blocked: each agreeing source must pass provenance, raw SHA-256 and chronology checks.",
+                rejected + (agreeing - accepted - rejected)
+            )
+        }
+
+        return TrainingAdmissionDecision(
+            eligible = true,
+            acceptedSources = accepted,
+            rejectedSources = emptySet(),
+            reason = "Training admission passed: schema, exact-draw quorum, source provenance, raw SHA-256 and chronology are valid."
+        )
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    private val allowedHosts = mapOf(
+        PrimarySource.XSKT_COM_VN to setOf("xskt.com.vn"),
+        PrimarySource.MINH_CHINH to setOf("minhchinh.com"),
+        PrimarySource.XOSO_XYZ to setOf("xoso.xyz")
+    )
+}
