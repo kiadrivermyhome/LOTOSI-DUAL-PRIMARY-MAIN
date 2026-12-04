@@ -1,0 +1,135 @@
+name: LOTOSI Approved Provider Historical Capture
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/source-history-capture.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lotosi-approved-provider-history-capture
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout canonical main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Capture dated provider pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          import hashlib
+          import json
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          # Dates and route families are taken from links observed in the
+          # approved-provider raw captures. The 13h/21h XSKT routes are
+          # included only for the directly observed 03-12-2026 page.
+          dates = [
+              ("29-11-2026", "29-11-2026", "29-11-2026"),
+              ("30-11-2026", "30-11-2026", "30-11-2026"),
+              ("01-12-2026", "1-12-2026", "01-12-2026"),
+              ("02-12-2026", "2-12-2026", "02-12-2026"),
+              ("03-12-2026", "3-12-2026", "03-12-2026"),
+          ]
+          targets = []
+          for mc_date, xskt_date, mn_date in dates:
+              targets.extend([
+                  (f"xskt_daily_{xskt_date}", f"https://xskt.com.vn/kqxs-vietlott/ngay-{xskt_date}"),
+                  (f"minhchinh_daily_{mc_date}", f"https://www.minhchinh.com/xo-so-dien-toan/{mc_date}.html"),
+                  (f"minhngoc_lotto_{mn_date}", f"https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-{mn_date}"),
+              ])
+          targets.extend([
+              ("xskt_lotto_13h_03-12-2026", "https://xskt.com.vn/xslotto-13h/ngay-3-12-2026"),
+              ("xskt_lotto_21h_03-12-2026", "https://xskt.com.vn/xslotto-21h/ngay-3-12-2026"),
+          ])
+
+          allowed_hosts = {
+              "xskt.com.vn", "www.xskt.com.vn",
+              "minhchinh.com", "www.minhchinh.com",
+              "xosominhngoc.net.vn", "www.xosominhngoc.net.vn",
+          }
+          out = Path("raw-history-capture")
+          out.mkdir(exist_ok=True)
+
+          class SafeRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  host = (urllib.parse.urlparse(newurl).hostname or "").lower()
+                  if host not in allowed_hosts:
+                      raise urllib.error.HTTPError(newurl, code, "Redirect host is not allowlisted", headers, fp)
+                  return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+          opener = urllib.request.build_opener(SafeRedirect)
+          manifest = {
+              "captureKind": "dated-raw-http-response",
+              "notice": "Research capture only; not validated parser fixtures or training evidence.",
+              "capturedAtEpoch": int(time.time()),
+              "items": [],
+          }
+          for name, url in targets:
+              host = (urllib.parse.urlparse(url).hostname or "").lower()
+              if urllib.parse.urlparse(url).scheme != "https" or host not in allowed_hosts:
+                  raise SystemExit(f"Rejected non-allowlisted URL: {url}")
+              req = urllib.request.Request(url, headers={
+                  "User-Agent": "LOTOSI-Source-Research/1.0 (dated-page-contract-audit)",
+                  "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.1",
+              })
+              try:
+                  with opener.open(req, timeout=25) as response:
+                      final_url = response.geturl()
+                      final_host = (urllib.parse.urlparse(final_url).hostname or "").lower()
+                      if final_host not in allowed_hosts:
+                          raise SystemExit(f"Rejected redirect destination: {final_url}")
+                      body = response.read(2 * 1024 * 1024 + 1)
+                      if len(body) > 2 * 1024 * 1024:
+                          raise SystemExit(f"Response exceeds 2 MiB limit: {name}")
+                      filename = f"{name}.response"
+                      (out / filename).write_bytes(body)
+                      manifest["items"].append({
+                          "name": name, "requestedUrl": url, "finalUrl": final_url,
+                          "httpStatus": response.status,
+                          "contentType": response.headers.get("Content-Type", ""),
+                          "bodyBytes": len(body),
+                          "sha256": hashlib.sha256(body).hexdigest(),
+                          "bodyFile": filename,
+                      })
+                      print(f"CAPTURED {name}: HTTP {response.status}, {len(body)} bytes")
+              except Exception as exc:
+                  manifest["items"].append({
+                      "name": name, "requestedUrl": url,
+                      "error": f"{type(exc).__name__}: {str(exc)[:300]}",
+                  })
+                  print(f"UNAVAILABLE {name}: {type(exc).__name__}: {str(exc)[:180]}")
+
+          (out / "manifest.json").write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+          )
+          success = sum("sha256" in item for item in manifest["items"])
+          print(f"Historical capture completed: {success}/{len(targets)} responses.")
+          if success != len(targets):
+              raise SystemExit(f"Incomplete historical capture: {success}/{len(targets)}. Inspect artifact manifest.")
+          PY
+
+      - name: Upload dated raw responses and SHA-256 manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LOTOSI-Approved-Provider-Historical-Capture
+          path: raw-history-capture/
+          if-no-files-found: warn
+          retention-days: 7
