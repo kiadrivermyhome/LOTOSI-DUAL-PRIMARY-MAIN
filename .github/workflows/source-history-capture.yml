@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/source-history-capture.yml'
       - 'tools/source-audit/test_historical_lotto_slots.py'
+      - 'tools/source-audit/test_historical_product_quorum.py'
 
 permissions:
   contents: read
