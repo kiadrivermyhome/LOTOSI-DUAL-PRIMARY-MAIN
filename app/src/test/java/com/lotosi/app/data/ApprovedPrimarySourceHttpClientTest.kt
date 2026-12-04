@@ -53,6 +53,12 @@ class ApprovedPrimarySourceHttpClientTest {
         assertFalse(result.response.responseHeaders.containsKey("set-cookie"))
         assertEquals("no-cache", connections.single().requestProperties["cache-control"])
         assertEquals("no-cache", connections.single().requestProperties["pragma"])
+        assertEquals(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            connections.single().requestProperties["user-agent"]
+        )
+        assertEquals("text/html,application/xhtml+xml", connections.single().requestProperties["accept"])
+        assertEquals("identity", connections.single().requestProperties["accept-encoding"])
         assertFalse(connections.single().useCaches)
         assertTrue(connections.single().disconnected)
     }

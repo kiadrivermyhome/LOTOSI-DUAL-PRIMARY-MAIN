@@ -167,7 +167,7 @@ class ApprovedPrimarySourceHttpClient(
     }
 
     private companion object {
-        const val USER_AGENT = "LOTOSI-Android/1.0 (approved-source-refresh)"
+        const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         const val MAX_HEADER_VALUE_CHARS = 4096
         val CAPTURED_RESPONSE_HEADERS = setOf(
             "content-type", "content-length", "content-encoding", "last-modified",
