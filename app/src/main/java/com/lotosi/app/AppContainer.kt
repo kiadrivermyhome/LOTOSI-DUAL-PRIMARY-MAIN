@@ -17,9 +17,12 @@ import com.lotosi.app.domain.CreateDatasetSnapshotUseCase
 import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
 import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
 import com.lotosi.app.domain.GetProductCatalogUseCase
+import com.lotosi.app.domain.LOTOSIGlobalSupervisor
 import com.lotosi.app.domain.ReadCanonicalPoolHistoryUseCase
 
 class AppContainer(context: Context) {
+    // Deterministic control-plane routing; this does not start prediction or training.
+    val globalSupervisor = LOTOSIGlobalSupervisor()
     val getProductCatalog = GetProductCatalogUseCase()
     val immutableEvidenceRepository = FileImmutableEvidenceRepository(
         java.io.File(context.filesDir, "immutable-source-evidence")
