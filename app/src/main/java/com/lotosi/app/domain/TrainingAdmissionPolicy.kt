@@ -75,7 +75,12 @@ class TrainingAdmissionPolicy {
 
             val observation = rows.single()
             val proof = proofs.single()
-            val host = runCatching { URI(proof.sourceUrl).host?.lowercase() }.getOrNull()
+            val sourceUri = runCatching { URI(proof.sourceUrl) }.getOrNull()
+            val schemeValid = sourceUri?.scheme.equals("https", ignoreCase = true)
+            val authorityValid = sourceUri != null &&
+                sourceUri.rawUserInfo == null &&
+                (sourceUri.port == -1 || sourceUri.port == 443)
+            val host = sourceUri?.host?.lowercase()
             val allowedHost = host != null && allowedHosts.getValue(source).any {
                 host == it || host.endsWith(".$it")
             }
@@ -85,7 +90,9 @@ class TrainingAdmissionPolicy {
             val metadataValid = observation.parserVersion.isNotBlank() &&
                 observation.sha256.equals(digest, ignoreCase = true)
 
-            if (proof.rawEvidence.isEmpty() || !allowedHost || !chronologyValid || !metadataValid) {
+            if (proof.rawEvidence.isEmpty() || !schemeValid || !authorityValid ||
+                !allowedHost || !chronologyValid || !metadataValid
+            ) {
                 rejected += source
             } else {
                 accepted += source
