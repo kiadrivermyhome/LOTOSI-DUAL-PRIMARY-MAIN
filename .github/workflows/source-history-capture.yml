@@ -135,6 +135,22 @@ jobs:
               raise SystemExit(f"Incomplete historical capture: {success}/{len(targets)}. Inspect artifact manifest.")
           PY
 
+      - name: Validate historical Lotto slot identity and result binding
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check beautifulsoup4
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+          root = Path("raw-history-capture")
+          with ZipFile("raw-history-capture.zip", "w", ZIP_DEFLATED) as archive:
+              for path in sorted(root.iterdir()):
+                  if path.is_file():
+                      archive.write(path, path.name)
+          PY
+          python3 tools/source-audit/test_historical_lotto_slots.py raw-history-capture.zip
+
       - name: Upload dated raw responses and SHA-256 manifest
         if: always()
         uses: actions/upload-artifact@v4
