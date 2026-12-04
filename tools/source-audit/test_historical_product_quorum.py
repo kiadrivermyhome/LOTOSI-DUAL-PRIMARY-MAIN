@@ -236,7 +236,7 @@ def parse_xskt(product: str, date_key: str, raw: bytes) -> list[DrawRecord]:
             main = read_tokens(table.select_one("td.megaresult"), 2)
             special = None
             if product == "POWER_6_55":
-                special_tokens = read_tokens(table.select_one("tr.jp2 td.megaresult"), 1)
+                special_tokens = read_tokens(table.select_one("tr.jp2 td.megaresult"), 2)
                 if len(special_tokens) != 1:
                     raise AuditError("XSKT Power: special-number cell missing")
                 special = special_tokens[0].zfill(2)
