@@ -17,7 +17,8 @@ class HttpPrimarySourceAdapterTest {
     private val headers = mapOf(
         "content-type" to "text/html; charset=UTF-8",
         "etag" to "\"xskt-capture-v1\"",
-        "last-modified" to "Wed, 02 Dec 2026 11:00:00 GMT"
+        "last-modified" to "Wed, 02 Dec 2026 11:00:00 GMT",
+        "age" to "150"
     )
     private val body = """
         <html><head><title>Mega 6/45 02/12/2026</title></head><body>
