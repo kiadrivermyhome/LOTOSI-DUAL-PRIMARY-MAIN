@@ -7,12 +7,17 @@ import com.lotosi.app.domain.CanonicalPoolHistoryQuery
 import com.lotosi.app.domain.CanonicalPoolHistoryQueryResult
 import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
 import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
 import com.lotosi.app.domain.LotteryDataPool
 import com.lotosi.app.domain.LotteryResultPayload
+import com.lotosi.app.domain.PoolRecordCreationResult
 import com.lotosi.app.domain.ReadCanonicalPoolHistoryUseCase
-import com.lotosi.app.domain.VerificationDecision
-import com.lotosi.app.domain.VerificationStatus
-import com.lotosi.app.domain.VerifiedPoolRecord
+import com.lotosi.app.domain.SourceObservation
+import com.lotosi.app.domain.StoredSourceEvidence
+import com.lotosi.app.domain.StoredTrainingAdmissionRequest
+import com.lotosi.app.domain.TwoOfThreeVerifier
+import java.io.File
+import java.security.MessageDigest
 import java.time.Instant
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -23,8 +28,8 @@ import org.junit.runner.RunWith
 
 /**
  * Exercises the Android SQLite implementation against a real isolated database.
- * These fixtures validate repository mechanics only; no live source or training
- * executor is invoked.
+ * Fixtures pass through the production evidence-admission gate before persistence;
+ * no network source or neural trainer is invoked.
  */
 @RunWith(AndroidJUnit4::class)
 class SqliteCanonicalDrawHistoryIntegrationTest {
@@ -32,6 +37,8 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
         get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     private lateinit var repository: SqliteCanonicalDrawHistoryRepository
+    private lateinit var evidenceStore: FileImmutableEvidenceRepository
+    private lateinit var evidenceDirectory: File
 
     private val agreeingSources = setOf(
         PrimarySource.XSKT_COM_VN,
@@ -42,12 +49,15 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     fun setUp() {
         context.deleteDatabase(DATABASE_NAME)
         repository = SqliteCanonicalDrawHistoryRepository(context)
+        evidenceDirectory = File(context.cacheDir, "lotosi-sqlite-integration-${System.nanoTime()}")
+        evidenceStore = FileImmutableEvidenceRepository(evidenceDirectory)
     }
 
     @After
     fun tearDown() {
         repository.close()
         context.deleteDatabase(DATABASE_NAME)
+        evidenceDirectory.deleteRecursively()
     }
 
     @Test
@@ -202,26 +212,61 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
         identity: DrawIdentity,
         payload: LotteryResultPayload
     ): VerifiedPoolRecord {
-        val evidenceIds = mapOf(
-            PrimarySource.XSKT_COM_VN to "a".repeat(64),
-            PrimarySource.MINH_CHINH to "b".repeat(64)
+        val normalizedResult = when (payload) {
+            is LotteryResultPayload.NumberDraw ->
+                payload.mainNumbers.joinToString(",") +
+                    (payload.specialNumber?.let { "|S:$it" } ?: "")
+            is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
+                .entries.joinToString("|") { (prize, values) ->
+                    "$prize:${values.joinToString(",")}"
+                }
+        }
+        val evaluatedAt = identity.drawAt.plusSeconds(120)
+        val sourceUrls = mapOf(
+            PrimarySource.XSKT_COM_VN to "https://xskt.com.vn/instrumentation-fixture",
+            PrimarySource.MINH_CHINH to "https://minhchinh.com/instrumentation-fixture"
         )
-        val verification = VerificationDecision(
-            status = VerificationStatus.TRUE,
-            trainingEligible = false,
-            agreeingSources = agreeingSources,
-            dissentingSources = emptySet(),
-            unusableSources = emptySet(),
-            reason = "SQLite repository integration fixture"
-        )
-        return VerifiedPoolRecord.createAfterAdmission(
-            identity = identity,
+        val observationsAndIds = agreeingSources.map { source ->
+            val raw = "LOCAL_TEST_FIXTURE:$source:${identity.productId}:${identity.drawId}:$normalizedResult"
+                .toByteArray(Charsets.UTF_8)
+            val observation = SourceObservation(
+                source = source,
+                identity = identity,
+                normalizedResult = normalizedResult,
+                retrievedAt = identity.drawAt.plusSeconds(60),
+                parserVersion = "integration-test-v1",
+                sha256 = sha256(raw)
+            )
+            val id = evidenceStore.append(
+                StoredSourceEvidence(
+                    observation = observation,
+                    sourceUrl = requireNotNull(sourceUrls[source]),
+                    rawEvidence = raw
+                )
+            )
+            observation to (source to id)
+        }
+        val observations = observationsAndIds.map { it.first }
+        val evidenceIds = observationsAndIds.map { it.second }.toMap()
+        val verification = TwoOfThreeVerifier().verify(identity, observations)
+        val request = StoredTrainingAdmissionRequest(
+            expectedIdentity = identity,
+            expectedNormalizedResult = normalizedResult,
             payload = payload,
             verification = verification,
+            observations = observations,
             evidenceRecordIds = evidenceIds,
-            acceptedSources = agreeingSources
+            evaluatedAt = evaluatedAt
         )
+        val result = CreateVerifiedPoolRecordUseCase(
+            EvaluateStoredTrainingAdmissionUseCase(evidenceStore)
+        ).execute(request)
+        return (result as PoolRecordCreationResult.Accepted).record
     }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
 
     private companion object {
         const val DATABASE_NAME = "lotosi-canonical-history.db"
