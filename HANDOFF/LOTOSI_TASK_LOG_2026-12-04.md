@@ -313,3 +313,41 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
   - Android API 35 instrumentation: **IN_PROGRESS** at log time; workflow overall conclusion not yet available.
 - Overall status: **DISCOVERY + DASHBOARD IMPLEMENTED; COMPILE/UNIT/APK/SOURCE GUARD PASS; FULL ANDROID ACCEPTANCE PENDING INSTRUMENTATION**.
 - Important runtime gate: providers that do not publish an exact draw time will yield INVALID/PENDING rather than an assumed 18:00 timestamp. This preserves exact identity and prevents unsafe canonical writes.
+
+
+---
+
+## TASK RECORD — SOURCE-IDENTITY-AND-TIMESTAMP-AUDIT-2026-12-04-006
+- Timestamp: 04/12/2026 (Asia/Ho_Chi_Minh).
+- Code baseline before this task: `2701c376f2f1d0561014a2bf4702fa17787c8791`.
+- Code HEAD under current Android CI: `9f693c2667565060a0e3d430efc6f8119bd488ab`.
+- Repository remains Private; only branch is `main`.
+- Raw evidence independently re-verified:
+  - Workflow capture run `47292014971`; artifact ID `15820540586`.
+  - Downloaded archive: `LOTOSI_Historical_Raw_Capture_47.zip`.
+  - ZIP SHA-256: `42f38224c51e221d338ebd8bea541ad4728abd11877664496849596cbc9d381e`.
+  - ZIP CRC: PASS; 48 members (manifest + 47 response bodies).
+  - Manifest: 47/47 responses HTTP 200, content-type HTML, body byte counts and SHA-256 values independently matched.
+  - Capture range: 27/11–03/12/2026. Inventory: XSKT 21 responses; Minh Chính 7; Minh Ngọc 19.
+- Historical source quorum evidence already documented in `docs/source-audit/HISTORICAL_PRODUCT_QUORUM_AUDIT_2026-12-04.md`:
+  - Lotto 5/35: 14/14 daily slots have matching 2-of-3. Minh Chính + Minh Ngọc agree 14/14; XSKT is missing on both 29/11 sessions and remains explicitly missing.
+  - Mega/Power/Max 3D/Max 3D Pro: 12/12 scheduled product draws have 2-of-3 payload quorum TRUE. Eleven are 3/3; Mega #01595 on 29/11 is 2/3 with XSKT missing.
+  - Max 3D prize mapping checked across three draw identities and all three sources.
+  - This remains offline historical source-quorum evidence, not Training Admission, not a live current-draw guarantee and not proof of long-term selector stability.
+- Timestamp semantic correction:
+  - Across the three provider DOMs, the stable shared draw identity is Product ID + canonical Draw ID + local draw date + configured slot.
+  - Provider pages do not consistently publish a precise draw clock for evening products; page `dateModified` is page metadata, not the lottery draw clock.
+  - Do not require an invented/assumed actual timestamp and do not treat `dateModified` as draw time.
+  - `DrawIdentity.drawAt` remains for compatibility with ordering/storage/chronology, but now carries a deterministic slot anchor from the catalog's `DrawSlot.windowStart`. This is a canonical identity anchor only, not an assertion of actual broadcast time. `SourceObservation.retrievedAt` retains the actual response retrieval time.
+  - Lotto 5/35 still requires the source to label the distinct `DAY_13` or `NIGHT_21` slot. The anchor equals 13:00 or 21:00 local for those explicitly identified sessions.
+- Code changes (4 files):
+  - Modified `app/src/main/java/com/lotosi/app/data/PrimarySourceHtmlParser.kt`: removed unsupported exact-time requirement for non-Lotto discovery; derive canonical slot anchor from catalog only after exact Product ID/date/slot/Draw ID are parsed; parser metadata now `approved-html-dom-v2`.
+  - Modified `app/src/main/java/com/lotosi/app/domain/DrawVerification.kt`: documented `drawAt` as a canonical slot anchor, not source-published clock time.
+  - Modified `app/src/test/java/com/lotosi/app/data/PrimarySourceHtmlParserTest.kt`: verifies XSKT, Minh Chính and Minh Ngọc resolve the same Mega identity when precise evening clock is absent; keeps Lotto sessions separate.
+  - Modified `app/src/test/java/com/lotosi/app/data/PrimarySourceCapturedDomFixtureTest.kt`: parser v2 provenance and 18 date-scoped discovery cases across three providers and five products.
+- No result values, draw IDs, product schedules, source quorum, historical rows, prediction algorithms, model weights, training data, or neural-training state changed.
+- CI on code HEAD `9f693c2...`:
+  - Clean Source Guard run `47334707352`: **SUCCESS**.
+  - Android CI run `47334707372`: Android API 30+ verification **PASS**; Kotlin compilation **PASS**; unit tests **PASS**; Debug APK build **PASS**; KVM setup **PASS**; Android API 35 instrumentation was **IN_PROGRESS** at report time.
+- Inventory at code HEAD remains: 101 tracked files; 39 Kotlin production; 25 Kotlin unit tests; 2 instrumentation test files.
+- Overall status: **RAW CAPTURE INTEGRITY + HISTORICAL QUORUM AUDIT PASS; IDENTITY NORMALIZATION IMPLEMENTED; COMPILE/UNIT/APK PASS; FULL ANDROID ACCEPTANCE PENDING API 35 INSTRUMENTATION**.
