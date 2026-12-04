@@ -43,6 +43,9 @@ class PrimarySourceHtmlParser {
         return try {
             requireAllowedSourceUrl(source, sourceUrl)
             val document = Jsoup.parse(String(rawEvidence, StandardCharsets.UTF_8), sourceUrl)
+            if (isExplicitlyNotPublished(source, query, requestedUrl, sourceUrl, document)) {
+                return SourceFetchResult.NotPublished
+            }
             val identity = discoverIdentity(source, query, document)
             parse(
                 source = source,
@@ -59,6 +62,127 @@ class PrimarySourceHtmlParser {
         } catch (error: Exception) {
             SourceFetchResult.Invalid("Provider discovery parse failed: " + (error.message ?: error.javaClass.simpleName))
         }
+    }
+
+
+    /**
+     * Recognizes only provider-specific, date-bound evidence that a scheduled draw
+     * has not been published. Missing result blocks without this explicit evidence
+     * remain INVALID so a malformed page cannot authorize historical fallback.
+     */
+    private fun isExplicitlyNotPublished(
+        source: PrimarySource,
+        query: PrimarySourceDiscoveryQuery,
+        requestedUrl: String,
+        sourceUrl: String,
+        document: Document
+    ): Boolean {
+        val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId } ?: return false
+        if (query.localDate.dayOfWeek !in product.drawDays ||
+            product.drawSlots.none { it.slotId == query.drawSlot }
+        ) return false
+
+        return when (source) {
+            PrimarySource.MINH_NGOC_NET_VN ->
+                isMinhNgocExplicitNoResult(query, requestedUrl, sourceUrl, document)
+            PrimarySource.MINH_CHINH ->
+                isMinhChinhPriorDayRedirect(query, requestedUrl, sourceUrl, document)
+            PrimarySource.XSKT_COM_VN,
+            PrimarySource.XOSO_XYZ,
+            PrimarySource.XOSO_XYZ_ARCHIVED -> false
+        }
+    }
+
+    private fun isMinhNgocExplicitNoResult(
+        query: PrimarySourceDiscoveryQuery,
+        requestedUrl: String,
+        sourceUrl: String,
+        document: Document
+    ): Boolean {
+        val contract = when (query.productId) {
+            "MEGA_6_45" -> Triple("kqxs-mega-645", "Mega 6/45", "vkt-mega")
+            "POWER_6_55" -> Triple("kqxs-power-655", "Power 6/55", "vkt-power")
+            "LOTTO_5_35" -> Triple("kqxs-lotto-535", "Lotto 5/35", "vkt-lotto")
+            "MAX_3D" -> Triple("kqxs-max3d", "Max3D", "vkt-max3d")
+            "MAX_3D_PRO" -> Triple("kqxs-max3d-pro", "Max3D PRO", "vkt-max3dpro")
+            else -> return false
+        }
+        val pathDate = String.format(
+            Locale.ROOT, "%02d-%02d-%04d",
+            query.localDate.dayOfMonth, query.localDate.monthValue, query.localDate.year
+        )
+        val expectedPath = "/" + contract.first + "-ngay-" + pathDate
+
+        fun approvedMinhNgocPath(url: String): String? {
+            val uri = runCatching { URI(url) }.getOrNull() ?: return null
+            val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+            if (!uri.scheme.equals("https", true) ||
+                (host != "xosominhngoc.net.vn" && !host.endsWith(".xosominhngoc.net.vn"))
+            ) return null
+            return uri.path
+        }
+
+        if (approvedMinhNgocPath(requestedUrl) != expectedPath ||
+            approvedMinhNgocPath(sourceUrl) != expectedPath
+        ) return false
+
+        val displayDate = String.format(
+            Locale.ROOT, "%02d/%02d/%04d",
+            query.localDate.dayOfMonth, query.localDate.monthValue, query.localDate.year
+        )
+        val title = document.title()
+        val content = document.selectFirst("#contentmodule")?.text().orEmpty()
+        if (!title.contains(contract.second, ignoreCase = true) ||
+            !content.contains(contract.second, ignoreCase = true) ||
+            !title.contains(displayDate) ||
+            !content.contains(displayDate)
+        ) return false
+
+        val explicitNoResult = Regex(
+            "Không tìm thấy kết quả:\\s*Ngày bạn chọn không hợp lệ hoặc chưa mở thưởng",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(content)
+        if (!explicitNoResult) return false
+
+        val hasResultForRequestedDate = document
+            .select("article.vk-niemyet." + contract.third)
+            .any { article ->
+                runCatching { drawDate(article.text()) == query.localDate }.getOrDefault(false)
+            }
+        return !hasResultForRequestedDate
+    }
+
+    private fun isMinhChinhPriorDayRedirect(
+        query: PrimarySourceDiscoveryQuery,
+        requestedUrl: String,
+        sourceUrl: String,
+        document: Document
+    ): Boolean {
+        val requestedDate = minhChinhDailyUrlDate(requestedUrl) ?: return false
+        val finalDate = minhChinhDailyUrlDate(sourceUrl) ?: return false
+        if (requestedDate != query.localDate ||
+            finalDate != query.localDate.minusDays(1) ||
+            document.select("div.content_vl").isEmpty()
+        ) return false
+
+        return runCatching { drawDate(document.title()) }.getOrNull() == finalDate
+    }
+
+    private fun minhChinhDailyUrlDate(url: String): LocalDate? {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return null
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+        if (!uri.scheme.equals("https", true) ||
+            (host != "minhchinh.com" && !host.endsWith(".minhchinh.com"))
+        ) return null
+        val match = Regex("""/xo-so-dien-toan/(\d{2})-(\d{2})-(\d{4})\.html""")
+            .matchEntire(uri.path ?: "") ?: return null
+        return runCatching {
+            LocalDate.of(
+                match.groupValues[3].toInt(),
+                match.groupValues[2].toInt(),
+                match.groupValues[1].toInt()
+            )
+        }.getOrNull()
     }
 
     private fun discoverIdentity(

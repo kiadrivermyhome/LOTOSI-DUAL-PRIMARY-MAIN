@@ -287,6 +287,99 @@ class PrimarySourceHtmlParserTest {
         assertEquals("01034", nightIdentity.drawId)
     }
 
+
+    @Test
+    fun minhNgocExactProductDateNoResultNoticeIsNotPublished() {
+        val cases = listOf(
+            Triple("POWER_6_55", "kqxs-power-655", "Power 6/55"),
+            Triple("MAX_3D_PRO", "kqxs-max3d-pro", "Max3D PRO")
+        )
+        cases.forEach { (productId, route, label) ->
+            val query = PrimarySourceDiscoveryQuery(
+                productId = productId,
+                localDate = java.time.LocalDate.of(2026, 12, 5),
+                drawSlot = "EVENING"
+            )
+            val url = "https://xosominhngoc.net.vn/" + route + "-ngay-05-12-2026"
+            val html = """
+                <html><head><title>KQXS $label Ngày 05/12/2026</title></head>
+                <body><section id="contentmodule">
+                  <h1>KQXS $label Ngày 05/12/2026</h1>
+                  <p>Không tìm thấy kết quả: Ngày bạn chọn không hợp lệ hoặc chưa mở thưởng ! Vui lòng kiểm tra lại !</p>
+                </section></body></html>
+            """.trimIndent()
+            val result = parser.parseDiscovery(
+                PrimarySource.MINH_NGOC_NET_VN, query, url,
+                html.toByteArray(Charsets.UTF_8), retrievedAt, requestedUrl = url
+            )
+            assertEquals("Expected an explicit no-result page to be NOT_PUBLISHED: $productId / $result",
+                SourceFetchResult.NotPublished, result)
+        }
+    }
+
+    @Test
+    fun minhNgocNoResultNoticeOnWrongProductRouteRemainsInvalid() {
+        val query = PrimarySourceDiscoveryQuery(
+            productId = "POWER_6_55",
+            localDate = java.time.LocalDate.of(2026, 12, 5),
+            drawSlot = "EVENING"
+        )
+        val url = "https://xosominhngoc.net.vn/kqxs-mega-645-ngay-05-12-2026"
+        val html = """
+            <html><head><title>KQXS Mega 6/45 Ngày 05/12/2026</title></head>
+            <body><section id="contentmodule">
+              <h1>KQXS Mega 6/45 Ngày 05/12/2026</h1>
+              <p>Không tìm thấy kết quả: Ngày bạn chọn không hợp lệ hoặc chưa mở thưởng !</p>
+            </section></body></html>
+        """.trimIndent()
+        val result = parser.parseDiscovery(
+            PrimarySource.MINH_NGOC_NET_VN, query, url,
+            html.toByteArray(Charsets.UTF_8), retrievedAt, requestedUrl = url
+        )
+        assertTrue("Wrong-product page must stay INVALID: $result", result is SourceFetchResult.Invalid)
+    }
+
+    @Test
+    fun minhChinhRedirectToImmediatelyPreviousDatedPageIsNotPublished() {
+        val query = PrimarySourceDiscoveryQuery(
+            productId = "POWER_6_55",
+            localDate = java.time.LocalDate.of(2026, 12, 5),
+            drawSlot = "EVENING"
+        )
+        val requested = "https://www.minhchinh.com/xo-so-dien-toan/05-12-2026.html"
+        val final = "https://www.minhchinh.com/xo-so-dien-toan/04-12-2026.html"
+        val html = """
+            <html><head><title>Kết quả điện toán ngày 04/12/2026</title></head>
+            <body><div class="content_vl"><div class="ngay">Ngày 04/12/2026</div></div></body></html>
+        """.trimIndent()
+        val result = parser.parseDiscovery(
+            PrimarySource.MINH_CHINH, query, final,
+            html.toByteArray(Charsets.UTF_8), retrievedAt, requestedUrl = requested
+        )
+        assertEquals(SourceFetchResult.NotPublished, result)
+    }
+
+    @Test
+    fun minhChinhRedirectBeyondImmediatelyPreviousDateRemainsInvalid() {
+        val query = PrimarySourceDiscoveryQuery(
+            productId = "POWER_6_55",
+            localDate = java.time.LocalDate.of(2026, 12, 5),
+            drawSlot = "EVENING"
+        )
+        val requested = "https://www.minhchinh.com/xo-so-dien-toan/05-12-2026.html"
+        val final = "https://www.minhchinh.com/xo-so-dien-toan/03-12-2026.html"
+        val html = """
+            <html><head><title>Kết quả điện toán ngày 03/12/2026</title></head>
+            <body><div class="content_vl"><div class="ngay">Ngày 03/12/2026</div></div></body></html>
+        """.trimIndent()
+        val result = parser.parseDiscovery(
+            PrimarySource.MINH_CHINH, query, final,
+            html.toByteArray(Charsets.UTF_8), retrievedAt, requestedUrl = requested
+        )
+        assertTrue("An unexpected older redirect must remain INVALID: $result",
+            result is SourceFetchResult.Invalid)
+    }
+
     private data class Case(
         val productId: String,
         val drawId: String,
