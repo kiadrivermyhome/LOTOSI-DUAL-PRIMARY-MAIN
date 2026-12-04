@@ -61,7 +61,9 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
         return runCatching {
             val bytes = file.readBytes()
             DataInputStream(ByteArrayInputStream(bytes)).use { input ->
-                require(input.readInt() == MAGIC && input.readInt() == VERSION)
+                require(input.readInt() == MAGIC)
+                val version = input.readInt()
+                require(version == VERSION_MILLIS || version == VERSION_NANOS)
                 val receipt = TrainingReceipt(
                     runId = input.readUTF(),
                     productId = input.readUTF(),
@@ -69,30 +71,63 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
                     historyFingerprint = input.readUTF(),
                     modelVersion = input.readUTF(),
                     status = TrainingReceiptStatus.valueOf(input.readUTF()),
-                    startedAt = Instant.ofEpochMilli(input.readLong()),
-                    completedAt = Instant.ofEpochMilli(input.readLong()),
+                    startedAt = readInstant(input, version),
+                    completedAt = readInstant(input, version),
                     detail = input.readUTF()
                 )
-                require(input.read() == -1 && encode(receipt).contentEquals(bytes))
+                require(input.read() == -1)
+                val canonical = if (version == VERSION_MILLIS) encodeV1(receipt) else encode(receipt)
+                require(canonical.contentEquals(bytes))
                 receipt
             }
         }.getOrNull()
     }
 
-    private fun encode(r: TrainingReceipt): ByteArray = ByteArrayOutputStream().also { bytes ->
-        DataOutputStream(bytes).use { out ->
-            out.writeInt(MAGIC); out.writeInt(VERSION)
-            out.writeUTF(r.runId); out.writeUTF(r.productId)
-            out.writeUTF(r.datasetSnapshotId); out.writeUTF(r.historyFingerprint)
-            out.writeUTF(r.modelVersion); out.writeUTF(r.status.name)
-            out.writeLong(r.startedAt.toEpochMilli()); out.writeLong(r.completedAt.toEpochMilli())
-            out.writeUTF(r.detail)
+    private fun encode(receipt: TrainingReceipt): ByteArray = encodeWithVersion(receipt, VERSION_NANOS)
+
+    private fun encodeV1(receipt: TrainingReceipt): ByteArray = encodeWithVersion(receipt, VERSION_MILLIS)
+
+    private fun encodeWithVersion(receipt: TrainingReceipt, version: Int): ByteArray =
+        ByteArrayOutputStream().also { bytes ->
+            DataOutputStream(bytes).use { out ->
+                out.writeInt(MAGIC)
+                out.writeInt(version)
+                out.writeUTF(receipt.runId)
+                out.writeUTF(receipt.productId)
+                out.writeUTF(receipt.datasetSnapshotId)
+                out.writeUTF(receipt.historyFingerprint)
+                out.writeUTF(receipt.modelVersion)
+                out.writeUTF(receipt.status.name)
+                writeInstant(out, receipt.startedAt, version)
+                writeInstant(out, receipt.completedAt, version)
+                out.writeUTF(receipt.detail)
+            }
+        }.toByteArray()
+
+    private fun writeInstant(out: DataOutputStream, value: Instant, version: Int) {
+        if (version == VERSION_MILLIS) {
+            out.writeLong(value.toEpochMilli())
+        } else {
+            out.writeLong(value.epochSecond)
+            out.writeInt(value.nano)
         }
-    }.toByteArray()
+    }
+
+    private fun readInstant(input: DataInputStream, version: Int): Instant =
+        if (version == VERSION_MILLIS) {
+            Instant.ofEpochMilli(input.readLong())
+        } else {
+            Instant.ofEpochSecond(input.readLong(), input.readInt().toLong())
+        }
 
     private fun fileFor(runId: String) = File(directory, "${key(runId)}.receipt")
     private fun key(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
         .joinToString("") { "%02x".format(it) }
 
-    private companion object { const val MAGIC = 0x4C545243; const val VERSION = 1; const val MAX_BYTES = 32 * 1024 }
+    private companion object {
+        const val MAGIC = 0x4C545243
+        const val VERSION_MILLIS = 1
+        const val VERSION_NANOS = 2
+        const val MAX_BYTES = 32 * 1024
+    }
 }
