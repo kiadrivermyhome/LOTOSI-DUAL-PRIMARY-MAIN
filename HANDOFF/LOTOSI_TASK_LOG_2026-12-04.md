@@ -517,3 +517,21 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - Scope: no additional Kotlin/source changes, no schema/parser/quorum/algorithm/weights/training-input changes. No canonical history writes, Training Receipt, AI Training or Promotion.
 - Remaining G1 gate: manual Android 11+ end-to-end Manual Refresh validation across five products/six slots, including stale/missing/conflict handling, 2/3 verification + Training Admission and exactly one canonical row. The Mega `#01597` vs XSKT `#01598` draw-ID discrepancy remains unresolved and must not be merged by matching payload.
 - State: Android CI and source guards **PASS**; manual live device validation **NOT RUN**; branch protection **BLOCKED**.
+
+
+## TASK RECORD — G1-MEGA-DRAW-ID-RECONCILIATION-CORRECTION-2026-12-04-015
+- Timestamp: 04/12/2026 (Asia/Ho_Chi_Minh).
+- Baseline main HEAD: 27b9fb697e0b4d860ad73db0857a40eed755908f.
+- Review type: second-pass byte-level verification of immutable raw evidence; no production code modified.
+- Raw capture run #47354036547 / artifact #15851302325; ZIP SHA-256 586a4edf3f7cb4cf6916f7db3bfba545c1b9c0cd9dcad4b2819313b03c28f31b. All nine response bodies match manifest byte counts and SHA-256 (9/9 PASS).
+- Exact 04/12 Mega identity from the three raw bodies:
+  - XSKT xskt_aggregate.response: draw #01597, result 13 23 30 32 33 40.
+  - Minh Chính minhchinh_daily.response: draw #1597, same date and result.
+  - Minh Ngọc minhngoc_mega.response: draw #01597, same date and result.
+  - Literal 01598 occurrences across all nine .response files: 0.
+- Historical cross-check: available XSKT daily captures show Mega #01594 on 27/11 and #01596 on 02/12; #01597 on 04/12 is sequentially consistent.
+- **Correction:** the initial research report incorrectly attributed XSKT draw #01598. That conclusion was an inspection error. Final Mega 6/45 04/12 identity is **TRUE 3/3**, not TRUE 2/3 plus a pending #01598. No separate #01598 candidate exists in the captured evidence.
+- Corrected report: docs/source-audit/LOTOSI_LIVE_CAPTURE_AUDIT_2026-12-04.md; correction commit 9dbf1a68b2206e80e5be7a66ba39175a81d1d4c7.
+- No canonical history write, Training Receipt, AI Training, Production Promotion, schema, schedule, algorithm, weight or training-input change.
+- Prior task record 012 (initial raw audit) and task record 014 (initial blocker statement) remain as chronological history; this task record supersedes their pending #01598 conclusion.
+- State: raw source identity audit corrected; Mega #01597 TRUE 3/3; on-device Manual Refresh acceptance remains NOT RUN; branch protection remains BLOCKED.
