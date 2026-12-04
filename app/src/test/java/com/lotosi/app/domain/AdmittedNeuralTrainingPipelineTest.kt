@@ -188,6 +188,95 @@ class AdmittedNeuralTrainingPipelineTest {
     }
 
 
+    @Test fun snapshotMustContainTheExactAdmittedDrawIdentity() {
+        val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
+        val request = configured(evidence)
+        val evidenceReferences = request.evidenceRecordIds.mapKeys { it.key.name }
+        val staleIdentity = identity.copy(
+            drawId = "mega-2026-12-01",
+            drawAt = Instant.parse("2026-12-01T11:00:00Z")
+        )
+        val staleSnapshot = DatasetSnapshotCodec.create(
+            productId = "MEGA_6_45",
+            poolId = "MEGA_POOL",
+            drawSlot = "EVENING",
+            cutoffAt = Instant.parse("2026-12-03T00:00:00Z"),
+            draws = listOf(DatasetSnapshotDraw(staleIdentity, payload, evidenceReferences))
+        )
+        val executor = RecordingExecutor()
+        val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
+
+        val result = pipeline(evidence, staleSnapshot, executor, receipts)
+            .run(command(snapshotId = staleSnapshot.snapshotId), request)
+
+        assertTrue(result is NeuralTrainingPipelineResult.Blocked)
+        assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("exact admitted draw identity"))
+        assertEquals(0, executor.calls)
+        assertNull(receipts.read("run-001"))
+    }
+
+    @Test fun snapshotMustPreserveTheExactAdmittedPayloadAndEvidencePair() {
+        val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
+        val request = configured(evidence)
+        val wrongEvidenceSnapshot = DatasetSnapshotCodec.create(
+            productId = "MEGA_6_45",
+            poolId = "MEGA_POOL",
+            drawSlot = "EVENING",
+            cutoffAt = Instant.parse("2026-12-03T00:00:00Z"),
+            draws = listOf(
+                DatasetSnapshotDraw(
+                    identity,
+                    payload,
+                    mapOf(
+                        PrimarySource.XSKT_COM_VN.name to digest,
+                        PrimarySource.MINH_NGOC_NET_VN.name to digest
+                    )
+                )
+            )
+        )
+        val executor = RecordingExecutor()
+        val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
+
+        val result = pipeline(evidence, wrongEvidenceSnapshot, executor, receipts)
+            .run(command(snapshotId = wrongEvidenceSnapshot.snapshotId), request)
+
+        assertTrue(result is NeuralTrainingPipelineResult.Blocked)
+        assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("immutable evidence references"))
+        assertEquals(0, executor.calls)
+        assertNull(receipts.read("run-001"))
+    }
+
+    @Test fun snapshotPayloadMustMatchTheAdmittedPayloadExactly() {
+        val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
+        val request = configured(evidence)
+        val wrongPayload = LotteryResultPayload.NumberDraw(
+            "MEGA_6_45", listOf("7", "8", "9", "10", "11", "12")
+        )
+        val wrongSnapshot = DatasetSnapshotCodec.create(
+            productId = "MEGA_6_45",
+            poolId = "MEGA_POOL",
+            drawSlot = "EVENING",
+            cutoffAt = Instant.parse("2026-12-03T00:00:00Z"),
+            draws = listOf(
+                DatasetSnapshotDraw(
+                    identity,
+                    wrongPayload,
+                    request.evidenceRecordIds.mapKeys { it.key.name }
+                )
+            )
+        )
+        val executor = RecordingExecutor()
+        val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
+
+        val result = pipeline(evidence, wrongSnapshot, executor, receipts)
+            .run(command(snapshotId = wrongSnapshot.snapshotId), request)
+
+        assertTrue(result is NeuralTrainingPipelineResult.Blocked)
+        assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("snapshot payload"))
+        assertEquals(0, executor.calls)
+        assertNull(receipts.read("run-001"))
+    }
+
     @Test fun successfulExecutionWithoutCheckpointCannotWriteSuccessReceipt() {
         val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
         val request = configured(evidence)

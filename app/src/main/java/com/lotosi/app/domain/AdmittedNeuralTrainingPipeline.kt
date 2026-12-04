@@ -79,6 +79,22 @@ class AdmittedNeuralTrainingPipeline(
         ) {
             return blocked("Training blocked: dataset snapshot identity or integrity check failed.")
         }
+        if (snapshot.drawSlot != admissionRequest.expectedIdentity.drawSlot) {
+            return blocked("Training blocked: dataset snapshot draw slot does not match the admitted draw.")
+        }
+        val admittedDraw = snapshot.draws.singleOrNull {
+            it.identity == admissionRequest.expectedIdentity
+        } ?: return blocked(
+            "Training blocked: dataset snapshot does not contain the exact admitted draw identity."
+        )
+        val expectedEvidenceReferences = admissionRequest.evidenceRecordIds.mapKeys { it.key.name }
+        if (admittedDraw.payload != admissionRequest.payload ||
+            admittedDraw.evidenceRecordIdsBySource != expectedEvidenceReferences
+        ) {
+            return blocked(
+                "Training blocked: snapshot payload or immutable evidence references do not match the admitted draw."
+            )
+        }
 
         val decision = admission.execute(admissionRequest)
         if (!decision.eligible) return NeuralTrainingPipelineResult.Blocked(decision)
