@@ -82,8 +82,8 @@ jobs:
                   ))
 
           user_agents = [
-              ("research", "LOTOSI-Source-Research/1.0 (public-page-format-validation)"),
               ("android", "LOTOSI-Android/1.0 (approved-source-refresh)"),
+              ("desktop_chrome", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
           ]
           allowed_hosts = {
               "xskt.com.vn", "www.xskt.com.vn",
@@ -149,14 +149,10 @@ jobs:
                       url,
                       headers={
                           "User-Agent": user_agent,
-                          "Accept": (
-                              "text/html,application/xhtml+xml"
-                              if profile == "android"
-                              else "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.1"
-                          ),
+                          "Accept": "text/html,application/xhtml+xml",
                           "Cache-Control": "no-cache",
                           "Pragma": "no-cache",
-                          **({"Accept-Encoding": "identity"} if profile == "android" else {}),
+                          "Accept-Encoding": "identity",
                       },
                       method="GET",
                   )
