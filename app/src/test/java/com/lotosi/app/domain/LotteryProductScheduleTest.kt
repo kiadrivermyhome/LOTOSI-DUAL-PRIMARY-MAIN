@@ -3,6 +3,7 @@ package com.lotosi.app.domain
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.DayOfWeek
+import java.time.LocalDate
 
 class LotteryProductScheduleTest {
     @Test fun catalogContainsExactlyFiveAmericanStyleProducts() {
@@ -10,6 +11,25 @@ class LotteryProductScheduleTest {
             setOf("POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"),
             LotteryProduct.entries.map { it.productId }.toSet()
         )
+    }
+
+    @Test fun catalogRetainsSaleStartAndFirstDrawDatesFromReference() {
+        val expected = mapOf(
+            "MEGA_6_45" to (LocalDate.of(2016, 7, 18) to LocalDate.of(2016, 7, 20)),
+            "POWER_6_55" to (LocalDate.of(2017, 8, 1) to LocalDate.of(2017, 8, 1)),
+            "MAX_3D" to (LocalDate.of(2019, 4, 20) to LocalDate.of(2019, 4, 22)),
+            "MAX_3D_PRO" to (LocalDate.of(2021, 9, 13) to LocalDate.of(2021, 9, 14)),
+            "LOTTO_5_35" to (LocalDate.of(2025, 6, 29) to LocalDate.of(2025, 6, 29))
+        )
+
+        assertEquals(5, expected.size)
+        LotteryProduct.entries.forEach { product ->
+            val dates = expected.getValue(product.productId)
+            assertEquals(dates.first, product.saleStartDate)
+            assertEquals(dates.second, product.firstDrawDate)
+            assertFalse(product.firstDrawDate.isBefore(product.saleStartDate))
+            assertTrue(product.firstDrawDate.dayOfWeek in product.drawDays)
+        }
     }
 
     @Test fun powerAndMax3dProShareTuesdayThursdaySaturdaySchedule() {
