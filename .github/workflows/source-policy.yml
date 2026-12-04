@@ -24,7 +24,7 @@ jobs:
 
           # Scan executable/build/test/data paths, not policy prose or historical handoffs.
           scan_roots=()
-          for d in app src gradle .github/workflows; do
+          for d in app src gradle .github/workflows tools scripts resources config; do
             [[ -d "$d" ]] && scan_roots+=("$d")
           done
           files=()
