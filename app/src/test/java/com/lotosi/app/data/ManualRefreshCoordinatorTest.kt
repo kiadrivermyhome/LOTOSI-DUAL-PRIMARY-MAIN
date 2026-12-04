@@ -48,7 +48,18 @@ class ManualRefreshCoordinatorTest {
             source, captureIdentity, normalized, retrievedAt, "manual-refresh-test-v1", sha256(raw)
         )
         return SourceFetchResult.Found(
-            PrimarySourceCapture(observation, sourceUrl(source), raw, payload)
+            PrimarySourceCapture(
+                observation = observation,
+                sourceUrl = sourceUrl(source),
+                rawEvidence = raw,
+                payload = payload,
+                requestedUrl = sourceUrl(source).replace("/result", "/requested"),
+                httpStatusCode = 200,
+                responseHeaders = mapOf(
+                    "content-type" to "text/html; charset=UTF-8",
+                    "etag" to "manual-${source.name}"
+                )
+            )
         )
     }
 
@@ -136,6 +147,14 @@ class ManualRefreshCoordinatorTest {
         assertEquals(setOf(PrimarySource.MINH_NGOC_NET_VN), report.verification?.dissentingSources)
         assertEquals(3, report.evidenceRecordIds.size)
         assertEquals(3, fixture.evidenceStore.listRecordIds().size)
+        report.evidenceRecordIds.forEach { (source, recordId) ->
+            val stored = requireNotNull(fixture.evidenceStore.read(recordId))
+            assertEquals(sourceUrl(source).replace("/result", "/requested"), stored.requestedUrl)
+            assertEquals(sourceUrl(source), stored.sourceUrl)
+            assertEquals(200, stored.httpStatusCode)
+            assertEquals("text/html; charset=UTF-8", stored.responseHeaders["content-type"])
+            assertEquals("manual-${source.name}", stored.responseHeaders["etag"])
+        }
         assertEquals(1, fixture.auditStore.audits.size)
         val audit = fixture.auditStore.audits.single()
         assertEquals(report.auditRecordId, audit.attemptId)

@@ -1,0 +1,104 @@
+package com.lotosi.app.data
+
+import com.lotosi.app.domain.DrawIdentity
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.LocalDate
+
+class HttpPrimarySourceAdapterTest {
+    private val retrievedAt = Instant.parse("2026-12-02T11:30:00Z")
+    private val requestedUrl = "https://xskt.com.vn/ngay/2-12-2026"
+    private val finalUrl = "https://www.xskt.com.vn/ngay/2-12-2026"
+    private val headers = mapOf(
+        "content-type" to "text/html; charset=UTF-8",
+        "etag" to "\"xskt-capture-v1\"",
+        "last-modified" to "Wed, 02 Dec 2026 11:00:00 GMT"
+    )
+    private val body = """
+        <html><head><title>Mega 6/45 02/12/2026</title></head><body>
+        <div class="box-ketqua">XS Mega 6/45 ngày 02-12-2026 Kỳ mở thưởng: #01596
+          <table class="result">
+            <tr><td class="kmt">Kỳ mở thưởng: <b>#01596</b></td></tr>
+            <tr><td>Kết quả</td><td class="megaresult"><em>05 23 27 35 38 45</em></td></tr>
+          </table>
+        </div></body></html>
+    """.trimIndent().toByteArray()
+
+    private val identity = DrawIdentity(
+        productId = "MEGA_6_45",
+        drawId = "01596",
+        drawAt = Instant.parse("2026-12-02T11:00:00Z"),
+        drawSlot = "EVENING"
+    )
+
+    private class RecordingFetcher(
+        private val rawResponse: PrimarySourceHttpResponse
+    ) : PrimarySourceHttpFetcher {
+        val requests = mutableListOf<Pair<PrimarySource, String>>()
+
+        override suspend fun fetch(
+            source: PrimarySource,
+            requestedUrl: String
+        ): PrimarySourceHttpResult {
+            requests += source to requestedUrl
+            return PrimarySourceHttpResult.Success(rawResponse.copy(requestedUrl = requestedUrl))
+        }
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    private fun assertProvenance(capture: PrimarySourceCapture) {
+        assertEquals(requestedUrl, capture.requestedUrl)
+        assertEquals(finalUrl, capture.sourceUrl)
+        assertEquals(200, capture.httpStatusCode)
+        assertEquals(headers, capture.responseHeaders)
+        assertEquals(retrievedAt, capture.observation.retrievedAt)
+        assertEquals("approved-html-dom-v2", capture.observation.parserVersion)
+        assertEquals(sha256(body), capture.observation.sha256)
+        assertArrayEquals(body, capture.rawEvidence)
+    }
+
+    @Test
+    fun fetchAndDiscoveryPreserveHttpProvenanceThroughParser() = runBlocking {
+        val response = PrimarySourceHttpResponse(
+            requestedUrl = requestedUrl,
+            finalUrl = finalUrl,
+            statusCode = 200,
+            contentType = "text/html; charset=UTF-8",
+            body = body,
+            responseHeaders = headers
+        )
+        val fetcher = RecordingFetcher(response)
+        val adapter = HttpPrimarySourceAdapter(
+            source = PrimarySource.XSKT_COM_VN,
+            http = fetcher,
+            parser = PrimarySourceHtmlParser(),
+            clock = { retrievedAt }
+        )
+
+        val fetched = adapter.fetch(identity)
+        assertTrue("Fetch failed: $fetched", fetched is SourceFetchResult.Found)
+        assertProvenance((fetched as SourceFetchResult.Found).capture)
+
+        val discovered = adapter.discover(
+            PrimarySourceDiscoveryQuery(
+                productId = "MEGA_6_45",
+                localDate = LocalDate.of(2026, 12, 2),
+                drawSlot = "EVENING"
+            )
+        )
+        assertTrue("Discovery failed: $discovered", discovered is SourceFetchResult.Found)
+        assertProvenance((discovered as SourceFetchResult.Found).capture)
+
+        assertEquals(2, fetcher.requests.size)
+        assertTrue(fetcher.requests.all { it.first == PrimarySource.XSKT_COM_VN })
+        assertTrue(fetcher.requests.all { it.second == requestedUrl })
+    }
+}

@@ -57,7 +57,10 @@ class HttpPrimarySourceAdapter(
                 identity = identity,
                 sourceUrl = response.response.finalUrl,
                 rawEvidence = response.response.body,
-                retrievedAt = clock()
+                retrievedAt = clock(),
+                requestedUrl = response.response.requestedUrl,
+                httpStatusCode = response.response.statusCode,
+                responseHeaders = response.response.responseHeaders
             )
             PrimarySourceHttpResult.NotPublished -> SourceFetchResult.NotPublished
             is PrimarySourceHttpResult.Unavailable -> SourceFetchResult.Unavailable(response.reason)
