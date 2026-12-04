@@ -68,6 +68,23 @@ jobs:
                   return super().redirect_request(req, fp, code, msg, headers, newurl)
 
           opener = urllib.request.build_opener(SafeRedirect)
+
+          def open_with_bounded_retry(request):
+              # GET is safe to retry once after a transient connection timeout.
+              # HTTP 4xx is a source response, not a transient transport failure.
+              for attempt in range(2):
+                  try:
+                      return opener.open(request, timeout=20)
+                  except urllib.error.HTTPError as error:
+                      if error.code < 500 or attempt == 1:
+                          raise
+                  except urllib.error.URLError:
+                      if attempt == 1:
+                          raise
+                  delay_seconds = 2
+                  print(f"TRANSIENT RETRY {request.full_url}: attempt {attempt + 2}/2 after {delay_seconds}s")
+                  time.sleep(delay_seconds)
+
           CAPTURED_RESPONSE_HEADERS = {
               "content-type", "content-length", "content-encoding", "last-modified",
               "etag", "cache-control", "date", "expires", "vary", "server", "age",
@@ -105,7 +122,7 @@ jobs:
                   method="GET",
               )
               try:
-                  with opener.open(req, timeout=20) as response:
+                  with open_with_bounded_retry(req) as response:
                       final_url = response.geturl()
                       final_host = (urllib.parse.urlparse(final_url).hostname or "").lower()
                       if final_host not in allowed_hosts:
