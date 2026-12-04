@@ -13,10 +13,13 @@ class LotteryResultPayloadValidatorTest {
         ) is PayloadValidation.Invalid)
     }
 
-    @Test fun powerAllowsJackpot2ToRepeatAMainNumberButMainSixRemainUnique() {
+    @Test fun powerJackpot2MustDifferFromAllSixUniqueMainNumbers() {
         assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
-            LotteryResultPayload.NumberDraw("POWER_6_55", listOf("13", "16", "38", "40", "49", "52"), "13")
+            LotteryResultPayload.NumberDraw("POWER_6_55", listOf("13", "16", "38", "40", "49", "52"), "22")
         ))
+        assertTrue(LotteryResultPayloadValidator.validate(
+            LotteryResultPayload.NumberDraw("POWER_6_55", listOf("13", "16", "38", "40", "49", "52"), "13")
+        ) is PayloadValidation.Invalid)
     }
 
     @Test fun lottoAllowsBonusToRepeatAMainNumberButMainFiveRemainUnique() {

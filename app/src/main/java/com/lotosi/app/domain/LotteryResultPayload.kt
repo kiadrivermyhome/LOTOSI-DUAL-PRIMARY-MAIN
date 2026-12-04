@@ -62,7 +62,12 @@ object LotteryResultPayloadValidator {
         if (payload.specialNumber != null && !isCanonicalInteger(payload.specialNumber, 1, specialMax)) {
             return PayloadValidation.Invalid("Special number is outside the product range.")
         }
-        // Jackpot/bonus is an independent field and may repeat one of the main six/five.
+        if (payload.productId == LotteryProduct.POWER_6_55.productId &&
+            payload.specialNumber in payload.mainNumbers
+        ) {
+            return PayloadValidation.Invalid("Power 6/55 Jackpot 2 must differ from all six main numbers.")
+        }
+        // Lotto 5/35 bonus remains an independent field and may repeat a main number.
         return PayloadValidation.Valid
     }
 
