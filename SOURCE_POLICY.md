@@ -8,6 +8,17 @@
 4. **BACKUP SOURCES.** Any other source is backup/reference only for comparison. It cannot replace the 2-of-3 primary-source quorum or be silently promoted into the primary trio.
 5. **NO PROHIBITED LEGACY SOURCE.** No excluded legacy source, endpoint, adapter, test fixture, imported record, configuration, workflow or provenance may participate in runtime, canonical history, Feature Store, backtest/OOS, forecasting or AI training. Historical evidence required for audit must remain quarantined and outside operational/model paths.
 
+## Source-provider boundary — clarification 2026-12-04
+
+The approved ingestion providers are the three independent third-party websites named above: XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc. Their pages may categorize or label the displayed products as “Vietlott”; that page taxonomy does not change the ingestion provider identity.
+
+LOTOSI must fetch and retain evidence from the approved third-party provider domains only:
+- `xskt.com.vn`
+- `minhchinh.com` (including its `www` host)
+- `xosominhngoc.net.vn`
+
+Do not call, scrape, or use an API/feed hosted by the official Vietlott website/domain as an ingestion source. Do not mislabel third-party page evidence as official Vietlott evidence. Each observation and immutable evidence record must identify the actual provider domain and exact page URL. The product IDs and draw formats below remain the user-approved LOTOSI product scope; this provider rule does not authorize unrelated products or categories.
+
 ## Canonical product scope — XỔ SỐ KIỂU MỸ
 
 LOTOSI covers these five products only. Do not model them as provincial/station-based regional lottery draws:
