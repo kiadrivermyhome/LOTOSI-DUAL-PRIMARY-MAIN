@@ -3,14 +3,16 @@ package com.lotosi.app
 import android.content.Context
 import com.lotosi.app.data.FileDatasetSnapshotRepository
 import com.lotosi.app.data.FileImmutableEvidenceRepository
+import com.lotosi.app.data.FileNeuralCheckpointRepository
 import com.lotosi.app.data.FileTrainingReceiptRepository
 import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
-import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
-import com.lotosi.app.domain.GetProductCatalogUseCase
-import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
-import com.lotosi.app.domain.ReadCanonicalPoolHistoryUseCase
-import com.lotosi.app.domain.CreateDatasetSnapshotUseCase
 import com.lotosi.app.domain.AdmittedNeuralTrainingPipeline
+import com.lotosi.app.domain.BuildP9NeuralTrainingAuditReportUseCase
+import com.lotosi.app.domain.CreateDatasetSnapshotUseCase
+import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
+import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
+import com.lotosi.app.domain.GetProductCatalogUseCase
+import com.lotosi.app.domain.ReadCanonicalPoolHistoryUseCase
 
 class AppContainer(context: Context) {
     val getProductCatalog = GetProductCatalogUseCase()
@@ -27,13 +29,23 @@ class AppContainer(context: Context) {
         immutableEvidenceRepository,
         datasetSnapshotRepository
     )
+    val neuralCheckpointRepository = FileNeuralCheckpointRepository(
+        java.io.File(context.filesDir, "neural-checkpoints")
+    )
     val trainingReceiptRepository = FileTrainingReceiptRepository(
         java.io.File(context.filesDir, "training-receipts")
+    )
+    // Read-only P9 audit reconciles persisted receipts/checkpoints; it never triggers training.
+    val p9NeuralTrainingAuditReport = BuildP9NeuralTrainingAuditReportUseCase(
+        receiptStore = trainingReceiptRepository,
+        checkpointStore = neuralCheckpointRepository,
+        snapshotStore = datasetSnapshotRepository
     )
     // Deliberately disabled until a separately audited production trainer is connected.
     val admittedNeuralTrainingPipeline = AdmittedNeuralTrainingPipeline(
         admission = EvaluateStoredTrainingAdmissionUseCase(immutableEvidenceRepository),
         snapshotStore = datasetSnapshotRepository,
+        checkpointStore = neuralCheckpointRepository,
         receiptStore = trainingReceiptRepository,
         executor = object : com.lotosi.app.domain.NeuralTrainingExecutor {
             override fun execute(command: com.lotosi.app.domain.NeuralTrainingCommand) =
