@@ -3,6 +3,15 @@ package com.lotosi.app.domain
 import com.lotosi.app.data.PrimarySource
 import java.time.Instant
 
+/**
+ * Stable cross-provider draw identity.
+ *
+ * Equality is based on productId, drawId, draw date and drawSlot. The legacy
+ * drawAt field is populated with a deterministic slot anchor derived from the
+ * catalog (slot.windowStart) so existing ordering/storage contracts remain
+ * compatible. It is not an assertion that every provider published that
+ * exact wall-clock draw time. Source retrieval time is stored separately.
+ */
 data class DrawIdentity(
     val productId: String,
     val drawId: String,
