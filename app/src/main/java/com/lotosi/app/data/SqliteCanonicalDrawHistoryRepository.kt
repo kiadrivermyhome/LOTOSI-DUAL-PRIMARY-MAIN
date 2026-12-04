@@ -9,7 +9,7 @@ import com.lotosi.app.domain.VerifiedPoolRecord
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class CanonicalDrawWriteResult {
+data class CanonicalDrawHistoryEntry(\n    val identity: com.lotosi.app.domain.DrawIdentity,\n    val poolId: String,\n    val payload: LotteryResultPayload,\n    val verificationStatus: String,\n    val evidenceSha256BySource: Map<String, String>\n)\n\nenum class CanonicalDrawWriteResult {
     INSERTED,
     ALREADY_IDENTICAL,
     CONFLICT_REJECTED
@@ -147,6 +147,94 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
             return CanonicalDrawWriteResult.INSERTED
         } finally {
             db.endTransaction()
+        }
+    }
+
+    /**
+     * Returns canonical history in chronological order. Filters are optional;
+     * drawSlot is exact so separate daily slots (for example 13:00 and 21:00)
+     * cannot be accidentally combined when a caller requests one slot.
+     */
+    fun readHistory(
+        productId: String? = null,
+        fromEpochMs: Long? = null,
+        toEpochMs: Long? = null,
+        drawSlot: String? = null
+    ): List<CanonicalDrawHistoryEntry> {
+        require(productId == null || productId.isNotBlank()) { "Product ID cannot be blank." }
+        require(drawSlot == null || drawSlot.isNotBlank()) { "Draw slot cannot be blank." }
+        require(fromEpochMs == null || toEpochMs == null || fromEpochMs <= toEpochMs) {
+            "History range start must not be after its end."
+        }
+
+        val clauses = mutableListOf<String>()
+        val args = mutableListOf<String>()
+        if (productId != null) { clauses += "product_id = ?"; args += productId }
+        if (fromEpochMs != null) { clauses += "draw_at_epoch_ms >= ?"; args += fromEpochMs.toString() }
+        if (toEpochMs != null) { clauses += "draw_at_epoch_ms <= ?"; args += toEpochMs.toString() }
+        if (drawSlot != null) { clauses += "draw_slot = ?"; args += drawSlot }
+        val where = if (clauses.isEmpty()) "" else "WHERE ${clauses.joinToString(" AND ")}"
+
+        return readableDatabase.rawQuery(
+            """
+            SELECT product_id, draw_id, draw_at_epoch_ms, draw_slot,
+                   pool_id, payload_kind, payload_data, verification_status
+            FROM canonical_draws
+            $where
+            ORDER BY draw_at_epoch_ms ASC, product_id ASC, draw_id ASC, draw_slot ASC
+            """.trimIndent(),
+            args.toTypedArray()
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val identity = com.lotosi.app.domain.DrawIdentity(
+                        productId = cursor.getString(0),
+                        drawId = cursor.getString(1),
+                        drawAt = java.time.Instant.ofEpochMilli(cursor.getLong(2)),
+                        drawSlot = cursor.getString(3)
+                    )
+                    val payload = decodePayload(identity.productId, cursor.getString(5), cursor.getString(6))
+                    val evidence = readEvidence(
+                        readableDatabase,
+                        arrayOf(identity.productId, identity.drawId, identity.drawAt.toEpochMilli().toString(), identity.drawSlot)
+                    )
+                    add(
+                        CanonicalDrawHistoryEntry(
+                            identity = identity,
+                            poolId = cursor.getString(4),
+                            payload = payload,
+                            verificationStatus = cursor.getString(7),
+                            evidenceSha256BySource = evidence
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun decodePayload(productId: String, kind: String, data: String): LotteryResultPayload {
+        val json = JSONObject(data)
+        return when (kind) {
+            "NUMBER_DRAW" -> {
+                val numbers = json.getJSONArray("mainNumbers")
+                val main = List(numbers.length()) { index -> numbers.getString(index) }
+                val special = json.opt("specialNumber")
+                    .takeUnless { it == null || it == JSONObject.NULL }
+                    ?.toString()
+                LotteryResultPayload.NumberDraw(productId, main, special)
+            }
+            "THREE_DIGIT_DRAW" -> {
+                val groups = buildMap {
+                    val keys = json.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val values = json.getJSONArray(key)
+                        put(key, List(values.length()) { index -> values.getString(index) })
+                    }
+                }
+                LotteryResultPayload.ThreeDigitDraw(productId, groups)
+            }
+            else -> error("Unknown canonical payload kind: $kind")
         }
     }
 
