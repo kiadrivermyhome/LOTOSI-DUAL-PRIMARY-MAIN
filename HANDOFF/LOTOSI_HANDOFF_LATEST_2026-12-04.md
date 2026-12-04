@@ -260,3 +260,23 @@ Detailed test evidence and boundaries: `HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md`, 
 2. Test all five product cards and six draw slots; record each provider outcome, exact identity, 2/3 result, refresh status, and canonical row count.
 3. Test no matching pair, one source unavailable, third-source dissent, stale/uncertain HTTP Age, duplicate refresh, and existing-history conflict; confirm failed cases create audit only and never overwrite history.
 4. Hold age-based admission decisions until the maximum HTTP Age policy is approved. Keep AI Training/Promotion disabled.
+---
+
+# G1 DASHBOARD INSTRUMENTATION ACCEPTANCE — 04/12/2026
+
+- Test commit: `4d2c5cecff412407f9fd000f6477f38ee5564b3f`.
+- Added `DashboardLaunchInstrumentationTest.kt`; one file, no production source change.
+- The test passed on Android Emulator API 35: dashboard displays five products and six independent draw sessions (four EVENING, one DAY_13, one NIGHT_21), six discovery controls, and no update-history control before quorum discovery.
+- Clean Source Guard #47365499605: **SUCCESS**. Android CI #47365499659: **SUCCESS**.
+- JUnit totals: 168/168 Unit PASS + 15/15 API 35 instrumentation PASS = **183/183 PASS**, zero failure/error/skipped.
+- Artifact ID `15856832092`, size 2,521,914 bytes, SHA-256 `b50be925280351c11213bf7f0949acaf7008454089fcc0cca65b18e057ef1e08`; ZIP CRC PASS, 101 members, digest matches GitHub.
+- Debug APK from this run: `LOTOSI-debug-4d2c5ce.apk`, 6,536,604 bytes, SHA-256 `55bfe7338640f4387a72004cd425fcbe1632194351ff725eb1ceb1eda5955ce7`.
+- This closes emulator dashboard visibility only. Physical Android 11+ Manual Refresh against live sources remains **NOT RUN**; deterministic fixture/emulator testing is not live-source/device proof.
+- Current Private repository branch-rule screen states rules will not be enforced until moved to a GitHub Team or Enterprise organization account. Do not claim branch protection is active. Keep `main` the only branch and do not change repository visibility to Public just to obtain protection.
+- HTTP Age metadata is retained; maximum permissible Age/freshness remains undefined and must not be guessed. AI Training/Promotion remains disabled.
+
+## Immediate continuation
+1. Run the verified APK on a physical Android 11+ device and capture evidence for dashboard display and six discovery rows.
+2. Perform G1 live Manual Refresh only for a date/slot with current provider publication. Record raw response metadata and Age; require exact identity agreement from two distinct active sources before canonical write.
+3. Verify negative cases: no pair, provider unavailable, third-provider dissent, identity/slot conflict, duplicate refresh, existing-history conflict, and rejected chronology; verify audit-only/no-write outcomes.
+4. Do not create Training Receipt, start AI training or promote a model until the live/device data path and freshness policy are approved.
