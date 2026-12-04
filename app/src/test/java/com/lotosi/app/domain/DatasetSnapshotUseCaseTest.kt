@@ -23,6 +23,24 @@ class DatasetSnapshotUseCaseTest {
             .entries.joinToString("|") { (prize, values) -> "$prize:${values.joinToString(",")}" }
     }
 
+    private fun lottoRow(id: String, at: String, slot: String): CanonicalDrawHistoryRecord {
+        val drawAt = Instant.parse(at)
+        val numbers = if (slot == "DAY_13") listOf("1", "8", "15", "22", "29") else listOf("2", "9", "16", "23", "30")
+        val bonus = if (slot == "DAY_13") "4" else "5"
+        val payload = LotteryResultPayload.NumberDraw("LOTTO_5_35", numbers, bonus)
+        val evidenceIds = mapOf(
+            PrimarySource.XSKT_COM_VN.name to sha256("XSKT:$id".toByteArray()),
+            PrimarySource.MINH_CHINH.name to sha256("MINH_CHINH:$id".toByteArray())
+        )
+        return CanonicalDrawHistoryRecord(
+            identity = DrawIdentity("LOTTO_5_35", id, drawAt, slot),
+            poolId = LotteryDataPool.LOTTO_POOL.poolId,
+            payload = payload,
+            verificationStatus = VerificationStatus.TRUE.name,
+            evidenceSha256BySource = evidenceIds
+        )
+    }
+
     private fun powerRow(
         id: String,
         at: String,
@@ -49,6 +67,7 @@ class DatasetSnapshotUseCaseTest {
     ) : CanonicalDrawHistoryReader {
         var requestedPoolId: String? = null
         var requestedToEpochMs: Long? = null
+        var requestedDrawSlot: String? = null
 
         override fun readPoolHistory(
             poolId: String,
@@ -58,8 +77,10 @@ class DatasetSnapshotUseCaseTest {
         ): List<CanonicalDrawHistoryRecord> {
             requestedPoolId = poolId
             requestedToEpochMs = toEpochMs
+            requestedDrawSlot = drawSlot
             return rows.filter { row ->
                 row.poolId == poolId &&
+                    (drawSlot == null || row.identity.drawSlot == drawSlot) &&
                     (!respectFilters || toEpochMs == null ||
                         row.identity.drawAt.toEpochMilli() <= toEpochMs)
             }
@@ -82,7 +103,7 @@ class DatasetSnapshotUseCaseTest {
         override fun read(snapshotId: String): DatasetSnapshot? = items[snapshotId]
     }
 
-    private class MemoryEvidenceStore(
+    private inner class MemoryEvidenceStore(
         rows: List<CanonicalDrawHistoryRecord>
     ) : SourceEvidenceStore {
         private val records = linkedMapOf<String, StoredSourceEvidence>()
@@ -190,6 +211,37 @@ class DatasetSnapshotUseCaseTest {
         assertEquals(first.historyFingerprint, second.historyFingerprint)
     }
 
+
+    @Test
+    fun lottoDatasetSnapshotsRequireAndPreserveSeparateDrawSlots() {
+        val rows = listOf(
+            lottoRow("lotto-day", "2026-12-01T06:00:00Z", "DAY_13"),
+            lottoRow("lotto-night", "2026-12-01T14:00:00Z", "NIGHT_21")
+        )
+        val reader = FakeReader(rows)
+        val store = MemoryStore()
+        val useCase = useCase(rows, reader, store)
+
+        val unspecified = useCase.execute(
+            CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff)
+        )
+        assertTrue(unspecified is DatasetSnapshotCreateResult.REJECTED)
+
+        val day = created(useCase.execute(
+            CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff, "DAY_13")
+        ))
+        val night = created(useCase.execute(
+            CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff, "NIGHT_21")
+        ))
+
+        assertEquals("DAY_13", day.drawSlot)
+        assertEquals(listOf("lotto-day"), day.draws.map { it.identity.drawId })
+        assertEquals("DAY_13", reader.requestedDrawSlot)
+        assertEquals("NIGHT_21", night.drawSlot)
+        assertEquals(listOf("lotto-night"), night.draws.map { it.identity.drawId })
+        assertNotEquals(day.snapshotId, night.snapshotId)
+    }
+
     @Test
     fun readerReturningFutureDrawFailsClosed() {
         val rows = listOf(powerRow("draw-future", "2026-12-05T11:00:00Z"))
@@ -274,6 +326,7 @@ class DatasetSnapshotUseCaseTest {
             DatasetSnapshotCodec.create(
                 "POWER_6_55",
                 LotteryDataPool.POWER_POOL.poolId,
+                "EVENING",
                 cutoff,
                 listOf(toSnapshotDraw(second), toSnapshotDraw(first))
             )
