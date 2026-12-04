@@ -43,6 +43,8 @@ jobs:
           xskt_date = f"{local_date.day}-{local_date.month}-{local_date.year}"
           targets = [
               ("xskt_aggregate", f"https://xskt.com.vn/ngay/{xskt_date}"),
+              ("xskt_lotto_13h", f"https://xskt.com.vn/xslotto-13h/ngay-{xskt_date}"),
+              ("xskt_lotto_21h", f"https://xskt.com.vn/xslotto-21h/ngay-{xskt_date}"),
               ("minhchinh_daily", "https://www.minhchinh.com/xo-so-dien-toan.html"),
               ("minhngoc_lotto535", "https://xosominhngoc.net.vn/lotto535"),
               ("minhngoc_mega", "https://xosominhngoc.net.vn/mega"),
