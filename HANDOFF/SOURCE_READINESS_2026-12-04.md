@@ -124,3 +124,51 @@ Repository inspection at HEAD `3d85a852385470f27bd6810585bf5808d17f77b2` confirm
 - Source ingestion/production adapters remain **NOT IMPLEMENTED / NOT VERIFIED**. Do not claim source integration or training readiness.
 
 Current product scope remains five LOTOSI products only. Lotto 5/35 sessions 13:00 and 21:00 remain distinct. Android minimum remains API 30.
+
+
+## Current verified implementation state — correction, 04/12/2026
+
+This addendum supersedes older statements earlier in this file that said adapters were not implemented or Manual Refresh was not wired. It does not claim every future live response has been verified or that AI training is enabled.
+
+### Active source set
+1. XSKT.com.vn
+2. Minh Chính
+3. Xổ Số Minh Ngọc — `xosominhngoc.net.vn`
+
+XoSo.xyz remains archived-only. No legacy source can contribute to active quorum.
+
+### Historical capture evidence
+- Workflow run `47292014971`, artifact ID `15820540586`.
+- Raw capture ZIP SHA-256: `42f38224c51e221d338ebd8bea541ad4728abd11877664496849596cbc9d381e`.
+- ZIP CRC PASS; all 47/47 raw HTML responses returned HTTP 200 and passed manifest body size + SHA-256 verification.
+- Capture range 27/11–03/12/2026.
+- 12/12 scheduled Mega/Power/Max 3D/Max 3D Pro draw identities reached exact 2-of-3 source quorum TRUE.
+- 14/14 Lotto 5/35 slots across seven days reached 2-of-3. Minh Chính + Minh Ngọc agreed 14/14; XSKT was missing only for 29/11 day and night sessions.
+- The evidence is bounded historical capture; it is not a guarantee for all live dates or admission to AI training.
+
+### Implemented source/runtime components on current main
+- Allowlisted HTTPS HTTP client with bounded response bytes, redirect-hop host checks and explicit status handling.
+- Concrete source adapters for XSKT, Minh Chính and Minh Ngọc.
+- Date-scoped endpoint resolver and parser.
+- Latest-draw discovery coordinator probes all three primary providers for the same Product ID/date/slot.
+- Dashboard exposes per-product/slot discovery and explicit Manual Refresh. History write is gated on QUORUM_TRUE and the Manual Refresh coordinator re-fetches/revalidates raw evidence, schema, chronology and admission before a canonical write.
+- Discovery itself does not write canonical history or trigger AI Training.
+
+### Canonical identity and timestamp rule
+- Stable cross-provider identity: Product ID + canonical Draw ID + local draw date + draw slot.
+- Evening provider pages do not consistently publish the exact draw clock. Page modification metadata is not a substitute for actual draw time.
+- `DrawIdentity.drawAt` uses the product catalog's `DrawSlot.windowStart` as a deterministic slot anchor solely for compatibility with current persistence/order/chronology contracts. It is not presented as the exact broadcast time. Actual capture time is `SourceObservation.retrievedAt`.
+- Lotto 5/35 still requires an explicit source-labeled 13:00 or 21:00 slot; the sessions must not be merged.
+- Parser version is `approved-html-dom-v2`.
+- When any provider is unavailable, invalid, conflicting, stale, or missing required identity/payload evidence, discovery remains PENDING/CONFLICT/AMBIGUOUS as appropriate. An older quorum may only be considered after all three providers explicitly return NOT_PUBLISHED for the more recent scheduled date.
+
+### Current CI verification
+- Code HEAD: `9f693c2667565060a0e3d430efc6f8119bd488ab`.
+- Clean Source Guard run `47334707352`: SUCCESS.
+- Android CI run `47334707372`: API 30+ verification, Kotlin compilation, unit tests, Debug APK and KVM setup PASS; Android API 35 instrumentation was IN_PROGRESS at the time of this addendum. Confirm final workflow conclusion before claiming complete Android acceptance.
+
+### Remaining gates
+- Verify final Android API 35 instrumentation.
+- Exercise live network discovery/Manual Refresh on an Android 11+ device for all five products and both Lotto sessions.
+- Capture additional future dates and DOM variants; confirm actual product/draw/date/slot and result payloads before canonical writes.
+- Neural production trainer remains disabled; no training receipt/promotion is implied by raw capture quorum.
