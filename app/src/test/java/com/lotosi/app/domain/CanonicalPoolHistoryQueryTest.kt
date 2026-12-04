@@ -60,10 +60,18 @@ class CanonicalPoolHistoryQueryTest {
 
     @Test fun contractDefinesFiveLogicalPoolsAndNineCumulativeAbcViews() {
         assertEquals(5, LotteryDataPool.entries.size)
+        val subsets = LotteryDataPool.entries.flatMap { it.abcSubsets() }
+        assertEquals(9, subsets.size)
+        assertEquals(9, subsets.toSet().size)
         assertEquals(
-            9,
-            LotteryDataPool.entries.count { it.abcEnabled } * AbcOverlapGroup.entries.size
+            setOf(
+                LotteryPoolAbcSubset(LotteryDataPool.POWER_POOL.poolId, AbcOverlapGroup.A),
+                LotteryPoolAbcSubset(LotteryDataPool.POWER_POOL.poolId, AbcOverlapGroup.B),
+                LotteryPoolAbcSubset(LotteryDataPool.POWER_POOL.poolId, AbcOverlapGroup.C)
+            ),
+            LotteryDataPool.POWER_POOL.abcSubsets()
         )
+        assertTrue(LotteryDataPool.THREED_SHARED_POOL.abcSubsets().isEmpty())
         assertEquals(
             setOf(LotteryDataPool.POWER_POOL, LotteryDataPool.MEGA_POOL, LotteryDataPool.LOTTO_POOL),
             LotteryDataPool.entries.filter { it.abcEnabled }.toSet()
@@ -112,7 +120,10 @@ class CanonicalPoolHistoryQueryTest {
                 "LOTTO_5_35", listOf("1", "2", "3", "4", "5"), "6"
             ),
             verificationStatus = VerificationStatus.TRUE.name,
-            evidenceSha256BySource = emptyMap()
+            evidenceSha256BySource = mapOf(
+                "XSKT_COM_VN" to "c".repeat(64),
+                "MINH_CHINH" to "d".repeat(64)
+            )
         )
         val reader = FakeHistoryReader(listOf(lottoDay))
         val result = success(ReadCanonicalPoolHistoryUseCase(reader).execute(
@@ -125,6 +136,55 @@ class CanonicalPoolHistoryQueryTest {
         assertEquals(listOf("day"), result.map { it.identity.drawId })
         assertEquals(LotteryDataPool.LOTTO_POOL.poolId, reader.requestedPoolId)
         assertEquals("DAY_13", reader.requestedSlot)
+    }
+
+
+    @Test fun lottoAbcUsesFiveMainNumbersAndExcludesItsBonus() {
+        val lottoRows = listOf(
+            CanonicalDrawHistoryRecord(
+                DrawIdentity("LOTTO_5_35", "lotto-three", Instant.parse("2026-12-01T06:00:00Z"), "DAY_13"),
+                LotteryDataPool.LOTTO_POOL.poolId,
+                LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("1", "2", "3", "20", "21"), "4"),
+                VerificationStatus.TRUE.name,
+                mapOf("XSKT_COM_VN" to "a".repeat(64), "MINH_CHINH" to "b".repeat(64))
+            ),
+            CanonicalDrawHistoryRecord(
+                DrawIdentity("LOTTO_5_35", "lotto-four", Instant.parse("2026-12-02T06:00:00Z"), "DAY_13"),
+                LotteryDataPool.LOTTO_POOL.poolId,
+                LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("1", "2", "3", "4", "20"), "5"),
+                VerificationStatus.TRUE.name,
+                mapOf("XSKT_COM_VN" to "a".repeat(64), "MINH_CHINH" to "b".repeat(64))
+            ),
+            CanonicalDrawHistoryRecord(
+                DrawIdentity("LOTTO_5_35", "lotto-five", Instant.parse("2026-12-03T06:00:00Z"), "DAY_13"),
+                LotteryDataPool.LOTTO_POOL.poolId,
+                LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("1", "2", "3", "4", "5"), "6"),
+                VerificationStatus.TRUE.name,
+                mapOf("XSKT_COM_VN" to "a".repeat(64), "MINH_CHINH" to "b".repeat(64))
+            )
+        )
+        val useCase = ReadCanonicalPoolHistoryUseCase(FakeHistoryReader(lottoRows))
+        val lottoReference = listOf("1", "2", "3", "4", "5")
+
+        val groupA = success(useCase.execute(CanonicalPoolHistoryQuery(
+            poolId = LotteryDataPool.LOTTO_POOL.poolId,
+            referenceMainNumbers = lottoReference,
+            abcGroup = AbcOverlapGroup.A
+        )))
+        val groupB = success(useCase.execute(CanonicalPoolHistoryQuery(
+            poolId = LotteryDataPool.LOTTO_POOL.poolId,
+            referenceMainNumbers = lottoReference,
+            abcGroup = AbcOverlapGroup.B
+        )))
+        val groupC = success(useCase.execute(CanonicalPoolHistoryQuery(
+            poolId = LotteryDataPool.LOTTO_POOL.poolId,
+            referenceMainNumbers = lottoReference,
+            abcGroup = AbcOverlapGroup.C
+        )))
+
+        assertEquals(setOf("lotto-three", "lotto-four", "lotto-five"), groupA.map { it.identity.drawId }.toSet())
+        assertEquals(setOf("lotto-four", "lotto-five"), groupB.map { it.identity.drawId }.toSet())
+        assertEquals(setOf("lotto-five"), groupC.map { it.identity.drawId }.toSet())
     }
 
     @Test fun abcRejectsThreeDigitPools() {
