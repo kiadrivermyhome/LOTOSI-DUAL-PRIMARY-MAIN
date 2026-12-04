@@ -55,7 +55,8 @@ sealed interface DatasetSnapshotCreateResult {
 
 data class CreateDatasetSnapshotRequest(
     val productId: String,
-    val cutoffAt: Instant
+    val cutoffAt: Instant,
+    val drawSlot: String? = null
 )
 
 /**
