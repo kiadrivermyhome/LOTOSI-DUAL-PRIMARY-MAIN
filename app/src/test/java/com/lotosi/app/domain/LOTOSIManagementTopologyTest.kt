@@ -13,7 +13,8 @@ class LOTOSIManagementTopologyTest {
 
     @Test
     fun topologyContainsOneSupervisorAndExactlyThreeGameManagers() {
-        assertEquals(LOTOSIGlobalSupervisor.SUPERVISOR_ID, LOTOSIGlobalSupervisor.SUPERVISOR_ID)
+        val route = supervisor.route(identity("POWER_6_55", "EVENING"))
+        assertEquals(LOTOSIGlobalSupervisor.SUPERVISOR_ID, route?.supervisorId)
         assertEquals(LOTOSIGlobalSupervisor.SIX_NUMBER_MANAGER,
             supervisor.managerIdFor(LotteryProduct.POWER_6_55.productId))
         assertEquals(LOTOSIGlobalSupervisor.LOTTO_MANAGER,
