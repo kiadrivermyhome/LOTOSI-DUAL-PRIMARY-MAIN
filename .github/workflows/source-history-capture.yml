@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/source-history-capture.yml'
+      - 'tools/source-audit/test_historical_lotto_slots.py'
 
 permissions:
   contents: read
