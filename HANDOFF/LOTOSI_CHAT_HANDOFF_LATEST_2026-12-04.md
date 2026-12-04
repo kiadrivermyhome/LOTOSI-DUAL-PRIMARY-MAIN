@@ -124,3 +124,17 @@ Giới hạn: đã xác minh đường dẫn/điều hướng năm sản phẩm 
 
 ### Lệnh tiếp nối
 “Tiếp tục LOTOSI từ HEAD mới nhất của `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN` trên `main`. Trước hết đọc và tuân thủ tuyệt đối Mục I — NGUYÊN TẮC KHÔNG THỂ THAY THẾ; kiểm tra GitHub/CI thực tế, sau đó làm đúng thứ tự Mục V. Không tự tạo nhánh, không đổi nguồn/quy tắc, không thay thuật toán AI, không báo PASS khi chưa có bằng chứng.”
+
+
+## VIII. CẬP NHẬT TIẾN ĐỘ SAU KHI TIẾP TỤC DỰ ÁN (04/12/2026)
+- Phát hiện tương thích lịch sử: phiên bản trước dùng enum literal `XOSO_XYZ`; bộ đọc evidence dùng `PrimarySource.valueOf()`, vì vậy chỉ giữ `XOSO_XYZ_ARCHIVED` là chưa đủ để đọc record cũ.
+- Đã sửa `PrimarySource.kt`: giữ cả `XOSO_XYZ` và `XOSO_XYZ_ARCHIVED` ở trạng thái deprecated/historical; cả hai đều bị loại khỏi `ACTIVE_PRIMARY_SOURCES`.
+- Đã mở rộng `TwoOfThreeVerifierTest`: xác nhận cả hai định danh lịch sử không thể tham gia quorum.
+- Đã thêm kiểm thử fixture binary theo đúng format evidence v1: xác nhận record lưu bằng cả hai literal cũ vẫn đọc được, giữ nguyên raw evidence.
+- Code commit: `b169250a9e6a13bd5b33e402ca07d73215f1be03` (enum compatibility); `8a457716d3a37e8944120d558e3f606b77880e99` (quorum regression test); `0fb9f42d67a5281fb3c7dc4902ab2b7e803b57f1` (persisted evidence compatibility test).
+- Source Guard: SUCCESS trên commit `8a457716d3a37e8944120d558e3f606b77880e99` và trên commit `0fb9f42d67a5281fb3c7dc4902ab2b7e803b57f1`.
+- Android CI cho commit `0fb9f42d67a5281fb3c7dc4902ab2b7e803b57f1`: đang chạy tại thời điểm cập nhật biên bản; chưa được ghi PASS. Workflow run: https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47246756085
+- Adapter Minh Ngọc: vẫn **NOT IMPLEMENTED / NOT VERIFIED**. Năm trang sản phẩm đã mở được nhưng kết quả web crawl cũ 3–4 tháng, không đủ điều kiện tạo parser fixture hoặc tuyên bố ingestion hoạt động.
+- Không thay đổi thuật toán, AI weights, production pipeline hoặc dữ liệu huấn luyện.
+
+**Việc tiếp theo:** chờ Android CI trên đúng code SHA kết luận; sau đó tiếp tục thu thập raw payload mới cho đủ năm sản phẩm Minh Ngọc, kiểm tra schema/draw identity và chỉ triển khai adapter khi có evidence trực tiếp có thể xác minh.
