@@ -161,7 +161,7 @@ class PrimarySourceHtmlParserTest {
                     html.toByteArray(Charsets.UTF_8),
                     retrievedAt
                 )
-                assertTrue("case " + item.productId + " " + item.drawSlot + ": " + result, result is SourceFetchResult.Found)
+                assertTrue(source.toString() + " case " + item.productId + " " + item.drawSlot + ": " + result, result is SourceFetchResult.Found)
                 val capture = (result as SourceFetchResult.Found).capture
                 assertEquals(source, capture.observation.source)
                 assertEquals(item.identity(), capture.observation.identity)
