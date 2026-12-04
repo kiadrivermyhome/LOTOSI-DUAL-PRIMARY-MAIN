@@ -36,13 +36,13 @@ def run(path):
 
         if expected_count is not None:
             block = root.select_one(".vk-so")
-            tokens = re.findall(r"(?<!\\d)\\d{2}(?!\\d)", node_text(block)) if block else []
+            tokens = re.findall(r"(?<!\d)\d{2}(?!\d)", node_text(block)) if block else []
             check(filename + ":token-count", len(tokens) == expected_count, f"tokens={tokens}")
             if product_class in ("vkt-power", "vkt-lotto"):
                 check(filename + ":special-label", "số cuối là số đặc biệt" in body.lower(), "special-number label")
         else:
             block = root.select_one(".vk-bo")
-            tokens = re.findall(r"(?<!\\d)\\d{3}(?!\\d)", node_text(block)) if block else []
+            tokens = re.findall(r"(?<!\d)\d{3}(?!\d)", node_text(block)) if block else []
             check(filename + ":3d-token-structure", len(tokens) >= 20, f"tokens={tokens}")
             if product_class == "vkt-max3d":
                 check(filename + ":leading-zero-preserved", "082" in tokens, f"tokens={tokens}")
