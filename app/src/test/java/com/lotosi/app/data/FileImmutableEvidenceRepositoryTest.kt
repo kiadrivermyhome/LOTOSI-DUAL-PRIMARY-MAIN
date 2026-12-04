@@ -73,6 +73,22 @@ class FileImmutableEvidenceRepositoryTest {
         assertNull(repository.read("../outside"))
     }
 
+    @Test fun malformedAgeCannotBePersistedAsImmutableEvidence() {
+        val repository = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
+        val invalid = record().copy(
+            responseHeaders = mapOf(
+                "content-type" to "text/html; charset=UTF-8",
+                "age" to "not-a-number"
+            )
+        )
+        try {
+            repository.append(invalid)
+            fail("Expected malformed Age metadata to be rejected at storage boundary.")
+        } catch (_: IllegalArgumentException) {
+            assertTrue(repository.listRecordIds().isEmpty())
+        }
+    }
+
     @Test fun mismatchedRawEvidenceDigestIsRejected() {
         val repository = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
         val invalid = record().copy(
