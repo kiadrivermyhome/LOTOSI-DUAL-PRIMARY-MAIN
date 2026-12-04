@@ -13,7 +13,8 @@ data class TrainingReceipt(
     val status: TrainingReceiptStatus,
     val startedAt: Instant,
     val completedAt: Instant,
-    val detail: String
+    val detail: String,
+    val checkpointId: String? = null
 ) {
     init {
         require(runId.isNotBlank() && productId.isNotBlank())
@@ -22,6 +23,7 @@ data class TrainingReceipt(
         require(modelVersion.isNotBlank())
         require(!completedAt.isBefore(startedAt))
         require(detail.length <= 16_384)
+        require(checkpointId == null || checkpointId.matches(Regex("[a-f0-9]{64}")))
     }
 }
 
@@ -31,7 +33,14 @@ sealed interface TrainingReceiptWriteResult {
     data class REJECTED(val reason: String) : TrainingReceiptWriteResult
 }
 
+sealed interface TrainingReceiptReadResult {
+    data class Valid(val receipt: TrainingReceipt) : TrainingReceiptReadResult
+    data class Invalid(val storageKey: String, val reason: String) : TrainingReceiptReadResult
+}
+
 interface TrainingReceiptStore {
     fun append(receipt: TrainingReceipt): TrainingReceiptWriteResult
     fun read(runId: String): TrainingReceipt?
+    /** Includes corrupt on-disk entries so audit reports cannot silently omit them. */
+    fun readAll(): List<TrainingReceiptReadResult>
 }
