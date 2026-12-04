@@ -90,3 +90,19 @@ A previous capture artifact returned XSKT 01/12 Lotto blocks repeating 29/11 IDs
 The same latest capture returned no Lotto blocks on the XSKT daily or dedicated session pages for 29/11, while an earlier artifact had transiently returned `#01037/#01038` values. Keep 29/11 XSKT status as `MISSING / RESPONSE_DRIFT_QUARANTINED` until an independently reproducible source response and cross-provider reconciliation resolve the discrepancy. Never overwrite or promote either conflicting raw capture silently.
 
 The earlier seven-day capture attempt failed because its audit contract incorrectly assumed XSKT had no Lotto blocks for 28/11. Inspection of the retained raw artifact from run `47263595796` shows the daily page and both dedicated session pages do contain 28/11 Lotto results: 13h draw `#01035` (`01 09 12 26 34 + 10`) and 21h draw `#01036` (`01 16 25 28 31 + 12`). These are newly observed raw evidence and must be independently reconciled before any canonical-history update; do not retain the obsolete `MISSING_EVIDENCE` conclusion.
+
+
+## Independent reinspection of the 35-response artifact — 04/12/2026
+
+Artifact: `LOTOSI-Approved-Provider-Historical-Capture`  
+Workflow run: [47264288875](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47264288875)  
+Artifact ID: `15808091828`  
+Downloaded ZIP SHA-256: `4bb0f26c31bc9201b5dc6a51712b2592f7d683f1cad208629f30a94cdebedc28`
+
+An independent local reinspection of the downloaded 35-response archive confirmed:
+- 35/35 manifest entries have a body file and SHA-256; all body hashes and byte counts are present in the manifest.
+- Across 27/11–03/12/2026, Minh Chính and Minh Ngọc independently expose both Lotto slots, with exact draw identity, date and six-token result matching the audit table for **14/14 slots**.
+- XSKT daily pages expose matching identities and six-token results for **12/14 slots**.
+- XSKT daily page for 29/11/2026 has no Lotto result blocks. The two 29/11 slots remain **MISSING / RESPONSE_DRIFT_QUARANTINED** for XSKT; do not infer or backfill XSKT evidence from other providers.
+- No cross-provider result disagreement was observed in the 14 slots. The 29/11 slots have a 2-of-3 match from Minh Chính and Minh Ngọc; the missing XSKT observations remain explicit.
+- This is still a bounded research audit. It does not create canonical history records, training receipts, or authorize Production Ingestion / AI Training.
