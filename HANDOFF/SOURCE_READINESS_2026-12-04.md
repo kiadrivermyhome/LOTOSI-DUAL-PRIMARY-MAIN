@@ -57,3 +57,39 @@ No source adapter is production-ready based on page discovery alone. No result m
 - XoSo.xyz: freshness/coverage not established; fail closed for any draw lacking current same-draw evidence.
 - Production adapters: NOT IMPLEMENTED.
 - AI-training admission: unchanged; strict 2-of-3 primary-source quorum.
+
+
+## Supplemental evidence update — XoSo.xyz user screenshots and URL recheck
+
+Date: 2026-12-04
+
+The user supplied Safari screenshots from xoso.xyz. The screenshots are visual evidence supplied by the user, not a direct HTTP capture by LOTOSI. The following observations were transcribed without promoting them into canonical history or training:
+
+| Product | Draw ID | Local date | Displayed draw time | Result shown | Evidence |
+|---|---:|---|---|---|---|
+| Power 6/55 | 01432 | 2026-12-03 | 18:00 | 02, 08, 09, 11, 28, 37; special 19 | User screenshot IMG_8774.png |
+| Mega 6/45 | 01596 | 2026-12-02 | 18:00 | 04, 15, 29, 36, 39, 40 | User screenshot IMG_8773.png |
+| Lotto 5/35 | 01046 | 2026-12-03 | 21:00 | 18, 19, 20, 29, 30; special 07 | User screenshot IMG_8772.png |
+| Lotto 5/35 | 01045 | 2026-12-03 | 13:00 | 02, 06, 11, 17, 19; special 04 | User screenshot IMG_8772.png |
+
+Screenshot integrity (SHA-256, calculated from the uploaded original PNG files):
+- IMG_8774.png: `f0aaa9233c7203f4033c88172f11284f514194b89b5c55550ec0af7e7392e619`
+- IMG_8773.png: `df69126b375c3d8933e746a7530cf0ffb0300e944a0b55f3d0218e840869282f`
+- IMG_8772.png: `76869f871bac9b4add6186206083b13b41160d6cf658494c8c788e92616c54c1`
+
+User-confirmed product page URLs:
+- Max 3D: https://xoso.xyz/ket-qua-xo-so-max3d-kqxs-max3d
+- Lotto 5/35: https://xoso.xyz/ket-qua-xo-so-lotto-535-kqxs-lotto535
+- Mega 6/45: https://xoso.xyz/ket-qua-xo-so-mega-645-kqxs-mega
+- Max 3D Pro: https://xoso.xyz/ket-qua-xo-so-max3d-pro-kqxs-max3dpro
+- Power 6/55: https://xoso.xyz/ket-qua-xo-so-power-655-kqxs-power
+
+Recheck outcome: public extraction can read the Lotto, Mega and Max 3D Pro pages, but the returned content is stale (2025). Max 3D and Power page fetches are inaccessible to the web retrieval layer in this inspection. This is a retrieval-layer limitation, not proof that the source site lacks current data. The user's Safari screenshots demonstrate current visible data for Power, Mega and both Lotto sessions.
+
+Important limits:
+- No raw HTTP response body, final redirect URL, HTTP status, response headers, server timestamp, or live page payload was captured from XoSo.xyz.
+- Max 3D and Max 3D Pro current draw data are not evidenced by the supplied screenshots.
+- Screenshot-derived records are audit observations only. They are not independently verified source observations and do not satisfy the 2-of-3 training-admission gate by themselves.
+- Do not implement or mark a production XoSo.xyz adapter ready until live page/API payloads are captured and parser fixtures validate product, draw ID, date/time/session, result structure and freshness.
+
+Current decision remains: XoSo.xyz is a configured primary source; current live automated retrieval and production parser remain NOT VERIFIED / NOT IMPLEMENTED.
