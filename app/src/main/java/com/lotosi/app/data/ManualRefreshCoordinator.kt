@@ -38,8 +38,9 @@ data class ManualRefreshReport(
 )
 
 /**
- * User-triggered refresh. It always queries all three approved primary sources;
- * it never bypasses 2-of-3 verification and never starts neural training.
+ * User-triggered refresh. It queries every configured approved primary source;
+ * two matching sources are sufficient, a missing third is audited as unavailable.
+ * It never bypasses 2-of-3 verification and never starts neural training.
  */
 class ManualRefreshCoordinator(
     adapters: List<PrimarySourceAdapter>,

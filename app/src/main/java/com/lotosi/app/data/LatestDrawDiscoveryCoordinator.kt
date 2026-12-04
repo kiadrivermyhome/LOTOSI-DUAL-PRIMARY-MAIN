@@ -30,9 +30,10 @@ data class LatestDrawDiscoveryRun(
 }
 
 /**
- * Scans scheduled dates newest-first, querying all three approved providers
- * for the same product/date/slot. It moves to an older date only when every
- * provider explicitly says that date is not published (HTTP 404/410).
+ * Scans scheduled dates newest-first, querying at least two unique configured
+ * adapters from the active three-provider set for the same product/date/slot.
+ * It moves to an older date only when all three providers are configured and
+ * explicitly say that date is not published (HTTP 404/410).
  *
  * Any capture, invalid response or transport failure closes the date frontier:
  * the coordinator never substitutes an older quorum for a newer uncertain draw.
