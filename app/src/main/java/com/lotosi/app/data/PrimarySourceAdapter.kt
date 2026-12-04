@@ -1,10 +1,22 @@
 package com.lotosi.app.data
 
 import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceObservation
 
+/**
+ * A complete raw capture from one approved provider. The raw bytes must be the
+ * exact HTTP response whose digest is recorded in observation.sha256.
+ */
+data class PrimarySourceCapture(
+    val observation: SourceObservation,
+    val sourceUrl: String,
+    val rawEvidence: ByteArray,
+    val payload: LotteryResultPayload
+)
+
 sealed interface SourceFetchResult {
-    data class Found(val observation: SourceObservation) : SourceFetchResult
+    data class Found(val capture: PrimarySourceCapture) : SourceFetchResult
     data object NotPublished : SourceFetchResult
     data class Unavailable(val reason: String) : SourceFetchResult
     data class Invalid(val reason: String) : SourceFetchResult
