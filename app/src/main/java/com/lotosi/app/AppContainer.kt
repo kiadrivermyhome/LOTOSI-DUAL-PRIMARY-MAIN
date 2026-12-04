@@ -22,6 +22,7 @@ class AppContainer(context: Context) {
     )
     val createDatasetSnapshot = CreateDatasetSnapshotUseCase(
         canonicalDrawHistoryRepository,
+        immutableEvidenceRepository,
         datasetSnapshotRepository
     )
     val evaluateStoredTrainingAdmission = EvaluateStoredTrainingAdmissionUseCase(
