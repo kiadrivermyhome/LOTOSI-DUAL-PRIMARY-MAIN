@@ -61,6 +61,28 @@ class FileImmutableEvidenceRepositoryTest {
         assertNull(repository.read("../outside"))
     }
 
+    @Test fun mismatchedRawEvidenceDigestIsRejected() {
+        val repository = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
+        val invalid = record().copy(
+            observation = record().observation.copy(sha256 = "0".repeat(64))
+        )
+        try {
+            repository.append(invalid)
+            fail("Expected mismatched evidence digest to be rejected.")
+        } catch (_: IllegalArgumentException) {
+            // Expected fail-closed behavior.
+        }
+    }
+
+    @Test fun tamperedStoredBytesFailContentAddressVerification() {
+        val directory = temporaryFolder.newFolder()
+        val repository = FileImmutableEvidenceRepository(directory)
+        val id = repository.append(record())
+        val stored = java.io.File(directory, "$id.evidence")
+        stored.appendBytes(byteArrayOf(0x01))
+        assertNull(repository.read(id))
+    }
+
     @Test fun emptyRawEvidenceIsRejected() {
         val repository = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
         try {
