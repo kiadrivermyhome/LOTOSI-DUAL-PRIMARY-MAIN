@@ -43,7 +43,7 @@ class VerifiedPoolRecordTest {
 
     @Test fun pendingOrConflictDrawCannotEnterPool() {
         assertTrue(runCatching {
-            VerifiedPoolRecord.create(
+            VerifiedPoolRecord.createAfterAdmission(
                 identity, payload, verification(VerificationStatus.PENDING, emptySet()), emptyMap(), emptySet()
             )
         }.isFailure)
@@ -51,7 +51,7 @@ class VerifiedPoolRecordTest {
 
     @Test fun evidenceReferencesMustMatchQuorumExactly() {
         assertTrue(runCatching {
-            VerifiedPoolRecord.create(
+            VerifiedPoolRecord.createAfterAdmission(
                 identity, payload, verification(), evidenceIds - PrimarySource.MINH_CHINH, agreeing
             )
         }.isFailure)
@@ -60,7 +60,7 @@ class VerifiedPoolRecordTest {
     @Test fun productMismatchCannotCrossContaminatePools() {
         val wrongPayload = payload.copy(productId = "POWER_6_55")
         assertTrue(runCatching {
-            VerifiedPoolRecord.create(identity, wrongPayload, verification(), evidenceIds, agreeing)
+            VerifiedPoolRecord.createAfterAdmission(identity, wrongPayload, verification(), evidenceIds, agreeing)
         }.isFailure)
     }
 
@@ -70,7 +70,7 @@ class VerifiedPoolRecordTest {
             "3D_PLUS", mapOf("FIRST" to listOf("007"))
         )
         assertTrue(runCatching {
-            VerifiedPoolRecord.create(
+            VerifiedPoolRecord.createAfterAdmission(
                 threeDIdentity, threeDPayload, verification(), evidenceIds, agreeing
             )
         }.isFailure)
