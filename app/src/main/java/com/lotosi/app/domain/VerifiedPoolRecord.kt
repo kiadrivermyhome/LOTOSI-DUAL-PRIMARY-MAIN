@@ -3,10 +3,10 @@ package com.lotosi.app.domain
 import com.lotosi.app.data.PrimarySource
 
 /**
- * A pool record is only a validated routing envelope. It is not a replacement
- * for canonical history and does not persist or alter source evidence.
+ * A pool record is a validated routing envelope referencing immutable evidence.
+ * It is not a replacement for the source evidence store.
  */
-data class VerifiedPoolRecord(
+data class VerifiedPoolRecord internal constructor(
     val pool: LotteryDataPool,
     val identity: DrawIdentity,
     val payload: LotteryResultPayload,
@@ -14,25 +14,24 @@ data class VerifiedPoolRecord(
     val evidenceRecordIds: Map<PrimarySource, String>
 ) {
     companion object {
-        fun create(
+        internal fun createAfterAdmission(
             identity: DrawIdentity,
             payload: LotteryResultPayload,
             verification: VerificationDecision,
-            evidenceRecordIds: Map<PrimarySource, String>
+            evidenceRecordIds: Map<PrimarySource, String>,
+            acceptedSources: Set<PrimarySource>
         ): VerifiedPoolRecord {
             require(verification.status == VerificationStatus.TRUE) {
                 "Only TRUE source-verified draws may enter a data pool."
             }
-            require(verification.agreeingSources.size >= 2) {
-                "A pool record requires at least two agreeing primary sources."
+            require(acceptedSources.size >= 2 && acceptedSources == verification.agreeingSources) {
+                "Pool admission requires the exact source set accepted by the evidence policy."
             }
-            require(verification.agreeingSources.all {
-                it in PrimarySource.ACTIVE_PRIMARY_SOURCES
-            }) {
+            require(acceptedSources.all { it in PrimarySource.ACTIVE_PRIMARY_SOURCES }) {
                 "Inactive or historical sources cannot verify a pool record."
             }
-            require(evidenceRecordIds.keys == verification.agreeingSources) {
-                "Evidence references must cover exactly the agreeing sources."
+            require(evidenceRecordIds.keys == acceptedSources) {
+                "Evidence references must cover exactly the admitted sources."
             }
             require(evidenceRecordIds.values.all { it.matches(Regex("[a-f0-9]{64}")) }) {
                 "Every source evidence reference must be a SHA-256 content ID."
