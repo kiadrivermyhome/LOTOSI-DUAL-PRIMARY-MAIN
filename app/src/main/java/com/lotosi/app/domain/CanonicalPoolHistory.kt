@@ -82,7 +82,8 @@ class ReadCanonicalPoolHistoryUseCase(
                 return rejected("Reference main numbers must be unique.")
             }
             if (reference.any { value ->
-                    !value.matches(CANONICAL_INTEGER) || value.toIntOrNull() !in 1..maxNumber
+                    val number = value.toIntOrNull()
+                    !value.matches(CANONICAL_INTEGER) || number == null || number !in 1..maxNumber
                 }
             ) {
                 return rejected("Reference main numbers are outside the product's canonical range.")
