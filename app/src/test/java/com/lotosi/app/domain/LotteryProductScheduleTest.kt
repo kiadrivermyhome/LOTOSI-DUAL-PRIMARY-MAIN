@@ -20,7 +20,7 @@ class LotteryProductScheduleTest {
 
     @Test fun megaAndMax3dHaveTheirOwnDistinctSchedules() {
         assertEquals(
-            setOf(DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY, DayOfWeek.SUNDAY),
+            setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY, DayOfWeek.SUNDAY),
             LotteryProduct.MEGA_6_45.drawDays
         )
         assertEquals(
