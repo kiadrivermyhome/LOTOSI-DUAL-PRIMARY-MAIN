@@ -499,3 +499,21 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - Android CI #47354610906: Android API 30+ verification **PASS**; Kotlin compilation **PASS**; unit tests **PASS**; Debug APK **PASS**; API 35 SQLite instrumentation was **IN_PROGRESS** at the time of this log entry. Do not mark full Android CI PASS until the workflow reports final SUCCESS.
 - Inventory before the documentation append: 137 tree entries; 39 production Kotlin; 26 unit-test Kotlin; 2 instrumentation-test Kotlin. One main branch only; repository Private.
 - Branch protection remains **BLOCKED**: `main.protected=false`. Owner/admin action is required to enable required checks and disallow force-push/branch deletion.
+
+
+## TASK RECORD — G1-ANDROID-CI-FINAL-VERIFICATION-2026-12-04-014
+- Timestamp: 04/12/2026, Asia/Ho_Chi_Minh.
+- Baseline `main` HEAD before documentation update: `464c81a6a553bc458326d808552705a7d272061c`.
+- Verified Android CI run [#47354610906](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47354610906), run number 219; exact head commit `e4715c9a1f2f4e81f49df2ce10d834a82de2238c`; final workflow status **completed / SUCCESS**.
+- Job `android-tests` (ID `145115702010`) completed successfully. All relevant stages completed successfully, including Android API 30+ verification, Kotlin compilation, unit tests, Debug APK build, KVM setup, Android API 35 SQLite instrumentation, and artifact upload.
+- Artifact `LOTOSI-Android-CI-Results`: ID `15851257236`; size 2,522,502 bytes; GitHub SHA-256 digest `8fc2f3b6ae722eb96c48b63b109726f880825b6ab4cedd9d86e623afdf750995`.
+- Downloaded artifact independently checked: ZIP CRC **PASS**, 94 members, computed SHA-256 exactly matches GitHub artifact digest.
+- JUnit report totals:
+  - Unit tests: **168 passed**, 0 failures, 0 errors, 0 skipped (26 XML suites).
+  - Android API 35 instrumentation: **11 passed**, 0 failures, 0 errors, 0 skipped.
+- Clean Source Guard [#47354611086](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47354611086): **SUCCESS** on exact production code commit `e4715c9...`.
+- Clean Source Guard [#47355612451](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47355612451): **SUCCESS** on documentation HEAD `464c81a...`.
+- Repository state rechecked: Private; exactly one branch `main`; current HEAD before this documentation entry `464c81a6a553bc458326d808552705a7d272061c`. GitHub branch protection remains **NOT ENABLED** (`main.protected=false`); owner/admin action still required.
+- Scope: no additional Kotlin/source changes, no schema/parser/quorum/algorithm/weights/training-input changes. No canonical history writes, Training Receipt, AI Training or Promotion.
+- Remaining G1 gate: manual Android 11+ end-to-end Manual Refresh validation across five products/six slots, including stale/missing/conflict handling, 2/3 verification + Training Admission and exactly one canonical row. The Mega `#01597` vs XSKT `#01598` draw-ID discrepancy remains unresolved and must not be merged by matching payload.
+- State: Android CI and source guards **PASS**; manual live device validation **NOT RUN**; branch protection **BLOCKED**.
