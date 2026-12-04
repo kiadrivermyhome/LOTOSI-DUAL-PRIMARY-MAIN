@@ -161,13 +161,21 @@ def main(archive_path):
                 result = result_match.group(1).split() if result_match else []
                 blocks.append((slot, draw_match.group(1) if draw_match else None, result))
 
+            got = {slot: (draw_id, result) for slot, draw_id, result in blocks}
             if date == "29-11-2026":
                 # New raw observations are quarantined; they must not rewrite the
                 # previously recorded missing-evidence state for this date.
                 check(True,
                       "29/11 XSKT raw observation quarantined; prior missing status is not auto-filled")
+            elif date == "01-12-2026":
+                # The page title is dated 01/12, but its Lotto blocks repeat 29/11 IDs.
+                stale = {
+                    "13h": ("01037", ["08", "13", "15", "16", "34", "04"]),
+                    "21h": ("01038", ["01", "04", "08", "09", "10", "11"]),
+                }
+                check(got == stale,
+                      "01/12 XSKT page carries stale 29/11 Lotto IDs/results; quarantine mismatch")
             else:
-                got = {slot: (draw_id, result) for slot, draw_id, result in blocks}
                 check(got.get("13h") == (id13, nums13),
                       f"{date} XSKT 13h draw/result binding")
                 check(got.get("21h") == (id21, nums21),
