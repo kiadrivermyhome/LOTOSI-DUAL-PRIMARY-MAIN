@@ -40,6 +40,91 @@ class PrimarySourceEndpointResolverTest {
         }
     }
 
+    @Test
+    fun resolvesDiscoveryEndpointsWithoutKnowingDrawIdForEveryProductAndSlot() {
+        val dateMega = java.time.LocalDate.parse("2026-12-02")
+        val datePower = java.time.LocalDate.parse("2026-12-03")
+        val dateLotto = java.time.LocalDate.parse("2026-12-03")
+
+        val cases = listOf(
+            Triple(PrimarySource.XSKT_COM_VN, "MEGA_6_45", dateMega) to
+                "https://xskt.com.vn/ngay/2-12-2026",
+            Triple(PrimarySource.XSKT_COM_VN, "POWER_6_55", datePower) to
+                "https://xskt.com.vn/ngay/3-12-2026",
+            Triple(PrimarySource.XSKT_COM_VN, "MAX_3D", dateMega) to
+                "https://xskt.com.vn/ngay/2-12-2026",
+            Triple(PrimarySource.XSKT_COM_VN, "MAX_3D_PRO", datePower) to
+                "https://xskt.com.vn/ngay/3-12-2026",
+            Triple(PrimarySource.MINH_CHINH, "MEGA_6_45", dateMega) to
+                "https://www.minhchinh.com/xo-so-dien-toan/02-12-2026.html",
+            Triple(PrimarySource.MINH_CHINH, "POWER_6_55", datePower) to
+                "https://www.minhchinh.com/xo-so-dien-toan/03-12-2026.html",
+            Triple(PrimarySource.MINH_CHINH, "MAX_3D", dateMega) to
+                "https://www.minhchinh.com/xo-so-dien-toan/02-12-2026.html",
+            Triple(PrimarySource.MINH_CHINH, "MAX_3D_PRO", datePower) to
+                "https://www.minhchinh.com/xo-so-dien-toan/03-12-2026.html",
+            Triple(PrimarySource.MINH_NGOC_NET_VN, "MEGA_6_45", dateMega) to
+                "https://xosominhngoc.net.vn/kqxs-mega-645-ngay-02-12-2026",
+            Triple(PrimarySource.MINH_NGOC_NET_VN, "POWER_6_55", datePower) to
+                "https://xosominhngoc.net.vn/kqxs-power-655-ngay-03-12-2026",
+            Triple(PrimarySource.MINH_NGOC_NET_VN, "MAX_3D", dateMega) to
+                "https://xosominhngoc.net.vn/kqxs-max3d-ngay-02-12-2026",
+            Triple(PrimarySource.MINH_NGOC_NET_VN, "MAX_3D_PRO", datePower) to
+                "https://xosominhngoc.net.vn/kqxs-max3d-pro-ngay-03-12-2026"
+        )
+        cases.forEach { (key, expected) ->
+            val slot = "EVENING"
+            val result = PrimarySourceEndpointResolver.resolveDiscovery(
+                key.first, key.second, key.third, slot
+            )
+            assertEquals(expected, (result as PrimarySourceEndpointResolution.Resolved).url)
+        }
+
+        val lottoCases = listOf(
+            PrimarySource.XSKT_COM_VN to listOf(
+                "DAY_13" to "https://xskt.com.vn/xslotto-13h/ngay-3-12-2026",
+                "NIGHT_21" to "https://xskt.com.vn/xslotto-21h/ngay-3-12-2026"
+            ),
+            PrimarySource.MINH_CHINH to listOf(
+                "DAY_13" to "https://www.minhchinh.com/xo-so-dien-toan/03-12-2026.html",
+                "NIGHT_21" to "https://www.minhchinh.com/xo-so-dien-toan/03-12-2026.html"
+            ),
+            PrimarySource.MINH_NGOC_NET_VN to listOf(
+                "DAY_13" to "https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-03-12-2026",
+                "NIGHT_21" to "https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-03-12-2026"
+            )
+        )
+        lottoCases.forEach { (source, sessions) ->
+            sessions.forEach { (slot, expected) ->
+                val result = PrimarySourceEndpointResolver.resolveDiscovery(
+                    source, "LOTTO_5_35", dateLotto, slot
+                )
+                assertEquals(expected, (result as PrimarySourceEndpointResolution.Resolved).url)
+            }
+        }
+    }
+
+    @Test
+    fun discoveryResolverRejectsUnscheduledDateInvalidSlotAndHistoricalProvider() {
+        val date = java.time.LocalDate.parse("2026-12-06")
+        assertTrue(
+            PrimarySourceEndpointResolver.resolveDiscovery(
+                PrimarySource.XSKT_COM_VN, "POWER_6_55", date, "EVENING"
+            ) is PrimarySourceEndpointResolution.Rejected
+        )
+        assertTrue(
+            PrimarySourceEndpointResolver.resolveDiscovery(
+                PrimarySource.XSKT_COM_VN, "LOTTO_5_35", date, "EVENING"
+            ) is PrimarySourceEndpointResolution.Rejected
+        )
+        assertTrue(
+            PrimarySourceEndpointResolver.resolveDiscovery(
+                PrimarySource.XOSO_XYZ_ARCHIVED, "MEGA_6_45",
+                java.time.LocalDate.parse("2026-12-02"), "EVENING"
+            ) is PrimarySourceEndpointResolution.Rejected
+        )
+    }
+
     @Test fun rejectsUnscheduledDrawsAndHistoricalSources() {
         val wrongDay = id("MEGA_6_45", "2026-11-28T11:00:00Z", "EVENING")
         val wrongSlot = id("LOTTO_5_35", "2026-12-03T06:00:00Z", "EVENING")
