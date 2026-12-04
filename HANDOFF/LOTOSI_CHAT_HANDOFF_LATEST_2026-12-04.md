@@ -176,3 +176,21 @@ Các trang Minh Ngọc được trình duyệt lập chỉ mục với kết qu�
 ## X. CI ĐANG CHỜ
 - Android CI run `47246756085`, commit `0fb9f42d67a5281fb3c7dc4902ab2b7e803b57f1`, tiếp tục trả trạng thái `in_progress` tại lần kiểm tra cuối; chưa có kết luận. Không được gắn PASS cho commit này.
 - Source Guard run `47246828466`, commit `065b5e227f8cd653da187c4cde7b4ceec9927602`: `success`.
+
+
+## XI. VERIFIED UPDATE — 04/12/2026 (supersedes older snapshot status)
+- Live `main` HEAD at review: `3d85a852385470f27bd6810585bf5808d17f77b2`.
+- Branch inventory: exactly one branch, `main`; no additional branches found.
+- Tree inventory: 67 entries; 18 Kotlin production files and 9 Kotlin test/instrumentation files by path-based count.
+- Commit `3d85a852385470f27bd6810585bf5808d17f77b2` changes one test file only: `FileImmutableEvidenceRepositoryTest.kt` (missing `StoredSourceEvidence` import correction). No production source changed in that commit.
+- Android CI run [47247161447](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47247161447): job `android-tests` completed `success`.
+- Source Guard run [47247161453](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47247161453): job `source-policy` completed `success`.
+- Active primary sources are XSKT.com.vn, Minh Chính and Xổ Số Minh Ngọc (`xosominhngoc.net.vn`). XoSo.xyz is historical-only. The older Source Readiness paragraphs naming XoSo.xyz as current are superseded by its final correction section.
+- `PrimarySourceAdapter` remains an interface only; no concrete production adapters/live ingestion were found. Source ingestion is **NOT IMPLEMENTED / NOT VERIFIED**. Training admission is not established by CI green or public page matches alone.
+- No algorithm, AI weights, production pipeline or training inputs were changed in this review.
+
+## XII. NEXT ENGINEERING GATE
+1. Obtain direct raw HTTP/API payloads for each of the five products from the active sources, with response status/headers/final URL/retrieval timestamp and SHA-256.
+2. Validate one source adapter at a time with immutable fixtures and parser tests before wiring it into `AppContainer`.
+3. Preserve exact draw identity and Lotto 13:00/21:00 separation; retain 2-of-3 quorum and training admission gates.
+4. Do not create a branch or change AI/pipeline behavior for this source investigation.
