@@ -8,6 +8,7 @@ import com.lotosi.app.data.FileTrainingReceiptRepository
 import com.lotosi.app.data.ApprovedPrimarySourceHttpClient
 import com.lotosi.app.data.HttpPrimarySourceAdapter
 import com.lotosi.app.data.ManualRefreshCoordinator
+import com.lotosi.app.data.LatestDrawDiscoveryCoordinator
 import com.lotosi.app.data.PrimarySource
 import com.lotosi.app.data.PrimarySourceHtmlParser
 import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
@@ -80,4 +81,6 @@ class AppContainer(context: Context) {
         historyRepository = canonicalDrawHistoryRepository,
         reconciliationAuditStore = canonicalDrawHistoryRepository
     )
+    // Date-scoped discovery shares the approved adapters but never writes history or trains.
+    val latestDrawDiscoveryCoordinator = LatestDrawDiscoveryCoordinator(primarySourceAdapters)
 }
