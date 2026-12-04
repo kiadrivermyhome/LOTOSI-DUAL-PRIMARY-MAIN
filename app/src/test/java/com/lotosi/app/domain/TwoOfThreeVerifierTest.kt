@@ -42,7 +42,7 @@ class TwoOfThreeVerifierTest {
             observation(PrimarySource.XOSO_XYZ, "01,02,04")
         ))
         assertEquals(VerificationStatus.TRUE, decision.status)
-        assertTrue(decision.trainingEligible)
+        assertFalse(decision.trainingEligible)
         assertEquals(setOf(PrimarySource.XOSO_XYZ), decision.dissentingSources)
     }
 
