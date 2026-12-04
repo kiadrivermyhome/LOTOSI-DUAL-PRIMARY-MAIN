@@ -163,7 +163,7 @@ def parse_groups_from_table(table: Any, product: str, source: str, context: str)
 def parse_minh_ngoc(product: str, date_key: str, raw: bytes) -> DrawRecord:
     slug, root_class = MN_ROUTES[product]
     soup = BeautifulSoup(raw, "html.parser")
-    roots = soup.select(f"article.vk.vk-niemyet.vk-tt.{root_class}")
+    roots = soup.select(f"article.vk.vk-niemyet.{root_class}")
     if len(roots) != 1:
         raise AuditError(f"Minh Ngọc {product} {date_key}: expected one product article, got {len(roots)}")
     root = roots[0]
