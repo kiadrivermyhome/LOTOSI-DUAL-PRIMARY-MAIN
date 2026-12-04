@@ -6,6 +6,9 @@ import com.lotosi.app.domain.AbcOverlapGroup
 import com.lotosi.app.domain.CanonicalPoolHistoryQuery
 import com.lotosi.app.domain.CanonicalPoolHistoryQueryResult
 import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
+import com.lotosi.app.domain.CreateDatasetSnapshotRequest
+import com.lotosi.app.domain.CreateDatasetSnapshotUseCase
+import com.lotosi.app.domain.DatasetSnapshotCreateResult
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
 import com.lotosi.app.domain.LotteryDataPool
@@ -156,6 +159,95 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
         assertEquals(setOf("power-five", "power-six"), ids(AbcOverlapGroup.C))
         assertEquals(5, repository.readPoolHistory(LotteryDataPool.POWER_POOL.poolId).size)
         assertTrue(repository.readPoolHistory(LotteryDataPool.MEGA_POOL.poolId).isEmpty())
+    }
+
+
+    @Test
+    fun sqliteHistoryAndImmutableEvidenceProducePersistentDatasetSnapshot() {
+        val record = numberRecord(
+            "snapshot-power-001",
+            listOf("1", "2", "3", "4", "5", "6")
+        )
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
+
+        val snapshotDirectory = File(context.cacheDir, "snapshot-integration-${System.nanoTime()}")
+        val snapshotStore = FileDatasetSnapshotRepository(snapshotDirectory)
+        try {
+            val useCase = CreateDatasetSnapshotUseCase(
+                repository,
+                evidenceStore,
+                snapshotStore
+            )
+            val result = useCase.execute(
+                CreateDatasetSnapshotRequest(
+                    productId = "POWER_6_55",
+                    cutoffAt = Instant.parse("2026-12-04T12:00:00Z")
+                )
+            )
+            assertTrue(result is DatasetSnapshotCreateResult.CREATED)
+            val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
+            assertEquals("POWER_POOL", snapshot.poolId)
+            assertEquals("EVENING", snapshot.drawSlot)
+            assertEquals(listOf("snapshot-power-001"), snapshot.draws.map { it.identity.drawId })
+            assertEquals(snapshot, snapshotStore.read(snapshot.snapshotId))
+        } finally {
+            snapshotDirectory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun lottoSnapshotRequiresAndPersistsOneDrawSlotAtATime() {
+        val day = verifiedRecord(
+            identity("LOTTO_5_35", "snapshot-lotto-day", "DAY_13", "2026-12-01T06:00:00Z"),
+            LotteryResultPayload.NumberDraw(
+                "LOTTO_5_35",
+                listOf("1", "8", "15", "22", "29"),
+                "4"
+            )
+        )
+        val night = verifiedRecord(
+            identity("LOTTO_5_35", "snapshot-lotto-night", "NIGHT_21", "2026-12-01T14:00:00Z"),
+            LotteryResultPayload.NumberDraw(
+                "LOTTO_5_35",
+                listOf("2", "9", "16", "23", "30"),
+                "5"
+            )
+        )
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(day))
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(night))
+
+        val snapshotDirectory = File(context.cacheDir, "lotto-snapshot-integration-${System.nanoTime()}")
+        val snapshotStore = FileDatasetSnapshotRepository(snapshotDirectory)
+        try {
+            val useCase = CreateDatasetSnapshotUseCase(repository, evidenceStore, snapshotStore)
+            val cutoff = Instant.parse("2026-12-04T12:00:00Z")
+            assertTrue(
+                useCase.execute(CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff)) is
+                    DatasetSnapshotCreateResult.REJECTED
+            )
+            val daySnapshot = useCase.execute(
+                CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff, "DAY_13")
+            ) as DatasetSnapshotCreateResult.CREATED
+            val nightSnapshot = useCase.execute(
+                CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff, "NIGHT_21")
+            ) as DatasetSnapshotCreateResult.CREATED
+
+            assertEquals("DAY_13", daySnapshot.snapshot.drawSlot)
+            assertEquals(listOf("snapshot-lotto-day"), daySnapshot.snapshot.draws.map { it.identity.drawId })
+            assertEquals("NIGHT_21", nightSnapshot.snapshot.drawSlot)
+            assertEquals(listOf("snapshot-lotto-night"), nightSnapshot.snapshot.draws.map { it.identity.drawId })
+            assertTrue(daySnapshot.snapshot.snapshotId != nightSnapshot.snapshot.snapshotId)
+            assertEquals(
+                daySnapshot.snapshot,
+                snapshotStore.read(daySnapshot.snapshot.snapshotId)
+            )
+            assertEquals(
+                nightSnapshot.snapshot,
+                snapshotStore.read(nightSnapshot.snapshot.snapshotId)
+            )
+        } finally {
+            snapshotDirectory.deleteRecursively()
+        }
     }
 
     @Test
