@@ -75,13 +75,23 @@ object LotteryResultPayloadValidator {
         if (payload !is LotteryResultPayload.ThreeDigitDraw) {
             return PayloadValidation.Invalid("Max 3D products require prize-group schema.")
         }
+        val expectedGroupCounts = mapOf(
+            "SPECIAL" to 2,
+            "FIRST" to 4,
+            "SECOND" to 6,
+            "THIRD" to 8
+        )
+        if (payload.prizeGroups.keys != expectedGroupCounts.keys) {
+            return PayloadValidation.Invalid("3D results must contain exactly SPECIAL/FIRST/SECOND/THIRD groups.")
+        }
+        if (expectedGroupCounts.any { (name, count) -> payload.prizeGroups[name]?.size != count }) {
+            return PayloadValidation.Invalid("3D prize groups must contain 2/4/6/8 values respectively.")
+        }
         val values = payload.prizeGroups.values.flatten()
         if (values.size != 20) {
             return PayloadValidation.Invalid("3D results must contain exactly 20 three-digit values.")
         }
-        if (payload.prizeGroups.any { (name, groupValues) ->
-                name.isBlank() || groupValues.isEmpty() || groupValues.any { !it.matches(Regex("\\d{3}")) }
-            }) {
+        if (values.any { !it.matches(Regex("\\d{3}")) }) {
             return PayloadValidation.Invalid("Every 3D prize value must be an exact three-digit token.")
         }
         return PayloadValidation.Valid

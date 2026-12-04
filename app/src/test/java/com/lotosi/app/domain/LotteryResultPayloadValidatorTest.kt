@@ -51,6 +51,17 @@ class LotteryResultPayloadValidatorTest {
         assertTrue(LotteryResultPayloadValidator.validate(
             LotteryResultPayload.ThreeDigitDraw("MAX_3D", mapOf("FIRST" to listOf("001")))
         ) is PayloadValidation.Invalid)
+        assertTrue(LotteryResultPayloadValidator.validate(
+            LotteryResultPayload.ThreeDigitDraw(
+                "MAX_3D",
+                mapOf(
+                    "SPECIAL" to listOf("001"),
+                    "FIRST" to listOf("010", "011", "012", "013", "014"),
+                    "SECOND" to listOf("020", "021", "022", "023", "024", "025"),
+                    "THIRD" to listOf("030", "031", "032", "033", "034", "035", "036", "037")
+                )
+            )
+        ) is PayloadValidation.Invalid)
     }
 
     @Test fun threeDigitProductsRejectNumericLossAndWrongSchema() {

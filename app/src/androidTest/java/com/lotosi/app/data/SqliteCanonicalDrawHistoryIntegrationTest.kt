@@ -256,15 +256,17 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
         val payload = LotteryResultPayload.ThreeDigitDraw(
             "MAX_3D",
             mapOf(
-                "FIRST" to listOf("007", "090"),
-                "SPECIAL" to listOf("003", "006")
+                "SPECIAL" to listOf("003", "006"),
+                "FIRST" to listOf("007", "090", "101", "202"),
+                "SECOND" to listOf("003", "004", "005", "006", "007", "008"),
+                "THIRD" to listOf("010", "011", "012", "013", "014", "015", "016", "017")
             )
         )
 
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(verifiedRecord(identity, payload)))
         assertEquals(payload, repository.readHistory(productId = "MAX_3D").single().payload)
         assertEquals(
-            listOf("007", "090"),
+            listOf("007", "090", "101", "202"),
             (repository.readPoolHistory(LotteryDataPool.THREED_SHARED_POOL.poolId).single()
                 .payload as LotteryResultPayload.ThreeDigitDraw).prizeGroups["FIRST"]
         )
