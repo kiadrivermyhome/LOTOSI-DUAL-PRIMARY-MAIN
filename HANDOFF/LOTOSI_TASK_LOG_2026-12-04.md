@@ -596,3 +596,17 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - Branch-protection notice: the current GitHub Private repository displays a warning that these branch rules are not enforced until the repository is moved to a GitHub Team or Enterprise organization account. Therefore `main` remains unprotected in practice; owner/admin must resolve plan/organization eligibility before claiming protection.
 - Scope: one added instrumentation test only; production logic, schedules, source set, 2-of-3 quorum, algorithm, weights, training inputs and canonical history unchanged.
 - State: dashboard instrumentation + Android CI **PASS 183/183**; Source Guard **PASS**; physical-device/live-provider G1 **NOT RUN**; HTTP Age maximum threshold **BLOCKED**; effective branch protection **BLOCKED by GitHub Private repo plan warning**.
+## TASK RECORD — G1-HTTP-AGE-IMMUTABLE-STORAGE-CI-2026-12-04-020
+- Tested implementation HEAD: `83803533d874e95f975dc52afeff66b52e8b6caf`.
+- Android CI [#47372116245](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47372116245): **SUCCESS**, all 25 workflow steps completed, including SQLite instrumentation on Android API 35 and artifact upload.
+- Clean Source Guard [#47372116281](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47372116281): **SUCCESS** on exact tested HEAD.
+- Independently inspected artifact ID `15858384814`, size 2,490,316 bytes, SHA-256 `9078cdafd2e3d99ae95c59b783028348973595f9caca72398069c925686df53d`; downloaded ZIP passes CRC (103 entries) and local SHA-256 matches GitHub artifact digest.
+- JUnit XML totals: **176/176 Unit PASS** (27 suites) + **15/15 Android API 35 instrumentation PASS** (1 suite) = **191/191 PASS**. Failures=0, errors=0, skipped=0.
+- Targeted unit suites: `HttpAgeHeaderValidatorTest` 5/5; `ManualRefreshCoordinatorTest` 11/11; `FileImmutableEvidenceRepositoryTest` 9/9. This covers valid/missing/malformed/duplicate Age parsing, excluding malformed Age captures before quorum/evidence, and direct storage-boundary rejection.
+- Debug APK extracted from this exact artifact: `LOTOSI-debug-8380353.apk`; 6,541,304 bytes; SHA-256 `551f660a8c4e0d91d6fcab2dfd25f27204fb7c5acfc4053ed8f37d5aaa97f90a`.
+- Source inventory after this tested commit: 144 tree entries, 111 blobs, 40 production Kotlin, 27 unit-test Kotlin, 4 instrumentation Kotlin; only branch `main`.
+- HTTP Age maximum freshness threshold is still not defined and was not invented. This change validates syntax only; it does not classify a syntactically valid large Age as stale.
+- Physical Android 11+ live-provider Manual Refresh remains **NOT RUN**. Emulator tests use fixture adapters; they do not prove live provider round-trip or device network behavior.
+- No canonical research capture write, production history mutation, Training Receipt, AI training, model promotion, prediction algorithm/weights, schedule, source roster or 2-of-3 quorum changes.
+- Effective branch protection remains **NOT ACTIVE** because GitHub UI for this Private repository warned rules are not enforced unless moved to a Team/Enterprise organization account. Repository remains Private; do not claim `main` is protected.
+- State: G0 binary-safe Source Guard PASS; G1 fixture/emulator pipeline PASS 191/191; G1 physical live-device/provider validation NOT RUN; Age maximum-age policy BLOCKED pending approved threshold; branch protection BLOCKED pending eligible GitHub plan/organization.
