@@ -91,7 +91,7 @@ object DatasetSnapshotCodec {
                 evidenceRecordIdsBySource = draw.evidenceRecordIdsBySource.toSortedMap()
             )
         }
-        val fingerprint = sha256(encodeHistory(productId, poolId, immutableDraws))
+        val fingerprint = sha256(encodeHistory(productId, poolId, drawSlot, immutableDraws))
         val snapshotBytes = encodeSnapshotPayload(productId, poolId, drawSlot, cutoffAt, fingerprint, immutableDraws)
         return DatasetSnapshot(
             snapshotId = sha256(snapshotBytes),
@@ -115,7 +115,7 @@ object DatasetSnapshotCodec {
             return "Dataset snapshot ID is malformed."
         }
         val expectedFingerprint = sha256(
-            encodeHistory(snapshot.productId, snapshot.poolId, snapshot.draws)
+            encodeHistory(snapshot.productId, snapshot.poolId, snapshot.drawSlot, snapshot.draws)
         )
         if (snapshot.historyFingerprint != expectedFingerprint) {
             return "Dataset snapshot history fingerprint does not match its draw content."
