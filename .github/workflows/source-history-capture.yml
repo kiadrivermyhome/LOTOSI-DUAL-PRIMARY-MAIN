@@ -70,6 +70,23 @@ jobs:
                       "https://xskt.com.vn/xslotto-" + slot + "/ngay-" + str(day) + "-" + str(month) + "-2026",
                   ))
 
+
+          # Product-specific Minh Ngọc history routes were discovered in the
+          # date navigation of the captured product pages. These dates match
+          # the published LOTOSI schedules; no off-schedule draw is requested.
+          mn_product_schedules = [
+              ("mega", "kqxs-mega-645", ["27-11-2026", "29-11-2026", "02-12-2026"]),
+              ("power", "kqxs-power-655", ["28-11-2026", "01-12-2026", "03-12-2026"]),
+              ("max3d", "kqxs-max3d", ["27-11-2026", "30-11-2026", "02-12-2026"]),
+              ("max3dpro", "kqxs-max3d-pro", ["28-11-2026", "01-12-2026", "03-12-2026"]),
+          ]
+          for slug, route, scheduled_dates in mn_product_schedules:
+              for date_key in scheduled_dates:
+                  targets.append((
+                      f"minhngoc_{slug}_{date_key}",
+                      f"https://xosominhngoc.net.vn/{route}-ngay-{date_key}",
+                  ))
+
           allowed_hosts = {
               "xskt.com.vn", "www.xskt.com.vn",
               "minhchinh.com", "www.minhchinh.com",
@@ -151,6 +168,7 @@ jobs:
                       archive.write(path, path.name)
           PY
           python3 tools/source-audit/test_historical_lotto_slots.py raw-history-capture.zip
+          python3 tools/source-audit/test_historical_product_quorum.py raw-history-capture.zip
 
       - name: Upload dated raw responses and SHA-256 manifest
         if: always()
