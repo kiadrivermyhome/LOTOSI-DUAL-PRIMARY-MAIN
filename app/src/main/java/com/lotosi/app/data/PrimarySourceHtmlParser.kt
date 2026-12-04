@@ -80,10 +80,10 @@ class PrimarySourceHtmlParser {
         retrievedAt: Instant,
         document: Document
     ): SourceFetchResult? {
-        val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId } ?: return false
+        val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId } ?: return null
         if (query.localDate.dayOfWeek !in product.drawDays ||
             product.drawSlots.none { it.slotId == query.drawSlot }
-        ) return false
+        ) return null
 
         return when (source) {
             PrimarySource.XSKT_COM_VN ->
@@ -171,7 +171,7 @@ class PrimarySourceHtmlParser {
             SourceFetchResult.NotPublished
         } else {
             SourceFetchResult.Unavailable(
-                "XSKT returned the exact date page without the requested result before/after its configured publication window; publication is not confirmed."
+                "XSKT returned the exact date page without the requested result at or after its configured publication window; publication is not confirmed."
             )
         }
     }
