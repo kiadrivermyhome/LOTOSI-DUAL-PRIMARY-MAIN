@@ -281,8 +281,9 @@ object DatasetSnapshotCodec {
         val drawAt = Instant.ofEpochMilli(input.readLong())
         val drawSlot = input.readUTF()
         val identity = DrawIdentity(productId, drawId, drawAt, drawSlot)
+        val payloadKind = input.readUnsignedByte()
         val payloadProductId = input.readUTF()
-        val payload = when (input.readUnsignedByte()) {
+        val payload = when (payloadKind) {
             1 -> {
                 val count = input.readInt()
                 require(count in 1..10) { "Snapshot main-number count is invalid." }
