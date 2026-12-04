@@ -81,6 +81,15 @@ def main(archive_path):
                 raise AssertionError(message)
             print("PASS", message)
 
+        for item in manifest["items"]:
+            body_file = item.get("bodyFile")
+            if body_file and item.get("sha256"):
+                raw_body = archive.read(body_file)
+                check(len(raw_body) == item.get("bodyBytes"),
+                      f"{body_file} manifest byte count")
+                check(hashlib.sha256(raw_body).hexdigest() == item["sha256"],
+                      f"{body_file} manifest SHA-256")
+
         for date, (id13, nums13, id21, nums21) in EXPECTED.items():
             expected_date = "/".join((date[:2], date[3:5], date[6:]))
             mn_name = f"minhngoc_lotto_{date}.response"
