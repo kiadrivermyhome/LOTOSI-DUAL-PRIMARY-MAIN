@@ -76,6 +76,7 @@ class FileImmutableEvidenceRepository(private val directory: File) : ImmutableEv
         if (!recordId.matches(Regex("[a-f0-9]{64}"))) return null
         val file = fileFor(recordId)
         if (!file.isFile) return null
+        if (runCatching { sha256(file.readBytes()) != recordId }.getOrDefault(true)) return null
         return runCatching {
             DataInputStream(BufferedInputStream(FileInputStream(file))).use { input ->
                 require(input.readInt() == MAGIC)
