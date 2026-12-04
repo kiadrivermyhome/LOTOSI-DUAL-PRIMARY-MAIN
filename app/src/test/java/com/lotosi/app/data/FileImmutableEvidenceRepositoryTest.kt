@@ -2,6 +2,7 @@ package com.lotosi.app.data
 
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.SourceObservation
+import com.lotosi.app.domain.StoredSourceEvidence
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
