@@ -129,8 +129,14 @@ class PrimarySourceHtmlParser {
         return ParsedDraw(id, date, "EVENING", payload)
     }
 
-    private fun candidateContext(table: Element, document: Document): String =
-        table.parent()?.text().orEmpty() + " " + document.title()
+    private fun candidateContext(table: Element, document: Document): String {
+        // Scope the draw date to the result card heading. The Lotto table's
+        // parent also contains historical-navigation links (older dates);
+        // including those links can incorrectly bind the previous draw date.
+        val resultCard = table.parents().firstOrNull { it.hasClass("box-ketqua") }
+        val heading = resultCard?.selectFirst("h2")?.text().orEmpty()
+        return heading + " " + document.title()
+    }
 
     private fun parseMinhChinh(identity: DrawIdentity, document: Document): ParsedDraw {
         val product = identity.productId
