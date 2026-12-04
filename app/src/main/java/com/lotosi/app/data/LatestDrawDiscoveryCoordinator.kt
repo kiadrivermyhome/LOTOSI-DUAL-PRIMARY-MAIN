@@ -111,8 +111,13 @@ class LatestDrawDiscoveryCoordinator(
                 when (fetch) {
                     is SourceFetchResult.Found -> {
                         everySourceNotPublished = false
-                        captures += fetch.capture
-                        outcomes[source] = "CAPTURED"
+                        if (HttpAgeHeaderValidator.inspect(fetch.capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                            hasUncertainResponse = true
+                            outcomes[source] = "INVALID: malformed Age response metadata; cache freshness is uncertain"
+                        } else {
+                            captures += fetch.capture
+                            outcomes[source] = "CAPTURED"
+                        }
                     }
                     SourceFetchResult.NotPublished -> outcomes[source] = "NOT_PUBLISHED"
                     is SourceFetchResult.Unavailable -> {
