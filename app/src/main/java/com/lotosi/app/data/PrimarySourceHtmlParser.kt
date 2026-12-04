@@ -304,9 +304,11 @@ class PrimarySourceHtmlParser {
                     val matches = document.select("table.result").filter { table ->
                         val meta = table.selectFirst(".kmt")?.text().orEmpty()
                         val context = candidateContext(table, document)
-                        runCatching { drawDate(context) == query.localDate &&
-                            lottoSlot(meta + " " + context) == query.drawSlot
-                        }.getOrDefault(false)
+                        productFromText(context) == query.productId &&
+                            runCatching {
+                                drawDate(context) == query.localDate &&
+                                    lottoSlot(meta + " " + context) == query.drawSlot
+                            }.getOrDefault(false)
                     }
                     requireData(matches.size == 1, "XSKT must expose exactly one Lotto table for the requested date and slot.")
                     val table = matches.single()
@@ -446,9 +448,11 @@ class PrimarySourceHtmlParser {
                 val candidateMeta = candidate.selectFirst(".kmt")?.text().orEmpty()
                 val candidateId = DRAW_ID.find(candidateMeta)?.groupValues?.get(1)
                     ?.let { runCatching { normalizeDrawId(it) }.getOrNull() }
-                val context = candidate.parent()?.text().orEmpty() + " " + document.title()
+                val context = candidateContext(candidate, document)
                 val candidateSlot = runCatching { lottoSlot(candidateMeta + " " + context) }.getOrNull()
-                candidateId == expectedId && candidateSlot == identity.drawSlot
+                productFromText(context) == product &&
+                    candidateId == expectedId &&
+                    candidateSlot == identity.drawSlot
             } ?: reject("XSKT Lotto has no result table for the requested draw ID and slot.")
             val meta = table.selectFirst(".kmt")?.text().orEmpty()
             val context = candidateContext(table, document)
@@ -494,12 +498,25 @@ class PrimarySourceHtmlParser {
     }
 
     private fun candidateContext(table: Element, document: Document): String {
-        // Scope the draw date to the result card heading. The Lotto table's
-        // parent also contains historical-navigation links (older dates);
-        // including those links can incorrectly bind the previous draw date.
+        // Prefer the nearest result card: Desktop XSKT wraps each Lotto draw in
+        // a .box-ketqua whose h2 identifies product/date/session.
         val resultCard = table.parents().firstOrNull { it.hasClass("box-ketqua") }
-        val heading = resultCard?.selectFirst("h2")?.text().orEmpty()
-        return heading + " " + document.title()
+        if (resultCard != null) {
+            val heading = resultCard.selectFirst("h2")?.text().orEmpty()
+            return heading + " " + resultCard.text()
+        }
+
+        // Android XSKT renders the Lotto result under #center-content without
+        // .box-ketqua. Scope to the nearest ancestor that contains a Lotto
+        // heading and this table. Never append document.title(): it may name
+        // a different Lotto session while the table belongs to another product.
+        val lottoSection = table.parents().firstOrNull { ancestor ->
+            ancestor.select("h1, h2").any { productFromText(it.text()) == "LOTTO_5_35" }
+        }
+        val heading = lottoSection?.select("h1, h2")
+            ?.firstOrNull { productFromText(it.text()) == "LOTTO_5_35" }
+            ?.text().orEmpty()
+        return heading + " " + table.text()
     }
 
     private fun parseMinhChinh(identity: DrawIdentity, document: Document): ParsedDraw {
