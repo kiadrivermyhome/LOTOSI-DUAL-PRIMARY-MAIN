@@ -28,7 +28,6 @@ class TrainingAdmissionPolicyTest {
 
     private fun request(
         status: VerificationStatus = VerificationStatus.TRUE,
-        payloadValidation: PayloadValidation = PayloadValidation.Valid,
         observations: List<SourceObservation> = listOf(
             observation(PrimarySource.XSKT_COM_VN),
             observation(PrimarySource.MINH_CHINH)
@@ -44,7 +43,6 @@ class TrainingAdmissionPolicyTest {
         expectedIdentity = identity,
         expectedNormalizedResult = "1,2,3,4,5,6",
         payload = payload,
-        payloadValidation = payloadValidation,
         verification = VerificationDecision(
             status, false,
             if (status == VerificationStatus.TRUE)
@@ -70,7 +68,17 @@ class TrainingAdmissionPolicyTest {
     }
 
     @Test fun schemaFailureBlocksAdmission() {
-        val decision = policy.evaluate(request(payloadValidation = PayloadValidation.Invalid("bad schema")))
+        val decision = policy.evaluate(request(payload = LotteryResultPayload.NumberDraw(
+            "MEGA_6_45", listOf("1", "2", "3", "4", "5")
+        )))
+        assertFalse(decision.eligible)
+    }
+
+    @Test fun canonicalResultMustMatchPayload() {
+        val decision = policy.evaluate(request(observations = listOf(
+            observation(PrimarySource.XSKT_COM_VN, "1,2,3,4,5,7"),
+            observation(PrimarySource.MINH_CHINH, "1,2,3,4,5,7")
+        )))
         assertFalse(decision.eligible)
     }
 
