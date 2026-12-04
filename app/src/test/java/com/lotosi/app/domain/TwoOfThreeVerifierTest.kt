@@ -90,14 +90,19 @@ class TwoOfThreeVerifierTest {
         }
     }
 
-    @Test fun archivedXosoObservationCannotParticipateInPrimaryQuorum() {
-        val decision = verifier.verify(identity, listOf(
-            observation(PrimarySource.XSKT_COM_VN, "01,02,03"),
-            observation(PrimarySource.XOSO_XYZ_ARCHIVED, "01,02,03")
-        ))
-        assertEquals(VerificationStatus.PENDING, decision.status)
-        assertFalse(decision.trainingEligible)
-        assertTrue(decision.agreeingSources.isEmpty())
+    @Test fun historicalXosoIdentitiesCannotParticipateInPrimaryQuorum() {
+        listOf(
+            PrimarySource.XOSO_XYZ,
+            PrimarySource.XOSO_XYZ_ARCHIVED
+        ).forEach { historicalSource ->
+            val decision = verifier.verify(identity, listOf(
+                observation(PrimarySource.XSKT_COM_VN, "01,02,03"),
+                observation(historicalSource, "01,02,03")
+            ))
+            assertEquals(historicalSource.name, VerificationStatus.PENDING, decision.status)
+            assertFalse(historicalSource.name, decision.trainingEligible)
+            assertTrue(historicalSource.name, decision.agreeingSources.isEmpty())
+        }
     }
 
     @Test fun conflictingDuplicateFromOneSourceIsExcluded() {
