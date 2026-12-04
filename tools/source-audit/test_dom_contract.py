@@ -13,16 +13,13 @@ from pathlib import Path
 
 from run_dom_contract import run
 
-class DomContractMutationTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        if len(sys.argv) < 2:
-            raise RuntimeError("Pass the approved-provider capture ZIP path")
-        cls.capture = Path(sys.argv[1])
-        sys.argv = [sys.argv[0]]
+if len(sys.argv) < 2:
+    raise RuntimeError("Pass the approved-provider capture ZIP path")
+CAPTURE_PATH = Path(sys.argv.pop(1))
 
+class DomContractMutationTests(unittest.TestCase):
     def assert_mutation_rejected(self, member, mutate):
-        with zipfile.ZipFile(self.capture, "r") as source:
+        with zipfile.ZipFile(CAPTURE_PATH, "r") as source:
             files = {name: source.read(name) for name in source.namelist()}
         files[member] = mutate(files[member])
         with tempfile.NamedTemporaryFile(suffix=".zip") as temp:
