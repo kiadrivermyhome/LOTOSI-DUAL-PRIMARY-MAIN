@@ -25,15 +25,15 @@ Parser implication:
 
 Observed:
 - 17 HTML tables in the captured response.
-- Lotto prize tables use `.table_vietlott.table-lotto`.
-- Power prize table uses `.table_vietlott.table-power`.
+- Lotto prize tables use `.table-lotto`.
+- Power prize table uses `.table-power`.
 - The daily page contains separate Lotto 5/35 result blocks for 13:00 and 21:00. The visible result headings include draw IDs `#01045` and `#01046` respectively, with date 03/12/2026.
 - Product navigation labels include Mega 6/45, Power 6/55, Max3D Pro and Max 3D.
 - Max3D and Max3D Pro prize tables exist in the same document; table class alone is not sufficient to bind the table to the correct product.
 
 Parser implication:
 - Bind each result heading and its adjacent result/prize tables as one scoped draw block.
-- Do not select all `.table_vietlott` tables globally: the class is shared by different products and prize summaries.
+- Do not select all `provider-specific table classes` tables globally: the class is shared by different products and prize summaries.
 - Need an additional capture of a dated historical route and inspection of the full DOM ancestry before locking selectors.
 
 ### Xổ Số Minh Ngọc — product pages
