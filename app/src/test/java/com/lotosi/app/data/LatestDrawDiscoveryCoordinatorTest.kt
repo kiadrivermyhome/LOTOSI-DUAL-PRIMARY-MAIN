@@ -47,6 +47,74 @@ class LatestDrawDiscoveryCoordinatorTest {
     }
 
     @Test
+    fun malformedAgeCaptureIsExcludedFromDiscoveryQuorum() = runBlocking {
+        val latest = identity("01597", "2026-12-04T11:00:00Z")
+        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+            FakeAdapter(source) { request ->
+                if (request.localDate != latestDate) SourceFetchResult.NotPublished
+                else when (source) {
+                    PrimarySource.XSKT_COM_VN -> found(source, latest)
+                    PrimarySource.MINH_CHINH -> found(
+                        source,
+                        latest,
+                        responseHeaders = mapOf("age" to "seven-hundred")
+                    )
+                    PrimarySource.MINH_NGOC_NET_VN -> SourceFetchResult.NotPublished
+                    else -> SourceFetchResult.Invalid("Inactive source.")
+                }
+            }
+        }
+
+        val result = LatestDrawDiscoveryCoordinator(adapters, maxLookbackDays = 7)
+            .discover(query, latestDate)
+
+        assertEquals(LatestDrawDiscoveryStatus.PENDING, result.status)
+        assertEquals(latestDate, result.inspectedDate)
+        assertNull(result.refreshCandidate)
+        assertEquals("CAPTURED", result.sourceOutcomes[PrimarySource.XSKT_COM_VN])
+        assertEquals(
+            "INVALID: malformed Age response metadata; cache freshness is uncertain",
+            result.sourceOutcomes[PrimarySource.MINH_CHINH]
+        )
+        assertEquals("NOT_PUBLISHED", result.sourceOutcomes[PrimarySource.MINH_NGOC_NET_VN])
+    }
+
+    @Test
+    fun malformedThirdSourceDoesNotVetoTwoValidMatchingDiscoverySources() = runBlocking {
+        val latest = identity("01597", "2026-12-04T11:00:00Z")
+        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+            FakeAdapter(source) { request ->
+                if (request.localDate != latestDate) SourceFetchResult.NotPublished
+                else when (source) {
+                    PrimarySource.XSKT_COM_VN,
+                    PrimarySource.MINH_CHINH -> found(source, latest)
+                    PrimarySource.MINH_NGOC_NET_VN -> found(
+                        source,
+                        latest,
+                        responseHeaders = mapOf("age" to "7, 10")
+                    )
+                    else -> SourceFetchResult.Invalid("Inactive source.")
+                }
+            }
+        }
+
+        val result = LatestDrawDiscoveryCoordinator(adapters).discover(query, latestDate)
+
+        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
+        assertEquals(latest, result.refreshCandidate)
+        assertEquals("CAPTURED", result.sourceOutcomes[PrimarySource.XSKT_COM_VN])
+        assertEquals("CAPTURED", result.sourceOutcomes[PrimarySource.MINH_CHINH])
+        assertEquals(
+            "INVALID: malformed Age response metadata; cache freshness is uncertain",
+            result.sourceOutcomes[PrimarySource.MINH_NGOC_NET_VN]
+        )
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
+            result.report?.verification?.agreeingSources
+        )
+    }
+
+    @Test
     fun exactTwoOfThreeAtNewestObservedDrawAllowsExplicitRefreshCandidate() = runBlocking {
         val latest = identity("01597", "2026-12-04T11:00:00Z")
         val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
@@ -134,7 +202,11 @@ class LatestDrawDiscoveryCoordinatorTest {
         drawSlot = "EVENING"
     )
 
-    private fun found(source: PrimarySource, identity: DrawIdentity): SourceFetchResult {
+    private fun found(
+        source: PrimarySource,
+        identity: DrawIdentity,
+        responseHeaders: Map<String, String> = emptyMap()
+    ): SourceFetchResult {
         val payload = LotteryResultPayload.NumberDraw(
             productId = "MEGA_6_45",
             mainNumbers = listOf("1", "2", "3", "4", "5", "6")
@@ -155,7 +227,8 @@ class LatestDrawDiscoveryCoordinatorTest {
                 observation = observation,
                 sourceUrl = "https://provider.test/draw",
                 rawEvidence = raw,
-                payload = payload
+                payload = payload,
+                responseHeaders = responseHeaders
             )
         )
     }
