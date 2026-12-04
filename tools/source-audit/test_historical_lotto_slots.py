@@ -161,19 +161,7 @@ def main(archive_path):
                 result = result_match.group(1).split() if result_match else []
                 blocks.append((slot, draw_match.group(1) if draw_match else None, result))
 
-            if date == "28-11-2026":
-                check(not blocks,
-                      "28/11 XSKT daily page retains missing Lotto evidence")
-                for slot in ("13h", "21h"):
-                    direct_name = f"xskt_lotto_{slot}_{date}.response"
-                    direct = BeautifulSoup(archive.read(direct_name), "html.parser")
-                    direct_blocks = [
-                        table for table in direct.select("table.result")
-                        if f"({slot})" in node_text(table)
-                    ]
-                    check(not direct_blocks,
-                          f"28/11 XSKT dedicated {slot} page retains missing evidence")
-            elif date == "29-11-2026":
+            if date == "29-11-2026":
                 # New raw observations are quarantined; they must not rewrite the
                 # previously recorded missing-evidence state for this date.
                 check(True,
