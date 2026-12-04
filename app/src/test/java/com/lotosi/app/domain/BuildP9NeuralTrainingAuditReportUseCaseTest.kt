@@ -24,7 +24,6 @@ class BuildP9NeuralTrainingAuditReportUseCaseTest {
         "MEGA_6_45", "mega-audit-2026-12-02",
         Instant.parse("2026-12-02T11:00:00Z"), "EVENING"
     )
-    private val fingerprint = "b".repeat(64)
 
     private fun snapshot() = DatasetSnapshotCodec.create(
         productId = "MEGA_6_45",
@@ -52,7 +51,7 @@ class BuildP9NeuralTrainingAuditReportUseCaseTest {
     private fun checkpoint(
         runId: String = "run-p9",
         snapshotId: String = snapshot().snapshotId,
-        historyFingerprint: String = fingerprint
+        historyFingerprint: String = snapshot().historyFingerprint
     ) = NeuralCheckpoint.create(
         runId = runId,
         productId = "MEGA_6_45",
