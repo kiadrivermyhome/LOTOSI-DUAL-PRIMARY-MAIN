@@ -1,0 +1,62 @@
+package com.lotosi.app.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LotteryDataPoolTest {
+    @Test fun eachSixNumberGameRoutesToItsOwnParentPool() {
+        assertEquals(LotteryDataPool.POWER_POOL, LotteryDataPool.forProduct("POWER_6_55"))
+        assertEquals(LotteryDataPool.MEGA_POOL, LotteryDataPool.forProduct("MEGA_6_45"))
+        assertEquals(LotteryDataPool.LOTTO_POOL, LotteryDataPool.forProduct("LOTTO_5_35"))
+    }
+
+    @Test fun threeDigitProductsRouteToSeparateOrSharedPoolsAsSpecified() {
+        assertEquals(LotteryDataPool.THREED_SHARED_POOL, LotteryDataPool.forProduct("MAX_3D"))
+        assertEquals(LotteryDataPool.THREED_SHARED_POOL, LotteryDataPool.forProduct("3D_PLUS"))
+        assertEquals(LotteryDataPool.MAX_3D_PRO_POOL, LotteryDataPool.forProduct("MAX_3D_PRO"))
+    }
+
+    @Test fun unknownProductDoesNotRouteIntoAnyPool() {
+        assertNull(LotteryDataPool.forProduct("UNKNOWN_PRODUCT"))
+    }
+
+    @Test fun abcThresholdsAreCumulative() {
+        assertEquals(emptySet<AbcOverlapGroup>(), AbcOverlapGroup.classify(2))
+        assertEquals(setOf(AbcOverlapGroup.A), AbcOverlapGroup.classify(3))
+        assertEquals(setOf(AbcOverlapGroup.A, AbcOverlapGroup.B), AbcOverlapGroup.classify(4))
+        assertEquals(
+            setOf(AbcOverlapGroup.A, AbcOverlapGroup.B, AbcOverlapGroup.C),
+            AbcOverlapGroup.classify(5)
+        )
+        assertEquals(
+            setOf(AbcOverlapGroup.A, AbcOverlapGroup.B, AbcOverlapGroup.C),
+            AbcOverlapGroup.classify(6)
+        )
+    }
+
+    @Test fun overlapIgnoresNumberPosition() {
+        val result = NumberOverlapClassifier.compare(
+            listOf("03", "12", "18", "25", "31", "42"),
+            listOf("12", "03", "25", "18", "40", "31")
+        )
+
+        assertEquals(5, result.matchingCount)
+        assertEquals(setOf("03", "12", "18", "25", "31"), result.matchingNumbers)
+        assertEquals(
+            setOf(AbcOverlapGroup.A, AbcOverlapGroup.B, AbcOverlapGroup.C),
+            result.groups
+        )
+    }
+
+    @Test fun duplicateInputIsRejectedRatherThanInflatingOverlap() {
+        val failure = runCatching {
+            NumberOverlapClassifier.compare(
+                listOf("1", "1", "2", "3"),
+                listOf("1", "2", "3", "4")
+            )
+        }
+        assertTrue(failure.isFailure)
+    }
+}
