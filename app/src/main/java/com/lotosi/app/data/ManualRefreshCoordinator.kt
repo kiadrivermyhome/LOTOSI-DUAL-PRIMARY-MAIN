@@ -3,6 +3,8 @@ package com.lotosi.app.data
 import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LotteryResultPayload
+import com.lotosi.app.domain.LotteryResultPayloadValidator
+import com.lotosi.app.domain.PayloadValidation
 import com.lotosi.app.domain.PoolRecordCreationResult
 import com.lotosi.app.domain.SourceEvidenceStore
 import com.lotosi.app.domain.SourceObservation
