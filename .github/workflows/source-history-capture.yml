@@ -34,6 +34,7 @@ jobs:
           import hashlib
           import json
           import time
+          from datetime import datetime, timezone
           import urllib.error
           import urllib.parse
           import urllib.request
@@ -104,6 +105,19 @@ jobs:
                   return super().redirect_request(req, fp, code, msg, headers, newurl)
 
           opener = urllib.request.build_opener(SafeRedirect)
+          CAPTURED_RESPONSE_HEADERS = {
+              "content-type", "content-length", "content-encoding", "last-modified",
+              "etag", "cache-control", "date", "expires", "vary", "server", "age",
+          }
+
+          def safe_response_headers(headers):
+              # Keep only non-sensitive response metadata. Never persist cookies or auth values.
+              return {
+                  name.lower(): value[:4096]
+                  for name, value in headers.items()
+                  if name.lower() in CAPTURED_RESPONSE_HEADERS
+              }
+
           manifest = {
               "captureKind": "dated-raw-http-response",
               "notice": "Research capture only; not validated parser fixtures or training evidence.",
@@ -127,12 +141,20 @@ jobs:
                       body = response.read(2 * 1024 * 1024 + 1)
                       if len(body) > 2 * 1024 * 1024:
                           raise SystemExit(f"Response exceeds 2 MiB limit: {name}")
+                      retrieved_at = datetime.now(timezone.utc)
                       filename = f"{name}.response"
                       (out / filename).write_bytes(body)
                       manifest["items"].append({
-                          "name": name, "requestedUrl": url, "finalUrl": final_url,
+                          "name": name,
+                          "requestedUrl": url,
+                          "finalUrl": final_url,
                           "httpStatus": response.status,
                           "contentType": response.headers.get("Content-Type", ""),
+                          "responseHeaders": safe_response_headers(response.headers),
+                          "retrievedAtEpoch": int(retrieved_at.timestamp()),
+                          "retrievedAtUtc": retrieved_at.isoformat(),
+                          "parserVersion": None,
+                          "parserStatus": "NOT_APPLIED_RAW_CAPTURE_ONLY",
                           "bodyBytes": len(body),
                           "sha256": hashlib.sha256(body).hexdigest(),
                           "bodyFile": filename,
