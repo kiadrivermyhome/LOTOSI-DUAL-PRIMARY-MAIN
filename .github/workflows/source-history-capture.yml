@@ -178,4 +178,4 @@ jobs:
           name: LOTOSI-Approved-Provider-Historical-Capture
           path: raw-history-capture/
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 90

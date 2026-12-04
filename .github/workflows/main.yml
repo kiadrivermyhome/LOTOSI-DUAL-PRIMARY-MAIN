@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'app/**'
+      - 'tools/source-audit/extract_parser_dom_fixtures.py'
       - 'settings.gradle.kts'
       - 'build.gradle.kts'
       - 'gradle.properties'
@@ -13,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: lotosi-main-android-ci
@@ -59,13 +61,48 @@ jobs:
       - name: Install Android SDK 35
         run: sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Set up Python 3.12 for captured DOM fixture extraction
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install raw-capture extraction dependency
+        run: python -m pip install --disable-pip-version-check -r tools/source-audit/requirements.txt
+
+      - name: Locate latest successful approved-provider raw capture
+        id: capture
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_id="$(gh api "repos/\$GITHUB_REPOSITORY/actions/workflows/source-history-capture.yml/runs?branch=main&status=success&per_page=20" --jq '.workflow_runs | map(select(.conclusion == "success")) | first | .id // empty')"
+          test -n "\$run_id"
+          echo "run_id=\$run_id" >> "\$GITHUB_OUTPUT"
+          echo "Using approved-provider capture run \$run_id"
+
+      - name: Download immutable approved-provider raw capture
+        uses: actions/download-artifact@v4
+        with:
+          name: LOTOSI-Approved-Provider-Historical-Capture
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.capture.outputs.run_id }}
+          path: provider-capture
+
+      - name: Extract SHA-256-verified parser DOM fixtures
+        run: |
+          python tools/source-audit/extract_parser_dom_fixtures.py \\
+            provider-capture \\
+            app/src/test/resources/provider-fixtures/LOTOSI_Parser_DOM_Fixtures_2026-12-04.bin
+
       - name: Verify Android 11+ minimum platform
         run: gradle --no-daemon :app:verifyMinimumAndroidPlatform
 
       - name: Verify Kotlin compilation
         run: gradle --no-daemon :app:compileDebugKotlin
 
-      - name: Run unit tests
+      - name: Run unit tests including captured provider DOM contracts
         run: gradle --no-daemon :app:testDebugUnitTest
 
       - name: Build Debug APK
