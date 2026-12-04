@@ -108,3 +108,14 @@ The following public page routes and presentation shapes have been observed duri
 ### Remaining gate before production adapter implementation
 
 Search-indexed page text and rendered browser extracts are not raw HTTP response fixtures. They are insufficient to validate CSS selectors, embedded JSON/API payloads, pagination, anti-bot responses, or parser stability. Before enabling network adapters, capture representative raw HTTP responses from all three approved providers for all five products, including both Lotto slots and leading-zero 3D cases. Commit sanitized, immutable fixtures and tests first. Until then, ingestion remains disabled and training admission remains governed by the existing 2-of-3 plus evidence checks.
+
+## Cross-provider page-shape validation — 2026-12-04
+
+Additional rendered-page observations (not raw HTTP fixtures):
+
+- XSKT aggregate route exposes distinct links/sections for Mega 6/45, Power 6/55, Max 3D, Max 3D Pro, Lotto 13h and Lotto 21h. Its displayed Lotto result includes six tokens in the order five main values followed by the special value, and the draw identifier includes the session label.
+- Xổ Số Minh Ngọc's live results page exposes Lotto 5/35, Mega 6/45, Power 6/55, Max3D and Max3D PRO in separate sections. The observed Lotto section labels the draw number and exact draw timestamp; the displayed six tokens are followed by prize-tier details. Its Max3D section groups tokens by named prize tier.
+- Minh Chính dated result pages use a daily page containing multiple product sections. The observed Max 3D result uses prize groups and includes three-character values with leading zeroes (for example, `003`, `090`, and `006` in published result text). This confirms that 3D values must remain strings, not integers.
+- Minh Chính dated pages also expose Mega draw ID/date and six result tokens. A dated daily page is not by itself sufficient to identify every product's draw slot; each product section must be independently located and matched to the requested draw identity.
+
+These observations strengthen the normalization contract but do not prove stable HTML selectors or API response schemas. No parser may be promoted to production on the basis of rendered search extracts alone.
