@@ -121,3 +121,21 @@ Additional rendered-page observations (not raw HTTP fixtures):
 - Minh Chính dated pages also expose Mega draw ID/date and six result tokens. A dated daily page is not by itself sufficient to identify every product's draw slot; each product section must be independently located and matched to the requested draw identity.
 
 These observations strengthen the normalization contract but do not prove stable HTML selectors or API response schemas. No parser may be promoted to production on the basis of rendered search extracts alone.
+
+## HTTP Age metadata validation — 2026-12-04
+
+- Treat an absent `Age` response header as **metadata missing**, never as `Age: 0` or proof of freshness.
+- A present `Age` value must be exactly one non-negative ASCII decimal delta-seconds value after trimming HTTP optional whitespace. Duplicate, comma-combined, signed, fractional, textual, non-ASCII digit or otherwise malformed values are invalid.
+- A malformed `Age` response is unusable for source reconciliation: it must not count toward the locked 2-of-3 quorum and must not be appended to immutable evidence. Reconciliation may continue only with other independently valid source captures; fewer than two matching valid sources remains pending and cannot write canonical history.
+- A syntactically valid `Age` value is preserved in raw response metadata and immutable evidence exactly as received (apart from the existing header capture normalization); parsing must not overflow or clamp a large numeric value.
+- **No maximum acceptable Age/freshness threshold is currently approved.** Do not invent a numeric cutoff or reject a syntactically valid Age solely because it is large. A separate project-owner policy decision must define any future maximum, its source, units, treatment of missing Age, and exception handling before code implements age-based rejection.
+- `Cache-Control: no-cache`, `Pragma: no-cache` and `useCaches=false` request revalidation but do not prove the origin generated new content. Capture the actual returned `Age`, `Date`, `ETag`, `Last-Modified` and retrieval time as separate facts where available. Retrieval time alone is not source-content freshness proof.
+- Training Admission and canonical history must remain blocked on malformed Age or a missing valid 2-of-3 pair. A quorum `TRUE` by itself is not Training Admission.
+
+## G1 physical-device acceptance boundary — 2026-12-04
+
+- Android Emulator/API 35 tests establish deterministic fixture and SQLite integration only. They do not establish physical-device networking, provider TLS/redirect behavior, or a successful live Manual Refresh.
+- G1 live acceptance requires the Debug APK installed on an actual Android 11+ device; one observed run for all five products and six draw slots; the exact identity, date, slot, each source outcome, raw-body SHA-256, retrieval time and response `Age`/cache metadata; and before/after canonical-history counts.
+- Test positive cases (two valid matching independent primary sources; third source unavailable; third source dissent) and negative cases (no matching pair; malformed Age; identity/product/slot mismatch; chronology rejection; duplicate refresh; existing-row conflict; provider unavailable). Rejected cases may create an audit record, but must not create or overwrite canonical history.
+- Research capture manifests and fixture results are audit/research only. They are not canonical history and must not create a Training Receipt, start AI training, or promote a model.
+- The operator must retain screenshots/log export and device/API details for acceptance; no emulator result may be relabelled as physical-device evidence.
