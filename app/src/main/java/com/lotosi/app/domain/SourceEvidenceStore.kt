@@ -6,8 +6,14 @@ package com.lotosi.app.domain
  */
 data class StoredSourceEvidence(
     val observation: SourceObservation,
+    /** Final URL after allowlisted redirects. */
     val sourceUrl: String,
-    val rawEvidence: ByteArray
+    val rawEvidence: ByteArray,
+    /** Original URL requested before redirects; defaults preserve v1 callers. */
+    val requestedUrl: String = sourceUrl,
+    val httpStatusCode: Int = 200,
+    /** Sanitized, non-sensitive response headers keyed by lowercase name. */
+    val responseHeaders: Map<String, String> = emptyMap()
 )
 
 interface SourceEvidenceStore {

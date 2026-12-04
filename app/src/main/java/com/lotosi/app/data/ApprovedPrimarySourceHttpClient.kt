@@ -7,13 +7,15 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
+import java.util.Locale
 
 data class PrimarySourceHttpResponse(
     val requestedUrl: String,
     val finalUrl: String,
     val statusCode: Int,
     val contentType: String,
-    val body: ByteArray
+    val body: ByteArray,
+    val responseHeaders: Map<String, String> = emptyMap()
 )
 sealed interface PrimarySourceHttpResult {
     data class Success(val response: PrimarySourceHttpResponse) : PrimarySourceHttpResult
@@ -93,7 +95,14 @@ class ApprovedPrimarySourceHttpClient(
                 } ?: return PrimarySourceHttpResult.Invalid("Provider response exceeded the configured size limit.")
                 if (body.isEmpty()) return PrimarySourceHttpResult.Invalid("Provider returned an empty HTML response.")
                 return PrimarySourceHttpResult.Success(
-                    PrimarySourceHttpResponse(requestedUrl, current.toExternalForm(), status, contentType, body)
+                    PrimarySourceHttpResponse(
+                        requestedUrl = requestedUrl,
+                        finalUrl = current.toExternalForm(),
+                        statusCode = status,
+                        contentType = contentType,
+                        body = body,
+                        responseHeaders = captureResponseHeaders(connection)
+                    )
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -108,6 +117,18 @@ class ApprovedPrimarySourceHttpClient(
             }
         }
     }
+
+    /** Retain non-sensitive response metadata; never store cookies or auth headers. */
+    private fun captureResponseHeaders(connection: HttpURLConnection): Map<String, String> =
+        connection.headerFields.entries
+            .mapNotNull { (rawName, values) ->
+                val name = rawName?.trim()?.lowercase(Locale.ROOT) ?: return@mapNotNull null
+                if (name !in CAPTURED_RESPONSE_HEADERS) return@mapNotNull null
+                val value = values.orEmpty().joinToString(", ").trim()
+                if (value.isBlank()) null else name to value.take(MAX_HEADER_VALUE_CHARS)
+            }
+            .toMap()
+            .toSortedMap()
 
     private fun isAllowed(url: URL, hosts: Set<String>): Boolean {
         val host = url.host.lowercase()
@@ -131,6 +152,11 @@ class ApprovedPrimarySourceHttpClient(
 
     private companion object {
         const val USER_AGENT = "LOTOSI-Android/1.0 (approved-source-refresh)"
+        const val MAX_HEADER_VALUE_CHARS = 4096
+        val CAPTURED_RESPONSE_HEADERS = setOf(
+            "content-type", "content-length", "content-encoding", "last-modified",
+            "etag", "cache-control", "date", "expires", "vary", "server", "age"
+        )
         val REDIRECTS = setOf(301, 302, 303, 307, 308)
         val ALLOWED_HOSTS = mapOf(
             PrimarySource.XSKT_COM_VN to setOf("xskt.com.vn"),

@@ -104,6 +104,9 @@ class ManualRefreshCoordinator(
                         capture.payload.productId != identity.productId ||
                         capture.rawEvidence.isEmpty() ||
                         capture.rawEvidence.size > MAX_RAW_EVIDENCE_BYTES ||
+                        capture.httpStatusCode != 200 ||
+                        capture.requestedUrl.isBlank() ||
+                        capture.sourceUrl.isBlank() ||
                         !observation.sha256.equals(sha256(capture.rawEvidence), ignoreCase = true) ||
                         LotteryResultPayloadValidator.validate(capture.payload) != PayloadValidation.Valid ||
                         canonicalResult(capture.payload) != observation.normalizedResult
@@ -112,7 +115,14 @@ class ManualRefreshCoordinator(
                     } else {
                         val evidenceId = runCatching {
                             evidenceStore.append(
-                                StoredSourceEvidence(observation, capture.sourceUrl, capture.rawEvidence)
+                                StoredSourceEvidence(
+                                    observation = observation,
+                                    sourceUrl = capture.sourceUrl,
+                                    rawEvidence = capture.rawEvidence,
+                                    requestedUrl = capture.requestedUrl,
+                                    httpStatusCode = capture.httpStatusCode,
+                                    responseHeaders = capture.responseHeaders
+                                )
                             )
                         }.getOrElse { error ->
                             outcomes[adapter.source] = "EVIDENCE_REJECTED: ${error.message ?: "storage error"}"

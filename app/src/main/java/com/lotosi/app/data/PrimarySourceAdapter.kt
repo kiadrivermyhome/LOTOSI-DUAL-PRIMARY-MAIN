@@ -12,7 +12,10 @@ data class PrimarySourceCapture(
     val observation: SourceObservation,
     val sourceUrl: String,
     val rawEvidence: ByteArray,
-    val payload: LotteryResultPayload
+    val payload: LotteryResultPayload,
+    val requestedUrl: String = sourceUrl,
+    val httpStatusCode: Int = 200,
+    val responseHeaders: Map<String, String> = emptyMap()
 )
 
 sealed interface SourceFetchResult {

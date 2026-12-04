@@ -2,6 +2,7 @@ package com.lotosi.app.data
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -22,6 +23,8 @@ class ApprovedPrimarySourceHttpClientTest {
         override fun getResponseCode(): Int = status
         override fun getHeaderField(name: String?): String? =
             headers.entries.firstOrNull { it.key.equals(name, true) }?.value
+        override fun getHeaderFields(): Map<String, List<String>> =
+            headers.mapValues { listOf(it.value) }
         override fun getInputStream() = ByteArrayInputStream(bytes)
     }
 
@@ -29,11 +32,19 @@ class ApprovedPrimarySourceHttpClientTest {
         val body = "<html>exact response</html>".toByteArray()
         val connections = mutableListOf<FakeConnection>()
         val client = ApprovedPrimarySourceHttpClient(connectionFactory = { url ->
-            FakeConnection(url, 200, mapOf("Content-Type" to "text/html; charset=UTF-8"), body).also(connections::add)
+            FakeConnection(url, 200, mapOf(
+                "Content-Type" to "text/html; charset=UTF-8",
+                "ETag" to "\"lotosi-v1\"",
+                "Set-Cookie" to "session=secret"
+            ), body).also(connections::add)
         })
         val result = client.fetch(PrimarySource.XSKT_COM_VN, "https://xskt.com.vn/draw") as PrimarySourceHttpResult.Success
         assertArrayEquals(body, result.response.body)
         assertEquals("https://xskt.com.vn/draw", result.response.finalUrl)
+        assertEquals(200, result.response.statusCode)
+        assertEquals("text/html; charset=UTF-8", result.response.responseHeaders["content-type"])
+        assertEquals("\"lotosi-v1\"", result.response.responseHeaders["etag"])
+        assertFalse(result.response.responseHeaders.containsKey("set-cookie"))
         assertTrue(connections.single().disconnected)
     }
 

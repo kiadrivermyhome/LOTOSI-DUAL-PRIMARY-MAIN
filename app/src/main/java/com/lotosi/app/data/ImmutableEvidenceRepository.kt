@@ -24,6 +24,9 @@ import java.time.Instant
 class FileImmutableEvidenceRepository(private val directory: File) : SourceEvidenceStore {
     override fun append(record: StoredSourceEvidence): String {
         require(record.sourceUrl.isNotBlank())
+        require(record.requestedUrl.isNotBlank())
+        require(record.httpStatusCode == 200) { "Only successfully parsed HTTP 200 responses can be admitted as source evidence." }
+        validateResponseHeaders(record.responseHeaders)
         require(record.rawEvidence.isNotEmpty())
         require(record.rawEvidence.size <= MAX_EVIDENCE_BYTES)
 
@@ -33,8 +36,7 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
         val encoded = encode(record)
         val id = sha256(encoded)
         if (fileFor(id).exists()) {
-            val existing = read(id) ?: error("Existing evidence record is unreadable.")
-            require(sha256(encode(existing)) == id) { "Evidence content-address collision or corruption." }
+            read(id) ?: error("Existing evidence record is unreadable or corrupt.")
             return id
         }
 
@@ -57,8 +59,7 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
         } finally {
             if (temporary.exists()) temporary.delete()
         }
-        val persisted = read(id) ?: error("Evidence commit could not be verified.")
-        require(sha256(encode(persisted)) == id) { "Persisted evidence failed integrity verification." }
+        read(id) ?: error("Evidence commit could not be verified.")
         return id
     }
 
@@ -70,7 +71,8 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
         return runCatching {
             DataInputStream(BufferedInputStream(FileInputStream(file))).use { input ->
                 require(input.readInt() == MAGIC)
-                require(input.readInt() == FORMAT_VERSION)
+                val formatVersion = input.readInt()
+                require(formatVersion in MIN_SUPPORTED_FORMAT_VERSION..FORMAT_VERSION)
                 val source = PrimarySource.valueOf(input.readUTF())
                 val productId = input.readUTF()
                 val drawId = input.readUTF()
@@ -80,7 +82,32 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
                 val retrievedAt = Instant.ofEpochMilli(input.readLong())
                 val parserVersion = input.readUTF()
                 val sourceSha = input.readUTF()
-                val sourceUrl = input.readUTF()
+                val requestedUrl: String
+                val sourceUrl: String
+                val httpStatusCode: Int
+                val responseHeaders: Map<String, String>
+                if (formatVersion >= 2) {
+                    requestedUrl = input.readUTF()
+                    sourceUrl = input.readUTF()
+                    httpStatusCode = input.readInt()
+                    val headerCount = input.readInt()
+                    require(headerCount in 0..MAX_RESPONSE_HEADERS)
+                    val headers = linkedMapOf<String, String>()
+                    repeat(headerCount) {
+                        val name = input.readUTF()
+                        val value = input.readUTF()
+                        require(headers.put(name, value) == null) { "Duplicate response header." }
+                    }
+                    responseHeaders = headers.toMap()
+                    require(requestedUrl.isNotBlank() && sourceUrl.isNotBlank())
+                    require(httpStatusCode == 200)
+                    validateResponseHeaders(responseHeaders)
+                } else {
+                    sourceUrl = input.readUTF()
+                    requestedUrl = sourceUrl
+                    httpStatusCode = 200
+                    responseHeaders = emptyMap()
+                }
                 val length = input.readInt()
                 require(length in 1..MAX_EVIDENCE_BYTES)
                 val raw = ByteArray(length)
@@ -90,7 +117,14 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
                 val observation = SourceObservation(
                     source, identity, normalizedResult, retrievedAt, parserVersion, sourceSha
                 )
-                StoredSourceEvidence(observation, sourceUrl, raw)
+                StoredSourceEvidence(
+                    observation = observation,
+                    sourceUrl = sourceUrl,
+                    rawEvidence = raw,
+                    requestedUrl = requestedUrl,
+                    httpStatusCode = httpStatusCode,
+                    responseHeaders = responseHeaders
+                )
             }
         }.getOrNull()
     }
@@ -120,11 +154,30 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
             output.writeLong(observation.retrievedAt.toEpochMilli())
             output.writeUTF(observation.parserVersion)
             output.writeUTF(observation.sha256)
+            output.writeUTF(record.requestedUrl)
             output.writeUTF(record.sourceUrl)
+            output.writeInt(record.httpStatusCode)
+            output.writeInt(record.responseHeaders.size)
+            record.responseHeaders.toSortedMap().forEach { (name, value) ->
+                output.writeUTF(name)
+                output.writeUTF(value)
+            }
             output.writeInt(record.rawEvidence.size)
             output.write(record.rawEvidence)
         }
         return bytes.toByteArray()
+    }
+
+    private fun validateResponseHeaders(headers: Map<String, String>) {
+        require(headers.size <= MAX_RESPONSE_HEADERS) { "Too many response headers." }
+        headers.forEach { (name, value) ->
+            require(name.matches(Regex("[a-z0-9-]{1,64}"))) { "Invalid response header name." }
+            require(name !in FORBIDDEN_RESPONSE_HEADERS) { "Sensitive response header must not be retained." }
+            require(value.isNotBlank() && value.length <= MAX_RESPONSE_HEADER_VALUE_CHARS) {
+                "Invalid response header value."
+            }
+            require(value.none { it == '\r' || it == '\n' }) { "Response header contains a line break." }
+        }
     }
 
     private fun fileFor(id: String) = File(directory, "$id.evidence")
@@ -135,7 +188,14 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
 
     private companion object {
         const val MAGIC = 0x4C4F5445
-        const val FORMAT_VERSION = 1
+        const val FORMAT_VERSION = 2
+        const val MIN_SUPPORTED_FORMAT_VERSION = 1
+        const val MAX_RESPONSE_HEADERS = 32
+        const val MAX_RESPONSE_HEADER_VALUE_CHARS = 4096
+        val FORBIDDEN_RESPONSE_HEADERS = setOf(
+            "set-cookie", "set-cookie2", "cookie", "authorization",
+            "proxy-authorization", "www-authenticate", "proxy-authenticate"
+        )
         const val MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
     }
 }

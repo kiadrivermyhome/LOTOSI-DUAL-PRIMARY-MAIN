@@ -31,7 +31,10 @@ class PrimarySourceHtmlParser {
         query: PrimarySourceDiscoveryQuery,
         sourceUrl: String,
         rawEvidence: ByteArray,
-        retrievedAt: Instant
+        retrievedAt: Instant,
+        requestedUrl: String = sourceUrl,
+        httpStatusCode: Int = 200,
+        responseHeaders: Map<String, String> = emptyMap()
     ): SourceFetchResult {
         if (rawEvidence.isEmpty()) return SourceFetchResult.Invalid("Raw HTML response is empty.")
         if (source !in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
@@ -41,7 +44,16 @@ class PrimarySourceHtmlParser {
             requireAllowedSourceUrl(source, sourceUrl)
             val document = Jsoup.parse(String(rawEvidence, StandardCharsets.UTF_8), sourceUrl)
             val identity = discoverIdentity(source, query, document)
-            parse(source, identity, sourceUrl, rawEvidence, retrievedAt)
+            parse(
+                source = source,
+                identity = identity,
+                sourceUrl = sourceUrl,
+                rawEvidence = rawEvidence,
+                retrievedAt = retrievedAt,
+                requestedUrl = requestedUrl,
+                httpStatusCode = httpStatusCode,
+                responseHeaders = responseHeaders
+            )
         } catch (error: ParseRejected) {
             SourceFetchResult.Invalid(error.message ?: "Provider discovery DOM contract was not satisfied.")
         } catch (error: Exception) {
@@ -177,7 +189,10 @@ class PrimarySourceHtmlParser {
                     observation = observation,
                     sourceUrl = sourceUrl,
                     rawEvidence = rawEvidence.copyOf(),
-                    payload = parsed.payload
+                    payload = parsed.payload,
+                    requestedUrl = requestedUrl,
+                    httpStatusCode = httpStatusCode,
+                    responseHeaders = responseHeaders.toMap()
                 )
             )
         } catch (error: ParseRejected) {

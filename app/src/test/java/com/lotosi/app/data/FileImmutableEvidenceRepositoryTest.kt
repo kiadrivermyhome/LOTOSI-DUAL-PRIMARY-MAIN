@@ -26,7 +26,13 @@ class FileImmutableEvidenceRepositoryTest {
                 Instant.parse("2026-12-02T11:30:00Z"), "fixture-v1", digest
             ),
             "https://xskt.com.vn/result",
-            raw
+            raw,
+            requestedUrl = "https://xskt.com.vn/start",
+            httpStatusCode = 200,
+            responseHeaders = mapOf(
+                "content-type" to "text/html; charset=UTF-8",
+                "etag" to "\"fixture-v1\""
+            )
         )
     }
 
@@ -38,6 +44,10 @@ class FileImmutableEvidenceRepositoryTest {
         assertArrayEquals(original.rawEvidence, restored.rawEvidence)
         assertEquals(original.observation.identity, restored.observation.identity)
         assertEquals(original.observation.sha256, restored.observation.sha256)
+        assertEquals(original.requestedUrl, restored.requestedUrl)
+        assertEquals(original.sourceUrl, restored.sourceUrl)
+        assertEquals(original.httpStatusCode, restored.httpStatusCode)
+        assertEquals(original.responseHeaders, restored.responseHeaders)
     }
 
     @Test fun identicalAppendIsIdempotent() {
@@ -132,6 +142,9 @@ class FileImmutableEvidenceRepositoryTest {
             assertNotNull("Could not decode persisted source $legacySourceName", restored)
             assertEquals(legacySourceName, restored!!.observation.source.name)
             assertArrayEquals(raw, restored.rawEvidence)
+            assertEquals("https://historical.invalid/evidence", restored.requestedUrl)
+            assertEquals(200, restored.httpStatusCode)
+            assertTrue(restored.responseHeaders.isEmpty())
         }
     }
 }
