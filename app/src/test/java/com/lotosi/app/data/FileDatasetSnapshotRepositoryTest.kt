@@ -7,7 +7,6 @@ import com.lotosi.app.domain.DatasetSnapshotWriteResult
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LotteryDataPool
 import com.lotosi.app.domain.LotteryResultPayload
-import com.lotosi.app.domain.PrimarySource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
