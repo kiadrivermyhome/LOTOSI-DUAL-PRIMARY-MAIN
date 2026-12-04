@@ -312,3 +312,15 @@ Detailed test evidence and boundaries: `HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md`, 
 - Verified APK: `LOTOSI-debug-8380353.apk`, 6,541,304 bytes, SHA-256 `551f660a8c4e0d91d6fcab2dfd25f27204fb7c5acfc4053ed8f37d5aaa97f90a`.
 - Remaining G1 gate: actual Android 11+ phone + live approved-provider Manual Refresh. No emulator substitution, no research-to-canonical write, no Training Receipt or AI Promotion.
 - GitHub Private repository warning means branch protection is not effectively enforced on current plan. Keep Private and main-only.
+---
+
+# G1 DISCOVERY AND BLANK-AGE DEFENSE-IN-DEPTH — 04/12/2026
+
+- Code HEAD under current validation: `88c7807e554aee98d5e02b5f0ffeb6e70e34b842`.
+- Added validation to `LatestDrawDiscoveryCoordinator`; malformed-Age captures cannot be counted in discovery quorum. Tests verify one valid source plus malformed source plus not-published remains pending; two valid matching sources still yield quorum TRUE if the third is malformed.
+- Fixed HTTP header collection so a present-but-empty/space/tab `Age` is not discarded as if the header were missing. A blank `Age` now reaches the validator and is rejected. Blank non-Age headers are still omitted.
+- Clean Source Guard #47376373144: **SUCCESS**.
+- Android CI #47376372982: first 18 steps PASS, including Android API 30+, Kotlin compilation, unit tests and APK build; API 35 SQLite instrumentation remains **IN_PROGRESS** as of this update. No final JUnit/artifact acceptance yet.
+- The previous fully accepted APK is still the `8380353` artifact and does not include the new code. Do not issue a replacement APK until #47376372982 ends SUCCESS and its artifact/JUnit digest are verified.
+- Main-only invariant preserved. No changes to the 2-of-3 threshold, source roster, product schedule, algorithm, AI weights, canonical history or training.
+- G1 physical Android 11+ live-provider Manual Refresh remains NOT RUN; maximum HTTP Age threshold remains unapproved/undefined; branch protection is not effective under the current Private repository plan warning.
