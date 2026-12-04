@@ -1,7 +1,7 @@
 # LOTOSI G1 — PHYSICAL ANDROID DEVICE ACCEPTANCE
 
 **Status:** PARTIALLY EXECUTED — owner supplied photographs confirming LOTOSI is installed, open and has run live discovery on a physical handset. Manual Refresh / canonical-history verification remains unproven.
-**Latest CI-tested APK:** code commit `be702c606149029cde183ae253f0cca8114a2f7c`; APK SHA-256 `32430af544ffefe0905152704d5a5278903fd75ac33d879ba085ee5967c6670a` (6,544,300 bytes). The APK hash of the build currently installed on the handset has not yet been matched.
+**Latest CI-tested APK:** code commit `c880015e488d69bf2ed5926948f3aba5c604587a`; Debug APK size 6,553,792 bytes; SHA-256 `46a96334e554ad4b47b74a77b102536e9fabf2d2ac1cd9e29b4fc94462087d40`. This APK has not yet been confirmed installed on the physical handset.
 **Minimum platform:** Android 11 / API 30.
 **Repository:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`, branch `main`.
 
@@ -10,8 +10,8 @@
 - [x] Owner confirmed LOTOSI is installed and launched on a physical phone; photographs show the live app screen, not an emulator.
 - [ ] Record device manufacturer/model.
 - [ ] Record Android version and API level (must be API 30+).
-- [x] Owner identifies the build currently running on the handset as `be702c6` (owner-provided build label).
-- [ ] Cryptographically compare the installed APK SHA-256 with the CI APK `32430af544ffefe0905152704d5a5278903fd75ac33d879ba085ee5967c6670a`; the owner-provided label and screenshots do not independently prove binary identity.
+- [x] Owner identified the build shown in the earlier handset photographs as `be702c6` (historical handset evidence only; not evidence that the newer `c880015` APK is installed).
+- [ ] Cryptographically compare the installed APK SHA-256 with the current CI APK `46a96334e554ad4b47b74a77b102536e9fabf2d2ac1cd9e29b4fc94462087d40`; the earlier `be702c6` label and screenshots do not prove the new binary is installed.
 - [ ] Confirm fresh install or record whether app data was retained. Do not clear production user data without approval.
 - [ ] Record local timezone is `Asia/Ho_Chi_Minh` and capture device date/time.
 
@@ -128,3 +128,21 @@ Observed latest outcomes:
 This latest Mega 6/45 screen is a material improvement over the prior handset capture: XSKT changed from `INVALID` to `CAPTURED` for the displayed Mega 6/45 date while the UI retained the exact 2-of-3 matching-pair candidate status. This is product/date-specific evidence only; it does not establish XSKT parsing for Power 6/55, Max 3D Pro, Max 3D or Lotto 5/35.
 
 The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still present, but the screenshots do not show a post-tap success result, database before/after state or immutable evidence read-back. Therefore G1 remains PARTIALLY EXECUTED. AI Training and Promotion remain DISABLED.
+
+
+---
+
+## ADDENDUM — CURRENT CI BUILD c880015 — 2026-12-05
+
+Current tested source commit: c880015e488d69bf2ed5926948f3aba5c604587a.
+
+- Android CI #47446395440: SUCCESS on the exact commit. Android API 30+ gate, Kotlin compile, unit tests, Debug APK, and SQLite Instrumentation API 35 all passed.
+- Clean Source Guard #47446395452: SUCCESS on the same commit.
+- JUnit totals from artifact 15901371298: 191/191 unit tests + 15/15 Android API 35 instrumentation = 206/206 PASS; failures=0, errors=0, skipped=0.
+- Artifact ZIP: 2,530,673 bytes; 103 entries; CRC PASS; SHA-256 d2e9e5789029fd14e3199e89a1f2f6ef74f45f5b359c10f764878e378a197adc.
+- Exact APK: 6,553,792 bytes; SHA-256 46a96334e554ad4b47b74a77b102536e9fabf2d2ac1cd9e29b4fc94462087d40.
+- This API 35 result is emulator evidence only. It does not prove that c880015 is installed on the owner's physical handset or that live-provider Manual Refresh has succeeded.
+- Earlier photographs show build label be702c6; do not reuse them as evidence for the current binary.
+- Keep Manual Refresh, SQLite before/after read-back, immutable-evidence read-back and negative-path handset checks open until new device evidence is supplied.
+- Do not clear user data. Do not enable AI Training/Promotion. Do not change algorithm, weights, training inputs, product schedule, source roster or the 2-of-3 quorum during this acceptance.
+

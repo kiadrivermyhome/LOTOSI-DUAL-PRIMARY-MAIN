@@ -1,8 +1,11 @@
 # LOTOSI — HANDOFF MỚI NHẤT
-**Ngày:** 04/12/2026 (Asia/Ho_Chi_Minh)  
+**Ngày cập nhật:** 05/12/2026 (Asia/Ho_Chi_Minh)  
 **Repository chuẩn:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`  
 **Nhánh duy nhất:** `main`  
-**Baseline trước cập nhật handoff:** `3cde0cb6601b566e47c905152d12e344a443289e`
+**HEAD đã kiểm định:** `c880015e488d69bf2ed5926948f3aba5c604587a`
+
+> **Thứ tự ưu tiên trạng thái:** tài liệu này có các snapshot lịch sử. Addendum CURRENT VERIFIED STATE — 2026-12-05 / commit c880015 ở cuối file là trạng thái mới nhất và supersede mọi số liệu CI/HEAD cũ hơn.
+
 
 ## 1. NGUYÊN TẮC KHÔNG ĐƯỢC THAY ĐỔI
 1. Một repository, một cây mã nguồn chuẩn, một nhánh `main`. Không tự tạo nhánh, baseline hoặc ZIP mã nguồn song song.
@@ -394,3 +397,49 @@ Observed latest outcomes:
 This latest Mega 6/45 screen is a material improvement over the prior handset capture: XSKT changed from `INVALID` to `CAPTURED` for the displayed Mega 6/45 date while the UI retained the exact 2-of-3 matching-pair candidate status. This is product/date-specific evidence only; it does not establish XSKT parsing for Power 6/55, Max 3D Pro, Max 3D or Lotto 5/35.
 
 The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still present, but the screenshots do not show a post-tap success result, database before/after state or immutable evidence read-back. Therefore G1 remains PARTIALLY EXECUTED. AI Training and Promotion remain DISABLED.
+
+
+---
+
+# CURRENT VERIFIED STATE — 2026-12-05 · COMMIT c880015 (AUTHORITATIVE)
+
+## Canonical repository / governance
+- Repository: kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN, Private.
+- Canonical branch: main only. Current HEAD: c880015e488d69bf2ed5926948f3aba5c604587a.
+- Branch protection: main.protected=false; do not claim required checks or force-push protection are active.
+- Current tracked inventory: 113 files; 71 Kotlin files total = 40 production, 27 unit-test source files, 4 Android instrumentation source files; 5 GitHub workflow files.
+- No secondary branch, parallel baseline, or alternate source tree was created.
+
+## Exact CI acceptance
+- Android CI run #47446395440: SUCCESS on exact HEAD c880015e488d69bf2ed5926948f3aba5c604587a.
+- Clean Source Guard run #47446395452: SUCCESS on the same commit.
+- Independent JUnit XML audit of artifact 15901371298:
+  - Unit Tests: 191/191 PASS across 27 suites.
+  - Android Emulator API 35 instrumentation: 15/15 PASS.
+  - Total: 206/206 PASS, failures=0, errors=0, skipped=0.
+- Artifact LOTOSI-Android-CI-Results, ID 15901371298: 2,530,673 bytes; 103 ZIP entries; CRC PASS; ZIP SHA-256 d2e9e5789029fd14e3199e89a1f2f6ef74f45f5b359c10f764878e378a197adc.
+- Exact Debug APK from that artifact: 6,553,792 bytes; SHA-256 46a96334e554ad4b47b74a77b102536e9fabf2d2ac1cd9e29b4fc94462087d40. It is a Debug APK, not a signed production release.
+- Acceptance covers Android API 30+ gate, Kotlin compile, captured-provider fixture extraction and binary-safe scan, unit tests, APK build and SQLite integration on Android Emulator API 35.
+
+## Source-ingestion parser change on this commit
+- XSKT exact-date empty result pages are classified NOT_PUBLISHED only when product/date/path/slot match and capture time is before the configured draw-slot start.
+- XSKT exact-date empty result pages at/after the configured slot start are UNAVAILABLE, not NOT_PUBLISHED; therefore the coordinator does not silently move to an older draw when publication is uncertain.
+- Lotto 5/35 DAY_13 and NIGHT_21 are evaluated separately with their own endpoint and publication windows.
+- Minh Ngoc explicit product/date no-result message is treated as NOT_PUBLISHED only when route, title, date and content all match.
+- Minh Chinh redirect from the requested date to the immediately preceding date is recognized as NOT_PUBLISHED only after checking both approved-host URLs and the final page date.
+- Wrong product route, wrong date, unexpected redirect and malformed response remain invalid/uncertain. NOT_PUBLISHED is not inferred from a generic parse failure.
+- No change to provider roster, MINIMUM_PRIMARY_QUORUM=2, product schedule, prediction algorithm, AI weights, historical inputs or production training state.
+
+## G1 physical-phone acceptance — still open
+- Previous physical screenshots and owner-provided build label be702c6 refer to an older build. They are not evidence that commit c880015 is installed.
+- Android Emulator API 35 PASS does not replace physical Android 11+ testing or real-provider Manual Refresh.
+- Still required on a physical Android 11+ phone: install the exact APK above; record device/API and installed APK SHA-256; verify live source details; tap Manual Refresh only for an exact QUORUM_TRUE candidate; record canonical-history count/identity before and after; read back immutable evidence; verify idempotent repeat and negative cases.
+- Do not clear existing app data as a test shortcut. Do not promote research captures into canonical history.
+- AI Training, Neural Training and Promotion remain DISABLED pending their independent gates and owner approval.
+- No numeric maximum HTTP Age threshold is approved; do not invent one.
+
+## Next gate
+1. Owner installs the exact c880015 Debug APK on an Android 11+ handset and records its SHA-256/build identity.
+2. Run physical-device live discovery and Manual Refresh for one exact QUORUM_TRUE candidate.
+3. Export before/after canonical-history identity/count, source provenance and immutable evidence read-back; prove no duplicate, overwrite or unauthorized write.
+4. Keep all unresolved product/slot/source outcomes PENDING, UNAVAILABLE or INVALID according to evidence; do not mark them TRUE by inference.
