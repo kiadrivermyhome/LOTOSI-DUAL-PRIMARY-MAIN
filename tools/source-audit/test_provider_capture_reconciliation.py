@@ -48,14 +48,14 @@ class ProviderCaptureReconciliationTests(unittest.TestCase):
             if a.product_id == product and a.draw_id == draw_id and a.draw_slot == slot
         )
 
-    def test_reference_capture_reaches_five_true_and_one_candidate(self):
+    def test_reference_capture_reaches_six_true_identities(self):
         records, audits = analyze_archive(CAPTURE)
         self.assertEqual(15, len(records))
         self.assertEqual(6, len(audits))
-        self.assertEqual(5, sum(a.status == "TRUE" for a in audits))
-        self.assertEqual(1, sum(a.status == "CANDIDATE" for a in audits))
+        self.assertEqual(6, sum(a.status == "TRUE" for a in audits))
+        self.assertEqual(0, sum(a.status == "CANDIDATE" for a in audits))
         max3d = self.find_draw(audits, "MAX_3D", "01166", "EVENING")
-        self.assertEqual("CANDIDATE", max3d.status)
+        self.assertEqual("TRUE", max3d.status)
         self.assertEqual(
             {"MINH_CHINH", "MINH_NGOC_NET_VN", "XSKT_COM_VN"},
             {record.source for record in records},
@@ -81,7 +81,7 @@ class ProviderCaptureReconciliationTests(unittest.TestCase):
         self.assertEqual(["871", "254"], xskt.result["groups"]["SPECIAL"])
         self.assertEqual(8, len(xskt.result["groups"]["THIRD"]))
         self.assertEqual(
-            "CANDIDATE", self.find_draw(audits, "MAX_3D", "01166", "EVENING").status
+            "TRUE", self.find_draw(audits, "MAX_3D", "01166", "EVENING").status
         )
 
     def test_single_dissenting_source_keeps_true_two_of_three_quorum(self):

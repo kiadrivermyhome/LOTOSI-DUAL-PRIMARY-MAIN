@@ -20,10 +20,10 @@ Parser prototype trích xuất 15 observations từ đúng 7 raw responses. Kế
 | Power 6/55 | 01432 | 03/12/2026 | EVENING | Cả 3 nguồn | TRUE |
 | Lotto 5/35 | 01045 | 03/12/2026 | DAY_13 | XSKT + Minh Chính | TRUE |
 | Lotto 5/35 | 01046 | 03/12/2026 | NIGHT_21 | Cả 3 nguồn | TRUE |
-| Max 3D | 01166 | 02/12/2026 | EVENING | XSKT + Minh Ngọc | CANDIDATE |
+| Max 3D | 01166 | 02/12/2026 | EVENING | XSKT + Minh Ngọc | TRUE |
 | Max 3D Pro | 00813 | 03/12/2026 | EVENING | Cả 3 nguồn | TRUE |
 
-**5 identity đạt TRUE trên normalized payload; 1 identity Max 3D giữ CANDIDATE.** Không nâng Max 3D thành TRUE vì nhãn nhóm giải XSKT và Minh Ngọc khác nhau; mapping theo thứ tự nhóm hiện mới quan sát được trên một kỳ và phải được xác minh bằng nhiều kỳ trước khi khóa parser contract.
+**6/6 identity đạt TRUE trên normalized payload.** Max 3D #01166 được xác nhận TRUE sau khi mapping nhóm giải XSKT đã được đối chiếu độc lập qua ba kỳ lịch sử (27/11, 30/11 và 02/12/2026) từ cả ba nguồn.
 
 TRUE trong bảng chỉ là source quorum 2/3 trên capture này, không phải Training Admission. Một nguồn thiếu dữ liệu không được thay thế; nguồn bất đồng (nếu có) phải được giữ lại.
 
@@ -46,7 +46,7 @@ TRUE trong bảng chỉ là source quorum 2/3 trên capture này, không phải 
 - Raw body bị thay đổi mà manifest không cập nhật SHA-256: reject.
 - Giữ số 0 đầu trong kết quả 3D.
 - Loại các dòng giải Max 3D+ dẫn xuất khỏi Max 3D.
-- Baseline capture: đúng 15 observations, 6 draw identities; 5 TRUE, 1 CANDIDATE.
+- Baseline capture: đúng 15 observations, 6 draw identities; 6 TRUE, 0 CANDIDATE.
 
 ## Công cụ audit
 
@@ -64,11 +64,25 @@ python tools/source-audit/test_provider_capture_reconciliation.py LOTOSI-Approve
 
 ## Kết luận và cổng còn lại
 
-- Raw HTTP capture và candidate same-draw parser đã có bằng chứng cho snapshot này.
-- Max 3D prize-label mapping vẫn CANDIDATE.
-- Capture này chưa chứng minh parser ổn định qua nhiều ngày, lịch quay, product variant hoặc historical route.
+- Raw HTTP capture và parser audit cho snapshot này đạt 6/6 identity TRUE.
+- Max 3D prize-label mapping đã được kiểm chứng nhiều ngày qua historical product quorum audit; không còn trạng thái CANDIDATE trong snapshot.
+- Capture bảy response vẫn chỉ là snapshot hẹp; độ ổn định rộng được đánh giá riêng bởi historical capture 47 response, không tự động biến parser nghiên cứu thành production adapter.
 - `PrimarySourceAdapter` vẫn là interface; chưa có concrete production HTTP adapters.
 - Manual Refresh coordinator mới là orchestration boundary; chưa được nối với ba production adapters trong AppContainer.
 - Không bật INTERNET ingestion, không ghi canonical result từ dữ liệu mới, không kích hoạt huấn luyện AI.
 
 Bước kế tiếp: mở rộng raw capture qua nhiều ngày quay đại diện và từng sản phẩm/slot; xác minh lại Max 3D group mapping; tạo fixture đã rà soát cùng parser contract tests. Chỉ sau cổng đó mới xem xét concrete production adapters và wiring Manual Refresh. Giữ nguyên quorum 2/3 và nguyên tắc không tự động huấn luyện từ thao tác cập nhật.
+
+
+## Bằng chứng lịch sử nhiều ngày — cập nhật 04/12/2026
+
+Historical capture run [47292014971](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47292014971), artifact ID `15820540586`, cung cấp thêm 47 raw HTTP responses cho ngày 27/11–03/12/2026. Tất cả response trả HTTP 200; byte count và SHA-256 được kiểm tra theo manifest. ZIP SHA-256: `42f38224c51e221d338ebd8bea541ad4728abd11877664496849596cbc9d381e`.
+
+Kết quả kiểm định trên artifact này:
+
+- Lotto 5/35: 244/244 historical slot contract checks PASS. Minh Chính + Minh Ngọc khớp 14/14 slot. XSKT khớp 12/14; hai slot ngày 29/11 giữ trạng thái thiếu evidence, không suy diễn.
+- Mega/Power/Max 3D/Max 3D Pro: 12/12 product draw identities đạt exact 2/3 TRUE. Có 11 kỳ đủ cả ba nguồn; Mega #01595 ngày 29/11 khớp Minh Chính + Minh Ngọc, XSKT thiếu evidence.
+- Max 3D: cả ba kỳ #01164, #01165, #01166 đều khớp payload giữa XSKT, Minh Chính và Minh Ngọc. Đây là bằng chứng nhiều kỳ để khóa mapping nhóm giải XSKT đã dùng cho trạng thái TRUE ở audit snapshot.
+- Không quan sát thấy payload dissenting trong 12 identity sản phẩm này; trường hợp nguồn thiếu được ghi rõ riêng, không coi là dissenting.
+
+Bằng chứng lịch sử này vẫn chỉ là research audit. Không có canonical history write, training receipt hoặc AI Training admission nào được thực hiện.

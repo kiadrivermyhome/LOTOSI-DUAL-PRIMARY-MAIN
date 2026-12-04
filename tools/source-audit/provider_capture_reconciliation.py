@@ -31,9 +31,7 @@ MINH_NGOC_PAGES = {
     "minhngoc_max3d.response": ("MAX_3D", "vkt-max3d"),
     "minhngoc_max3dpro.response": ("MAX_3D_PRO", "vkt-max3dpro"),
 }
-EXPECTED_CANDIDATE_KEYS = {
-    ("MAX_3D", "01166", "2026-12-02", "EVENING"),
-}
+EXPECTED_CANDIDATE_KEYS: set[tuple[str, str, str, str]] = set()
 EXPECTED_DRAW_KEYS = {
     ("MEGA_6_45", "01596", "2026-12-02", "EVENING"),
     ("POWER_6_55", "01432", "2026-12-03", "EVENING"),
@@ -258,10 +256,9 @@ def parse_xskt(raw: bytes) -> list[SourceDraw]:
                 if values:
                     groups[group] = values
             result = normalize_three_digit_groups(groups, f"XSKT {product_id}")
-            normalization_notes = (
-                ("XSKT Max 3D prize-label mapping is provisional and needs multi-draw validation.",)
-                if product_id == "MAX_3D" else ()
-            )
+            # Multi-date XSKT/Minh Chinh/Minh Ngoc reconciliation is recorded
+            # in HISTORICAL_PRODUCT_QUORUM_AUDIT_2026-12-04.md.
+            normalization_notes = ()
 
         records.append(SourceDraw(
             "XSKT_COM_VN", product_id, draw_id, draw_date, draw_slot, result,
