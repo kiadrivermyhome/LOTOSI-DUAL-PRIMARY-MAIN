@@ -537,3 +537,47 @@ This section records the next implementation step after the Global Supervisor/th
 3. Add product/slot-specific dashboard and manual-refresh tests, including invalid/stale pages, no matching pair, newest-one-source versus older-quorum, duplicate provider records and canonical write rejection.
 4. Verify the runtime flow on a real Android 11+ device and inspect per-source outcomes. This is not yet device-tested.
 5. Do not enable neural training. The production trainer remains a disabled stub.
+
+
+## 19. SOURCE IDENTITY / TIMESTAMP SEMANTICS CORRECTION — 04/12/2026
+
+This section supersedes the overly strict timestamp interpretation in the earlier Section 18.
+
+### Verified evidence
+- Historical raw capture: workflow run `47292014971`, artifact ID `15820540586`.
+- ZIP SHA-256: `42f38224c51e221d338ebd8bea541ad4728abd11877664496849596cbc9d381e`.
+- Independent verification: ZIP CRC PASS; 47/47 HTTP 200 HTML response bodies matched manifest byte counts and SHA-256 digests.
+- Date range: 27/11–03/12/2026; XSKT 21 bodies, Minh Chính 7, Minh Ngọc 19.
+- Historical audit: 12/12 scheduled Mega/Power/Max 3D/Max 3D Pro draw identities reached 2-of-3 payload TRUE; 11 were 3/3, one was 2/3 because XSKT evidence was missing.
+- Lotto 5/35: 14/14 slots (two per day across seven days) reached 2-of-3. Minh Chính + Minh Ngọc matched 14/14; XSKT evidence was missing for both 29/11 sessions. Missing observations remain missing; no source was imputed.
+- Detailed table: `docs/source-audit/HISTORICAL_PRODUCT_QUORUM_AUDIT_2026-12-04.md`.
+
+### Correct identity model
+The three providers do not consistently publish the exact same wall-clock draw time for evening products. Their page `dateModified` value is a page modification timestamp and must not be misrepresented as the draw time.
+
+The stable cross-provider draw identity is:
+`Product ID + canonical Draw ID + local draw date + configured draw slot`.
+
+For backward compatibility with current `DrawIdentity.drawAt` storage, the application now uses the catalog `DrawSlot.windowStart` as a deterministic **canonical slot anchor**. This is an ordering/identity key only; it is not claimed to be the exact broadcast time. The actual response acquisition time remains in `SourceObservation.retrievedAt`.
+
+Lotto 5/35 remains strict: provider content must identify `13:00` versus `21:00`; they are separate draw slots and separate identities.
+
+### Implementation on main
+- Parser version: `approved-html-dom-v2`.
+- `PrimarySourceHtmlParser.parseDiscovery()` now parses exact Product ID, Draw ID, local date and slot, then uses the catalog slot anchor. It no longer rejects a source solely because that page omits a precise evening draw clock.
+- Draw ID, result payload, schema, source URL allowlist, raw SHA-256, and retrievedAt checks remain.
+- Unit test now covers 18 date-scoped parser cases across XSKT, Minh Chính and Minh Ngọc, including all five product types and both Lotto slots.
+- Cross-provider discovery produces a matching identity when date, draw ID and slot match, regardless of whether a provider publishes an exact evening clock.
+- The coordinator's frontier rule is unchanged: only three explicit NOT_PUBLISHED responses permit looking back; a newer captured/invalid/unavailable observation blocks fallback to an older quorum.
+
+### Verification
+- Code HEAD under Android CI: `9f693c2667565060a0e3d430efc6f8119bd488ab`.
+- Clean Source Guard run `47334707352`: SUCCESS.
+- Android CI run `47334707372`: Android API 30+ verification, Kotlin compilation, unit-test job, Debug APK build and KVM setup PASS. Android API 35 instrumentation was in progress at the time the task log was updated; check the run's final conclusion before claiming full CI PASS.
+- Current code inventory: 101 files; 39 Kotlin production; 25 unit-test Kotlin; 2 instrumentation Kotlin.
+
+### Remaining work
+1. Confirm the final Android API 35 instrumentation result for run `47334707372`.
+2. Verify live discovery + manual refresh on a real Android 11+ device with source outcomes recorded per product/slot.
+3. Extend captured provider fixtures to future dates and DOM variants; keep no-quorum, invalid/stale-page and missing-source cases fail-closed.
+4. Do not activate AI training, alter model weights or change prediction algorithms.
