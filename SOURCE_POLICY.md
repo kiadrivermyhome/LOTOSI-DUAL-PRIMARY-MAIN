@@ -10,14 +10,14 @@
 
 ## Source-provider boundary — clarification 2026-12-04
 
-The approved ingestion providers are the three independent third-party websites named above: XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc. Their pages may categorize or label the displayed products as “Vietlott”; that page taxonomy does not change the ingestion provider identity.
+The approved ingestion providers are the three independent third-party websites named above: XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc. Provider page labels are external presentation metadata only; they do not change the ingestion provider identity and must not be copied into LOTOSI product names, code, tests, workflows or UI.
 
 LOTOSI must fetch and retain evidence from the approved third-party provider domains only:
 - `xskt.com.vn`
 - `minhchinh.com` (including its `www` host)
 - `xosominhngoc.net.vn`
 
-Do not call, scrape, or use an API/feed hosted by the official Vietlott website/domain as an ingestion source. Do not mislabel third-party page evidence as official Vietlott evidence. Each observation and immutable evidence record must identify the actual provider domain and exact page URL. The product IDs and draw formats below remain the user-approved LOTOSI product scope; this provider rule does not authorize unrelated products or categories.
+Do not call, scrape, or use an API/feed hosted by the official lottery operator domain as an ingestion source. Do not mislabel third-party page evidence as official operator evidence. Each observation and immutable evidence record must identify the actual provider domain and exact page URL. The product IDs and draw formats below remain the user-approved LOTOSI product scope; this provider rule does not authorize unrelated products or categories.
 
 ## Canonical product scope — XỔ SỐ KIỂU MỸ
 
@@ -91,9 +91,9 @@ The following public page routes and presentation shapes have been observed duri
 
 | Provider | Observed page route | Observed content |
 |---|---|---|
-| XSKT.com.vn | `https://xskt.com.vn/kqxs-vietlott/` | Aggregate page with Mega 6/45, Power 6/55, Max 3D, Max 3D Pro, Lotto 13h and Lotto 21h sections. Results include draw numbers/IDs and prize data. |
+| XSKT.com.vn | `https://xskt.com.vn/ngay/3-12-2026` | Aggregate page with Mega 6/45, Power 6/55, Max 3D, Max 3D Pro, Lotto 13h and Lotto 21h sections. Results include draw numbers/IDs and prize data. |
 | Minh Chính | `https://www.minhchinh.com/xo-so-dien-toan.html` and dated `/xo-so-dien-toan/DD-MM-YYYY.html` pages | Daily page presents Lotto 5/35, Mega 6/45, Power 6/55, Max 3D and Max3D Pro results; Lotto includes an explicit 13:00/21:00 session. |
-| Xổ Số Minh Ngọc | `https://xosominhngoc.net.vn/vietlott` and product routes `/lotto535`, `/mega`, `/power`, `/max3d`, `/max3dpro` | Product pages expose draw IDs, date/time, number tokens and prize-group tables. |
+| Xổ Số Minh Ngọc | `https://xosominhngoc.net.vn/lotto535` and product routes `/lotto535`, `/mega`, `/power`, `/max3d`, `/max3dpro` | Product pages expose draw IDs, date/time, number tokens and prize-group tables. |
 
 ### Parser invariants established from observed pages
 
