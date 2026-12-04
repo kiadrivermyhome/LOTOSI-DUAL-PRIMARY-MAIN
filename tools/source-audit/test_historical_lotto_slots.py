@@ -15,6 +15,10 @@ from pathlib import Path
 from bs4 import BeautifulSoup
 
 EXPECTED = {
+    "27-11-2026": ("01033", ["03", "12", "18", "28", "33", "07"],
+                   "01034", ["02", "13", "23", "32", "33", "08"]),
+    "28-11-2026": ("01035", ["01", "09", "12", "26", "34", "10"],
+                   "01036", ["01", "16", "25", "28", "31", "12"]),
     "29-11-2026": ("01037", ["08", "13", "15", "16", "34", "04"],
                    "01038", ["01", "04", "08", "09", "10", "11"]),
     "30-11-2026": ("01039", ["01", "02", "04", "30", "33", "05"],
@@ -157,7 +161,19 @@ def main(archive_path):
                 result = result_match.group(1).split() if result_match else []
                 blocks.append((slot, draw_match.group(1) if draw_match else None, result))
 
-            if date == "29-11-2026":
+            if date == "28-11-2026":
+                check(not blocks,
+                      "28/11 XSKT daily page retains missing Lotto evidence")
+                for slot in ("13h", "21h"):
+                    direct_name = f"xskt_lotto_{slot}_{date}.response"
+                    direct = BeautifulSoup(archive.read(direct_name), "html.parser")
+                    direct_blocks = [
+                        table for table in direct.select("table.result")
+                        if f"({slot})" in node_text(table)
+                    ]
+                    check(not direct_blocks,
+                          f"28/11 XSKT dedicated {slot} page retains missing evidence")
+            elif date == "29-11-2026":
                 # New raw observations are quarantined; they must not rewrite the
                 # previously recorded missing-evidence state for this date.
                 check(True,
