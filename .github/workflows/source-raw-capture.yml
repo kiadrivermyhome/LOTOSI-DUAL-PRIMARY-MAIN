@@ -27,7 +27,6 @@ jobs:
           python3 <<'PY'
           import hashlib
           import json
-          import os
           import time
           import urllib.error
           import urllib.parse
@@ -114,8 +113,8 @@ jobs:
           )
           successes = sum("sha256" in item for item in manifest["items"])
           print(f"Capture completed: {successes}/{len(targets)} responses captured.")
-          if successes == 0:
-              raise SystemExit("No provider response was captured.")
+          if successes != len(targets):
+              raise SystemExit(f"Incomplete provider capture: {successes}/{len(targets)} responses. Review the manifest and rerun after resolving unavailable routes.")
           PY
 
       - name: Upload raw responses and SHA-256 manifest
