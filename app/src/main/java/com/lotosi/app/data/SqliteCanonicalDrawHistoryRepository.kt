@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.lotosi.app.domain.CanonicalDrawHistoryIntegrity
+import com.lotosi.app.domain.CanonicalDrawHistoryIntegrityValidator
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.VerifiedPoolRecord
 import org.json.JSONArray
@@ -202,16 +204,32 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                         drawSlot = cursor.getString(3)
                     )
                     val payload = decodePayload(identity.productId, cursor.getString(5), cursor.getString(6))
+                    val poolId = cursor.getString(4)
+                    val verificationStatus = cursor.getString(7)
                     val evidence = readEvidence(
                         readableDatabase,
                         arrayOf(identity.productId, identity.drawId, identity.drawAt.toEpochMilli().toString(), identity.drawSlot)
                     )
+                    when (
+                        val integrity = CanonicalDrawHistoryIntegrityValidator.validate(
+                            identity = identity,
+                            poolId = poolId,
+                            payload = payload,
+                            verificationStatus = verificationStatus,
+                            evidenceSha256BySource = evidence
+                        )
+                    ) {
+                        CanonicalDrawHistoryIntegrity.Valid -> Unit
+                        is CanonicalDrawHistoryIntegrity.Invalid -> error(
+                            "Canonical history integrity check failed for ${identity.productId}/${identity.drawId}: ${integrity.reason}"
+                        )
+                    }
                     add(
                         CanonicalDrawHistoryEntry(
                             identity = identity,
-                            poolId = cursor.getString(4),
+                            poolId = poolId,
                             payload = payload,
-                            verificationStatus = cursor.getString(7),
+                            verificationStatus = verificationStatus,
                             evidenceSha256BySource = evidence
                         )
                     )
