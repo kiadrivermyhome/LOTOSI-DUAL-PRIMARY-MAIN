@@ -199,3 +199,22 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - Clean Source Guard #281: PASS trên baseline code HEAD trước thay đổi tài liệu.
 - AI Training / model promotion: NOT RUN / DISABLED.
 - Kết luận: audit hoàn tất; implementation backlog được ghi ở Mục 7, chưa triển khai trong task này.
+
+
+---
+
+## TASK RECORD — PRIVATE-ACCESS-2026-12-04-002
+- Timestamp: 04/12/2026 (Asia/Ho_Chi_Minh).
+- Repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`.
+- Baseline HEAD before this record: `f9b4949629244107c804287a253269099c053419`.
+- User request: establish Private GitHub access for both ChatGPT and LOTOSI while retaining one repository and one `main` branch.
+- Verified repository visibility via GitHub API: **PRIVATE**.
+- Verified default branch: **main**.
+- Verified ChatGPT GitHub App installation ID `187961163`; repository is included in its installation selection and accessible with `admin/maintain/pull/push/triage` permissions via current connector. Read probe of this task log PASS.
+- Verified branch search returned only `main`.
+- No repository, branch, credential, app registration, application source, or build configuration was created or changed by this verification.
+- ChatGPT Private access: **PASS (read/write verified)**.
+- LOTOSI app-specific credential/backend integration: **BLOCKED / NOT CONFIGURED**. Available GitHub connector actions cannot register a new GitHub App, generate its private key, create repository Actions secrets, or change repository visibility. Do not embed a PAT, GitHub App private key, or long-lived token in the Android APK. LOTOSI requires a separate GitHub App identity and a trusted backend/service to hold its private key and mint short-lived installation tokens, or another approved secure server-side broker.
+- Android compile/unit/instrumentation: **NOT RUN** (no application source changed).
+- Clean Source Guard for documentation-only commit: to be checked after commit.
+- Next user-side prerequisite: register a LOTOSI GitHub App restricted to this single repository, with Contents read/write and Metadata read; grant Actions/Workflows only if the app must operate CI. Store its private key in a backend secret manager, not in the APK or repository.
