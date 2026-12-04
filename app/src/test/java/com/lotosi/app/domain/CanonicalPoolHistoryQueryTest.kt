@@ -30,7 +30,8 @@ class CanonicalPoolHistoryQueryTest {
     )
 
     private class FakeHistoryReader(
-        private val rows: List<CanonicalDrawHistoryRecord>
+        private val rows: List<CanonicalDrawHistoryRecord>,
+        private val filterPool: Boolean = true
     ) : CanonicalDrawHistoryReader {
         var requestedPoolId: String? = null
         var requestedSlot: String? = null
@@ -44,7 +45,7 @@ class CanonicalPoolHistoryQueryTest {
             requestedPoolId = poolId
             requestedSlot = drawSlot
             return rows.filter { row ->
-                row.poolId == poolId &&
+                (!filterPool || row.poolId == poolId) &&
                     (fromEpochMs == null || row.identity.drawAt.toEpochMilli() >= fromEpochMs) &&
                     (toEpochMs == null || row.identity.drawAt.toEpochMilli() <= toEpochMs) &&
                     (drawSlot == null || row.identity.drawSlot == drawSlot)
@@ -175,7 +176,9 @@ class CanonicalPoolHistoryQueryTest {
         val invalid = powerRow("mismatch", reference).copy(
             poolId = LotteryDataPool.MEGA_POOL.poolId
         )
-        val result = ReadCanonicalPoolHistoryUseCase(FakeHistoryReader(listOf(invalid))).execute(
+        val result = ReadCanonicalPoolHistoryUseCase(
+            FakeHistoryReader(listOf(invalid), filterPool = false)
+        ).execute(
             CanonicalPoolHistoryQuery(LotteryDataPool.POWER_POOL.poolId)
         )
         assertTrue(result is CanonicalPoolHistoryQueryResult.Rejected)
