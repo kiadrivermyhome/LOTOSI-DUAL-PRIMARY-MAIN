@@ -266,3 +266,50 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - Inventory at code HEAD: 99 tracked files; 38 production Kotlin files; 24 unit-test Kotlin files; 2 instrumentation-test Kotlin files.
 - Branch inventory: exactly `main`; repository remains **Private**.
 - Overall status: **IMPLEMENTATION + UNIT TESTS PASS; FULL ANDROID ACCEPTANCE BLOCKED/PENDING INSTRUMENTATION RESULT**.
+
+
+---
+
+## TASK RECORD — LATEST-DRAW-DISCOVERY-DASHBOARD-2026-12-04-005
+- Timestamp: 04/12/2026 (Asia/Ho_Chi_Minh).
+- Baseline before this task: `14ba4d07abca524345eff5b61e7e5720a2a2f988`.
+- Application code HEAD under current Android CI: `d60fe26ff364f76225965b9cda733fa8c924f3ea`.
+- Repository remains Private; only branch found: `main`.
+- Files changed (11):
+  - Modified `app/src/main/java/com/lotosi/app/AppContainer.kt`
+  - Modified `app/src/main/java/com/lotosi/app/MainActivity.kt`
+  - Modified `app/src/main/java/com/lotosi/app/data/HttpPrimarySourceAdapter.kt`
+  - Added `app/src/main/java/com/lotosi/app/data/LatestDrawDiscoveryCoordinator.kt`
+  - Modified `app/src/main/java/com/lotosi/app/data/PrimarySourceAdapter.kt`
+  - Modified `app/src/main/java/com/lotosi/app/data/PrimarySourceHtmlParser.kt`
+  - Modified `app/src/main/java/com/lotosi/app/presentation/DashboardUiState.kt`
+  - Modified `app/src/main/java/com/lotosi/app/presentation/DashboardViewModel.kt`
+  - Modified `app/src/main/java/com/lotosi/app/presentation/DashboardViewModelFactory.kt`
+  - Added `app/src/test/java/com/lotosi/app/data/LatestDrawDiscoveryCoordinatorTest.kt`
+  - Modified `app/src/test/java/com/lotosi/app/data/PrimarySourceHtmlParserTest.kt`
+- Discovery contract:
+  - Uses date-scoped endpoints per active primary source, Product ID, date and slot.
+  - Parses provider draw ID/date/slot and requires an exact draw time published in the provider page and within the configured slot window. The schedule window is never invented as an exact timestamp.
+  - Probes the three active primary providers concurrently.
+  - Scans older scheduled dates only when all three providers explicitly return NOT_PUBLISHED for the current date.
+  - Any newer observation, invalid capture, or transport failure closes the frontier; an older 2/3 quorum cannot replace a newer uncertain draw.
+  - 2-of-3 is evaluated only for one exact product/draw/date/time/slot identity.
+- Dashboard:
+  - Displays one row per Product ID and slot; Lotto 13:00 and 21:00 remain independent rows.
+  - "Tìm kỳ quay mới nhất" invokes discovery only.
+  - The separate "Xác minh lại và cập nhật lịch sử" action is visible only for a QUORUM_TRUE candidate. It invokes ManualRefreshCoordinator, which re-fetches evidence and repeats the admission checks before canonical history write.
+  - Discovery does not write canonical history and does not call AI Training.
+- Tests added: 2 parser discovery tests + 4 coordinator frontier/fallback tests. Existing domain discovery tests remain unchanged.
+- No algorithm, model weights, training data, production trainer, source quorum, product catalog, product schedule, or 3D+ contract changed. No excluded source adapter/data/fixture/workflow was added. No training was triggered.
+- Code diff from prior task baseline: 11 files changed; 2 files added; 9 files modified.
+- Inventory at code HEAD: 101 tracked files; 39 Kotlin production files; 25 Kotlin unit-test files; 2 Kotlin instrumentation-test files.
+- Clean Source Guard run `47332796083` on code HEAD `d60fe26...`: **SUCCESS**.
+- Android CI run `47332796110` on exact code HEAD `d60fe26...`:
+  - Android API 30+ verification: **PASS**.
+  - Kotlin compilation: **PASS**.
+  - Unit test job: **PASS**.
+  - Debug APK build: **PASS**.
+  - KVM setup: **PASS**.
+  - Android API 35 instrumentation: **IN_PROGRESS** at log time; workflow overall conclusion not yet available.
+- Overall status: **DISCOVERY + DASHBOARD IMPLEMENTED; COMPILE/UNIT/APK/SOURCE GUARD PASS; FULL ANDROID ACCEPTANCE PENDING INSTRUMENTATION**.
+- Important runtime gate: providers that do not publish an exact draw time will yield INVALID/PENDING rather than an assumed 18:00 timestamp. This preserves exact identity and prevents unsafe canonical writes.
