@@ -168,7 +168,7 @@ class PrimarySourceHtmlParserTest {
                 assertEquals(source, capture.observation.source)
                 assertEquals(item.identity(), capture.observation.identity)
                 assertEquals(64, capture.observation.sha256.length)
-                assertEquals("approved-html-dom-v1", capture.observation.parserVersion)
+                assertEquals("approved-html-dom-v2", capture.observation.parserVersion)
                 assertEquals(item.expectedResult(), capture.observation.normalizedResult)
             }
         }
@@ -209,11 +209,25 @@ class PrimarySourceHtmlParserTest {
         assertTrue(threeDigit.prizeGroups.getValue("THIRD").contains("053"))
     }
 
-    @Test fun dateScopedDiscoveryUsesOnlyProviderPublishedDrawTimes() {
+    @Test fun dateScopedDiscoveryNormalizesCrossProviderIdentityByProductDateAndSlot() {
         val query = PrimarySourceDiscoveryQuery(
             productId = "MEGA_6_45",
             localDate = java.time.LocalDate.of(2026, 11, 27),
             drawSlot = "EVENING"
+        )
+        val xskt = parser.parseDiscovery(
+            PrimarySource.XSKT_COM_VN,
+            query,
+            "https://xskt.com.vn/ngay/27-11-2026",
+            xsktFixture.toByteArray(Charsets.UTF_8),
+            retrievedAt
+        )
+        val minhChinh = parser.parseDiscovery(
+            PrimarySource.MINH_CHINH,
+            query,
+            "https://www.minhchinh.com/xo-so-dien-toan/27-11-2026.html",
+            minhChinhFixture.toByteArray(Charsets.UTF_8),
+            retrievedAt
         )
         val minhNgoc = parser.parseDiscovery(
             PrimarySource.MINH_NGOC_NET_VN,
@@ -222,24 +236,25 @@ class PrimarySourceHtmlParserTest {
             minhNgocFixture.toByteArray(Charsets.UTF_8),
             retrievedAt
         )
-        assertTrue(minhNgoc is SourceFetchResult.Found)
-        val discovered = (minhNgoc as SourceFetchResult.Found).capture.observation.identity
-        assertEquals("01594", discovered.drawId)
-        assertEquals(Instant.parse("2026-11-27T11:00:00Z"), discovered.drawAt)
 
-        // The XSKT DOM fixture has a date and draw ID but no exact evening time.
-        // Discovery must not invent 18:00 from the product schedule window.
-        val missingTime = parser.parseDiscovery(
-            PrimarySource.XSKT_COM_VN,
-            query,
-            "https://xskt.com.vn/ngay/27-11-2026",
-            xsktFixture.toByteArray(Charsets.UTF_8),
-            retrievedAt
+        assertTrue(xskt is SourceFetchResult.Found)
+        assertTrue(minhChinh is SourceFetchResult.Found)
+        assertTrue(minhNgoc is SourceFetchResult.Found)
+
+        val xsktIdentity = (xskt as SourceFetchResult.Found).capture.observation.identity
+        val minhChinhIdentity = (minhChinh as SourceFetchResult.Found).capture.observation.identity
+        val minhNgocIdentity = (minhNgoc as SourceFetchResult.Found).capture.observation.identity
+
+        assertEquals("01594", xsktIdentity.drawId)
+        assertEquals(xsktIdentity, minhChinhIdentity)
+        assertEquals(xsktIdentity, minhNgocIdentity)
+        assertEquals(
+            Instant.parse("2026-11-27T11:00:00Z"),
+            xsktIdentity.drawAt
         )
-        assertTrue(missingTime is SourceFetchResult.Invalid)
     }
 
-    @Test fun dateScopedDiscoveryKeepsLottoDayAndNightAsDistinctExactTimestamps() {
+    @Test fun dateScopedDiscoveryKeepsLottoDayAndNightAsDistinctIdentityAnchors() {
         val dayQuery = PrimarySourceDiscoveryQuery(
             "LOTTO_5_35", java.time.LocalDate.of(2026, 11, 27), "DAY_13"
         )
