@@ -62,6 +62,9 @@ class ApprovedPrimarySourceHttpClient(
                 connection.connectTimeout = connectTimeoutMs
                 connection.readTimeout = readTimeoutMs
                 connection.useCaches = false
+                // Ask shared proxies/CDNs to revalidate instead of serving a cached page.
+                connection.setRequestProperty("Cache-Control", "no-cache")
+                connection.setRequestProperty("Pragma", "no-cache")
                 connection.setRequestProperty("Accept", "text/html,application/xhtml+xml")
                 connection.setRequestProperty("Accept-Encoding", "identity")
                 connection.setRequestProperty("User-Agent", USER_AGENT)

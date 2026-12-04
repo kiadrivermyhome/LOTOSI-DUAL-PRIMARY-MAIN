@@ -17,9 +17,13 @@ class ApprovedPrimarySourceHttpClientTest {
         private val bytes: ByteArray = ByteArray(0)
     ) : HttpURLConnection(url) {
         var disconnected = false
+        val requestProperties = linkedMapOf<String, String>()
         override fun connect() = Unit
         override fun disconnect() { disconnected = true }
         override fun usingProxy(): Boolean = false
+        override fun setRequestProperty(key: String, value: String) {
+            requestProperties[key.lowercase()] = value
+        }
         override fun getResponseCode(): Int = status
         override fun getHeaderField(name: String?): String? =
             headers.entries.firstOrNull { it.key.equals(name, true) }?.value
@@ -45,6 +49,9 @@ class ApprovedPrimarySourceHttpClientTest {
         assertEquals("text/html; charset=UTF-8", result.response.responseHeaders["content-type"])
         assertEquals("\"lotosi-v1\"", result.response.responseHeaders["etag"])
         assertFalse(result.response.responseHeaders.containsKey("set-cookie"))
+        assertEquals("no-cache", connections.single().requestProperties["cache-control"])
+        assertEquals("no-cache", connections.single().requestProperties["pragma"])
+        assertFalse(connections.single().useCaches)
         assertTrue(connections.single().disconnected)
     }
 
