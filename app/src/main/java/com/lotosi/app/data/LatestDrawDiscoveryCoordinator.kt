@@ -1,0 +1,172 @@
+package com.lotosi.app.data
+
+import com.lotosi.app.domain.DiscoverLatestDrawUseCase
+import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.LatestDrawDiscoveryQuery
+import com.lotosi.app.domain.LatestDrawDiscoveryReport
+import com.lotosi.app.domain.LatestDrawDiscoveryStatus
+import com.lotosi.app.domain.LotteryProduct
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import java.time.LocalDate
+import java.time.ZoneId
+
+data class LatestDrawDiscoveryRun(
+    val query: LatestDrawDiscoveryQuery,
+    val status: LatestDrawDiscoveryStatus,
+    val inspectedDate: LocalDate?,
+    val report: LatestDrawDiscoveryReport?,
+    val sourceOutcomes: Map<PrimarySource, String>,
+    val reason: String
+) {
+    /** A candidate can be refreshed only after exact 2-of-3 on the newest observed draw. */
+    val refreshCandidate: DrawIdentity?
+        get() = if (status == LatestDrawDiscoveryStatus.QUORUM_TRUE) {
+            report?.candidateIdentities?.singleOrNull()
+        } else {
+            null
+        }
+}
+
+/**
+ * Scans scheduled dates newest-first, querying all three approved providers
+ * for the same product/date/slot. It moves to an older date only when every
+ * provider explicitly says that date is not published (HTTP 404/410).
+ *
+ * Any capture, invalid response or transport failure closes the date frontier:
+ * the coordinator never substitutes an older quorum for a newer uncertain draw.
+ * This coordinator only discovers; it never writes history or starts training.
+ */
+class LatestDrawDiscoveryCoordinator(
+    private val adapters: List<PrimarySourceDiscoveryAdapter>,
+    private val discovery: DiscoverLatestDrawUseCase = DiscoverLatestDrawUseCase(),
+    private val zoneId: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh"),
+    private val maxLookbackDays: Int = 14
+) {
+    init {
+        require(maxLookbackDays in 1..31)
+    }
+
+    suspend fun discover(
+        query: LatestDrawDiscoveryQuery,
+        fromDate: LocalDate = LocalDate.now(zoneId)
+    ): LatestDrawDiscoveryRun {
+        val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
+            ?: return noData(query, null, "Unknown LOTOSI product.", LatestDrawDiscoveryStatus.INVALID_QUERY)
+        val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot }
+            ?: return noData(query, null, "Draw slot is not configured for this product.", LatestDrawDiscoveryStatus.INVALID_QUERY)
+
+        if (adapters.size != PrimarySource.ACTIVE_PRIMARY_SOURCES.size ||
+            adapters.map { it.source }.toSet() != PrimarySource.ACTIVE_PRIMARY_SOURCES
+        ) {
+            return noData(
+                query, null,
+                "Discovery requires exactly one adapter for each of the three active primary sources.",
+                LatestDrawDiscoveryStatus.PENDING
+            )
+        }
+
+        var lastOutcomes: Map<PrimarySource, String> = emptyMap()
+        for (offset in 0 until maxLookbackDays) {
+            val date = fromDate.minusDays(offset.toLong())
+            if (date.dayOfWeek !in product.drawDays) continue
+
+            val results = coroutineScope {
+                adapters.map { adapter ->
+                    async {
+                        adapter.source to runCatching {
+                            adapter.discover(
+                                PrimarySourceDiscoveryQuery(
+                                    productId = product.productId,
+                                    localDate = date,
+                                    drawSlot = slot.slotId
+                                )
+                            )
+                        }
+                    }
+                }.awaitAll()
+            }
+
+            val outcomes = linkedMapOf<PrimarySource, String>()
+            val captures = mutableListOf<PrimarySourceCapture>()
+            var hasUncertainResponse = false
+            var everySourceNotPublished = true
+
+            results.forEach { (source, result) ->
+                val fetch = result.getOrElse { error ->
+                    everySourceNotPublished = false
+                    hasUncertainResponse = true
+                    outcomes[source] = "UNAVAILABLE: " + (error.message ?: error.javaClass.simpleName)
+                    return@forEach
+                }
+                when (fetch) {
+                    is SourceFetchResult.Found -> {
+                        everySourceNotPublished = false
+                        captures += fetch.capture
+                        outcomes[source] = "CAPTURED"
+                    }
+                    SourceFetchResult.NotPublished -> outcomes[source] = "NOT_PUBLISHED"
+                    is SourceFetchResult.Unavailable -> {
+                        everySourceNotPublished = false
+                        hasUncertainResponse = true
+                        outcomes[source] = "UNAVAILABLE: " + fetch.reason
+                    }
+                    is SourceFetchResult.Invalid -> {
+                        everySourceNotPublished = false
+                        hasUncertainResponse = true
+                        outcomes[source] = "INVALID: " + fetch.reason
+                    }
+                }
+            }
+            lastOutcomes = outcomes
+
+            if (captures.isNotEmpty()) {
+                val report = discovery.execute(query, captures.map { it.observation })
+                return LatestDrawDiscoveryRun(
+                    query = query,
+                    status = report.status,
+                    inspectedDate = date,
+                    report = report,
+                    sourceOutcomes = outcomes,
+                    reason = report.reason
+                )
+            }
+
+            if (hasUncertainResponse || !everySourceNotPublished) {
+                return LatestDrawDiscoveryRun(
+                    query = query,
+                    status = LatestDrawDiscoveryStatus.PENDING,
+                    inspectedDate = date,
+                    report = null,
+                    sourceOutcomes = outcomes,
+                    reason = "The newest scheduled date has an unavailable or invalid provider response. Older draws were not substituted."
+                )
+            }
+            // Only three explicit NOT_PUBLISHED responses permit looking back.
+        }
+
+        return LatestDrawDiscoveryRun(
+            query = query,
+            status = LatestDrawDiscoveryStatus.NO_DATA,
+            inspectedDate = null,
+            report = null,
+            sourceOutcomes = lastOutcomes,
+            reason = "No published draw was found within the configured $maxLookbackDays-day discovery window."
+        )
+    }
+
+    private fun noData(
+        query: LatestDrawDiscoveryQuery,
+        date: LocalDate?,
+        reason: String,
+        status: LatestDrawDiscoveryStatus
+    ) = LatestDrawDiscoveryRun(
+        query = query,
+        status = status,
+        inspectedDate = date,
+        report = null,
+        sourceOutcomes = emptyMap(),
+        reason = reason
+    )
+}
