@@ -209,6 +209,69 @@ class PrimarySourceHtmlParserTest {
         assertTrue(threeDigit.prizeGroups.getValue("THIRD").contains("053"))
     }
 
+    @Test fun dateScopedDiscoveryUsesOnlyProviderPublishedDrawTimes() {
+        val query = PrimarySourceDiscoveryQuery(
+            productId = "MEGA_6_45",
+            localDate = java.time.LocalDate.of(2026, 11, 27),
+            drawSlot = "EVENING"
+        )
+        val minhNgoc = parser.parseDiscovery(
+            PrimarySource.MINH_NGOC_NET_VN,
+            query,
+            "https://xosominhngoc.net.vn/kqxs-mega-645-ngay-27-11-2026",
+            minhNgocFixture.toByteArray(Charsets.UTF_8),
+            retrievedAt
+        )
+        assertTrue(minhNgoc is SourceFetchResult.Found)
+        val discovered = (minhNgoc as SourceFetchResult.Found).capture.observation.identity
+        assertEquals("01594", discovered.drawId)
+        assertEquals(Instant.parse("2026-11-27T11:00:00Z"), discovered.drawAt)
+
+        // The XSKT DOM fixture has a date and draw ID but no exact evening time.
+        // Discovery must not invent 18:00 from the product schedule window.
+        val missingTime = parser.parseDiscovery(
+            PrimarySource.XSKT_COM_VN,
+            query,
+            "https://xskt.com.vn/ngay/27-11-2026",
+            xsktFixture.toByteArray(Charsets.UTF_8),
+            retrievedAt
+        )
+        assertTrue(missingTime is SourceFetchResult.Invalid)
+    }
+
+    @Test fun dateScopedDiscoveryKeepsLottoDayAndNightAsDistinctExactTimestamps() {
+        val dayQuery = PrimarySourceDiscoveryQuery(
+            "LOTTO_5_35", java.time.LocalDate.of(2026, 11, 27), "DAY_13"
+        )
+        val nightQuery = dayQuery.copy(drawSlot = "NIGHT_21")
+
+        val day = parser.parseDiscovery(
+            PrimarySource.MINH_CHINH,
+            dayQuery,
+            "https://www.minhchinh.com/xo-so-dien-toan/27-11-2026.html",
+            minhChinhFixture.toByteArray(Charsets.UTF_8),
+            retrievedAt
+        )
+        val night = parser.parseDiscovery(
+            PrimarySource.MINH_NGOC_NET_VN,
+            nightQuery,
+            "https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-27-11-2026",
+            minhNgocFixture.toByteArray(Charsets.UTF_8),
+            retrievedAt
+        )
+
+        assertTrue(day is SourceFetchResult.Found)
+        assertTrue(night is SourceFetchResult.Found)
+        val dayIdentity = (day as SourceFetchResult.Found).capture.observation.identity
+        val nightIdentity = (night as SourceFetchResult.Found).capture.observation.identity
+        assertEquals("DAY_13", dayIdentity.drawSlot)
+        assertEquals("NIGHT_21", nightIdentity.drawSlot)
+        assertEquals(Instant.parse("2026-11-27T06:00:00Z"), dayIdentity.drawAt)
+        assertEquals(Instant.parse("2026-11-27T14:00:00Z"), nightIdentity.drawAt)
+        assertEquals("01033", dayIdentity.drawId)
+        assertEquals("01034", nightIdentity.drawId)
+    }
+
     private data class Case(
         val productId: String,
         val drawId: String,
