@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.util.Locale
 import org.jsoup.Jsoup
@@ -18,6 +19,141 @@ import org.jsoup.nodes.Element
 
 /** Read-only parser: verifies exact draw identity and returns raw source evidence. */
 class PrimarySourceHtmlParser {
+    /**
+     * Parses a date-scoped provider page before the draw ID is known.
+     * Discovery is fail-closed: the provider must expose an exact draw time
+     * inside the configured slot. The 18:00–18:30 schedule window is not
+     * converted into an assumed timestamp.
+     */
+    fun parseDiscovery(
+        source: PrimarySource,
+        query: PrimarySourceDiscoveryQuery,
+        sourceUrl: String,
+        rawEvidence: ByteArray,
+        retrievedAt: Instant
+    ): SourceFetchResult {
+        if (rawEvidence.isEmpty()) return SourceFetchResult.Invalid("Raw HTML response is empty.")
+        if (source !in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+            return SourceFetchResult.Invalid("Historical sources cannot be parsed for active discovery.")
+        }
+        return try {
+            requireAllowedSourceUrl(source, sourceUrl)
+            val document = Jsoup.parse(String(rawEvidence, StandardCharsets.UTF_8), sourceUrl)
+            val identity = discoverIdentity(source, query, document)
+            parse(source, identity, sourceUrl, rawEvidence, retrievedAt)
+        } catch (error: ParseRejected) {
+            SourceFetchResult.Invalid(error.message ?: "Provider discovery DOM contract was not satisfied.")
+        } catch (error: Exception) {
+            SourceFetchResult.Invalid("Provider discovery parse failed: " + (error.message ?: error.javaClass.simpleName))
+        }
+    }
+
+    private fun discoverIdentity(
+        source: PrimarySource,
+        query: PrimarySourceDiscoveryQuery,
+        document: Document
+    ): DrawIdentity {
+        val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
+            ?: reject("Unknown LOTOSI product.")
+        requireData(query.localDate.dayOfWeek in product.drawDays, "Product is not scheduled on the requested local date.")
+        val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot }
+            ?: reject("Draw slot is not configured for this product.")
+
+        val header = when (source) {
+            PrimarySource.XSKT_COM_VN -> {
+                if (query.productId == "LOTTO_5_35") {
+                    val matches = document.select("table.result").filter { table ->
+                        val meta = table.selectFirst(".kmt")?.text().orEmpty()
+                        val context = candidateContext(table, document)
+                        runCatching { drawDate(context) == query.localDate &&
+                            lottoSlot(meta + " " + context) == query.drawSlot
+                        }.getOrDefault(false)
+                    }
+                    requireData(matches.size == 1, "XSKT must expose exactly one Lotto table for the requested date and slot.")
+                    val table = matches.single()
+                    table.selectFirst(".kmt")?.text().orEmpty() + " " + candidateContext(table, document)
+                } else {
+                    val matches = document.select("div.box-ketqua").filter { container ->
+                        productFromText(container.text()) == query.productId &&
+                            runCatching { drawDate(container.text()) == query.localDate }.getOrDefault(false)
+                    }
+                    requireData(matches.size == 1, "XSKT must expose exactly one result card for the requested product and date.")
+                    val container = matches.single()
+                    container.selectFirst(".kmt")?.text().orEmpty() + " " + container.text()
+                }
+            }
+            PrimarySource.MINH_CHINH -> {
+                val candidates = document.select("div.content_vl").filter { content ->
+                    productFromText(content.parent()?.selectFirst(".title")?.text().orEmpty()) == query.productId
+                }
+                val matches = candidates.filter { content ->
+                    val meta = content.selectFirst(".ngay")?.text().orEmpty()
+                    runCatching {
+                        drawDate(meta) == query.localDate &&
+                            (if (query.productId == "LOTTO_5_35") lottoSlot(meta) else "EVENING") == query.drawSlot
+                    }.getOrDefault(false)
+                }
+                requireData(matches.size == 1, "Minh Chính must expose exactly one card for the requested product/date/slot.")
+                matches.single().selectFirst(".ngay")?.text().orEmpty()
+            }
+            PrimarySource.MINH_NGOC_NET_VN -> {
+                val articleClass = when (query.productId) {
+                    "MEGA_6_45" -> "vkt-mega"
+                    "POWER_6_55" -> "vkt-power"
+                    "LOTTO_5_35" -> "vkt-lotto"
+                    "MAX_3D" -> "vkt-max3d"
+                    "MAX_3D_PRO" -> "vkt-max3dpro"
+                    else -> reject("Unsupported Minh Ngọc product.")
+                }
+                val matches = document.select("article.vk-niemyet." + articleClass).filter { article ->
+                    val text = article.text()
+                    runCatching {
+                        drawDate(text) == query.localDate &&
+                            (if (query.productId == "LOTTO_5_35") lottoSlot(text) else "EVENING") == query.drawSlot
+                    }.getOrDefault(false)
+                }
+                requireData(matches.size == 1, "Minh Ngọc must expose exactly one article for the requested product/date/slot.")
+                matches.single().text()
+            }
+            PrimarySource.XOSO_XYZ,
+            PrimarySource.XOSO_XYZ_ARCHIVED -> reject("Historical sources are inactive.")
+        }
+
+        val actualDate = drawDate(header)
+        requireData(actualDate == query.localDate, "Provider draw date does not match the requested date.")
+        val actualSlot = if (query.productId == "LOTTO_5_35") lottoSlot(header) else "EVENING"
+        requireData(actualSlot == query.drawSlot, "Provider draw slot does not match the requested slot.")
+        val time = exactPublishedDrawTime(header, query.productId, query.drawSlot)
+        requireData(!time.isBefore(slot.windowStart) && !time.isAfter(slot.windowEnd),
+            "Provider-published draw time is outside the configured slot window.")
+
+        return DrawIdentity(
+            productId = query.productId,
+            drawId = drawId(header),
+            drawAt = actualDate.atTime(time).atZone(LOTOSI_ZONE).toInstant(),
+            drawSlot = query.drawSlot
+        )
+    }
+
+    private fun exactPublishedDrawTime(text: String, productId: String, drawSlot: String): LocalTime {
+        if (productId == "LOTTO_5_35") {
+            val match = LOTTO_TIME.find(text)
+                ?: reject("Provider did not publish an exact Lotto 13:00 or 21:00 time.")
+            val hour = match.groupValues[1].toInt()
+            val expectedHour = if (drawSlot == "DAY_13") 13 else 21
+            requireData(hour == expectedHour, "Provider Lotto time does not match the requested slot.")
+            return LocalTime.of(hour, 0)
+        }
+
+        val named = PUBLISHED_DRAW_TIME.find(text)
+        val explicit = named ?: EXPLICIT_CLOCK_TIME.find(text)
+            ?: reject("Provider did not publish an exact draw time; schedule windows cannot be used as timestamps.")
+        val hour = explicit.groupValues[1].toInt()
+        val minute = explicit.groupValues[2].toIntOrNull() ?: 0
+        return runCatching { LocalTime.of(hour, minute) }
+            .getOrElse { reject("Provider-published draw time is invalid.") }
+    }
+
     fun parse(
         source: PrimarySource,
         identity: DrawIdentity,
