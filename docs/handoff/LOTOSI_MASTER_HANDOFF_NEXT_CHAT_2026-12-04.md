@@ -462,3 +462,35 @@ All user-locked rules remain unchanged: one source tree/one `main`; three active
 ---
 
 **End of LOTOSI Master Handoff — 2026-12-04**
+
+## 17. VERIFIED MANAGEMENT TOPOLOGY — 04/12/2026
+
+This section records the first code implementation of the requested management hierarchy. It supersedes the earlier statement that the topology existed only as a design proposal, but it does **not** claim that prediction/training managers are fully operational.
+
+### Implemented on canonical main
+- Code commit adding topology: `3bf24b6ae9bbec5bf5d8630615189f36543dee47`.
+- AppContainer wiring: `74a369b28c7e535d4fce91d716080a5e56e0f6a9`.
+- Test commit: `301df040d01761f7c6b475850a8b5c622269acaf`.
+- Files added:
+  - `app/src/main/java/com/lotosi/app/domain/LOTOSIManagementTopology.kt`
+  - `app/src/test/java/com/lotosi/app/domain/LOTOSIManagementTopologyTest.kt`
+- File modified:
+  - `app/src/main/java/com/lotosi/app/AppContainer.kt`
+- Topology: one `LOTOSI_GLOBAL_SUPERVISOR` routes through exactly three manager IDs:
+  1. `SIX_NUMBER_MANAGER`: Power 6/55 and Mega 6/45.
+  2. `LOTTO_5_35_MANAGER`: Lotto 5/35.
+  3. `THREE_DIGIT_MANAGER`: Max 3D and Max 3D Pro.
+- Model IDs remain product-specific: `AI_POWER`, `AI_MEGA`, `AI_LOTTO`, `AI_MAX3D`, `AI_MAX3D_PRO`. They are not shared between products.
+- Pool routing remains canonical: POWER_POOL, MEGA_POOL, LOTTO_POOL, THREED_SHARED_POOL and MAX_3D_PRO_POOL.
+- The resolved route retains Lotto `DAY_13` versus `NIGHT_21` explicitly.
+- `3D_PLUS` is not in `LotteryProduct` and is not routeable yet. Its pool mention alone does not make it an implemented product; source/schedule/schema/product contract is still required.
+- `AppContainer.globalSupervisor` exposes the deterministic topology to the application composition root.
+
+### Scope boundary — do not overstate
+This layer is a deterministic product-to-manager/pool/model routing registry. It does not yet contain real model execution, data ingestion discovery UI, forecasts, AI monitors, a production trainer, checkpoint resume or autonomous management behavior. Production neural training remains disabled. It does not modify algorithms, weights, training data, source quorum, schedules or pipeline stages.
+
+### Verification for this code revision
+- Latest app code HEAD tested: `301df040d01761f7c6b475850a8b5c622269acaf`.
+- Clean Source Guard run `47330357482`: SUCCESS.
+- Android CI run `47330357443`: started on the exact code HEAD above; API 30+ verification, Kotlin compilation, unit-test job and Debug APK build completed successfully. Android API 35 instrumentation was still in progress at the time this note was prepared; do not claim the full Android CI PASS until the workflow concludes.
+- Inventory at code HEAD: 99 tracked files; 38 Kotlin production files; 24 Kotlin unit-test files; 2 Kotlin instrumentation-test files.
