@@ -155,7 +155,10 @@ class PrimarySourceHtmlParser {
         identity: DrawIdentity,
         sourceUrl: String,
         rawEvidence: ByteArray,
-        retrievedAt: Instant
+        retrievedAt: Instant,
+        requestedUrl: String = sourceUrl,
+        httpStatusCode: Int = 200,
+        responseHeaders: Map<String, String> = emptyMap()
     ): SourceFetchResult {
         if (rawEvidence.isEmpty()) return SourceFetchResult.Invalid("Raw HTML response is empty.")
         if (source !in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
