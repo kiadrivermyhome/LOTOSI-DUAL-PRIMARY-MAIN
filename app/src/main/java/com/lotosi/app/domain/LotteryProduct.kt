@@ -24,7 +24,7 @@ enum class LotteryProduct(
     MEGA_6_45(
         "MEGA_6_45",
         "Mega 6/45",
-        setOf(DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY, DayOfWeek.SUNDAY),
+        setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY, DayOfWeek.SUNDAY),
         listOf(DrawSlot("EVENING", LocalTime.of(18, 0), LocalTime.of(18, 30)))
     ),
     MAX_3D(
