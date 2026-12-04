@@ -23,6 +23,7 @@ class PrimarySourceHtmlParserTest {
         </div>
         <div class="box-ketqua">XS Max 3D ngày 27-11-2026 Kỳ MT: #01164
           <table class="max3d">
+            <tr><th>Max 3D</th><th class="kmt">Kỳ MT: <a href="/xsmax3d/ngay-27-11-2026"><b>#01164</b></a></th><th>MAX 3D+</th></tr>
             <tr><td class="name">Giải nhất</td><td><b>953 827</b></td><td></td></tr>
             <tr><td class="name">Giải nhì</td><td><b>542 998</b><br/><b>298 445</b></td><td></td></tr>
             <tr><td class="name">Giải ba</td><td><b>093 139</b><br/><b>176 007</b><br/><b>526 207</b></td><td></td></tr>
@@ -39,6 +40,7 @@ class PrimarySourceHtmlParserTest {
         </div>
         <div class="box-ketqua">XS Max 3D Pro ngày 28-11-2026 Kỳ MT: #00811
           <table class="max3d">
+            <tr><th>Giải</th><th class="kmt">Kỳ MT: <a href="/xsmax3dpro/ngay-28-11-2026"><b>#00811</b></a></th><th>Trúng giải</th></tr>
             <tr><td class="name">Giải ĐB</td><td><b class="red">649 414</b></td><td class="name">Trúng giải</td></tr>
             <tr><td class="name">G. phụ ĐB</td><td><b>414 649</b></td><td><em>0</em></td></tr>
             <tr><td class="name">Giải nhất</td><td><b>160 460</b><br/><b>803 900</b></td><td><em>4</em></td></tr>
