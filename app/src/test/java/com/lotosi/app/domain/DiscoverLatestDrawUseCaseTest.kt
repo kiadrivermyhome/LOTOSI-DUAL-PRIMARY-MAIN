@@ -111,9 +111,9 @@ class DiscoverLatestDrawUseCaseTest {
             )
         )
 
-        assertEquals(LatestDrawDiscoveryStatus.PENDING, report.status)
+        assertEquals(LatestDrawDiscoveryStatus.CONFLICT, report.status)
         assertEquals(setOf(PrimarySource.XSKT_COM_VN), report.verification?.unusableSources)
-        assertEquals(VerificationStatus.PENDING, report.verification?.status)
+        assertEquals(VerificationStatus.CONFLICT, report.verification?.status)
     }
 
     @Test
