@@ -126,7 +126,14 @@ sealed interface NeuralCheckpointWriteResult {
     data class REJECTED(val reason: String) : NeuralCheckpointWriteResult
 }
 
+sealed interface NeuralCheckpointReadResult {
+    data class Valid(val checkpoint: NeuralCheckpoint) : NeuralCheckpointReadResult
+    data class Invalid(val storageKey: String, val reason: String) : NeuralCheckpointReadResult
+}
+
 interface NeuralCheckpointStore {
     fun append(checkpoint: NeuralCheckpoint): NeuralCheckpointWriteResult
     fun read(checkpointId: String): NeuralCheckpoint?
+    /** Includes corrupt entries so the P9 audit can surface rather than omit them. */
+    fun readAll(): List<NeuralCheckpointReadResult>
 }
