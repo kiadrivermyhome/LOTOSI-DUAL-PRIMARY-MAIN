@@ -191,10 +191,35 @@ def main(archive_path):
                     check(direct_records == [(expected_id, expected_numbers)],
                           f"28/11 XSKT dedicated {slot} new evidence binding")
             elif date == "29-11-2026":
-                # New raw observations are quarantined; they must not rewrite the
-                # previously recorded missing-evidence state for this date.
-                check(True,
-                      "29/11 XSKT raw observation quarantined; prior missing status is not auto-filled")
+                # Assert the newly observed raw values, but keep them quarantined
+                # from canonical-history writes and training admission.
+                check(got.get("13h") == (id13, nums13),
+                      "29/11 XSKT quarantined 13h raw identity/result")
+                check(got.get("21h") == (id21, nums21),
+                      "29/11 XSKT quarantined 21h raw identity/result")
+                for slot, expected_id, expected_numbers in (
+                    ("13h", id13, nums13), ("21h", id21, nums21)
+                ):
+                    direct_name = f"xskt_lotto_{slot}_{date}.response"
+                    direct = BeautifulSoup(archive.read(direct_name), "html.parser")
+                    direct_blocks = [
+                        table for table in direct.select("table.result")
+                        if f"({slot})" in node_text(table)
+                    ]
+                    direct_records = []
+                    for table in direct_blocks:
+                        label = node_text(table.select_one(".kmt") or table)
+                        draw_match = re.search(r"#(\d{5})", label)
+                        result_match = re.search(
+                            r"Kết quả\s+((?:\d{2}\s+){5}\d{2})",
+                            node_text(table), re.IGNORECASE
+                        )
+                        direct_records.append((
+                            draw_match.group(1) if draw_match else None,
+                            result_match.group(1).split() if result_match else []
+                        ))
+                    check(direct_records == [(expected_id, expected_numbers)],
+                          f"29/11 XSKT dedicated {slot} quarantined raw evidence")
             elif date == "01-12-2026":
                 # The page title is dated 01/12, but its Lotto blocks repeat 29/11 IDs.
                 stale = {
