@@ -22,6 +22,17 @@ sealed interface SourceFetchResult {
     data class Invalid(val reason: String) : SourceFetchResult
 }
 
+data class PrimarySourceDiscoveryQuery(
+    val productId: String,
+    val localDate: java.time.LocalDate,
+    val drawSlot: String
+)
+
+interface PrimarySourceDiscoveryAdapter {
+    val source: PrimarySource
+    suspend fun discover(query: PrimarySourceDiscoveryQuery): SourceFetchResult
+}
+
 interface PrimarySourceHttpFetcher {
     suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult
 }
