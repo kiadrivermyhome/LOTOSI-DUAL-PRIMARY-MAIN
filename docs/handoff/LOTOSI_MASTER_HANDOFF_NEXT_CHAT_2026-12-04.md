@@ -23,9 +23,9 @@ Không được biến nội dung `DESIGN-PENDING` thành tuyên bố đã tri�
 - Branch chuẩn: `main`
 - Visibility đã kiểm tra: **Public**.
 - HEAD mới nhất đã xác minh lúc lập handoff:  
-  `f202777e52cd6f2cc4ac792dfe127a190c2415b8`
-- Commit message: `fix(admission): explicitly reject inactive quorum sources`
-- Commit time: `2026-12-04T04:28:30Z`.
+  `223ccb914e813149ff04d7d11cd87f8535abdcc2`
+- Commit message: `audit(source): promote Max 3D quorum after historical validation`
+- Commit time: `2026-12-04T07:53:17Z`.
 - Quy tắc tuyệt đối: **ONE SOURCE TREE / ONE MASTER BASELINE / ONE `main`**.
 
 ### Quy tắc GitHub
@@ -223,18 +223,27 @@ Nếu không có bộ nào đạt 3 số, không kích hoạt theo cơ chế th�
 
 ## 8. CÁC KHO HẠ TẦNG PHỤC VỤ HUẤN LUYỆN AI
 
-Đây là các kho kỹ thuật được đề xuất để triển khai, **không tính vào 5 bể dữ liệu lớn và 9 bể con**:
+Đây là các kho kỹ thuật, không tính vào 5 bể dữ liệu lớn và 9 bể con.
 
-| Kho logic | Nội dung |
-|---|---|
-| `DATASET_SNAPSHOT_STORE` | Snapshot dữ liệu bất biến, phạm vi kỳ, product, schema/version và SHA-256 |
-| `TRAINING_RECEIPT_STORE` | Admission decision, các nguồn đã chấp nhận, evidence hashes, Snapshot ID, model ID |
-| `MODEL_CHECKPOINT_STORE` | Weights, optimizer/training state, model version, run ID và khả năng resume |
-| `EVALUATION_AUDIT_STORE` | Backtest/OOS, thống kê, metric, lỗi và báo cáo kiểm định |
+### Đã có trong mã nguồn — CODE-VERIFIED
 
-Mỗi AI có định danh model/checkpoint riêng. Training Receipt phải liên kết tối thiểu tới Dataset Snapshot ID và Pipeline Run ID. Checkpoint phải liên kết Receipt ID, Snapshot ID, Model ID/version và Run ID. Không nhầm dữ liệu lịch sử với weights/checkpoints.
+- `DatasetSnapshot.kt`: snapshot codec, history fingerprint và snapshot ID được tính từ nội dung; validate product, pool, slot, chronology, evidence lineage và integrity.
+- `FileDatasetSnapshotRepository.kt`: lưu/đọc snapshot bất biến.
+- `TrainingReceipt.kt` và `FileTrainingReceiptRepository.kt`: lưu receipt bất biến.
+- `NeuralCheckpoint.kt` và `FileNeuralCheckpointRepository.kt`: lưu/đọc checkpoint cùng payload digest, model version, run ID, snapshot ID và history fingerprint.
+- `AdmittedNeuralTrainingPipeline.kt`: kiểm tra snapshot đã tồn tại và hợp lệ trước khi gọi executor; kiểm tra checkpoint read-back/lineage trước khi ghi receipt.
+- `P9NeuralTrainingAuditReport.kt`: báo cáo đối chiếu read-only giữa receipt, checkpoint và snapshot.
+- `AppContainer.kt`: đã khởi tạo và nối các repository này.
 
-**Gap hiện tại:** chưa tìm thấy Dataset Snapshot Repository, Training Receipt Repository, Checkpoint Repository hoặc resume workflow trong `main`. `datasetSnapshotId` hiện chỉ là giá trị chuỗi, chưa chứng minh tập dữ liệu trainer thực sự đọc đúng snapshot đó.
+### Giới hạn còn lại — NOT-VERIFIED / NOT-IMPLEMENTED
+
+- Không có production neural trainer được nối. Executor hiện tại trong `AppContainer` luôn trả về `completed=false` với thông báo không có production trainer; vì vậy AI Training vẫn bị vô hiệu hóa.
+- Chưa có bằng chứng một trainer thực tế tiêu thụ toàn bộ snapshot để huấn luyện; pipeline hiện mới xác minh snapshot ở ranh giới trước executor.
+- Chưa có workflow resume training đã được kiểm định end-to-end dù checkpoint storage/readback đã có.
+- Chưa có registry/executor riêng đã xác minh cho sáu model/game.
+- Chưa có kho Evaluation/Backtest/OOS hoàn chỉnh cho từng model.
+
+Không nhầm persistence của snapshot/receipt/checkpoint với production training đã vận hành. Không gọi training khi chưa có executor thật và đầy đủ admission gates.
 
 ## 9. QUY TRÌNH DỮ LIỆU → ABC → DỰ ĐOÁN → HUẤN LUYỆN → KIỂM ĐỊNH
 
@@ -255,78 +264,101 @@ Quy trình mục tiêu:
 13. **Evaluation:** Backtest/OOS theo thời gian, không leakage; báo cáo metric và audit.
 14. **Monitoring:** 3 monitor + supervisor đánh giá dữ liệu, pattern, training và cảnh báo; không tự sửa dữ liệu/mô hình.
 
-## 10. TRẠNG THÁI MÃ NGUỒN THỰC TẾ TẠI HEAD ĐÃ XÁC MINH
+## 10. TRẠNG THÁI MÃ NGUỒN THỰC TẾ TẠI CODE/AUDIT BASELINE
 
-### 10.1 Các thành phần đã có — CODE-VERIFIED
+### 10.1 Thành phần đã có — CODE-VERIFIED
 
-- `LotteryProduct.kt`: cấu hình năm Product ID hiện có và lịch quay.
-- `LotteryResultPayload.kt`: sealed payload; number-draw và three-digit-draw schema; validation.
-- `PrimarySource.kt`: active source set là XSKT, Minh Chính, Minh Ngọc; identity provider cũ chỉ giữ cho historical decode và không active.
-- `PrimarySourceAdapter.kt`: adapter interface.
-- `DrawVerification.kt`: `TwoOfThreeVerifier`.
-- `TrainingAdmissionPolicy.kt`: xác minh policy độc lập; kiểm tra nguồn active, evidence, schema/provenance/hash/chronology và recompute quorum.
-- `EvaluateStoredTrainingAdmissionUseCase.kt`: nạp evidence và gọi admission policy.
-- `ImmutableEvidenceRepository.kt` / `FileImmutableEvidenceRepository.kt`: lưu bằng chứng nguồn bất biến theo SHA-256.
-- `AdmittedNeuralTrainingPipeline.kt`: gate admission trước khi gọi executor và kiểm tra Run ID trả về.
-- Các test tương ứng cho schedule, payload validation, evidence repository, 2/3, training admission và pipeline gate.
+- `LotteryProduct.kt`: năm Product ID hiện có và schedule; `3D+` chưa có trong enum.
+- `LotteryResultPayload.kt`: schema number draw và three-digit draw; giữ token 3D dưới dạng chuỗi.
+- `PrimarySource.kt`: active source set đúng XSKT, Minh Chính, Minh Ngọc; identity nguồn cũ chỉ lưu để giải mã evidence lịch sử.
+- `PrimarySourceAdapter.kt`: interface adapter; chưa có concrete live adapters.
+- `DrawVerification.kt`: exact identity và `TwoOfThreeVerifier`.
+- `TrainingAdmissionPolicy.kt` / `EvaluateStoredTrainingAdmissionUseCase.kt`: kiểm tra active sources, exact quorum, schema, provenance, raw SHA-256, chronology và evidence.
+- `ImmutableEvidenceRepository.kt` / `FileImmutableEvidenceRepository.kt`: raw evidence append-only, content-addressed và kiểm integrity.
+- `SqliteCanonicalDrawHistoryRepository.kt`: canonical history SQLite; key gồm product/draw/date-time/slot; ghi idempotent và từ chối ghi đè nội dung khác; có đường đọc lịch sử và pool view.
+- `CanonicalDrawHistoryIntegrity.kt`, `CanonicalPoolHistory.kt`: kiểm integrity và đọc logical pool; ABC dùng set intersection, là view/query-time chứ không nhân bản record.
+- `LotteryDataPool.kt`: khai báo 5 logical pools và 9 ABC subsets cho ba game số. Tuy nhiên `3D_PLUS` chưa phải Product ID chạy được.
+- `DatasetSnapshot.kt`, `FileDatasetSnapshotRepository.kt`: snapshot persistence, canonical encoding, fingerprint và chronology/integrity checks.
+- `TrainingReceipt.kt`, `FileTrainingReceiptRepository.kt`: receipt persistence.
+- `NeuralCheckpoint.kt`, `FileNeuralCheckpointRepository.kt`: checkpoint persistence và readback verification.
+- `AdmittedNeuralTrainingPipeline.kt`, `P9NeuralTrainingAuditReport.kt`: admission/persistence gate và P9 read-only audit.
+- Có unit/instrumentation tests cho canonical SQLite history, snapshot, receipt, checkpoint, pool query và admission pipeline.
 
-### 10.2 Những thành phần còn thiếu/chưa xác minh — NOT-VERIFIED
+### 10.2 Thành phần còn thiếu/chưa xác minh — NOT-VERIFIED
 
-- Concrete production HTTP adapters cho đủ ba nguồn và toàn bộ sản phẩm.
-- Raw HTTP parser fixtures đã được kiểm chứng cho tất cả sản phẩm/slot.
-- Canonical draw-history repository đầy đủ và đường đọc huấn luyện thực tế.
-- Năm bể lớn + chín bể con theo kiến trúc mới.
-- Product contract `3D+` trong enum/source/data pipeline.
-- Sáu model registry/executors riêng theo game.
-- Dataset Snapshot persistence và xác minh trainer đang dùng đúng snapshot.
-- Training Receipt persistence.
-- Model Checkpoint persistence/resume.
-- Evaluation/OOS audit persistence cho từng model.
-- Ba AI monitor và supervisor.
-- Sự kiện kích hoạt dự đoán tiếp theo khi match >=3.
+- Concrete production HTTP adapters cho cả ba nguồn và đủ năm sản phẩm.
+- Sanitized immutable raw fixtures và parser contract tests đa ngày, đủ sản phẩm/slot, gồm error/stale/wrong product/wrong draw/duplicate/conflict/leading-zero cases. Bộ capture 47 response hiện là research artifact, chưa phải fixture production được đóng gói trong app.
+- Wiring ba live adapters vào `ManualRefreshCoordinator` và `AppContainer`; Manual Update vẫn chưa được bật trong ứng dụng.
+- Contract chính thức của `3D+`: Product ID, schema, schedule, source route và parser.
+- Model registry và production trainer/executor riêng cho từng game; executor hiện tại vẫn là disabled stub.
+- Resume training end-to-end, Evaluation/Backtest/OOS persistence, ba AI monitors và Supervisor.
+- Event/UseCase dự đoán kỳ kế tiếp khi kết quả đã xác minh đạt ít nhất 3 số chính trùng.
 
-Không được tuyên bố các hạng mục trên đã hoàn thành chỉ vì các lớp admission gate hiện có đã compile/test thành công.
+Không được tuyên bố production ingestion, Manual Update hoặc AI Training đã sẵn sàng chỉ vì research parser/audit hoặc các persistence repositories đã PASS.
 
 ## 11. CI / GITHUB BẰNG CHỨNG MỚI NHẤT
 
-HEAD: `f202777e52cd6f2cc4ac792dfe127a190c2415b8`
+**Code/audit baseline:** `223ccb914e813149ff04d7d11cd87f8535abdcc2`  
+Commit: `audit(source): promote Max 3D quorum after historical validation`.
 
-| Workflow | Run ID | Kết quả | Phạm vi đã xác minh |
+| Workflow | Run ID | Kết quả | Phạm vi |
 |---|---:|---|---|
-| LOTOSI Android CI | `47266830278` | **PASS** | canonical Android source precondition, JDK/Gradle/SDK setup, API 30+ gate, Kotlin compilation, unit tests, Debug APK build, upload artifact/report |
-| LOTOSI Clean Source Guard | `47266830286` | **PASS** | no prohibited legacy traces in operational paths; reference ZIP is not used by workflows |
+| LOTOSI Android CI | `47287614123` | **PASS** | API 30+ gate, Kotlin compile, unit tests, Debug APK và Android API 35 SQLite instrumentation |
+| LOTOSI Clean Source Guard | `47292853503` | **PASS** | kiểm tra source policy và bảo đảm ZIP tham khảo không được dùng làm source/build |
+| LOTOSI Raw Capture Audit | `47292853498` | **PASS** | 15 observations; 6/6 identities TRUE; 0 CANDIDATE; 7/7 mutation tests |
+| LOTOSI Approved Provider Historical Capture | `47292014971` | **PASS** | 47/47 raw responses; Lotto 244/244 checks; 12/12 product draw identities TRUE |
 
 Run URLs:
-- Android CI: https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47266830278
-- Source Guard: https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47266830286
+- Android CI: https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47287614123
+- Source Guard: https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47292853503
+- Raw Capture Audit: https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47292853498
+- Historical Capture: https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47292014971
 
-CI job details đã đọc trực tiếp: Android job `android-tests` thành công ở tất cả step gồm `Verify Android 11+ minimum platform`, `Verify Kotlin compilation`, `Run unit tests`, `Build Debug APK`; Source Guard job `source-policy` thành công ở cả hai kiểm tra policy.
+Android CI run `47287614123` được chạy ở commit `4277da36...`; không có file `app/**` nào thay đổi trong các commit audit nguồn sau đó. Vì vậy vẫn dùng kết quả Android CI này cho code Android chưa thay đổi; không tuyên bố Android CI đã chạy lại tại audit commit.
 
-**Không thấy connected instrumentation test step trong run Android mới nhất này.** Không ghi instrumentation PASS theo run này.
+### Kích thước cây mã nguồn tại code/audit baseline
 
-### Kích thước cây mã nguồn tại HEAD
+- Git tree entries: 114.
+- Tổng file: 83.
+- Kotlin production: 31.
+- Kotlin unit tests: 17.
+- Kotlin instrumentation tests: 2.
+- Python source-audit tools: 6.
 
-- Git tree entries: 51 file.
-- Kotlin production files dưới `app/src/main`: 17.
-- Kotlin test files dưới `app/src/test`: 8.
+Các số lượng trên được đếm tại commit `223ccb9...`; nếu HEAD đổi, phải đếm lại.
 
-Đây là số đếm tại HEAD `f202777...`, cần đếm lại khi HEAD thay đổi.
+## 12. KIỂM TOÁN RAW CAPTURE VÀ LỊCH SỬ — CẬP NHẬT 04/12/2026
 
-## 12. KIỂM TOÁN CAPTURE LỊCH SỬ 7 NGÀY — GIỚI HẠN PHẠM VI
+### 12.1 Single-snapshot raw HTTP audit
 
-Artifact lịch sử đã kiểm tra:
+- Capture run: `47258186563`
+- Artifact ID: `15805391902`
+- ZIP SHA-256: `897b573b0f5f64b371a8958b9dc61dcf49b6ec159116ccb4fe0bb6217b120a00`
+- 7 raw response bodies; all HTTP 200; manifest SHA-256/byte count verified.
+- Parser output: 15 source observations; 6/6 exact draw identities TRUE.
+- Mutation tests: 7/7 PASS.
+- Max 3D #01166 từng là CANDIDATE do mapping nhóm giải XSKT mới có snapshot đơn. Trạng thái này đã được giải quyết bằng multi-date capture ở mục 12.2.
 
-- Workflow run: `47264288875`
-- Artifact ID: `15808091828`
-- Artifact: `LOTOSI-Approved-Provider-Historical-Capture.zip`
-- SHA-256: `4bb0f26c31bc9201b5dc6a51712b2592f7d683f1cad208629f30a94cdebedc28`
-- 36 ZIP entries (manifest + 35 responses); manifest có 35 item và SHA-256/body byte count tương ứng.
-- Khoảng ngày: 27/11–03/12/2026.
-- Trong kiểm tra độc lập: Minh Chính và Minh Ngọc khớp Lotto 5/35 cả hai slot 13h/21h trong 7 ngày (14/14); XSKT có match 12/14 slot.
-- Ngày 29/11/2026, trang XSKT không có block Lotto nên 2 slot XSKT giữ trạng thái missing/quarantine; không được suy diễn evidence XSKT từ provider khác.
-- Không quan sát thấy bất đồng kết quả giữa provider trong 14 slot; hai nguồn Minh Chính + Minh Ngọc tạo quorum cho hai slot bị thiếu ở XSKT.
+### 12.2 Expanded historical product capture — CODE/CI VERIFIED
 
-Giới hạn: đây là audit hẹp chủ yếu cho Lotto 5/35; không phải payload capture đủ ba nguồn × năm sản phẩm, không tự động tạo canonical history, không phải Training Receipt và không cho phép bật Production Ingestion/AI Training.
+- Workflow run: `47292014971`
+- Artifact ID: `15820540586`
+- Artifact SHA-256: `42f38224c51e221d338ebd8bea541ad4728abd11877664496849596cbc9d381e`
+- 48 ZIP members: manifest + 47 raw HTTP response bodies.
+- Capture range: 27/11–03/12/2026.
+- All 47 responses returned HTTP 200; manifest body length and SHA-256 verified.
+
+Inventory: XSKT 21 responses (7 daily + 14 dedicated Lotto pages); Minh Chính 7 daily pages; Minh Ngọc 19 dated pages (7 Lotto + 12 scheduled Mega/Power/Max 3D/Max 3D Pro).
+
+**Lotto 5/35:** 244/244 historical slot contract checks PASS. Minh Chính + Minh Ngọc khớp 14/14 slot. XSKT khớp 12/14; hai slot ngày 29/11/2026 thiếu XSKT evidence. Hai slot này vẫn đạt 2/3 nhờ Minh Chính + Minh Ngọc; tuyệt đối không gán evidence của nguồn khác cho XSKT.
+
+**Mega, Power, Max 3D, Max 3D Pro:** 12/12 scheduled draw identities đạt exact 2/3 TRUE. Có 11 identity đủ ba nguồn; Mega #01595 ngày 29/11 chỉ có Minh Chính + Minh Ngọc vì XSKT thiếu evidence. Không quan sát thấy payload disagreement.
+
+Max 3D group mapping đã được đối chiếu trên ba draw IDs #01164 (27/11), #01165 (30/11) và #01166 (02/12), với payload normalized khớp từ cả ba nguồn ở cả ba kỳ. Parser loại các dòng giải dẫn xuất “Max 3D+”, “phụ ĐB” và “Trùng …”; token 3 chữ số vẫn là string. Vì vậy Max 3D #01166 được chuyển từ CANDIDATE sang TRUE trong source audit snapshot.
+
+### 12.3 Giới hạn vẫn còn
+
+Đây là research capture/parser audit trên tập ngày và route giới hạn. Nó không tạo canonical history rows, Dataset Snapshots, Training Receipts, checkpoints hoặc training runs; không cho phép Production Ingestion/AI Training. Chưa có production HTTP adapter, chưa có sanitized immutable fixture suite trong runtime, và Manual Update chưa được nối/bật.
 
 ## 13. RÀNG BUỘC AI, THỐNG KÊ VÀ ANDROID
 
@@ -358,36 +390,36 @@ Không gộp các module chỉ vì tên tương tự; phải chứng minh schema
 
 ## 14. KẾ HOẠCH TIẾP TỤC — THỨ TỰ BẮT BUỘC
 
-Thực hiện tuần tự, không làm song song tràn lan:
+Thực hiện tuần tự trên canonical `main`, không làm song song tràn lan:
 
-1. **Refresh baseline:** fetch HEAD `main`, current tree, workflow runs và exact file content/SHA. HEAD nêu trong handoff chỉ là mốc 04/12/2026.
-2. **Close data model:** khảo sát toàn bộ canonical history/read path và schema trước khi thiết kế Dataset Snapshot; không tự tạo format dữ liệu huấn luyện.
-3. **Product scope update:** chuẩn bị contract cho 3D+ (Product ID, result schema, draw schedule, source page) nhưng không đoán dữ liệu thiếu; giữ nguyên năm product đang chạy cho tới khi contract được xác minh.
-4. **Pool contract:** định nghĩa các entity/repository cho 5 bể lớn và 9 bể con; bảo đảm mỗi record có product/draw/slot/provenance và không cross-contaminate.
-5. **Match/ABC engine:** dùng set intersection, order-independent; phân nhóm A/B/C và kiểm tra nhiều tổ hợp dự đoán có thể giao nhau; bonus không tự cộng.
-6. **Forecast trigger:** tạo event/UseCase khi kết quả đã xác minh đạt >=3 số match; gọi AI đúng game và target kỳ kế tiếp; đóng timestamp trước kỳ quay.
-7. **Model registry:** xác định sáu model ID riêng; shared 3D dataset không đồng nghĩa shared model weights.
-8. **Training persistence:** xây Snapshot → Admission Receipt → Pipeline Run → Checkpoint/Resume → Evaluation Audit sau khi xác định actual dataset contract/trainer.
-9. **Monitoring:** triển khai các monitor và supervisor theo quyền hạn chỉ-đọc/khóa gate; không tự sửa dữ liệu gốc hoặc weights.
-10. **Tests/CI:** thêm unit/integration tests cho pool routing, ABC, match threshold, wrong product, wrong slot, source disagreement/missing, future leakage, forecast timestamp, model isolation, snapshot/receipt/checkpoint mismatch, resume và monitor lock.
-11. **Verify and report:** chạy CI thực tế; ghi commit, file counts, test counts, run IDs và kết luận PASS/FAIL/NOT RUN/BLOCKED.
+1. **Refresh baseline:** fetch HEAD `main`, tree, workflow runs và exact file SHA trước mỗi lần thay đổi.
+2. **Promote audited source evidence to reviewed fixtures:** chọn capture hợp lệ từ 47-response historical artifact; tạo sanitized immutable fixtures có source URL, provider, capture time, body SHA-256 và parser version. Không commit raw personal/environment noise hoặc dùng dữ liệu giả.
+3. **Complete parser contract:** kiểm thử từng source/product; wrong product/draw/date/slot, stale/missing response, duplicate, conflicting payload, malformed bonus, derived 3D rows và leading-zero tokens. Giữ Lotto 13h/21h tách riêng.
+4. **Implement concrete HTTP adapters:** mỗi provider adapter chỉ gọi domain được duyệt, kiểm soát redirect/final host, timeout/status/content type/body size; trả raw bytes và exact URL cùng parsed observation. Không nới quorum 2/3.
+5. **Wire Manual Refresh safely:** nối ba adapter vào `ManualRefreshCoordinator`/AppContainer; chỉ expose thao tác sau khi adapter fixtures/tests đạt đủ cổng. Không ghi canonical history nếu thiếu raw proof, exact identity, 2/3, schema, admission hoặc chronology. Không ghi đè draw đã có.
+6. **End-to-end tests:** xác nhận missing source, one dissenting source, no matching pair, wrong product/slot, SHA tamper, stale page, idempotent replay và canonical conflict; xác nhận không kích hoạt AI Training.
+7. **Pool/ABC and forecast:** giữ logical pools và ABC set-intersection; hoàn thiện routing và trigger dự đoán kỳ tiếp theo khi ít nhất 3 số chính trùng; đóng timestamp chống future leakage.
+8. **3D+ contract:** chỉ thêm Product ID/schedule/schema/source sau khi có bằng chứng; chưa tự suy diễn từ Max 3D.
+9. **Model/training completion:** model registry sáu game, executor thật, resume, evaluation/OOS, monitor và supervisor; giữ model weights riêng. Snapshot/receipt/checkpoint stores đã có một phần, không làm lại các repository đã PASS.
+10. **Verify and report:** chỉ ghi PASS khi có log thật; báo commit, changed files, file counts, test counts, run IDs và trạng thái. Không tạo nhánh mới hoặc ZIP baseline song song.
 
 ## 15. CHECKLIST BẮT BUỘC KHI MỞ NEXT CHAT
 
-- [ ] Đọc toàn bộ Master Handoff này.
-- [ ] Xác nhận một repository chuẩn: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`, branch `main`.
-- [ ] Fetch HEAD mới nhất; không mặc định HEAD trong tài liệu vẫn là mới nhất.
-- [ ] Xác nhận ba nguồn chính: XSKT.com.vn, Minh Chính, Xổ Số Minh Ngọc.
-- [ ] Áp dụng đúng quorum 2/3 theo cùng Product ID + Draw ID + ngày/giờ/slot + kết quả.
-- [ ] Giữ đúng 5 bể lớn/9 bể nhỏ: 3 pool số có A/B/C; 1 shared Max 3D + 3D+; 1 Max 3D Pro riêng.
-- [ ] Giữ sáu AI game riêng; đặc biệt Max 3D và 3D+ chung storage pool nhưng không chung weights/model.
-- [ ] Ghi nhận 3D+ là phần mở rộng chưa có trong code hiện tại; không tự đoán contract.
-- [ ] Áp dụng set intersection, không xét vị trí; trigger forecast kỳ tiếp theo khi có ít nhất 3 số chính trùng.
-- [ ] Không bật AI Training khi chưa có canonical dataset, snapshot/evidence, admission receipt và executor được xác minh.
-- [ ] Không đổi thuật toán/weights/quorum hoặc tạo nhánh/baseline mới nếu chưa được cho phép.
-- [ ] Chỉ báo PASS khi có log CI/test thực tế.
+- [ ] Đọc toàn bộ Master Handoff này và fetch HEAD hiện tại của `main`.
+- [ ] Một repository chuẩn: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`; một branch `main`; không tạo nhánh/baseline mới.
+- [ ] Ba nguồn chính: XSKT.com.vn, Minh Chính, Xổ Số Minh Ngọc; quorum 2/3 theo cùng Product ID + Draw ID + date/time/slot + full result.
+- [ ] Raw Capture Audit: 6/6 identities TRUE; 7/7 mutation tests PASS.
+- [ ] Historical Capture: 47/47 raw HTTP responses; Lotto 244/244 slot checks; 12/12 scheduled product draws TRUE; ghi rõ nguồn thiếu ở Mega #01595 và Lotto 29/11.
+- [ ] Max 3D group mapping đã có bằng chứng ba kỳ × ba nguồn; không còn CANDIDATE trong snapshot audit.
+- [ ] Canonical SQLite history, immutable evidence, dataset snapshot, receipt/checkpoint stores và read-only P9 audit đã có trong source tree.
+- [ ] Concrete HTTP adapters và Manual Refresh wiring vẫn chưa hoàn tất; không bật Manual Update khi chưa qua production gates.
+- [ ] Năm Product ID hiện có; 3D+ vẫn chưa có contract và chưa được thêm vào catalog.
+- [ ] Không bật AI Training: production executor vẫn là disabled stub; snapshot/receipt/checkpoint persistence không đồng nghĩa trainer thật đã chạy.
+- [ ] Không đổi thuật toán/weights/quorum; không lấy ZIP làm source tree; chỉ báo PASS khi có CI/test logs thực tế.
 
-**Mệnh lệnh tiếp nối:** Tiếp tục từ trạng thái `main` thực tế, tuân thủ Master Handoff này. Không lặp lại công việc đã PASS. Không tự ý đổi quy tắc nghiệp vụ. Nếu phát hiện khác biệt giữa tài liệu và code hiện tại, báo rõ `HANDOFF DRIFT`, xác minh GitHub rồi mới sửa; không tự động ghi đè mã nguồn.
+**Mệnh lệnh tiếp nối:** tiếp tục từ trạng thái `main` thực tế; không lặp lại hạng mục đã PASS. Nếu handoff và code lệch nhau, báo `HANDOFF DRIFT`, xác minh GitHub trước rồi mới sửa.
+
+**Mệnh lệnh tiếp nối:** tiếp tục từ trạng thái `main` thực tế; không lặp lại hạng mục đã PASS. Nếu handoff và code lệch nhau, báo `HANDOFF DRIFT`, xác minh GitHub trước rồi mới sửa.
 
 ---
 
