@@ -76,10 +76,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          run_id="$(gh api "repos/\$GITHUB_REPOSITORY/actions/workflows/source-history-capture.yml/runs?branch=main&status=success&per_page=20" --jq '.workflow_runs | map(select(.conclusion == "success")) | first | .id // empty')"
-          test -n "\$run_id"
-          echo "run_id=\$run_id" >> "\$GITHUB_OUTPUT"
-          echo "Using approved-provider capture run \$run_id"
+          run_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/source-history-capture.yml/runs?branch=main&status=success&per_page=20" --jq '.workflow_runs | map(select(.conclusion == "success")) | first | .id // empty')"
+          test -n "$run_id"
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "Using approved-provider capture run $run_id"
 
       - name: Download immutable approved-provider raw capture
         uses: actions/download-artifact@v4
@@ -91,10 +91,7 @@ jobs:
           path: provider-capture
 
       - name: Extract SHA-256-verified parser DOM fixtures
-        run: |
-          python tools/source-audit/extract_parser_dom_fixtures.py \\
-            provider-capture \\
-            app/src/test/resources/provider-fixtures/LOTOSI_Parser_DOM_Fixtures_2026-12-04.bin
+        run: python tools/source-audit/extract_parser_dom_fixtures.py provider-capture app/src/test/resources/provider-fixtures/LOTOSI_Parser_DOM_Fixtures_2026-12-04.bin
 
       - name: Verify Android 11+ minimum platform
         run: gradle --no-daemon :app:verifyMinimumAndroidPlatform
