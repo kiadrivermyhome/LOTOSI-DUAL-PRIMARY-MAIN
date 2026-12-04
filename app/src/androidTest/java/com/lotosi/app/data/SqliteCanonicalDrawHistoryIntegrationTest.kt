@@ -23,8 +23,10 @@ import com.lotosi.app.domain.VerifiedPoolRecord
 import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
+import java.util.UUID
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -62,6 +64,116 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
         repository.close()
         context.deleteDatabase(DATABASE_NAME)
         evidenceDirectory.deleteRecursively()
+    }
+
+    @Test
+    fun reconciliationAuditPersistsDissentingProviderEvidenceWithExactDrawLink() {
+        val identity = identity("MEGA_6_45", "mega-audit-dissent", "EVENING", "2026-12-02T11:00:00Z")
+        val results = mapOf(
+            PrimarySource.XSKT_COM_VN to "1,2,3,4,5,6",
+            PrimarySource.MINH_CHINH to "1,2,3,4,5,6",
+            PrimarySource.MINH_NGOC_NET_VN to "7,8,9,10,11,12"
+        )
+        val urls = mapOf(
+            PrimarySource.XSKT_COM_VN to "https://xskt.com.vn/audit-fixture",
+            PrimarySource.MINH_CHINH to "https://minhchinh.com/audit-fixture",
+            PrimarySource.MINH_NGOC_NET_VN to "https://xosominhngoc.net.vn/audit-fixture"
+        )
+        val observations = linkedMapOf<PrimarySource, SourceObservation>()
+        val evidenceIds = linkedMapOf<PrimarySource, String>()
+        results.forEach { (source, normalized) ->
+            val raw = "RECONCILIATION_AUDIT:$source:$normalized".toByteArray(Charsets.UTF_8)
+            val observation = SourceObservation(
+                source = source,
+                identity = identity,
+                normalizedResult = normalized,
+                retrievedAt = identity.drawAt.plusSeconds(60),
+                parserVersion = "sqlite-audit-test-v1",
+                sha256 = sha256(raw)
+            )
+            observations[source] = observation
+            evidenceIds[source] = evidenceStore.append(
+                StoredSourceEvidence(observation, requireNotNull(urls[source]), raw)
+            )
+        }
+        val verification = TwoOfThreeVerifier().verify(identity, observations.values.toList())
+        val audit = SourceReconciliationAudit(
+            attemptId = UUID.randomUUID().toString(),
+            identity = identity,
+            evaluatedAt = identity.drawAt.plusSeconds(120),
+            verification = verification,
+            sourceOutcomes = results.keys.associateWith { "CAPTURED" },
+            evidenceRecordIdsBySource = evidenceIds,
+            observationsBySource = observations,
+            detail = verification.reason
+        )
+
+        assertEquals(audit.attemptId, repository.append(audit))
+        val persisted = repository.readForIdentity(identity).single()
+        assertEquals(audit, persisted)
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
+            persisted.verification?.agreeingSources
+        )
+        assertEquals(
+            setOf(PrimarySource.MINH_NGOC_NET_VN),
+            persisted.verification?.dissentingSources
+        )
+        val dissentEvidenceId = requireNotNull(
+            persisted.evidenceRecordIdsBySource[PrimarySource.MINH_NGOC_NET_VN]
+        )
+        assertNotNull(evidenceStore.read(dissentEvidenceId))
+    }
+
+    @Test
+    fun reconciliationAuditPersistsUnavailableProviderWithoutInventingEvidence() {
+        val identity = identity("MEGA_6_45", "mega-audit-unavailable", "EVENING", "2026-12-03T11:00:00Z")
+        val results = mapOf(
+            PrimarySource.XSKT_COM_VN to "1,2,3,4,5,6",
+            PrimarySource.MINH_CHINH to "1,2,3,4,5,6"
+        )
+        val urls = mapOf(
+            PrimarySource.XSKT_COM_VN to "https://xskt.com.vn/audit-fixture",
+            PrimarySource.MINH_CHINH to "https://minhchinh.com/audit-fixture"
+        )
+        val observations = linkedMapOf<PrimarySource, SourceObservation>()
+        val evidenceIds = linkedMapOf<PrimarySource, String>()
+        results.forEach { (source, normalized) ->
+            val raw = "RECONCILIATION_AUDIT:$source:$normalized".toByteArray(Charsets.UTF_8)
+            val observation = SourceObservation(
+                source = source,
+                identity = identity,
+                normalizedResult = normalized,
+                retrievedAt = identity.drawAt.plusSeconds(60),
+                parserVersion = "sqlite-audit-test-v1",
+                sha256 = sha256(raw)
+            )
+            observations[source] = observation
+            evidenceIds[source] = evidenceStore.append(
+                StoredSourceEvidence(observation, requireNotNull(urls[source]), raw)
+            )
+        }
+        val verification = TwoOfThreeVerifier().verify(identity, observations.values.toList())
+        val audit = SourceReconciliationAudit(
+            attemptId = UUID.randomUUID().toString(),
+            identity = identity,
+            evaluatedAt = identity.drawAt.plusSeconds(120),
+            verification = verification,
+            sourceOutcomes = mapOf(
+                PrimarySource.XSKT_COM_VN to "CAPTURED",
+                PrimarySource.MINH_CHINH to "CAPTURED",
+                PrimarySource.MINH_NGOC_NET_VN to "UNAVAILABLE: provider timeout"
+            ),
+            evidenceRecordIdsBySource = evidenceIds,
+            observationsBySource = observations,
+            detail = verification.reason
+        )
+
+        repository.append(audit)
+        val persisted = repository.readForIdentity(identity).single()
+        assertEquals(VerificationStatus.TRUE, persisted.verification?.status)
+        assertEquals("UNAVAILABLE: provider timeout", persisted.sourceOutcomes[PrimarySource.MINH_NGOC_NET_VN])
+        assertTrue(PrimarySource.MINH_NGOC_NET_VN !in persisted.evidenceRecordIdsBySource)
     }
 
     @Test

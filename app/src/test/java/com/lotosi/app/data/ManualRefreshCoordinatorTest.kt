@@ -63,9 +63,10 @@ class ManualRefreshCoordinatorTest {
         }
     }
 
-    private class RecordingAuditStore : SourceReconciliationAuditStore {
+    private class RecordingAuditStore(private val failAppend: Boolean = false) : SourceReconciliationAuditStore {
         val audits = mutableListOf<SourceReconciliationAudit>()
         override fun append(audit: SourceReconciliationAudit): String {
+            check(!failAppend) { "simulated reconciliation audit storage failure" }
             audits += audit
             return audit.attemptId
         }
@@ -97,7 +98,8 @@ class ManualRefreshCoordinatorTest {
         responses: Map<PrimarySource, SourceFetchResult>,
         historyResult: CanonicalDrawWriteResult = CanonicalDrawWriteResult.INSERTED,
         clock: () -> Instant = { evaluatedAt },
-        adapterSources: List<PrimarySource> = PrimarySource.ACTIVE_PRIMARY_SOURCES.toList()
+        adapterSources: List<PrimarySource> = PrimarySource.ACTIVE_PRIMARY_SOURCES.toList(),
+        auditWriteFailure: Boolean = false
     ): Fixture {
         val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
         val history = RecordingHistoryWriter(historyResult)
@@ -106,7 +108,7 @@ class ManualRefreshCoordinatorTest {
             StubAdapter(source, responses[source] ?: SourceFetchResult.NotPublished, calls)
         }
         val creator = CreateVerifiedPoolRecordUseCase(EvaluateStoredTrainingAdmissionUseCase(evidence))
-        val auditStore = RecordingAuditStore()
+        val auditStore = RecordingAuditStore(auditWriteFailure)
         return Fixture(
             evidence, history, auditStore, calls,
             ManualRefreshCoordinator(adapters, evidence, creator, history, auditStore, clock)
@@ -258,6 +260,25 @@ class ManualRefreshCoordinatorTest {
         assertEquals(ManualRefreshStatus.STORAGE_REJECTED, report.status)
         assertEquals(1, fixture.history.calls)
         assertTrue(fixture.history.savedRecords.isEmpty())
+    }
+
+    @Test
+    fun auditPersistenceFailureBlocksCanonicalAdmissionAndWrite() {
+        val fixture = fixture(
+            mapOf(
+                PrimarySource.XSKT_COM_VN to found(PrimarySource.XSKT_COM_VN),
+                PrimarySource.MINH_CHINH to found(PrimarySource.MINH_CHINH),
+                PrimarySource.MINH_NGOC_NET_VN to SourceFetchResult.Unavailable("provider timeout")
+            ),
+            auditWriteFailure = true
+        )
+        val report = refresh(fixture)
+
+        assertEquals(ManualRefreshStatus.STORAGE_REJECTED, report.status)
+        assertTrue(report.detail.contains("audit"))
+        assertEquals(0, fixture.history.calls)
+        assertTrue(fixture.history.savedRecords.isEmpty())
+        assertTrue(fixture.auditStore.audits.isEmpty())
     }
 
     @Test
