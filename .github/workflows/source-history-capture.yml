@@ -53,7 +53,7 @@ jobs:
           targets = []
           for mc_date, xskt_date, mn_date in dates:
               targets.extend([
-                  (f"xskt_daily_{xskt_date}", f"https://xskt.com.vn/kqxs-vietlott/ngay-{xskt_date}"),
+                  (f"xskt_daily_{xskt_date}", f"https://xskt.com.vn/ngay/{xskt_date}"),
                   (f"minhchinh_daily_{mc_date}", f"https://www.minhchinh.com/xo-so-dien-toan/{mc_date}.html"),
                   (f"minhngoc_lotto_{mn_date}", f"https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-{mn_date}"),
               ])
