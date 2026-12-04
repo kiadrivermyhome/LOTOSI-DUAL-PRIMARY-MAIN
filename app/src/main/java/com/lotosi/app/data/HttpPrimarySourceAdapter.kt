@@ -12,10 +12,34 @@ class HttpPrimarySourceAdapter(
     private val http: PrimarySourceHttpFetcher,
     private val parser: PrimarySourceHtmlParser,
     private val clock: () -> Instant = Instant::now
-) : PrimarySourceAdapter {
+) : PrimarySourceAdapter, PrimarySourceDiscoveryAdapter {
     init {
         require(source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
             "Only active primary providers can be instantiated as HTTP adapters."
+        }
+    }
+
+    override suspend fun discover(query: PrimarySourceDiscoveryQuery): SourceFetchResult {
+        val endpoint = when (val resolution = PrimarySourceEndpointResolver.resolveDiscovery(
+            source = source,
+            productId = query.productId,
+            localDate = query.localDate,
+            drawSlot = query.drawSlot
+        )) {
+            is PrimarySourceEndpointResolution.Resolved -> resolution.url
+            is PrimarySourceEndpointResolution.Rejected -> return SourceFetchResult.Invalid(resolution.reason)
+        }
+        return when (val response = http.fetch(source, endpoint)) {
+            is PrimarySourceHttpResult.Success -> parser.parseDiscovery(
+                source = source,
+                query = query,
+                sourceUrl = response.response.finalUrl,
+                rawEvidence = response.response.body,
+                retrievedAt = clock()
+            )
+            PrimarySourceHttpResult.NotPublished -> SourceFetchResult.NotPublished
+            is PrimarySourceHttpResult.Unavailable -> SourceFetchResult.Unavailable(response.reason)
+            is PrimarySourceHttpResult.Invalid -> SourceFetchResult.Invalid(response.reason)
         }
     }
 
