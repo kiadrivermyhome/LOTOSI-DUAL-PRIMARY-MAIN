@@ -222,3 +222,22 @@ The earlier handoff addendum described an XSKT-only Mega #01598 as pending. **Th
 - AI Training/Promotion remains disabled. No canonical history write from research captures and no Training Receipt has been created.
 
 Detailed test evidence and boundaries: `HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md`, Task 016.
+
+---
+
+# G0 SOURCE-GUARD HARDENING UPDATE — 04/12/2026
+
+- Baseline before this documentation update: `c443ff027c38a816591cf040b46b4759505acb83`.
+- Latest implementation commit: `c443ff027c38a816591cf040b46b4759505acb83`.
+- Added binary-safe operational source scanner: `tools/source-audit/scan_operational_sources.py`.
+- Clean Source Guard now uses the scanner and verifies critical admission-path files; Android CI scans the SHA-256-verified extracted provider DOM binary fixture before compile/tests.
+- Clean Source Guard #47363334728: **SUCCESS**; 85 tracked operational files scanned, 0 binary files in the checked-out repository; locked 2/3 quorum and reference-package workflow checks PASS.
+- Android CI #47363334577 on `c443ff0...`: extracted-fixture scan PASS; Android 11+/API 30 gate PASS; Kotlin compile PASS; unit tests PASS; Debug APK PASS; KVM setup PASS. API 35 SQLite instrumentation was still IN_PROGRESS when this handoff update was recorded; do not mark the full run PASS until its final conclusion is SUCCESS.
+- Inventory: 140 tree entries, 108 blobs, 39 production Kotlin, 26 unit-test Kotlin, 3 instrumentation-test Kotlin; only branch is `main`.
+- Scope: 3 files changed (1 Python scanner + 2 workflow files); no Kotlin source/tests, product schema, source roster, quorum, prediction algorithm, weights, training inputs or canonical history changed.
+- Remaining: owner/admin must enable branch protection; maximum HTTP Age/cache freshness threshold is not defined; physical-device Android 11+ live-provider Manual Refresh remains NOT RUN. AI Training/Promotion remains disabled.
+
+## Immediate continuation
+1. Check the final conclusion and JUnit artifact for Android CI #47363334577 on exact commit `c443ff0...`.
+2. If API 35 instrumentation is SUCCESS, record the JUnit totals and artifact digest in the task log. If it fails, fix only the reported failure on `main`, then re-run relevant CI.
+3. Continue G1 physical-device Manual Refresh acceptance only with actual Android 11+ device evidence and live-provider raw-response/provenance checks. Do not promote research captures to canonical history or training.
