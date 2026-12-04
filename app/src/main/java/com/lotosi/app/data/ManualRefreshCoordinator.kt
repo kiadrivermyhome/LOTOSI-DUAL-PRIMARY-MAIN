@@ -1,0 +1,195 @@
+package com.lotosi.app.data
+
+import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
+import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.LotteryResultPayload
+import com.lotosi.app.domain.PoolRecordCreationResult
+import com.lotosi.app.domain.SourceEvidenceStore
+import com.lotosi.app.domain.SourceObservation
+import com.lotosi.app.domain.StoredSourceEvidence
+import com.lotosi.app.domain.StoredTrainingAdmissionRequest
+import com.lotosi.app.domain.TwoOfThreeVerifier
+import com.lotosi.app.domain.VerificationDecision
+import com.lotosi.app.domain.VerificationStatus
+import java.time.Instant
+
+enum class ManualRefreshStatus {
+    SAVED,
+    ALREADY_CURRENT,
+    PENDING,
+    CONFLICT,
+    INVALID_SOURCE_SET,
+    INVALID_CAPTURE,
+    ADMISSION_REJECTED,
+    STORAGE_REJECTED
+}
+
+data class ManualRefreshReport(
+    val identity: DrawIdentity,
+    val status: ManualRefreshStatus,
+    val verification: VerificationDecision?,
+    val sourceOutcomes: Map<PrimarySource, String>,
+    val evidenceRecordIds: Map<PrimarySource, String>,
+    val detail: String
+)
+
+/**
+ * User-triggered refresh. It always queries all three approved primary sources;
+ * it never bypasses 2-of-3 verification and never starts neural training.
+ */
+class ManualRefreshCoordinator(
+    adapters: List<PrimarySourceAdapter>,
+    private val evidenceStore: SourceEvidenceStore,
+    private val createVerifiedPoolRecord: CreateVerifiedPoolRecordUseCase,
+    private val historyRepository: SqliteCanonicalDrawHistoryRepository,
+    private val clock: () -> Instant = Instant::now
+) {
+    private val adapters = adapters.toList()
+
+    suspend fun refresh(identity: DrawIdentity): ManualRefreshReport {
+        val expectedSources = PrimarySource.ACTIVE_PRIMARY_SOURCES
+        if (adapters.size != expectedSources.size ||
+            adapters.map { it.source }.toSet() != expectedSources
+        ) {
+            return report(
+                identity, ManualRefreshStatus.INVALID_SOURCE_SET, null, emptyMap(), emptyMap(),
+                "Manual refresh requires exactly one adapter for each active primary source."
+            )
+        }
+
+        val outcomes = linkedMapOf<PrimarySource, String>()
+        val observations = mutableListOf<SourceObservation>()
+        val capturesBySource = linkedMapOf<PrimarySource, PrimarySourceCapture>()
+        val evidenceIds = linkedMapOf<PrimarySource, String>()
+
+        adapters.forEach { adapter ->
+            val result = try {
+                adapter.fetch(identity)
+            } catch (error: Exception) {
+                outcomes[adapter.source] = "UNAVAILABLE: ${error.message ?: error.javaClass.simpleName}"
+                return@forEach
+            }
+            when (result) {
+                SourceFetchResult.NotPublished ->
+                    outcomes[adapter.source] = "NOT_PUBLISHED"
+                is SourceFetchResult.Unavailable ->
+                    outcomes[adapter.source] = "UNAVAILABLE: ${result.reason}"
+                is SourceFetchResult.Invalid ->
+                    outcomes[adapter.source] = "INVALID: ${result.reason}"
+                is SourceFetchResult.Found -> {
+                    val capture = result.capture
+                    val observation = capture.observation
+                    if (observation.source != adapter.source ||
+                        observation.identity != identity ||
+                        capture.payload.productId != identity.productId ||
+                        capture.rawEvidence.isEmpty() ||
+                        capture.rawEvidence.size > MAX_RAW_EVIDENCE_BYTES ||
+                        !observation.sha256.equals(sha256(capture.rawEvidence), ignoreCase = true) ||
+                        LotteryResultPayloadValidator.validate(capture.payload) != PayloadValidation.Valid ||
+                        canonicalResult(capture.payload) != observation.normalizedResult
+                    ) {
+                        outcomes[adapter.source] = "INVALID: source, draw identity, payload or raw digest mismatch"
+                    } else {
+                        val evidenceId = runCatching {
+                            evidenceStore.append(
+                                StoredSourceEvidence(observation, capture.sourceUrl, capture.rawEvidence)
+                            )
+                        }.getOrElse { error ->
+                            outcomes[adapter.source] = "EVIDENCE_REJECTED: ${error.message ?: "storage error"}"
+                            return@forEach
+                        }
+                        observations += observation
+                        capturesBySource[adapter.source] = capture
+                        evidenceIds[adapter.source] = evidenceId
+                        outcomes[adapter.source] = "CAPTURED"
+                    }
+                }
+            }
+        }
+
+        val verification = TwoOfThreeVerifier().verify(identity, observations)
+        if (verification.status != VerificationStatus.TRUE) {
+            val status = if (verification.status == VerificationStatus.CONFLICT) {
+                ManualRefreshStatus.CONFLICT
+            } else ManualRefreshStatus.PENDING
+            return report(
+                identity, status, verification, outcomes, evidenceIds,
+                verification.reason + " No canonical history row was written."
+            )
+        }
+
+        val agreedCaptures = verification.agreeingSources.mapNotNull { capturesBySource[it] }
+        if (agreedCaptures.size != verification.agreeingSources.size ||
+            verification.agreeingSources.any { it !in evidenceIds }
+        ) {
+            return report(
+                identity, ManualRefreshStatus.STORAGE_REJECTED, verification, outcomes, evidenceIds,
+                "At least one agreeing source is missing immutable raw evidence; canonical write blocked."
+            )
+        }
+        val canonicalResult = agreedCaptures.first().observation.normalizedResult
+        if (agreedCaptures.any { it.observation.normalizedResult != canonicalResult }) {
+            return report(
+                identity, ManualRefreshStatus.CONFLICT, verification, outcomes, evidenceIds,
+                "Agreeing source payloads do not normalize identically; canonical write blocked."
+            )
+        }
+        val payload = agreedCaptures.first().payload
+        val evaluatedAt = clock()
+        val request = StoredTrainingAdmissionRequest(
+            expectedIdentity = identity,
+            expectedNormalizedResult = canonicalResult,
+            payload = payload,
+            verification = verification,
+            observations = observations,
+            evidenceRecordIds = verification.agreeingSources.associateWith { evidenceIds.getValue(it) },
+            evaluatedAt = evaluatedAt
+        )
+        return when (val admitted = createVerifiedPoolRecord.execute(request)) {
+            is PoolRecordCreationResult.Rejected ->
+                report(
+                    identity, ManualRefreshStatus.ADMISSION_REJECTED, verification, outcomes, evidenceIds,
+                    admitted.admission.reason + " Canonical history was not changed."
+                )
+            is PoolRecordCreationResult.Accepted -> {
+                when (historyRepository.save(admitted.record)) {
+                    CanonicalDrawWriteResult.INSERTED ->
+                        report(identity, ManualRefreshStatus.SAVED, verification, outcomes, evidenceIds,
+                            "Exact-draw 2-of-3 quorum, raw evidence, schema and chronology passed; canonical history updated.")
+                    CanonicalDrawWriteResult.ALREADY_IDENTICAL ->
+                        report(identity, ManualRefreshStatus.ALREADY_CURRENT, verification, outcomes, evidenceIds,
+                            "The exact verified draw already exists unchanged in canonical history.")
+                    CanonicalDrawWriteResult.CONFLICT_REJECTED ->
+                        report(identity, ManualRefreshStatus.STORAGE_REJECTED, verification, outcomes, evidenceIds,
+                            "An existing canonical draw identity differs; immutable history was not overwritten.")
+                }
+            }
+        }
+    }
+
+    private fun report(
+        identity: DrawIdentity,
+        status: ManualRefreshStatus,
+        verification: VerificationDecision?,
+        outcomes: Map<PrimarySource, String>,
+        evidenceIds: Map<PrimarySource, String>,
+        detail: String
+    ) = ManualRefreshReport(
+        identity, status, verification, outcomes.toMap(), evidenceIds.toMap(), detail
+    )
+
+    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
+        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
+            (payload.specialNumber?.let { "|S:$it" } ?: "")
+        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
+            .entries.joinToString("|") { (prize, values) -> "${prize}:${values.joinToString(",")}" }
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    private companion object {
+        const val MAX_RAW_EVIDENCE_BYTES = 5 * 1024 * 1024
+    }
+}
