@@ -1,6 +1,7 @@
 package com.lotosi.app.data
 
 import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.LotteryResultPayloadValidator
 import com.lotosi.app.domain.PayloadValidation
@@ -149,7 +150,9 @@ class PrimarySourceHtmlParser {
         val explicit = named ?: EXPLICIT_CLOCK_TIME.find(text)
             ?: reject("Provider did not publish an exact draw time; schedule windows cannot be used as timestamps.")
         val hour = explicit.groupValues[1].toInt()
-        val minute = explicit.groupValues[2].toIntOrNull() ?: 0
+        val minute = listOf(2, 3, 4).firstNotNullOfOrNull { index ->
+            explicit.groupValues.getOrNull(index)?.toIntOrNull()
+        } ?: 0
         return runCatching { LocalTime.of(hour, minute) }
             .getOrElse { reject("Provider-published draw time is invalid.") }
     }
