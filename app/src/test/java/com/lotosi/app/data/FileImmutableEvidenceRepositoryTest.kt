@@ -31,7 +31,8 @@ class FileImmutableEvidenceRepositoryTest {
             httpStatusCode = 200,
             responseHeaders = mapOf(
                 "content-type" to "text/html; charset=UTF-8",
-                "etag" to "\"fixture-v1\""
+                "etag" to "\"fixture-v1\"",
+                "age" to "710"
             )
         )
     }
