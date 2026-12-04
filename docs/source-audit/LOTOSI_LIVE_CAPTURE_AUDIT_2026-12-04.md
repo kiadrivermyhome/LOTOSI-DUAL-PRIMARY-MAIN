@@ -40,8 +40,8 @@ The following was obtained by inspecting the nine SHA-256-verified raw bodies. I
 |---|---|---|---|---|
 | Lotto 5/35 `01047`, 04/12, 13:00 | `01 05 13 19 32 + 09` | Same | No matching 13:00 block in the current Minh Ngọc page | **TRUE 2/3** |
 | Lotto 5/35 `01048`, 04/12, 21:00 | `08 10 15 27 34 + 09` | Same | Same | **TRUE 3/3** |
-| Mega 6/45 `01597`, 04/12, evening | XSKT shows a separate ID `01598` | `13 23 30 32 33 40` | Same `01597` and payload | **TRUE 2/3** for `01597` |
-| Mega 6/45 `01598`, 04/12, evening | `13 23 30 32 33 40` | No `01598` observation | No `01598` observation | **PENDING**, XSKT only |
+| Mega 6/45 `01597`, 04/12, evening | `13 23 30 32 33 40`, exact draw `01597` | Same | Same `01597` and payload | **TRUE 3/3** |
+| Mega 6/45 `01598`, 04/12 | No `01598` occurrence in any captured body | No observation | No observation | **NOT OBSERVED — no candidate record** |
 | Max 3D `01167`, 04/12, evening | Same four prize groups | Same four prize groups | Same four prize groups | **TRUE 3/3** |
 
 ### 3D group payload for Max 3D #01167
@@ -53,9 +53,9 @@ All three providers expose the same values and grouping. Tokens remain strings s
 - SECOND: `574, 429, 098, 854, 383, 483`
 - THIRD: `957, 413, 428, 055, 358, 397, 991, 782`
 
-### Draw-ID mismatch requiring follow-up
+### Mega draw identity — corrected interpretation
 
-For Mega on 04/12, XSKT labels the matching number payload as draw `01598`; Minh Chính and Minh Ngọc label it `01597`. This is not normalized away. The `01597` pair satisfies 2/3 for its exact identity; the XSKT-only `01598` remains pending until separately corroborated. A later capture and independent dated history should be used to investigate the provider's draw-ID sequence. No history row should be written for `01598` based on this capture alone.
+All three approved providers label the 04/12 Mega result as draw `01597`, with payload `13 23 30 32 33 40`. The exact identity is **TRUE 3/3**. The earlier interpretation that XSKT exposed a separate `01598` was an inspection error and is superseded by the correction record at the end of this report. No `01598` token occurs in any of the nine captured `.response` bodies.
 
 ## 3. Schedule scope
 
@@ -70,7 +70,7 @@ Power 6/55 and Max 3D Pro content visible on provider category pages is dated 03
 ## 4. Acceptance boundary
 
 - The four exact current-day identities shown as TRUE are **source-quorum research findings only**.
-- The Mega `01598` record remains PENDING and separate from `01597`.
+- No separate Mega `01598` record is supported by this raw capture; do not create one.
 - No canonical-history write was made.
 - No Training Receipt or production training admission was created.
 - No AI Training or model promotion was run.
@@ -83,6 +83,24 @@ Power 6/55 and Max 3D Pro content visible on provider category pages is dated 03
 - Two dedicated XSKT Lotto routes are captured independently so 13:00 and 21:00 are not conflated.
 - Raw capture uses bounded retry for transient GET timeouts.
 - Android source HTTP requests now send `Cache-Control: no-cache` and `Pragma: no-cache`, in addition to `useCaches=false`.
-- Clean Source Guard for the no-cache code commit: [#47354611086](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47354611086) — check final result before declaring current HEAD accepted.
-- Android CI for the no-cache code commit: [#47354610906](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47354610906) — pending when this audit report was prepared.
+- Clean Source Guard for the no-cache code commit: [#47354611086](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47354611086) — **SUCCESS**.
+- Android CI for the no-cache code commit: [#47354610906](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47354610906) — **SUCCESS**, with 168/168 Unit and 11/11 API 35 instrumentation tests passing.
 
+
+
+---
+
+## CORRECTION RECORD — 04/12/2026 21:43:41 (Asia/Ho_Chi_Minh)
+
+A byte-level re-review of the same raw capture resolved the apparent Mega draw-ID discrepancy.
+
+- Capture artifact: run [#47354036547](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47354036547), artifact `15851302325`.
+- ZIP SHA-256: `586a4edf3f7cb4cf6916f7db3bfba545c1b9c0cd9dcad4b2819313b03c28f31b`; ZIP CRC PASS.
+- All nine raw response bodies independently rechecked against manifest byte counts and SHA-256: **9/9 PASS**.
+- XSKT `xskt_aggregate.response`: 04/12/2026 Mega draw `#01597`, payload `13 23 30 32 33 40`; body SHA-256 `9f5620a05b9faef807885be07b2da8263ffc8361a164387b961fe68a6cd859f0`.
+- Minh Chính `minhchinh_daily.response`: Mega draw `#1597`, same date and payload; body SHA-256 `25fe571810c382322ff655a151387bbdf5549bab56037b195c710a64c9558ac2`.
+- Minh Ngọc `minhngoc_mega.response`: Mega draw `#01597`, same date and payload; body SHA-256 `1e3dfafb164ecab0ac7c4f6036ba81c7a81f3963d1a14630123205412a7d3005`.
+- Literal `01598` occurrences across all nine `.response` bodies: **0**.
+- Historical XSKT daily captures independently show Mega `#01594` on 27/11 and `#01596` on 02/12; the 04/12 `#01597` identity is consistent with the visible sequence.
+- **Supersedes** the initial table interpretation and the earlier statement of a pending XSKT-only `01598`. Final result: Mega 6/45 04/12 draw `#01597` = **TRUE 3/3**; no separate `#01598` candidate is evidenced.
+- This corrects only the research report interpretation. No app code, canonical history, schedule, schema, algorithm, weights, training inputs, Training Receipt or model promotion changed.
