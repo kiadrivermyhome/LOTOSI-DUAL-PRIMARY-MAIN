@@ -172,3 +172,27 @@ Task details and CI run references are recorded in `HANDOFF/LOTOSI_TASK_LOG_2026
 3. Only then evaluate whether G1 can be closed. Do not claim G1 complete from CI-only success.
 
 Detailed execution evidence: `HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md`.
+
+
+---
+
+# CORRECTED SOURCE IDENTITY STATUS — 04/12/2026
+
+## Mega 6/45 draw-ID correction
+The earlier handoff addendum described an XSKT-only Mega #01598 as pending. **That conclusion was incorrect and is superseded here.** A second byte-level review of the 9/9 verified raw capture found that all three approved sources report the 04/12/2026 Mega draw as #01597, with result 13 23 30 32 33 40:
+- XSKT aggregate: #01597.
+- Minh Chính: #1597.
+- Minh Ngọc: #01597.
+- String 01598 occurs zero times across all nine captured raw response bodies.
+- All nine body lengths and SHA-256 values match the capture manifest; ZIP CRC PASS.
+
+**Final research identity: Mega 6/45 #01597 = TRUE 3/3. No separate #01598 candidate is evidenced.** The report was corrected in docs/source-audit/LOTOSI_LIVE_CAPTURE_AUDIT_2026-12-04.md; see its Correction Record. This is a documentation/reconciliation correction only; no canonical history or training data was changed.
+
+## Current project gates
+- Android CI #47354610906: **SUCCESS** — 168/168 unit tests and 11/11 Android API 35 instrumentation tests; zero failures/errors/skips.
+- Clean Source Guard #47354611086: **SUCCESS** on production code commit.
+- Latest documentation Source Guard #47357010768: **SUCCESS** on pre-correction handoff commit; correction commits will trigger a fresh guard.
+- G1 still open: manual on-device Android 11+ Manual Refresh acceptance across five products/six slots, including stale/missing/conflict, 2/3 plus Training Admission, and exactly one canonical row.
+- No canonical write from the raw research capture; no Training Receipt, AI Training or Production Promotion.
+- Branch protection remains disabled; owner/admin action is still required.
+- Next: do not spend effort investigating #01597/#01598; that apparent mismatch is resolved. Continue the on-device Manual Refresh acceptance gate only after inspecting the exact production flow and test hooks.
