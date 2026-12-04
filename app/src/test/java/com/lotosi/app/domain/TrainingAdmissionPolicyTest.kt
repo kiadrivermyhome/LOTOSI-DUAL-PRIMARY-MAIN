@@ -1,0 +1,121 @@
+package com.lotosi.app.domain
+
+import com.lotosi.app.data.PrimarySource
+import org.junit.Assert.*
+import org.junit.Test
+import java.security.MessageDigest
+import java.time.Instant
+
+class TrainingAdmissionPolicyTest {
+    private val policy = TrainingAdmissionPolicy()
+    private val identity = DrawIdentity(
+        productId = "MEGA_6_45",
+        drawId = "mega-2026-12-02",
+        drawAt = Instant.parse("2026-12-02T11:00:00Z"),
+        drawSlot = "EVENING"
+    )
+    private val evaluatedAt = Instant.parse("2026-12-02T12:00:00Z")
+    private val raw = "sanitized immutable source evidence".toByteArray()
+    private val digest = MessageDigest.getInstance("SHA-256")
+        .digest(raw).joinToString("") { "%02x".format(it) }
+
+    private fun observation(source: PrimarySource, result: String = "1,2,3,4,5,6",
+                            retrievedAt: Instant = Instant.parse("2026-12-02T11:30:00Z")) =
+        SourceObservation(source, identity, result, retrievedAt, "fixture-v1", digest)
+
+    private fun evidence(source: PrimarySource, url: String) =
+        TrainingSourceEvidence(source, url, raw)
+
+    private fun request(
+        status: VerificationStatus = VerificationStatus.TRUE,
+        payloadValidation: PayloadValidation = PayloadValidation.Valid,
+        observations: List<SourceObservation> = listOf(
+            observation(PrimarySource.XSKT_COM_VN),
+            observation(PrimarySource.MINH_CHINH)
+        ),
+        proofs: List<TrainingSourceEvidence> = listOf(
+            evidence(PrimarySource.XSKT_COM_VN, "https://xskt.com.vn/result"),
+            evidence(PrimarySource.MINH_CHINH, "https://www.minhchinh.com/result")
+        ),
+        payload: LotteryResultPayload = LotteryResultPayload.NumberDraw(
+            "MEGA_6_45", listOf("1", "2", "3", "4", "5", "6")
+        )
+    ) = TrainingAdmissionRequest(
+        expectedIdentity = identity,
+        expectedNormalizedResult = "1,2,3,4,5,6",
+        payload = payload,
+        payloadValidation = payloadValidation,
+        verification = VerificationDecision(
+            status, false,
+            if (status == VerificationStatus.TRUE)
+                setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH)
+            else emptySet(),
+            emptySet(), emptySet(), "test"
+        ),
+        observations = observations,
+        evidence = proofs,
+        evaluatedAt = evaluatedAt
+    )
+
+    @Test fun validTwoSourceEvidencePassesAdmission() {
+        val decision = policy.evaluate(request())
+        assertTrue(decision.eligible)
+        assertEquals(2, decision.acceptedSources.size)
+        assertTrue(decision.rejectedSources.isEmpty())
+    }
+
+    @Test fun quorumAloneDoesNotPassAdmissionWithoutRawEvidence() {
+        val decision = policy.evaluate(request(proofs = emptyList()))
+        assertFalse(decision.eligible)
+    }
+
+    @Test fun schemaFailureBlocksAdmission() {
+        val decision = policy.evaluate(request(payloadValidation = PayloadValidation.Invalid("bad schema")))
+        assertFalse(decision.eligible)
+    }
+
+    @Test fun wrongProvenanceHostBlocksAdmission() {
+        val decision = policy.evaluate(request(proofs = listOf(
+            evidence(PrimarySource.XSKT_COM_VN, "https://fake-xskt.com/result"),
+            evidence(PrimarySource.MINH_CHINH, "https://www.minhchinh.com/result")
+        )))
+        assertFalse(decision.eligible)
+        assertEquals(setOf(PrimarySource.XSKT_COM_VN), decision.rejectedSources)
+    }
+
+    @Test fun modifiedRawEvidenceFailsSha256Check() {
+        val decision = policy.evaluate(request(proofs = listOf(
+            TrainingSourceEvidence(PrimarySource.XSKT_COM_VN, "https://xskt.com.vn/result", "tampered".toByteArray()),
+            evidence(PrimarySource.MINH_CHINH, "https://minhchinh.com/result")
+        )))
+        assertFalse(decision.eligible)
+    }
+
+    @Test fun observationBeforeDrawTimeFailsChronology() {
+        val decision = policy.evaluate(request(observations = listOf(
+            observation(PrimarySource.XSKT_COM_VN, retrievedAt = Instant.parse("2026-12-02T10:59:59Z")),
+            observation(PrimarySource.MINH_CHINH)
+        )))
+        assertFalse(decision.eligible)
+    }
+
+    @Test fun observationAfterEvaluationTimeFailsChronology() {
+        val decision = policy.evaluate(request(observations = listOf(
+            observation(PrimarySource.XSKT_COM_VN, retrievedAt = Instant.parse("2026-12-02T12:00:01Z")),
+            observation(PrimarySource.MINH_CHINH)
+        )))
+        assertFalse(decision.eligible)
+    }
+
+    @Test fun verificationMustBeTrue() {
+        val decision = policy.evaluate(request(status = VerificationStatus.PENDING))
+        assertFalse(decision.eligible)
+    }
+
+    @Test fun payloadProductMustMatchDrawIdentity() {
+        val decision = policy.evaluate(request(payload = LotteryResultPayload.NumberDraw(
+            "POWER_6_55", listOf("1", "2", "3", "4", "5", "6"), "7"
+        )))
+        assertFalse(decision.eligible)
+    }
+}
