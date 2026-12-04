@@ -71,3 +71,14 @@ Added `tools/source-audit/test_historical_lotto_slots.py` to verify the five cap
 - The harness remains offline/read-only. Minh Chính's result table binding is not claimed by this test: it verifies the two source draw anchors and the presence of two prize tables, while the draw/result cross-source reconciliation remains the separately documented manual DOM audit.
 
 The 49/49 result was a local execution against the downloaded Actions artifact. The GitHub Clean Source Guard for the new test file is tracked separately by commit SHA and run status. No production parser or training admission is enabled.
+
+## New observation — 7-day recapture (04/12/2026)
+
+The expanded raw capture (run 47262802893, artifact 15806728413) returned HTTP 200 for all 35 requested pages. Unlike the earlier five-day evidence snapshot, the newly fetched XSKT daily page and dedicated session pages now contain Lotto 5/35 records for 29/11/2026:
+
+- 13:00, draw #01037: 08 13 15 16 34 + 04
+- 21:00, draw #01038: 01 04 08 09 10 + 11
+
+This is **new raw evidence**, not an authorized correction to the prior audit state. The previously recorded XSKT missing-evidence status for 29/11 remains unchanged and must not be auto-filled or silently overwritten. The new observations are quarantined pending independent review of exact URL, raw response, draw identity, source chronology and comparison against the two other providers. They do not alter canonical history, quorum receipts or AI Training.
+
+The offline contract now explicitly quarantines 29/11 XSKT observations rather than treating their presence in a later capture as permission to rewrite the earlier missing-evidence record.
