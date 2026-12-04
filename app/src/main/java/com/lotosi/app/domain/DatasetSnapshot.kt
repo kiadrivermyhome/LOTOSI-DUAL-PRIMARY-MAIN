@@ -1,0 +1,385 @@
+package com.lotosi.app.domain
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.security.MessageDigest
+import java.time.Instant
+
+/**
+ * One canonical, source-verified draw captured by a dataset snapshot.
+ * Evidence values are immutable evidence-store record IDs, not raw-result hashes.
+ */
+data class DatasetSnapshotDraw(
+    val identity: DrawIdentity,
+    val payload: LotteryResultPayload,
+    val evidenceRecordIdsBySource: Map<String, String>
+)
+
+/**
+ * Immutable training input boundary. The snapshot ID addresses the exact
+ * serialized snapshot; historyFingerprint addresses the ordered draw/evidence
+ * contents independent of the requested cutoff timestamp.
+ */
+data class DatasetSnapshot(
+    val snapshotId: String,
+    val historyFingerprint: String,
+    val productId: String,
+    val poolId: String,
+    val cutoffAt: Instant,
+    val draws: List<DatasetSnapshotDraw>
+)
+
+sealed interface DatasetSnapshotWriteResult {
+    data object INSERTED : DatasetSnapshotWriteResult
+    data object ALREADY_IDENTICAL : DatasetSnapshotWriteResult
+    data class REJECTED(val reason: String) : DatasetSnapshotWriteResult
+}
+
+interface DatasetSnapshotStore {
+    fun save(snapshot: DatasetSnapshot): DatasetSnapshotWriteResult
+    fun read(snapshotId: String): DatasetSnapshot?
+}
+
+sealed interface DatasetSnapshotCreateResult {
+    data class CREATED(
+        val snapshot: DatasetSnapshot,
+        val persistence: DatasetSnapshotWriteResult
+    ) : DatasetSnapshotCreateResult
+
+    data class REJECTED(val reason: String) : DatasetSnapshotCreateResult
+}
+
+data class CreateDatasetSnapshotRequest(
+    val productId: String,
+    val cutoffAt: Instant
+)
+
+/**
+ * Single canonical encoding for reproducible content fingerprints and durable
+ * storage. All maps are sorted before encoding; draw order is canonical
+ * chronological order and is validated rather than silently normalized on read.
+ */
+object DatasetSnapshotCodec {
+    private const val SNAPSHOT_MAGIC = 0x4C4F5453
+    private const val HISTORY_MAGIC = 0x4C4F5448
+    private const val FORMAT_VERSION = 1
+    const val MAX_DRAW_COUNT = 100_000
+    const val MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024
+    private val SHA256 = Regex("[a-f0-9]{64}")
+
+    fun create(
+        productId: String,
+        poolId: String,
+        cutoffAt: Instant,
+        draws: List<DatasetSnapshotDraw>
+    ): DatasetSnapshot {
+        validateContent(productId, poolId, cutoffAt, draws)?.let { error(it) }
+        val immutableDraws = draws.map { it.copy(evidenceRecordIdsBySource = it.evidenceRecordIdsBySource.toSortedMap()) }
+        val fingerprint = sha256(encodeHistory(productId, poolId, immutableDraws))
+        val snapshotBytes = encodeSnapshotPayload(productId, poolId, cutoffAt, fingerprint, immutableDraws)
+        return DatasetSnapshot(
+            snapshotId = sha256(snapshotBytes),
+            historyFingerprint = fingerprint,
+            productId = productId,
+            poolId = poolId,
+            cutoffAt = cutoffAt,
+            draws = immutableDraws.toList()
+        )
+    }
+
+    fun validate(snapshot: DatasetSnapshot): String? {
+        validateContent(snapshot.productId, snapshot.poolId, snapshot.cutoffAt, snapshot.draws)?.let {
+            return it
+        }
+        if (!snapshot.historyFingerprint.matches(SHA256)) {
+            return "Dataset snapshot history fingerprint is malformed."
+        }
+        if (!snapshot.snapshotId.matches(SHA256)) {
+            return "Dataset snapshot ID is malformed."
+        }
+        val expectedFingerprint = sha256(
+            encodeHistory(snapshot.productId, snapshot.poolId, snapshot.draws)
+        )
+        if (snapshot.historyFingerprint != expectedFingerprint) {
+            return "Dataset snapshot history fingerprint does not match its draw content."
+        }
+        val expectedId = sha256(
+            encodeSnapshotPayload(
+                snapshot.productId,
+                snapshot.poolId,
+                snapshot.cutoffAt,
+                snapshot.historyFingerprint,
+                snapshot.draws
+            )
+        )
+        if (snapshot.snapshotId != expectedId) {
+            return "Dataset snapshot ID does not match its immutable content."
+        }
+        return null
+    }
+
+    fun encode(snapshot: DatasetSnapshot): ByteArray {
+        validate(snapshot)?.let { error(it) }
+        return encodeSnapshotPayload(
+            snapshot.productId,
+            snapshot.poolId,
+            snapshot.cutoffAt,
+            snapshot.historyFingerprint,
+            snapshot.draws
+        )
+    }
+
+    fun decode(bytes: ByteArray): DatasetSnapshot {
+        require(bytes.isNotEmpty() && bytes.size <= MAX_SNAPSHOT_BYTES) {
+            "Dataset snapshot file size is invalid."
+        }
+        val decoded = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
+            require(input.readInt() == SNAPSHOT_MAGIC) { "Dataset snapshot magic is invalid." }
+            require(input.readInt() == FORMAT_VERSION) { "Dataset snapshot version is unsupported." }
+            val productId = input.readUTF()
+            val poolId = input.readUTF()
+            val cutoffAt = Instant.ofEpochMilli(input.readLong())
+            val storedFingerprint = input.readUTF()
+            val count = input.readInt()
+            require(count in 1..MAX_DRAW_COUNT) { "Dataset snapshot draw count is invalid." }
+            val draws = List(count) { readDraw(input) }
+            require(input.read() == -1) { "Trailing bytes in dataset snapshot." }
+            create(productId, poolId, cutoffAt, draws).also {
+                require(it.historyFingerprint == storedFingerprint) {
+                    "Dataset snapshot history fingerprint failed verification."
+                }
+                require(encode(it).contentEquals(bytes)) {
+                    "Dataset snapshot encoding is not canonical."
+                }
+            }
+        }
+        return decoded
+    }
+
+    private fun validateContent(
+        productId: String,
+        poolId: String,
+        cutoffAt: Instant,
+        draws: List<DatasetSnapshotDraw>
+    ): String? {
+        val product = LotteryProduct.entries.singleOrNull { it.productId == productId }
+            ?: return "Dataset snapshot product is unknown or not implemented."
+        val expectedPool = LotteryDataPool.forProduct(productId)
+            ?: return "Dataset snapshot product has no configured logical pool."
+        if (poolId != expectedPool.poolId) return "Dataset snapshot pool does not match its product."
+        if (draws.isEmpty() || draws.size > MAX_DRAW_COUNT) {
+            return "Dataset snapshot must contain between 1 and $MAX_DRAW_COUNT draws."
+        }
+        val comparator = drawComparator()
+        if (draws != draws.sortedWith(comparator)) {
+            return "Dataset snapshot draws are not in canonical chronological order."
+        }
+        if (draws.map { it.identity }.distinct().size != draws.size) {
+            return "Dataset snapshot contains duplicate draw identities."
+        }
+        for (draw in draws) {
+            if (draw.identity.productId != product.productId || draw.payload.productId != product.productId) {
+                return "Dataset snapshot contains a draw from another product."
+            }
+            if (draw.identity.drawAt.isAfter(cutoffAt)) {
+                return "Dataset snapshot contains a draw after its cutoff; future-data leakage blocked."
+            }
+            when (val integrity = CanonicalDrawHistoryIntegrityValidator.validate(
+                identity = draw.identity,
+                poolId = poolId,
+                payload = draw.payload,
+                verificationStatus = VerificationStatus.TRUE.name,
+                evidenceSha256BySource = draw.evidenceRecordIdsBySource
+            )) {
+                CanonicalDrawHistoryIntegrity.Valid -> Unit
+                is CanonicalDrawHistoryIntegrity.Invalid ->
+                    return "Dataset snapshot draw failed canonical integrity: ${integrity.reason}"
+            }
+        }
+        return null
+    }
+
+    private fun drawComparator(): Comparator<DatasetSnapshotDraw> =
+        compareBy<DatasetSnapshotDraw> { it.identity.drawAt }
+            .thenBy { it.identity.productId }
+            .thenBy { it.identity.drawId }
+            .thenBy { it.identity.drawSlot }
+
+    private fun encodeHistory(
+        productId: String,
+        poolId: String,
+        draws: List<DatasetSnapshotDraw>
+    ): ByteArray = ByteArrayOutputStream().also { bytes ->
+        DataOutputStream(bytes).use { output ->
+            output.writeInt(HISTORY_MAGIC)
+            output.writeInt(FORMAT_VERSION)
+            output.writeUTF(productId)
+            output.writeUTF(poolId)
+            output.writeInt(draws.size)
+            draws.forEach { writeDraw(output, it) }
+        }
+    }.toByteArray()
+
+    private fun encodeSnapshotPayload(
+        productId: String,
+        poolId: String,
+        cutoffAt: Instant,
+        historyFingerprint: String,
+        draws: List<DatasetSnapshotDraw>
+    ): ByteArray = ByteArrayOutputStream().also { bytes ->
+        DataOutputStream(bytes).use { output ->
+            output.writeInt(SNAPSHOT_MAGIC)
+            output.writeInt(FORMAT_VERSION)
+            output.writeUTF(productId)
+            output.writeUTF(poolId)
+            output.writeLong(cutoffAt.toEpochMilli())
+            output.writeUTF(historyFingerprint)
+            output.writeInt(draws.size)
+            draws.forEach { writeDraw(output, it) }
+        }
+    }.toByteArray()
+
+    private fun writeDraw(output: DataOutputStream, draw: DatasetSnapshotDraw) {
+        output.writeUTF(draw.identity.productId)
+        output.writeUTF(draw.identity.drawId)
+        output.writeLong(draw.identity.drawAt.toEpochMilli())
+        output.writeUTF(draw.identity.drawSlot)
+        when (val payload = draw.payload) {
+            is LotteryResultPayload.NumberDraw -> {
+                output.writeByte(1)
+                output.writeUTF(payload.productId)
+                output.writeInt(payload.mainNumbers.size)
+                payload.mainNumbers.forEach(output::writeUTF)
+                output.writeBoolean(payload.specialNumber != null)
+                payload.specialNumber?.let(output::writeUTF)
+            }
+            is LotteryResultPayload.ThreeDigitDraw -> {
+                output.writeByte(2)
+                output.writeUTF(payload.productId)
+                val groups = payload.prizeGroups.toSortedMap()
+                output.writeInt(groups.size)
+                groups.forEach { (prize, values) ->
+                    output.writeUTF(prize)
+                    output.writeInt(values.size)
+                    values.forEach(output::writeUTF)
+                }
+            }
+        }
+        val evidence = draw.evidenceRecordIdsBySource.toSortedMap()
+        output.writeInt(evidence.size)
+        evidence.forEach { (source, recordId) ->
+            output.writeUTF(source)
+            output.writeUTF(recordId)
+        }
+    }
+
+    private fun readDraw(input: DataInputStream): DatasetSnapshotDraw {
+        val productId = input.readUTF()
+        val drawId = input.readUTF()
+        val drawAt = Instant.ofEpochMilli(input.readLong())
+        val drawSlot = input.readUTF()
+        val identity = DrawIdentity(productId, drawId, drawAt, drawSlot)
+        val payloadProductId = input.readUTF()
+        val payload = when (input.readUnsignedByte()) {
+            1 -> {
+                val count = input.readInt()
+                require(count in 1..10) { "Snapshot main-number count is invalid." }
+                val main = List(count) { input.readUTF() }
+                val special = if (input.readBoolean()) input.readUTF() else null
+                LotteryResultPayload.NumberDraw(payloadProductId, main, special)
+            }
+            2 -> {
+                val groupCount = input.readInt()
+                require(groupCount in 1..500) { "Snapshot 3D prize-group count is invalid." }
+                val groups = linkedMapOf<String, List<String>>()
+                repeat(groupCount) {
+                    val name = input.readUTF()
+                    val valueCount = input.readInt()
+                    require(valueCount in 1..2_000) { "Snapshot 3D prize-value count is invalid." }
+                    require(groups.put(name, List(valueCount) { input.readUTF() }) == null) {
+                        "Duplicate 3D prize group in snapshot."
+                    }
+                }
+                LotteryResultPayload.ThreeDigitDraw(payloadProductId, groups)
+            }
+            else -> error("Unknown dataset snapshot payload kind.")
+        }
+        val evidenceCount = input.readInt()
+        require(evidenceCount in 2..3) { "Snapshot evidence-source count is invalid." }
+        val evidence = linkedMapOf<String, String>()
+        repeat(evidenceCount) {
+            val source = input.readUTF()
+            val recordId = input.readUTF()
+            require(evidence.put(source, recordId) == null) { "Duplicate evidence source in snapshot." }
+        }
+        return DatasetSnapshotDraw(identity, payload, evidence)
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * Builds one product-specific immutable input snapshot from verified canonical
+ * pool history. The canonical pool reader enforces data provenance; this use
+ * case fixes product identity and the inclusive historical cutoff.
+ */
+class CreateDatasetSnapshotUseCase(
+    private val historyReader: CanonicalDrawHistoryReader,
+    private val snapshotStore: DatasetSnapshotStore
+) {
+    fun execute(request: CreateDatasetSnapshotRequest): DatasetSnapshotCreateResult {
+        val product = LotteryProduct.entries.singleOrNull { it.productId == request.productId }
+            ?: return rejected("Snapshot product is unknown or not implemented.")
+        val pool = LotteryDataPool.forProduct(product.productId)
+            ?: return rejected("Snapshot product has no configured data pool.")
+
+        val queryResult = ReadCanonicalPoolHistoryUseCase(historyReader).execute(
+            CanonicalPoolHistoryQuery(
+                poolId = pool.poolId,
+                toEpochMs = request.cutoffAt.toEpochMilli()
+            )
+        )
+        val poolRows = when (queryResult) {
+            is CanonicalPoolHistoryQueryResult.Rejected -> return rejected(queryResult.reason)
+            is CanonicalPoolHistoryQueryResult.Success -> queryResult.records
+        }
+        val productRows = poolRows.filter { it.identity.productId == product.productId }
+        if (productRows.isEmpty()) {
+            return rejected("No verified canonical history exists for this product at the requested cutoff.")
+        }
+        if (productRows.any { it.identity.drawAt.isAfter(request.cutoffAt) }) {
+            return rejected("History reader returned a future draw; snapshot creation blocked.")
+        }
+
+        val draws = productRows.map { row ->
+            DatasetSnapshotDraw(
+                identity = row.identity,
+                payload = row.payload,
+                evidenceRecordIdsBySource = row.evidenceSha256BySource.toSortedMap()
+            )
+        }
+        val snapshot = runCatching {
+            DatasetSnapshotCodec.create(
+                productId = product.productId,
+                poolId = pool.poolId,
+                cutoffAt = request.cutoffAt,
+                draws = draws
+            )
+        }.getOrElse { error ->
+            return rejected(error.message ?: "Dataset snapshot validation failed.")
+        }
+
+        return when (val saved = snapshotStore.save(snapshot)) {
+            DatasetSnapshotWriteResult.INSERTED,
+            DatasetSnapshotWriteResult.ALREADY_IDENTICAL ->
+                DatasetSnapshotCreateResult.CREATED(snapshot, saved)
+            is DatasetSnapshotWriteResult.REJECTED -> rejected(saved.reason)
+        }
+    }
+
+    private fun rejected(reason: String) = DatasetSnapshotCreateResult.REJECTED(reason)
+}
