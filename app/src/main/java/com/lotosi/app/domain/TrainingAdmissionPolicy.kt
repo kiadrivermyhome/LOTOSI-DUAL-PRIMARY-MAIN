@@ -37,7 +37,20 @@ class TrainingAdmissionPolicy {
         fun reject(reason: String, rejected: Set<PrimarySource> = emptySet()) =
             TrainingAdmissionDecision(false, emptySet(), rejected, reason)
 
-        if (request.verification.status != VerificationStatus.TRUE) {
+        // Never trust a caller-supplied quorum decision. Recompute it from every
+        // observation so conflicting duplicates and forged source sets fail closed.
+        val recomputedVerification = TwoOfThreeVerifier().verify(
+            request.expectedIdentity,
+            request.observations
+        )
+        if (recomputedVerification.status != request.verification.status ||
+            recomputedVerification.agreeingSources != request.verification.agreeingSources ||
+            recomputedVerification.dissentingSources != request.verification.dissentingSources ||
+            recomputedVerification.unusableSources != request.verification.unusableSources
+        ) {
+            return reject("Training blocked: supplied verification does not match independently recomputed source quorum.")
+        }
+        if (recomputedVerification.status != VerificationStatus.TRUE) {
             return reject("Training blocked: exact-draw 2-of-3 verification is not TRUE.")
         }
         if (request.verification.agreeingSources.size < 2) {
