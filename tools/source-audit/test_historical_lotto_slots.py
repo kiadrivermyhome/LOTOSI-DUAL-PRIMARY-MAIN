@@ -191,43 +191,25 @@ def main(archive_path):
                     check(direct_records == [(expected_id, expected_numbers)],
                           f"28/11 XSKT dedicated {slot} new evidence binding")
             elif date == "29-11-2026":
-                # Assert the newly observed raw values, but keep them quarantined
-                # from canonical-history writes and training admission.
-                check(got.get("13h") == (id13, nums13),
-                      "29/11 XSKT quarantined 13h raw identity/result")
-                check(got.get("21h") == (id21, nums21),
-                      "29/11 XSKT quarantined 21h raw identity/result")
-                for slot, expected_id, expected_numbers in (
-                    ("13h", id13, nums13), ("21h", id21, nums21)
-                ):
+                # The current capture has no XSKT Lotto blocks. A prior capture
+                # exposed transient #01037/#01038 values; retain that artifact
+                # as quarantined evidence, not as a current result.
+                check(not blocks,
+                      "29/11 XSKT daily page currently has no Lotto blocks; retain missing status")
+                for slot in ("13h", "21h"):
                     direct_name = f"xskt_lotto_{slot}_{date}.response"
                     direct = BeautifulSoup(archive.read(direct_name), "html.parser")
                     direct_blocks = [
                         table for table in direct.select("table.result")
                         if f"({slot})" in node_text(table)
                     ]
-                    direct_records = []
-                    for table in direct_blocks:
-                        label = node_text(table.select_one(".kmt") or table)
-                        draw_match = re.search(r"#(\d{5})", label)
-                        result_match = re.search(
-                            r"Kết quả\s+((?:\d{2}\s+){5}\d{2})",
-                            node_text(table), re.IGNORECASE
-                        )
-                        direct_records.append((
-                            draw_match.group(1) if draw_match else None,
-                            result_match.group(1).split() if result_match else []
-                        ))
-                    check(direct_records == [(expected_id, expected_numbers)],
-                          f"29/11 XSKT dedicated {slot} quarantined raw evidence")
+                    check(not direct_blocks,
+                          f"29/11 XSKT dedicated {slot} page currently has no Lotto block")
             elif date == "01-12-2026":
-                # The page title is dated 01/12, but its Lotto blocks repeat 29/11 IDs.
-                stale = {
-                    "13h": ("01037", ["08", "13", "15", "16", "34", "04"]),
-                    "21h": ("01038", ["01", "04", "08", "09", "10", "11"]),
-                }
-                check(got == stale,
-                      "01/12 XSKT page carries stale 29/11 Lotto IDs/results; quarantine mismatch")
+                check(got.get("13h") == (id13, nums13),
+                      "01/12 XSKT 13h current identity/result binding")
+                check(got.get("21h") == (id21, nums21),
+                      "01/12 XSKT 21h current identity/result binding")
             else:
                 check(got.get("13h") == (id13, nums13),
                       f"{date} XSKT 13h draw/result binding")
