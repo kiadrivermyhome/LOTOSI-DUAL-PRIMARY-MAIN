@@ -410,3 +410,43 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - Không sửa Kotlin/app source, workflow, algorithm, weights hoặc training data. Test ứng dụng: NOT RUN (documentation-only).
 - G0 còn BLOCKED ở Branch Protection: GitHub API cho biết `main.protected=false`; connector hiện tại không có quyền/thao tác ghi admin. Chủ repository phải bật Ruleset/Branch Protection trong Settings.
 - G1 chưa bắt đầu triển khai parser mới; phải có raw HTTP capture hợp lệ trước khi sửa adapter/parser.
+
+
+---
+
+## TASK RECORD — G1-RAW-CAPTURE-PROVENANCE-2026-12-04-009
+- Timestamp: 04/12/2026 (Asia/Ho_Chi_Minh).
+- Baseline trước capture workflow update: `3cf7b861150148f8c2c4c14da804388ddd50f90f`.
+- Commits:
+  - `c99d9f15bb1e3b1ba291d320916102ccc916d5c0`: cập nhật `.github/workflows/source-raw-capture.yml` và `.github/workflows/source-history-capture.yml`.
+  - `13280620950072266fc96d34baccb5046bc72717`: sửa historical Lotto test để ghi nhận XSKT thiếu raw result block là missing evidence; không lấy dữ liệu từ nguồn khác hoặc artifact cũ.
+- Raw capture workflow #47349372203: **SUCCESS**, artifact ID `15848292444`; 7/7 response HTTP 200. ZIP SHA-256: `494ccad20fc2f7bef0cd269039eda3a734d34a43b6b68906a766174eeeb502b4`. CRC, byte counts và body SHA-256 khớp manifest 7/7.
+- Historical capture workflow #47350201649: **SUCCESS**, artifact ID `15849747385`; 47/47 response HTTP 200. ZIP SHA-256: `37ea553e580576cc6ad7e47aa08078d6c2244aed9c22dbe8a78c0922c44b2079`. CRC, byte counts và body SHA-256 khớp manifest 47/47.
+- Manifest capture mới giữ: requested URL, final URL, HTTP status, content type, response headers theo allowlist không nhạy cảm, retrieved-at epoch/UTC, body byte count và SHA-256. Cookie/auth headers bị loại trừ. `parserVersion=null` và `parserStatus=NOT_APPLIED_RAW_CAPTURE_ONLY` được ghi rõ để không giả nhận parser đã chạy ở bước research capture.
+- Historical Lotto: **244/244 contract checks PASS**. Hai slot 13:00/21:00 được kiểm định riêng.
+- Historical product quorum: **12/12 identity PASS** với exact 2-of-3. Mega #01595 ngày 29/11 có Minh Chính + Minh Ngọc khớp; XSKT missing. Các identity còn lại đủ 3 nguồn khớp.
+- Đối với 28/11, XSKT daily và direct routes trả HTTP 200 nhưng không có Lotto result block trong raw capture hiện tại. Test đã sửa để giữ trạng thái missing nếu cả hai slot đều vắng mặt; partial evidence, sai draw ID hoặc sai payload vẫn FAIL. Không thay thế dữ liệu thiếu bằng nguồn khác.
+- Raw Capture Audit #47350201580: **SUCCESS** (replay reference capture artifact #15805391902): 15 observations, 6 exact-draw identities TRUE, 0 candidate; source disagreement/integrity mutation tests PASS. Đây là research replay, không phải canonical history hoặc Training Admission.
+- Clean Source Guard #47350201619: **SUCCESS** trên commit `1328062...`.
+- Không ghi canonical history, không tạo Training Receipt, không chạy AI Training. Không sửa kết quả lịch sử, product schedule, quorum, algorithm hoặc weights.
+
+## TASK RECORD — G1-MANUAL-FETCH-PROVENANCE-2026-12-04-010
+- Timestamp: 04/12/2026 (Asia/Ho_Chi_Minh).
+- Baseline trước code change: `13280620950072266fc96d34baccb5046bc72717`.
+- Code commit trên `main`: `56ce2bb5d863705e7b7945ecae725d05cfc7ca2a`.
+- Phát hiện: `HttpPrimarySourceAdapter.discover()` đã chuyển HTTP provenance vào parser, nhưng `fetch()` — đường gọi của Manual Refresh — bỏ qua requested URL, response status và response headers.
+- Sửa `app/src/main/java/com/lotosi/app/data/HttpPrimarySourceAdapter.kt`: cả fetch và discover đều chuyển requested URL, final URL, HTTP status, allowlisted response headers và retrieved-at đến parser.
+- Test:
+  - Thêm `app/src/test/java/com/lotosi/app/data/HttpPrimarySourceAdapterTest.kt`: xác minh fetch + discovery giữ đúng raw bytes, SHA-256, parser version, requested/final URL, status, headers và retrieval time.
+  - Mở rộng `app/src/test/java/com/lotosi/app/data/ManualRefreshCoordinatorTest.kt`: xác minh Manual Refresh lưu metadata vào immutable evidence và đọc lại đúng giá trị.
+- Diff của commit này: 3 tệp; 1 production Kotlin sửa, 2 unit-test Kotlin (1 sửa, 1 thêm). Inventory hiện tại: 137 tree entries; 39 production Kotlin; 26 unit-test Kotlin; 2 instrumentation-test Kotlin. Không tạo nhánh mới.
+- Clean Source Guard #47351051943: **SUCCESS** trên exact HEAD `56ce2bb...`.
+- Android CI #47351051864: API 30+ verification **PASS**; Kotlin compilation **PASS**; unit tests + captured DOM contracts **PASS**; Debug APK **PASS**; KVM **PASS**; Android API 35 SQLite instrumentation **IN_PROGRESS** tại thời điểm ghi log. Chỉ đánh dấu full Android CI PASS khi workflow kết thúc SUCCESS.
+- SourceEvidence file format v2 giữ requested URL/final URL/status/headers; reader vẫn hỗ trợ v1. Không đổi SQLite canonical history schema.
+- Không đổi 2-of-3, product scope/schedule, lịch sử, predictor, weights, training inputs hoặc production pipeline; AI Training không chạy.
+- Repository vẫn Private, default branch `main`, chỉ có nhánh `main`; GitHub báo `main.protected=false`. Branch protection/ruleset vẫn BLOCKED chờ chủ repo bật required checks và cấm force-push/xóa nhánh.
+
+## NEXT G1 GATE
+- Chờ Android CI #47351051864 kết thúc và ghi trạng thái instrumentation cuối.
+- Tiếp tục kiểm thử live end-to-end trên Android 11+ cho đủ năm sản phẩm/sáu slots; xác minh stale/missing/conflict, discovery frontier, Manual Refresh 2/3 + Training Admission và đúng một canonical row.
+- Raw capture research artifact không tự cấp quyền canonical write hoặc AI Training.

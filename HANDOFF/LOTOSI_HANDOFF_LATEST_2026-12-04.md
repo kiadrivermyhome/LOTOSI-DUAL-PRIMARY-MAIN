@@ -76,3 +76,36 @@ Các kiểm định cần triển khai riêng: exact hypergeometric/joint bonus 
 - Handoff cũ `HANDOFF/LOTOSI_CHAT_HANDOFF_2026-12-03_TRI_SOURCE.md` đã được gắn nhãn SUPERSEDED; không còn là chỉ dẫn trạng thái hiện hành do ghi XoSo.xyz và số liệu CI cũ.
 - Handoff hiện hành: `HANDOFF/LOTOSI_HANDOFF_LATEST_2026-12-04.md`; chính sách nguồn hiện hành: `SOURCE_POLICY.md`.
 - Commit đánh dấu tài liệu cũ: `98ff1de40d6c1d16453898accdc3562ed49faec3`.
+
+
+---
+
+# LATEST STATUS ADDENDUM — 04/12/2026
+
+## Canonical main
+- HEAD: `56ce2bb5d863705e7b7945ecae725d05cfc7ca2a`.
+- Repository: **PRIVATE**; default branch `main`; chỉ có nhánh `main`.
+- Tree inventory: 137 entries; 39 production Kotlin files; 26 unit-test Kotlin files; 2 instrumentation-test Kotlin files.
+- Branch protection: **BLOCKED / NOT ENABLED** (`main.protected=false`). Chủ repo phải bật Ruleset/Branch Protection trong GitHub Settings, require Android CI + Clean Source Guard, cấm force-push và xóa nhánh.
+
+## G1 raw capture — evidence only
+- Raw Capture #47349372203: **SUCCESS**, 7/7 HTTP 200, artifact #15848292444, ZIP SHA-256 `494ccad20fc2f7bef0cd269039eda3a734d34a43b6b68906a766174eeeb502b4`.
+- Historical Capture #47350201649: **SUCCESS**, 47/47 HTTP 200, artifact #15849747385, ZIP SHA-256 `37ea553e580576cc6ad7e47aa08078d6c2244aed9c22dbe8a78c0922c44b2079`.
+- Both raw capture manifests include requested/final URL, HTTP status, response headers from a non-sensitive allowlist, retrieval time (epoch + UTC), body byte count and SHA-256. Cookie/auth headers are excluded. Research capture explicitly sets parser version null and parser status NOT APPLIED.
+- Historical validation: **244/244 Lotto slot contract checks PASS** and **12/12 scheduled product draw identities PASS exact 2-of-3**.
+- XSKT 28/11 returned HTTP 200 without Lotto result blocks in current daily/direct raw bodies. Both 13:00 and 21:00 remain missing XSKT evidence; Minh Chính + Minh Ngọc still supply an independent matching pair. No result is inferred or borrowed from another source.
+- Raw Capture Audit #47350201580: **SUCCESS** on pinned reference capture; 15 observations, six exact-draw identities TRUE, zero candidate; source disagreement/integrity mutation tests PASS. Research-only, no history write or Training Admission.
+
+## Production metadata provenance
+- Evidence chain commits:
+  - `375c1d2c75ba2fd19d1d1ded86edbfd8c48ad0ea`: persist response metadata in immutable evidence v2 while reading v1.
+  - `3cf7b861150148f8c2c4c14da804388ddd50f90f`: parser signature fix; Android CI and Source Guard both SUCCESS (#47347431711, #47347431806).
+  - `56ce2bb5d863705e7b7945ecae725d05cfc7ca2a`: fix fetch path so Manual Refresh carries HTTP provenance as well as discovery; add adapter + Manual Refresh persistence tests.
+- Source Guard #47351051943: **SUCCESS** on current HEAD.
+- Android CI #47351051864: compile **PASS**, unit tests **PASS**, Debug APK **PASS**, API 30+ **PASS**; API 35 SQLite instrumentation was **IN PROGRESS** when this addendum was prepared. Verify the final run before accepting.
+- No database schema migration, no prediction algorithm/weight/training input change, no canonical history write, no AI Training/Promotion.
+
+## Next gate
+Continue G1 live tests on Android 11+ for all five products and six draw slots. Verify stale/missing/conflict handling, discovery frontier, manual refresh 2/3 + Admission, and exactly one canonical write. Do not treat research raw-capture artifacts as canonical history or training evidence.
+
+Task details and CI run references are recorded in `HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md`.
