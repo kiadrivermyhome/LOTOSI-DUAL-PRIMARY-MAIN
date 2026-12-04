@@ -581,3 +581,31 @@ Lotto 5/35 remains strict: provider content must identify `13:00` versus `21:00`
 2. Verify live discovery + manual refresh on a real Android 11+ device with source outcomes recorded per product/slot.
 3. Extend captured provider fixtures to future dates and DOM variants; keep no-quorum, invalid/stale-page and missing-source cases fail-closed.
 4. Do not activate AI training, alter model weights or change prediction algorithms.
+
+
+## CURRENT VERIFIED STATE — 04/12/2026 (SUPERSEDES OLDER CI STATUS)
+
+- Canonical code commit: `1bac8e144fe55c477a031d3183ca54aa09841375` — `fix(transport): reject case-variant duplicate Age headers`.
+- Android CI run [#47380365343](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47380365343): **SUCCESS**, exact code SHA above. All 20 primary workflow steps succeeded, including Android 11+/API 30+ gate, Kotlin compile, Unit Tests, Debug APK build and Android API 35 SQLite instrumentation.
+- Clean Source Guard run [#47380365352](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47380365352): **SUCCESS**, exact same code SHA.
+- Independent CI artifact audit: **180/180 Unit Tests + 15/15 Android Emulator API 35 Instrumentation Tests = 195/195 PASS**; failures=0, errors=0, skipped=0. Regression test `rejectsDuplicateAgeHeadersWithDifferentCasingAndDisconnects` is present and passed.
+- Artifact ID `15863917487`; name `LOTOSI-Android-CI-Results`; size 2,545,454 bytes; 103 ZIP entries; ZIP CRC PASS; SHA-256 `396691d33dcecdd984ae90a434f67c85f36c866adf681e17886e426d5c4a1169`.
+- APK built from the exact code commit: `LOTOSI-debug-1bac8e1.apk`; 6,543,124 bytes; SHA-256 `5f9a6a9b46c230013c68f5a45e6a040b43efe7eb25d30b0509b67c5af261c29d`.
+- Repository inventory at this code HEAD: 112 tracked files; 40 Kotlin production files, 27 Kotlin unit-test files, 4 Kotlin instrumentation-test files.
+- Branch inventory: only `main`; HEAD was verified as `1bac8e144fe55c477a031d3183ca54aa09841375` before this documentation-only update. No extra branch or parallel baseline created.
+- Physical Android 11+ device/live-provider G1 acceptance remains **NOT RUN**. Android Emulator API 35 PASS is not physical-device evidence. AI Training and Promotion remain **DISABLED**. No maximum HTTP `Age` threshold is approved.
+- No lottery product/schedule, provider roster, 2-of-3 quorum, prediction algorithm, AI weights, historical training input, or production training behavior was changed by this transport fix.
+
+
+## 20. LATEST VERIFIED TRANSPORT AND AUTOMATED CI — 04/12/2026
+
+This section supersedes every older statement in this master handoff that labels the currently tested code or CI as pending.
+
+- Code SHA: `1bac8e144fe55c477a031d3183ca54aa09841375`; exact commit has Android CI SUCCESS (#47380365343) and Source Guard SUCCESS (#47380365352).
+- 195/195 automated tests PASS: 180 Unit Tests and 15 Android Emulator API 35 Instrumentation Tests; 0 failures, 0 errors, 0 skipped.
+- The additional regression test rejects case-variant duplicate HTTP `Age` header keys and verifies the connection is disconnected.
+- CI artifact ID `15863917487`; ZIP SHA-256 `396691d33dcecdd984ae90a434f67c85f36c866adf681e17886e426d5c4a1169`; 103 entries; CRC PASS.
+- Exact tested APK: `LOTOSI-debug-1bac8e1.apk`; SHA-256 `5f9a6a9b46c230013c68f5a45e6a040b43efe7eb25d30b0509b67c5af261c29d`.
+- Current inventory at tested code: 112 tracked files; 40 production Kotlin, 27 unit-test Kotlin, 4 instrumentation Kotlin. Only branch is `main`.
+- G1 physical Android 11+ live-provider acceptance is **NOT RUN**. API 35 Emulator results do not replace physical-device evidence. Training/Promotion remain **DISABLED**.
+- No changes were made to algorithms, weights, source roster, 2-of-3 quorum, schedules/product definitions, historical training data or production trainer activation.

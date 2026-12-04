@@ -1,7 +1,7 @@
 # LOTOSI G1 — PHYSICAL ANDROID DEVICE ACCEPTANCE
 
 **Status:** NOT RUN — this checklist is a procedure, not evidence of execution.
-**APK to test:** CI-tested code commit `88c7807e554aee98d5e02b5f0ffeb6e70e34b842`.
+**APK to test:** CI-tested code commit `1bac8e144fe55c477a031d3183ca54aa09841375`.
 **Minimum platform:** Android 11 / API 30.
 **Repository:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`, branch `main`.
 
@@ -9,7 +9,7 @@
 
 - [ ] Record device manufacturer/model.
 - [ ] Record Android version and API level (must be API 30+).
-- [ ] Record app version/build identifier and APK SHA-256: `47e6eb9769abe7ad743bc62f506481cc5f4e2d3c10e1034b2e7202e74eade555` (6,541,412 bytes; CI artifact ID `15861008944`).
+- [ ] Record app version/build identifier and APK SHA-256: `5f9a6a9b46c230013c68f5a45e6a040b43efe7eb25d30b0509b67c5af261c29d` (6,543,124 bytes; CI artifact ID `15863917487`).
 - [ ] Confirm fresh install or record whether app data was retained. Do not clear production user data without approval.
 - [ ] Record local timezone is `Asia/Ho_Chi_Minh` and capture device date/time.
 
@@ -66,8 +66,8 @@ For each published product/date/slot, record:
 
 ## F. Release gates
 
-- Emulator CI on commit `88c7807…`, run [#47376372982](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47376372982): **194/194 PASS** (179 Unit + 15 API 35 instrumentation); APK SHA-256 above.
-- Source Guard for tested code commit #47376373144: **PASS**. Prior checklist commit `e0e1b52cea0c36005d4924e0243c6a4739d1abe3` also passed Source Guard #47378436974. This documentation update must pass its newly triggered Source Guard run.
+- Emulator CI on commit `1bac8e1…`, run [#47380365343](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47380365343): **195/195 PASS** (180 Unit + 15 API 35 instrumentation); APK SHA-256 above. Artifact ZIP SHA-256: `396691d33dcecdd984ae90a434f67c85f36c866adf681e17886e426d5c4a1169`.
+- Source Guard for tested code commit [#47380365352](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47380365352): **PASS**. Prior checklist commit `e0e1b52cea0c36005d4924e0243c6a4739d1abe3` also passed Source Guard #47378436974. The current checklist was updated after CI verification; its documentation commit is subject to the newly triggered Source Guard run.
 - Physical-device live-provider Manual Refresh: **NOT RUN until this checklist is executed**.
 - Maximum HTTP `Age` threshold: **NOT APPROVED**. No numeric cutoff may be inferred.
 - Branch protection: **not effective** while GitHub warns rules will not be enforced for this Private repository under the current plan.
