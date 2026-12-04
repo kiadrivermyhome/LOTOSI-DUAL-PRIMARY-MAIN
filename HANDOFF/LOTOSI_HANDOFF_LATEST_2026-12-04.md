@@ -70,3 +70,9 @@ Các kiểm định cần triển khai riêng: exact hypergeometric/joint bonus 
 - [ ] Ghi commit SHA, file count, CI run và trạng thái PASS/NOT RUN/BLOCKED.
 
 **Lệnh tiếp nối:** Tiếp tục LOTOSI từ HEAD mới nhất của repository chuẩn trên `main`; hoàn thiện G0 rồi G1, giữ nguyên mọi nguyên tắc bất biến nêu trên.
+
+
+## TÀI LIỆU LỊCH SỬ ĐÃ ĐÁNH DẤU
+- Handoff cũ `HANDOFF/LOTOSI_CHAT_HANDOFF_2026-12-03_TRI_SOURCE.md` đã được gắn nhãn SUPERSEDED; không còn là chỉ dẫn trạng thái hiện hành do ghi XoSo.xyz và số liệu CI cũ.
+- Handoff hiện hành: `HANDOFF/LOTOSI_HANDOFF_LATEST_2026-12-04.md`; chính sách nguồn hiện hành: `SOURCE_POLICY.md`.
+- Commit đánh dấu tài liệu cũ: `98ff1de40d6c1d16453898accdc3562ed49faec3`.
