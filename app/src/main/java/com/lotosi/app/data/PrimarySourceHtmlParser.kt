@@ -77,14 +77,20 @@ class PrimarySourceHtmlParser {
     private fun parseXskt(identity: DrawIdentity, document: Document): ParsedDraw {
         val product = identity.productId
         if (product == "LOTTO_5_35") {
-            val table = document.select("table.result").firstOrNull()
-                ?: reject("XSKT Lotto result table is missing.")
+            val expectedId = normalizeDrawId(identity.drawId)
+            val table = document.select("table.result").firstOrNull { candidate ->
+                val candidateMeta = candidate.selectFirst(".kmt")?.text().orEmpty()
+                val candidateId = DRAW_ID.find(candidateMeta)?.groupValues?.get(1)
+                    ?.let { runCatching { normalizeDrawId(it) }.getOrNull() }
+                val context = candidate.parent()?.text().orEmpty() + " " + document.title()
+                val candidateSlot = runCatching { lottoSlot(candidateMeta + " " + context) }.getOrNull()
+                candidateId == expectedId && candidateSlot == identity.drawSlot
+            } ?: reject("XSKT Lotto has no result table for the requested draw ID and slot.")
             val meta = table.selectFirst(".kmt")?.text().orEmpty()
-            val pageText = document.title() + " " + document.body().text()
+            val context = candidateContext(table, document)
             val id = drawId(meta)
-            val date = drawDate(pageText)
-            val slot = lottoSlot(meta + " " + pageText)
-            requireData(slot == identity.drawSlot, "XSKT Lotto page slot does not match the requested slot.")
+            val date = drawDate(context)
+            val slot = lottoSlot(meta + " " + context)
             val numbers = twoDigitTokens(table.selectFirst("td.megaresult")?.text().orEmpty())
             requireData(numbers.size == 6, "XSKT Lotto requires five main numbers and one special number.")
             return ParsedDraw(id, date, slot, numberPayload(product, numbers.take(5), numbers.last()))
@@ -122,6 +128,9 @@ class PrimarySourceHtmlParser {
         }
         return ParsedDraw(id, date, "EVENING", payload)
     }
+
+    private fun candidateContext(table: Element, document: Document): String =
+        table.parent()?.text().orEmpty() + " " + document.title()
 
     private fun parseMinhChinh(identity: DrawIdentity, document: Document): ParsedDraw {
         val product = identity.productId
