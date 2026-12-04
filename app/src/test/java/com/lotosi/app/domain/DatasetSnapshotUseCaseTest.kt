@@ -230,13 +230,15 @@ class DatasetSnapshotUseCaseTest {
         val day = created(useCase.execute(
             CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff, "DAY_13")
         ))
+        assertEquals("DAY_13", reader.requestedDrawSlot)
+
         val night = created(useCase.execute(
             CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff, "NIGHT_21")
         ))
+        assertEquals("NIGHT_21", reader.requestedDrawSlot)
 
         assertEquals("DAY_13", day.drawSlot)
         assertEquals(listOf("lotto-day"), day.draws.map { it.identity.drawId })
-        assertEquals("DAY_13", reader.requestedDrawSlot)
         assertEquals("NIGHT_21", night.drawSlot)
         assertEquals(listOf("lotto-night"), night.draws.map { it.identity.drawId })
         assertNotEquals(day.snapshotId, night.snapshotId)
