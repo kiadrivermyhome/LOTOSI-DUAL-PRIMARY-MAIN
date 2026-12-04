@@ -74,6 +74,7 @@ class AppContainer(context: Context) {
         adapters = primarySourceAdapters,
         evidenceStore = immutableEvidenceRepository,
         createVerifiedPoolRecord = createVerifiedPoolRecord,
-        historyRepository = canonicalDrawHistoryRepository
+        historyRepository = canonicalDrawHistoryRepository,
+        reconciliationAuditStore = canonicalDrawHistoryRepository
     )
 }

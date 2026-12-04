@@ -63,6 +63,16 @@ class ManualRefreshCoordinatorTest {
         }
     }
 
+    private class RecordingAuditStore : SourceReconciliationAuditStore {
+        val audits = mutableListOf<SourceReconciliationAudit>()
+        override fun append(audit: SourceReconciliationAudit): String {
+            audits += audit
+            return audit.attemptId
+        }
+        override fun readForIdentity(identity: com.lotosi.app.domain.DrawIdentity) =
+            audits.filter { it.identity == identity }
+    }
+
     private class RecordingHistoryWriter(
         private val nextResult: CanonicalDrawWriteResult = CanonicalDrawWriteResult.INSERTED
     ) : CanonicalDrawHistoryWriter {
@@ -78,6 +88,7 @@ class ManualRefreshCoordinatorTest {
     private data class Fixture(
         val evidenceStore: FileImmutableEvidenceRepository,
         val history: RecordingHistoryWriter,
+        val auditStore: RecordingAuditStore,
         val calls: MutableMap<PrimarySource, Int>,
         val coordinator: ManualRefreshCoordinator
     )
@@ -95,9 +106,10 @@ class ManualRefreshCoordinatorTest {
             StubAdapter(source, responses[source] ?: SourceFetchResult.NotPublished, calls)
         }
         val creator = CreateVerifiedPoolRecordUseCase(EvaluateStoredTrainingAdmissionUseCase(evidence))
+        val auditStore = RecordingAuditStore()
         return Fixture(
-            evidence, history, calls,
-            ManualRefreshCoordinator(adapters, evidence, creator, history, clock)
+            evidence, history, auditStore, calls,
+            ManualRefreshCoordinator(adapters, evidence, creator, history, auditStore, clock)
         )
     }
 
@@ -122,6 +134,13 @@ class ManualRefreshCoordinatorTest {
         assertEquals(setOf(PrimarySource.MINH_NGOC_NET_VN), report.verification?.dissentingSources)
         assertEquals(3, report.evidenceRecordIds.size)
         assertEquals(3, fixture.evidenceStore.listRecordIds().size)
+        assertEquals(1, fixture.auditStore.audits.size)
+        val audit = fixture.auditStore.audits.single()
+        assertEquals(report.auditRecordId, audit.attemptId)
+        assertEquals(setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH), audit.verification?.agreeingSources)
+        assertEquals(setOf(PrimarySource.MINH_NGOC_NET_VN), audit.verification?.dissentingSources)
+        assertEquals(3, audit.evidenceRecordIdsBySource.size)
+        assertEquals(3, audit.observationsBySource.size)
         assertEquals(1, fixture.history.calls)
         assertEquals(
             setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
@@ -164,6 +183,8 @@ class ManualRefreshCoordinatorTest {
 
         assertEquals(ManualRefreshStatus.PENDING, report.status)
         assertEquals(VerificationStatus.PENDING, report.verification?.status)
+        assertEquals(1, fixture.auditStore.audits.size)
+        assertEquals("UNAVAILABLE: offline", fixture.auditStore.audits.single().sourceOutcomes[PrimarySource.MINH_NGOC_NET_VN])
         assertEquals(0, fixture.history.calls)
         assertTrue(fixture.history.savedRecords.isEmpty())
     }
@@ -183,6 +204,8 @@ class ManualRefreshCoordinatorTest {
 
         assertEquals(ManualRefreshStatus.CONFLICT, report.status)
         assertEquals(VerificationStatus.CONFLICT, report.verification?.status)
+        assertEquals(1, fixture.auditStore.audits.size)
+        assertEquals(3, fixture.auditStore.audits.single().evidenceRecordIdsBySource.size)
         assertEquals(0, fixture.history.calls)
         assertTrue(fixture.history.savedRecords.isEmpty())
     }

@@ -14,6 +14,7 @@ import com.lotosi.app.domain.TwoOfThreeVerifier
 import com.lotosi.app.domain.VerificationDecision
 import com.lotosi.app.domain.VerificationStatus
 import java.time.Instant
+import java.util.UUID
 
 enum class ManualRefreshStatus {
     SAVED,
@@ -32,7 +33,8 @@ data class ManualRefreshReport(
     val verification: VerificationDecision?,
     val sourceOutcomes: Map<PrimarySource, String>,
     val evidenceRecordIds: Map<PrimarySource, String>,
-    val detail: String
+    val detail: String,
+    val auditRecordId: String? = null
 )
 
 /**
@@ -44,6 +46,7 @@ class ManualRefreshCoordinator(
     private val evidenceStore: SourceEvidenceStore,
     private val createVerifiedPoolRecord: VerifiedPoolRecordCreator,
     private val historyRepository: CanonicalDrawHistoryWriter,
+    private val reconciliationAuditStore: SourceReconciliationAuditStore,
     private val clock: () -> Instant = Instant::now
 ) {
     private val adapters = adapters.toList()
@@ -53,10 +56,19 @@ class ManualRefreshCoordinator(
         if (adapters.size != expectedSources.size ||
             adapters.map { it.source }.toSet() != expectedSources
         ) {
-            return report(
-                identity, ManualRefreshStatus.INVALID_SOURCE_SET, null, emptyMap(), emptyMap(),
-                "Manual refresh requires exactly one adapter for each active primary source."
-            )
+            val detail = "Manual refresh requires exactly one adapter for each active primary source."
+            val auditId = persistAudit(identity, clock(), null, emptyMap(), emptyMap(), emptyList(), detail)
+            return if (auditId != null) {
+                report(
+                    identity, ManualRefreshStatus.INVALID_SOURCE_SET, null, emptyMap(), emptyMap(),
+                    detail, auditId
+                )
+            } else {
+                report(
+                    identity, ManualRefreshStatus.STORAGE_REJECTED, null, emptyMap(), emptyMap(),
+                    "Reconciliation audit could not be persisted; no canonical write was attempted."
+                )
+            }
         }
 
         val outcomes = linkedMapOf<PrimarySource, String>()
@@ -110,13 +122,28 @@ class ManualRefreshCoordinator(
         }
 
         val verification = TwoOfThreeVerifier().verify(identity, observations)
+        val evaluatedAt = clock()
+        val auditId = persistAudit(
+            identity = identity,
+            evaluatedAt = evaluatedAt,
+            verification = verification,
+            sourceOutcomes = outcomes,
+            evidenceRecordIds = evidenceIds,
+            observations = observations,
+            detail = verification.reason
+        ) ?: return report(
+            identity, ManualRefreshStatus.STORAGE_REJECTED, verification, outcomes, evidenceIds,
+            "Reconciliation audit could not be persisted; canonical history write was blocked."
+        )
+
         if (verification.status != VerificationStatus.TRUE) {
             val status = if (verification.status == VerificationStatus.CONFLICT) {
                 ManualRefreshStatus.CONFLICT
             } else ManualRefreshStatus.PENDING
             return report(
                 identity, status, verification, outcomes, evidenceIds,
-                verification.reason + " No canonical history row was written."
+                verification.reason + " No canonical history row was written.",
+                auditId
             )
         }
 
@@ -126,18 +153,19 @@ class ManualRefreshCoordinator(
         ) {
             return report(
                 identity, ManualRefreshStatus.STORAGE_REJECTED, verification, outcomes, evidenceIds,
-                "At least one agreeing source is missing immutable raw evidence; canonical write blocked."
+                "At least one agreeing source is missing immutable raw evidence; canonical write blocked.",
+                auditId
             )
         }
         val canonicalResult = agreedCaptures.first().observation.normalizedResult
         if (agreedCaptures.any { it.observation.normalizedResult != canonicalResult }) {
             return report(
                 identity, ManualRefreshStatus.CONFLICT, verification, outcomes, evidenceIds,
-                "Agreeing source payloads do not normalize identically; canonical write blocked."
+                "Agreeing source payloads do not normalize identically; canonical write blocked.",
+                auditId
             )
         }
         val payload = agreedCaptures.first().payload
-        val evaluatedAt = clock()
         val request = StoredTrainingAdmissionRequest(
             expectedIdentity = identity,
             expectedNormalizedResult = canonicalResult,
@@ -151,19 +179,23 @@ class ManualRefreshCoordinator(
             is PoolRecordCreationResult.Rejected ->
                 report(
                     identity, ManualRefreshStatus.ADMISSION_REJECTED, verification, outcomes, evidenceIds,
-                    admitted.admission.reason + " Canonical history was not changed."
+                    admitted.admission.reason + " Canonical history was not changed.",
+                    auditId
                 )
             is PoolRecordCreationResult.Accepted -> {
                 when (historyRepository.save(admitted.record)) {
                     CanonicalDrawWriteResult.INSERTED ->
                         report(identity, ManualRefreshStatus.SAVED, verification, outcomes, evidenceIds,
-                            "Exact-draw 2-of-3 quorum, raw evidence, schema and chronology passed; canonical history updated.")
+                            "Exact-draw 2-of-3 quorum, raw evidence, schema and chronology passed; canonical history updated.",
+                            auditId)
                     CanonicalDrawWriteResult.ALREADY_IDENTICAL ->
                         report(identity, ManualRefreshStatus.ALREADY_CURRENT, verification, outcomes, evidenceIds,
-                            "The exact verified draw already exists unchanged in canonical history.")
+                            "The exact verified draw already exists unchanged in canonical history.",
+                            auditId)
                     CanonicalDrawWriteResult.CONFLICT_REJECTED ->
                         report(identity, ManualRefreshStatus.STORAGE_REJECTED, verification, outcomes, evidenceIds,
-                            "An existing canonical draw identity differs; immutable history was not overwritten.")
+                            "An existing canonical draw identity differs; immutable history was not overwritten.",
+                            auditId)
                 }
             }
         }
@@ -175,10 +207,34 @@ class ManualRefreshCoordinator(
         verification: VerificationDecision?,
         outcomes: Map<PrimarySource, String>,
         evidenceIds: Map<PrimarySource, String>,
-        detail: String
+        detail: String,
+        auditRecordId: String? = null
     ) = ManualRefreshReport(
-        identity, status, verification, outcomes.toMap(), evidenceIds.toMap(), detail
+        identity, status, verification, outcomes.toMap(), evidenceIds.toMap(), detail, auditRecordId
     )
+
+    private fun persistAudit(
+        identity: DrawIdentity,
+        evaluatedAt: Instant,
+        verification: VerificationDecision?,
+        sourceOutcomes: Map<PrimarySource, String>,
+        evidenceRecordIds: Map<PrimarySource, String>,
+        observations: List<SourceObservation>,
+        detail: String
+    ): String? = runCatching {
+        reconciliationAuditStore.append(
+            SourceReconciliationAudit(
+                attemptId = UUID.randomUUID().toString(),
+                identity = identity,
+                evaluatedAt = evaluatedAt,
+                verification = verification,
+                sourceOutcomes = sourceOutcomes.toMap(),
+                evidenceRecordIdsBySource = evidenceRecordIds.toMap(),
+                observationsBySource = observations.associateBy { it.source },
+                detail = detail
+            )
+        )
+    }.getOrNull()
 
     private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
         is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
