@@ -1,6 +1,6 @@
 package com.lotosi.app.data
 
-import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
+import com.lotosi.app.domain.VerifiedPoolRecordCreator
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.LotteryResultPayloadValidator
@@ -42,8 +42,8 @@ data class ManualRefreshReport(
 class ManualRefreshCoordinator(
     adapters: List<PrimarySourceAdapter>,
     private val evidenceStore: SourceEvidenceStore,
-    private val createVerifiedPoolRecord: CreateVerifiedPoolRecordUseCase,
-    private val historyRepository: SqliteCanonicalDrawHistoryRepository,
+    private val createVerifiedPoolRecord: VerifiedPoolRecordCreator,
+    private val historyRepository: CanonicalDrawHistoryWriter,
     private val clock: () -> Instant = Instant::now
 ) {
     private val adapters = adapters.toList()

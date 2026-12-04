@@ -1,0 +1,260 @@
+package com.lotosi.app.data
+
+import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
+import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
+import com.lotosi.app.domain.LotteryResultPayload
+import com.lotosi.app.domain.SourceObservation
+import com.lotosi.app.domain.VerificationStatus
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.security.MessageDigest
+import java.time.Instant
+
+class ManualRefreshCoordinatorTest {
+    @get:Rule val temporaryFolder = TemporaryFolder()
+
+    private val drawAt = Instant.parse("2026-12-02T11:00:00Z")
+    private val retrievedAt = Instant.parse("2026-12-02T11:30:00Z")
+    private val evaluatedAt = Instant.parse("2026-12-02T12:00:00Z")
+    private val identity = DrawIdentity("MEGA_6_45", "mega-2026-12-02", drawAt, "EVENING")
+    private val matchingNumbers = listOf("1", "2", "3", "4", "5", "6")
+    private val dissentingNumbers = listOf("7", "8", "9", "10", "11", "12")
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    private fun sourceUrl(source: PrimarySource): String = when (source) {
+        PrimarySource.XSKT_COM_VN -> "https://xskt.com.vn/result"
+        PrimarySource.MINH_CHINH -> "https://minhchinh.com/result"
+        PrimarySource.MINH_NGOC_NET_VN -> "https://xosominhngoc.net.vn/result"
+        else -> error("Inactive source is not valid for this test.")
+    }
+
+    private fun found(
+        source: PrimarySource,
+        numbers: List<String> = matchingNumbers,
+        captureIdentity: DrawIdentity = identity
+    ): SourceFetchResult.Found {
+        val payload = LotteryResultPayload.NumberDraw("MEGA_6_45", numbers)
+        val raw = "captured:${source.name}:${numbers.joinToString(",")}".toByteArray()
+        val normalized = numbers.joinToString(",")
+        val observation = SourceObservation(
+            source, captureIdentity, normalized, retrievedAt, "manual-refresh-test-v1", sha256(raw)
+        )
+        return SourceFetchResult.Found(
+            PrimarySourceCapture(observation, sourceUrl(source), raw, payload)
+        )
+    }
+
+    private class StubAdapter(
+        override val source: PrimarySource,
+        private val response: SourceFetchResult,
+        private val calls: MutableMap<PrimarySource, Int>
+    ) : PrimarySourceAdapter {
+        override suspend fun fetch(identity: DrawIdentity): SourceFetchResult {
+            calls[source] = (calls[source] ?: 0) + 1
+            return response
+        }
+    }
+
+    private class RecordingHistoryWriter(
+        private val nextResult: CanonicalDrawWriteResult = CanonicalDrawWriteResult.INSERTED
+    ) : CanonicalDrawHistoryWriter {
+        var calls = 0
+        val savedRecords = mutableListOf<com.lotosi.app.domain.VerifiedPoolRecord>()
+        override fun save(record: com.lotosi.app.domain.VerifiedPoolRecord): CanonicalDrawWriteResult {
+            calls++
+            if (nextResult == CanonicalDrawWriteResult.INSERTED) savedRecords += record
+            return nextResult
+        }
+    }
+
+    private data class Fixture(
+        val evidenceStore: FileImmutableEvidenceRepository,
+        val history: RecordingHistoryWriter,
+        val calls: MutableMap<PrimarySource, Int>,
+        val coordinator: ManualRefreshCoordinator
+    )
+
+    private fun fixture(
+        responses: Map<PrimarySource, SourceFetchResult>,
+        historyResult: CanonicalDrawWriteResult = CanonicalDrawWriteResult.INSERTED,
+        clock: () -> Instant = { evaluatedAt },
+        adapterSources: List<PrimarySource> = PrimarySource.ACTIVE_PRIMARY_SOURCES.toList()
+    ): Fixture {
+        val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
+        val history = RecordingHistoryWriter(historyResult)
+        val calls = mutableMapOf<PrimarySource, Int>()
+        val adapters = adapterSources.map { source ->
+            StubAdapter(source, responses[source] ?: SourceFetchResult.NotPublished, calls)
+        }
+        val creator = CreateVerifiedPoolRecordUseCase(EvaluateStoredTrainingAdmissionUseCase(evidence))
+        return Fixture(
+            evidence, history, calls,
+            ManualRefreshCoordinator(adapters, evidence, creator, history, clock)
+        )
+    }
+
+    private fun refresh(fixture: Fixture) = runBlocking {
+        fixture.coordinator.refresh(identity)
+    }
+
+    @Test
+    fun twoMatchingSourcesAndDissentingThirdSourceSaveOnlyTheQuorumPair() {
+        val fixture = fixture(
+            mapOf(
+                PrimarySource.XSKT_COM_VN to found(PrimarySource.XSKT_COM_VN),
+                PrimarySource.MINH_CHINH to found(PrimarySource.MINH_CHINH),
+                PrimarySource.MINH_NGOC_NET_VN to found(PrimarySource.MINH_NGOC_NET_VN, dissentingNumbers)
+            )
+        )
+        val report = refresh(fixture)
+
+        assertEquals(ManualRefreshStatus.SAVED, report.status)
+        assertEquals(VerificationStatus.TRUE, report.verification?.status)
+        assertEquals(setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH), report.verification?.agreeingSources)
+        assertEquals(setOf(PrimarySource.MINH_NGOC_NET_VN), report.verification?.dissentingSources)
+        assertEquals(3, report.evidenceRecordIds.size)
+        assertEquals(3, fixture.evidenceStore.listRecordIds().size)
+        assertEquals(1, fixture.history.calls)
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
+            fixture.history.savedRecords.single().evidenceRecordIds.keys
+        )
+        assertEquals(3, fixture.calls.values.sum())
+    }
+
+    @Test
+    fun twoMatchingSourcesAreSufficientWhenThirdSourceIsUnavailable() {
+        val fixture = fixture(
+            mapOf(
+                PrimarySource.XSKT_COM_VN to found(PrimarySource.XSKT_COM_VN),
+                PrimarySource.MINH_CHINH to found(PrimarySource.MINH_CHINH),
+                PrimarySource.MINH_NGOC_NET_VN to SourceFetchResult.Unavailable("provider timeout")
+            )
+        )
+        val report = refresh(fixture)
+
+        assertEquals(ManualRefreshStatus.SAVED, report.status)
+        assertEquals(VerificationStatus.TRUE, report.verification?.status)
+        assertEquals("UNAVAILABLE: provider timeout", report.sourceOutcomes[PrimarySource.MINH_NGOC_NET_VN])
+        assertEquals(1, fixture.history.calls)
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
+            fixture.history.savedRecords.single().evidenceRecordIds.keys
+        )
+    }
+
+    @Test
+    fun oneMatchingSourceRemainsPendingAndNeverWritesCanonicalHistory() {
+        val fixture = fixture(
+            mapOf(
+                PrimarySource.XSKT_COM_VN to found(PrimarySource.XSKT_COM_VN),
+                PrimarySource.MINH_CHINH to SourceFetchResult.NotPublished,
+                PrimarySource.MINH_NGOC_NET_VN to SourceFetchResult.Unavailable("offline")
+            )
+        )
+        val report = refresh(fixture)
+
+        assertEquals(ManualRefreshStatus.PENDING, report.status)
+        assertEquals(VerificationStatus.PENDING, report.verification?.status)
+        assertEquals(0, fixture.history.calls)
+        assertTrue(fixture.history.savedRecords.isEmpty())
+    }
+
+    @Test
+    fun threeDifferentResultsAreConflictAndNeverWriteHistory() {
+        val fixture = fixture(
+            mapOf(
+                PrimarySource.XSKT_COM_VN to found(PrimarySource.XSKT_COM_VN, matchingNumbers),
+                PrimarySource.MINH_CHINH to found(PrimarySource.MINH_CHINH, dissentingNumbers),
+                PrimarySource.MINH_NGOC_NET_VN to found(
+                    PrimarySource.MINH_NGOC_NET_VN, listOf("13", "14", "15", "16", "17", "18")
+                )
+            )
+        )
+        val report = refresh(fixture)
+
+        assertEquals(ManualRefreshStatus.CONFLICT, report.status)
+        assertEquals(VerificationStatus.CONFLICT, report.verification?.status)
+        assertEquals(0, fixture.history.calls)
+        assertTrue(fixture.history.savedRecords.isEmpty())
+    }
+
+    @Test
+    fun invalidAdapterSetIsRejectedBeforeAnyProviderFetch() {
+        val fixture = fixture(
+            emptyMap(),
+            adapterSources = listOf(
+                PrimarySource.XSKT_COM_VN,
+                PrimarySource.XSKT_COM_VN,
+                PrimarySource.MINH_CHINH
+            )
+        )
+        val report = refresh(fixture)
+
+        assertEquals(ManualRefreshStatus.INVALID_SOURCE_SET, report.status)
+        assertTrue(fixture.calls.isEmpty())
+        assertEquals(0, fixture.history.calls)
+    }
+
+    @Test
+    fun failedChronologyAdmissionNeverWritesCanonicalHistory() {
+        val fixture = fixture(
+            mapOf(
+                PrimarySource.XSKT_COM_VN to found(PrimarySource.XSKT_COM_VN),
+                PrimarySource.MINH_CHINH to found(PrimarySource.MINH_CHINH)
+            ),
+            clock = { retrievedAt.minusSeconds(1) }
+        )
+        val report = refresh(fixture)
+
+        assertEquals(ManualRefreshStatus.ADMISSION_REJECTED, report.status)
+        assertTrue(report.detail.contains("chronology"))
+        assertEquals(0, fixture.history.calls)
+        assertTrue(fixture.history.savedRecords.isEmpty())
+    }
+
+    @Test
+    fun canonicalStorageConflictIsReportedWithoutClaimingSave() {
+        val fixture = fixture(
+            mapOf(
+                PrimarySource.XSKT_COM_VN to found(PrimarySource.XSKT_COM_VN),
+                PrimarySource.MINH_CHINH to found(PrimarySource.MINH_CHINH)
+            ),
+            historyResult = CanonicalDrawWriteResult.CONFLICT_REJECTED
+        )
+        val report = refresh(fixture)
+
+        assertEquals(ManualRefreshStatus.STORAGE_REJECTED, report.status)
+        assertEquals(1, fixture.history.calls)
+        assertTrue(fixture.history.savedRecords.isEmpty())
+    }
+
+    @Test
+    fun wrongDrawIdentityCaptureIsRejectedAndCannotCompleteQuorum() {
+        val otherIdentity = identity.copy(drawId = "different-draw")
+        val fixture = fixture(
+            mapOf(
+                PrimarySource.XSKT_COM_VN to found(
+                    PrimarySource.XSKT_COM_VN, captureIdentity = otherIdentity
+                ),
+                PrimarySource.MINH_CHINH to found(PrimarySource.MINH_CHINH)
+            )
+        )
+        val report = refresh(fixture)
+
+        assertEquals(ManualRefreshStatus.PENDING, report.status)
+        assertEquals(
+            "INVALID: source, draw identity, payload or raw digest mismatch",
+            report.sourceOutcomes[PrimarySource.XSKT_COM_VN]
+        )
+        assertEquals(0, fixture.history.calls)
+    }
+}

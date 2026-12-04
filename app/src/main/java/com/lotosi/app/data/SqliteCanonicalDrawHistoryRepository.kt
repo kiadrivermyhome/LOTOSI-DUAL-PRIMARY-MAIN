@@ -30,6 +30,14 @@ enum class CanonicalDrawWriteResult {
 }
 
 /**
+ * Write boundary for the single canonical draw history. Production uses the
+ * transactional SQLite implementation; orchestration tests can record writes.
+ */
+interface CanonicalDrawHistoryWriter {
+    fun save(record: VerifiedPoolRecord): CanonicalDrawWriteResult
+}
+
+/**
  * Durable canonical draw history. Pool records are routed views over this
  * single history; the repository never duplicates a draw per logical pool.
  *
@@ -38,7 +46,8 @@ enum class CanonicalDrawWriteResult {
  */
 class SqliteCanonicalDrawHistoryRepository(context: Context) :
     SQLiteOpenHelper(context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION),
-    CanonicalDrawHistoryReader {
+    CanonicalDrawHistoryReader,
+    CanonicalDrawHistoryWriter {
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -91,7 +100,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
         if (oldVersion < 1) error("Unsupported canonical history migration path.")
     }
 
-    fun save(record: VerifiedPoolRecord): CanonicalDrawWriteResult {
+    override fun save(record: VerifiedPoolRecord): CanonicalDrawWriteResult {
         val identity = record.identity
         val payloadKind = when (record.payload) {
             is LotteryResultPayload.NumberDraw -> "NUMBER_DRAW"

@@ -10,10 +10,14 @@ sealed interface PoolRecordCreationResult {
     data class Rejected(val admission: TrainingAdmissionDecision) : PoolRecordCreationResult
 }
 
+fun interface VerifiedPoolRecordCreator {
+    fun execute(request: StoredTrainingAdmissionRequest): PoolRecordCreationResult
+}
+
 class CreateVerifiedPoolRecordUseCase(
     private val evaluateAdmission: EvaluateStoredTrainingAdmissionUseCase
-) {
-    fun execute(request: StoredTrainingAdmissionRequest): PoolRecordCreationResult {
+) : VerifiedPoolRecordCreator {
+    override fun execute(request: StoredTrainingAdmissionRequest): PoolRecordCreationResult {
         val admission = evaluateAdmission.execute(request)
         if (!admission.eligible) return PoolRecordCreationResult.Rejected(admission)
 
