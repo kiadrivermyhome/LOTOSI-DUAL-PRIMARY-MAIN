@@ -50,6 +50,39 @@ jobs:
 
           echo "Operational-path source scan passed. Scanned ${#files[@]} files."
 
+      - name: Lock the 2-of-3 quorum threshold
+        shell: bash
+        run: |
+          set -euo pipefail
+          policy_file="app/src/main/java/com/lotosi/app/data/PrimarySource.kt"
+          verifier_file="app/src/main/java/com/lotosi/app/domain/DrawVerification.kt"
+          admission_file="app/src/main/java/com/lotosi/app/domain/TrainingAdmissionPolicy.kt"
+
+          # This literal is a release-blocking invariant. Any threshold change fails CI.
+          count="$(grep -Ec '^        const val MINIMUM_PRIMARY_QUORUM: Int = 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -nI -E 'unzip|extractall|sha256sum.*LOTOSI_MAIN_UPLOAD_PACKAGE|LOTOSI_MAIN_UPLOAD_PACKAGE.*(PROJECT_DIR|gradle|source)' .github/workflows/*.yml .github/workflows/*.yaml 2>/dev/null; then
+            echo "::error::A reference ZIP is wired into a workflow."
+            exit 1
+          fi
+          echo "No reference ZIP is wired into workflow source/build steps."
+ "$policy_file")"
+          if [[ "$count" != "1" ]]; then
+            echo "::error::LOCKED POLICY VIOLATION: MINIMUM_PRIMARY_QUORUM must remain exactly 2."
+            exit 1
+          fi
+          if ! grep -q 'size >= PrimarySource.MINIMUM_PRIMARY_QUORUM' "$verifier_file"; then
+            echo "::error::Verifier is not using the locked 2-of-3 quorum constant."
+            exit 1
+          fi
+          if ! grep -q 'agreeingSources.size < PrimarySource.MINIMUM_PRIMARY_QUORUM' "$admission_file"; then
+            echo "::error::Training Admission is not using the locked 2-of-3 quorum constant."
+            exit 1
+          fi
+          echo "Locked quorum invariant passed: exactly 2 of the fixed 3 approved sources."
+
       - name: Ensure reference ZIP is not used by workflows
         shell: bash
         run: |

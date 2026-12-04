@@ -4,7 +4,7 @@
 
 1. **ONE CANONICAL SOURCE TREE.** The only accepted application source tree is this repository's `main` branch and its accepted Master Baseline. Do not create parallel source trees, duplicate ZIP baselines, or unnecessary branches.
 2. **THREE PRIMARY DATA SOURCES.** The fixed primary sources are XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc (`xosominhngoc.net.vn`).
-3. **2-OF-3 VERIFICATION.** At least two of the three primary sources must match for the same canonical product, draw ID, date/time and draw slot. When 2/3 match, verification is `TRUE` and the record is eligible for AI training, subject to schema validation, provenance capture and chronology controls. All three sources are not required to respond.
+3. **LOCKED 2-OF-3 VERIFICATION — NON-NEGOTIABLE.** Exactly two matching independent sources out of the fixed three approved primary sources are sufficient for verification `TRUE`. Three-of-three is never required. The implementation constant is permanently fixed at `MINIMUM_PRIMARY_QUORUM = 2`; this value must not be raised, lowered, made configurable, or overridden by product, source, slot, UI, workflow, build variant or runtime settings. The CI Source Guard rejects any code change that alters this literal or bypasses its use in Verification and Training Admission. Changing this invariant is prohibited. `TRUE` means quorum verification only; AI Training Admission still separately requires valid schema, exact raw evidence/provenance, SHA-256 and chronology. A third-source disagreement is retained as an audit discrepancy and does not veto an otherwise valid two-source matching quorum.
 4. **BACKUP SOURCES.** Any other source is backup/reference only for comparison. It cannot replace the 2-of-3 primary-source quorum or be silently promoted into the primary trio.
 5. **NO PROHIBITED LEGACY SOURCE.** No excluded legacy source, endpoint, adapter, test fixture, imported record, configuration, workflow or provenance may participate in runtime, canonical history, Feature Store, backtest/OOS, forecasting or AI training. Historical evidence required for audit must remain quarantined and outside operational/model paths.
 
@@ -43,11 +43,11 @@ Do not use province, region, station, or regional draw identity as a LOTOSI prod
 
 ## Reconciliation rules
 
-- The active provider catalog remains a fixed set of three primary sources, but runtime verification and Manual Refresh require only two unique configured adapters. At least two matching observations from that approved trio are sufficient for `TRUE`; the third provider does not have to respond or be configured for that run.
+- **LOCKED INVARIANT:** `MINIMUM_PRIMARY_QUORUM = 2` is immutable. Any two distinct active sources matching the same canonical draw identity and normalized result produce `TRUE`. Manual Refresh may use two unique configured adapters; a third response is optional and cannot veto the matching pair.
 - A source with no configured adapter is recorded as `UNAVAILABLE: adapter not configured`, never `NOT_PUBLISHED`. It cannot be counted as a negative publication response or authorize fallback to an older draw.
 - Reconcile only records sharing the same product and canonical draw identity, including exact draw date/time and slot.
 - A source that is unavailable or has not published a draw is not, by itself, a conflict.
-- If at least two primary sources match, set verification `TRUE`, preserve all available source evidence, and allow training admission.
+- If at least two primary sources match, set verification `TRUE` and preserve all available source evidence. Training Admission remains a separate gate and is not implied by `TRUE` alone.
 - If fewer than two primary sources match, do not mark `TRUE`; keep the record pending/unverified and exclude it from training.
 - If a third source disagrees while two primary sources match, retain the disagreement as an audit discrepancy; do not silently delete the evidence. The 2-of-3 decision remains the admission rule.
 - If there is no matching pair, mark pending/conflict as appropriate and exclude from training.

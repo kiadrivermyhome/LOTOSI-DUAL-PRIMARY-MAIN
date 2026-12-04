@@ -228,3 +228,8 @@ The fixed active provider list remains three sources: XSKT.com.vn, Minh Chính a
 - Implementation commit: `b28eba28d3fbaff55149e2397715db4c1ca8973a`.
 - CI: Clean Source Guard PASS; Android CI pending final result at the time of this handoff update.
 - No prediction algorithm, model weights, historical data or training behavior was changed; training remains disabled.
+
+
+## LOCKED SOURCE QUORUM — 04/12/2026
+
+The 2-of-3 threshold is now a non-negotiable project invariant: `MINIMUM_PRIMARY_QUORUM = 2`. The unit test asserts the exact value, and the CI Source Guard fails if the constant changes or if Verification / Training Admission stop using it. Do not change this threshold, expose it as a setting, or introduce a secondary override. Two matching independent providers are sufficient for `TRUE`; the third provider is optional and audit-only.

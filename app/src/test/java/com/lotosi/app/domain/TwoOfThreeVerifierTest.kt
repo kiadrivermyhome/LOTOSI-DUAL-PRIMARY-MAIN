@@ -25,6 +25,10 @@ class TwoOfThreeVerifierTest {
             sha256 = "a".repeat(64)
         )
 
+    @Test fun quorumThresholdIsHardLockedToExactlyTwo() {
+        assertEquals(2, PrimarySource.MINIMUM_PRIMARY_QUORUM)
+    }
+
     @Test fun twoMatchingSourcesAreTrueButNotYetTrainingEligible() {
         val decision = verifier.verify(identity, listOf(
             observation(PrimarySource.XSKT_COM_VN, "01,02,03"),

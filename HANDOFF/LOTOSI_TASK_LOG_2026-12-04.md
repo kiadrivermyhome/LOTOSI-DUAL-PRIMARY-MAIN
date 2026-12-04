@@ -373,3 +373,19 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - Android CI run `47337440503`: **IN_PROGRESS** when this record was written. Do not mark compile/unit/API 35 instrumentation PASS until the workflow reports its final result.
 - Prediction algorithms, model weights, historical results, source trio, schedule, database schema and training code were not changed. Neural training was not run or enabled.
 - Overall status at record time: **2/3 policy implementation committed; Source Guard PASS; Android CI PENDING**.
+
+
+---
+
+## TASK RECORD — LOCKED-2-OF-3-QUORUM-2026-12-04-008
+- User instruction: hard-lock the rule that any two matching independent sources from the fixed three approved sources produce verification `TRUE`; the threshold must not be changed.
+- Canonical baseline before this lock commit: `b39d901b25ea4fba56e3a962aedee2017208f6fa`.
+- Lock implementation:
+  - `PrimarySource.MINIMUM_PRIMARY_QUORUM` remains literal integer `2`.
+  - Added a unit test asserting the threshold is exactly 2.
+  - Added a release-blocking CI Source Guard step that rejects any threshold change and verifies that both Draw Verification and Training Admission consume the locked constant.
+  - Updated canonical policy to prohibit changing, configuring, lowering or raising the threshold.
+- 2-of-3 means two distinct approved providers agree on exact canonical draw identity and normalized result. Third provider is optional; disagreement is preserved for audit but cannot veto a matching pair.
+- `TRUE` is quorum status only; schema, raw evidence/provenance, SHA-256 and chronology remain separate Training Admission gates.
+- No algorithm, weights, training dataset, history schema or product schedule changed. Training was not run.
+- CI for this lock commit must pass the new Source Guard and Android unit tests before acceptance.
