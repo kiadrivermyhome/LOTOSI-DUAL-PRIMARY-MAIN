@@ -155,6 +155,38 @@ class PrimarySourceCapturedDomFixtureTest {
         )
     }
 
+    @Test
+    fun dateScopedDiscoveryMatchesCapturedIdentityAcrossAllThreeProvidersAndFiveProducts() {
+        assertEquals(18, cases.size)
+        cases.forEach { item ->
+            val drawDate = item.identity.drawAt
+                .atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                .toLocalDate()
+            val query = PrimarySourceDiscoveryQuery(
+                productId = item.identity.productId,
+                localDate = drawDate,
+                drawSlot = item.identity.drawSlot
+            )
+            val body = requireNotNull(archive[item.fixture])
+            val result = parser.parseDiscovery(
+                source = item.source,
+                query = query,
+                sourceUrl = item.sourceUrl,
+                rawEvidence = body,
+                retrievedAt = retrievedAt
+            )
+            assertTrue(
+                item.source.toString() + " " + item.identity.productId + " " +
+                    item.identity.drawSlot + " discovery rejected: " + result,
+                result is SourceFetchResult.Found
+            )
+            val capture = (result as SourceFetchResult.Found).capture
+            assertEquals(item.identity, capture.observation.identity)
+            assertEquals(item.expected, capture.observation.normalizedResult)
+            assertEquals(sha256(body), capture.observation.sha256)
+        }
+    }
+
     private fun loadArchive(): Map<String, ByteArray> {
         val stream = requireNotNull(
             javaClass.classLoader?.getResourceAsStream(
