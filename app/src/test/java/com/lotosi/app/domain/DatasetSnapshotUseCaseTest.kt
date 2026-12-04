@@ -6,31 +6,42 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.MessageDigest
 import java.time.Instant
 
 class DatasetSnapshotUseCaseTest {
     private val cutoff = Instant.parse("2026-12-04T11:00:00Z")
-    private val evidence = mapOf(
-        PrimarySource.XSKT_COM_VN.name to "a".repeat(64),
-        PrimarySource.MINH_CHINH.name to "b".repeat(64)
-    )
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
+        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
+            (payload.specialNumber?.let { "|S:$it" } ?: "")
+        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
+            .entries.joinToString("|") { (prize, values) -> "$prize:${values.joinToString(",")}" }
+    }
 
     private fun powerRow(
         id: String,
         at: String,
         numbers: List<String> = listOf("1", "2", "3", "4", "5", "6")
-    ) = CanonicalDrawHistoryRecord(
-        identity = DrawIdentity(
-            "POWER_6_55",
-            id,
-            Instant.parse(at),
-            "EVENING"
-        ),
-        poolId = LotteryDataPool.POWER_POOL.poolId,
-        payload = LotteryResultPayload.NumberDraw("POWER_6_55", numbers, "30"),
-        verificationStatus = VerificationStatus.TRUE.name,
-        evidenceSha256BySource = evidence
-    )
+    ): CanonicalDrawHistoryRecord {
+        val drawAt = Instant.parse(at)
+        val payload = LotteryResultPayload.NumberDraw("POWER_6_55", numbers, "30")
+        val evidenceIds = mapOf(
+            PrimarySource.XSKT_COM_VN.name to sha256("XSKT:$id".toByteArray()),
+            PrimarySource.MINH_CHINH.name to sha256("MINH_CHINH:$id".toByteArray())
+        )
+        return CanonicalDrawHistoryRecord(
+            identity = DrawIdentity("POWER_6_55", id, drawAt, "EVENING"),
+            poolId = LotteryDataPool.POWER_POOL.poolId,
+            payload = payload,
+            verificationStatus = VerificationStatus.TRUE.name,
+            evidenceSha256BySource = evidenceIds
+        )
+    }
 
     private class FakeReader(
         private val rows: List<CanonicalDrawHistoryRecord>,
@@ -71,6 +82,54 @@ class DatasetSnapshotUseCaseTest {
         override fun read(snapshotId: String): DatasetSnapshot? = items[snapshotId]
     }
 
+    private class MemoryEvidenceStore(
+        rows: List<CanonicalDrawHistoryRecord>
+    ) : SourceEvidenceStore {
+        private val records = linkedMapOf<String, StoredSourceEvidence>()
+
+        init {
+            rows.forEach { row ->
+                val normalized = canonicalResult(row.payload)
+                row.evidenceSha256BySource.forEach { (sourceName, recordId) ->
+                    val source = PrimarySource.entries.singleOrNull { it.name == sourceName } ?: return@forEach
+                    val raw = "fixture:${source.name}:${row.identity.drawId}:$normalized".toByteArray()
+                    val observation = SourceObservation(
+                        source = source,
+                        identity = row.identity,
+                        normalizedResult = normalized,
+                        retrievedAt = row.identity.drawAt.plusSeconds(60),
+                        parserVersion = "snapshot-test-v1",
+                        sha256 = sha256(raw)
+                    )
+                    records[recordId] = StoredSourceEvidence(
+                        observation = observation,
+                        sourceUrl = when (source) {
+                            PrimarySource.XSKT_COM_VN -> "https://xskt.com.vn/snapshot-test"
+                            PrimarySource.MINH_CHINH -> "https://minhchinh.com/snapshot-test"
+                            PrimarySource.MINH_NGOC_NET_VN -> "https://xosominhngoc.net.vn/snapshot-test"
+                            else -> "https://invalid.example/snapshot-test"
+                        },
+                        rawEvidence = raw
+                    )
+                }
+            }
+        }
+
+        override fun append(record: StoredSourceEvidence): String =
+            error("Append is not part of this snapshot test.")
+
+        override fun read(recordId: String): StoredSourceEvidence? = records[recordId]
+
+        override fun listRecordIds(): List<String> = records.keys.toList()
+    }
+
+    private fun useCase(
+        rows: List<CanonicalDrawHistoryRecord>,
+        reader: FakeReader = FakeReader(rows),
+        store: DatasetSnapshotStore = MemoryStore(),
+        evidenceStore: SourceEvidenceStore = MemoryEvidenceStore(rows)
+    ) = CreateDatasetSnapshotUseCase(reader, evidenceStore, store)
+
     private fun created(result: DatasetSnapshotCreateResult): DatasetSnapshot {
         assertTrue("Expected snapshot creation but received $result", result is DatasetSnapshotCreateResult.CREATED)
         return (result as DatasetSnapshotCreateResult.CREATED).snapshot
@@ -78,15 +137,14 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun createsOneProductSnapshotWithInclusiveCutoffAndEvidenceLineage() {
-        val reader = FakeReader(
-            listOf(
-                powerRow("draw-001", "2026-12-01T11:00:00Z"),
-                powerRow("draw-002", "2026-12-03T11:00:00Z"),
-                powerRow("draw-future", "2026-12-05T11:00:00Z")
-            )
+        val rows = listOf(
+            powerRow("draw-001", "2026-12-01T11:00:00Z"),
+            powerRow("draw-002", "2026-12-03T11:00:00Z"),
+            powerRow("draw-future", "2026-12-05T11:00:00Z")
         )
+        val reader = FakeReader(rows)
         val store = MemoryStore()
-        val result = CreateDatasetSnapshotUseCase(reader, store).execute(
+        val result = useCase(rows, reader, store).execute(
             CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
         )
         val snapshot = created(result)
@@ -95,7 +153,7 @@ class DatasetSnapshotUseCaseTest {
         assertEquals(2, snapshot.draws.size)
         assertEquals(listOf("draw-001", "draw-002"), snapshot.draws.map { it.identity.drawId })
         assertTrue(snapshot.draws.all { !it.identity.drawAt.isAfter(cutoff) })
-        assertEquals(evidence, snapshot.draws.first().evidenceRecordIdsBySource)
+        assertEquals(rows.first().evidenceSha256BySource, snapshot.draws.first().evidenceRecordIdsBySource)
         assertEquals(LotteryDataPool.POWER_POOL.poolId, reader.requestedPoolId)
         assertEquals(cutoff.toEpochMilli(), reader.requestedToEpochMs)
         assertEquals(snapshot, store.read(snapshot.snapshotId))
@@ -103,9 +161,10 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun repeatedSnapshotRequestIsIdempotent() {
-        val reader = FakeReader(listOf(powerRow("draw-001", "2026-12-01T11:00:00Z")))
+        val rows = listOf(powerRow("draw-001", "2026-12-01T11:00:00Z"))
+        val reader = FakeReader(rows)
         val store = MemoryStore()
-        val useCase = CreateDatasetSnapshotUseCase(reader, store)
+        val useCase = useCase(rows, reader, store)
         val request = CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
 
         val first = useCase.execute(request) as DatasetSnapshotCreateResult.CREATED
@@ -118,8 +177,8 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun cutoffChangesSnapshotIdButNotHistoryFingerprintWhenDrawContentIsUnchanged() {
-        val reader = FakeReader(listOf(powerRow("draw-001", "2026-12-01T11:00:00Z")))
-        val useCase = CreateDatasetSnapshotUseCase(reader, MemoryStore())
+        val rows = listOf(powerRow("draw-001", "2026-12-01T11:00:00Z"))
+        val useCase = useCase(rows)
         val first = created(useCase.execute(
             CreateDatasetSnapshotRequest("POWER_6_55", Instant.parse("2026-12-02T00:00:00Z"))
         ))
@@ -133,11 +192,9 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun readerReturningFutureDrawFailsClosed() {
-        val reader = FakeReader(
-            listOf(powerRow("draw-future", "2026-12-05T11:00:00Z")),
-            respectFilters = false
-        )
-        val result = CreateDatasetSnapshotUseCase(reader, MemoryStore()).execute(
+        val rows = listOf(powerRow("draw-future", "2026-12-05T11:00:00Z"))
+        val reader = FakeReader(rows, respectFilters = false)
+        val result = useCase(rows, reader).execute(
             CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
         )
         assertTrue(result is DatasetSnapshotCreateResult.REJECTED)
@@ -145,8 +202,8 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun unknownProductAndEmptyHistoryAreRejected() {
-        val store = MemoryStore()
-        val useCase = CreateDatasetSnapshotUseCase(FakeReader(emptyList()), store)
+        val rows = emptyList<CanonicalDrawHistoryRecord>()
+        val useCase = useCase(rows)
 
         assertTrue(useCase.execute(CreateDatasetSnapshotRequest("3D_PLUS", cutoff))
             is DatasetSnapshotCreateResult.REJECTED)
@@ -155,24 +212,24 @@ class DatasetSnapshotUseCaseTest {
     }
 
     @Test
-    fun corruptEvidenceAndCrossProductRowsCannotEnterSnapshot() {
-        val malformedEvidence = powerRow("bad-evidence", "2026-12-01T11:00:00Z").copy(
-            evidenceSha256BySource = mapOf(
-                PrimarySource.XSKT_COM_VN.name to "a".repeat(64),
-                "RETIRED_SOURCE" to "b".repeat(64)
-            )
-        )
-        val malformed = CreateDatasetSnapshotUseCase(
-            FakeReader(listOf(malformedEvidence)),
-            MemoryStore()
+    fun missingEvidenceAndCrossProductRowsCannotEnterSnapshot() {
+        val row = powerRow("missing-evidence", "2026-12-01T11:00:00Z")
+        val missingStore = object : SourceEvidenceStore {
+            override fun append(record: StoredSourceEvidence): String = error("Not used")
+            override fun read(recordId: String): StoredSourceEvidence? = null
+            override fun listRecordIds(): List<String> = emptyList()
+        }
+        val missing = useCase(
+            rows = listOf(row),
+            evidenceStore = missingStore
         ).execute(CreateDatasetSnapshotRequest("POWER_6_55", cutoff))
-        assertTrue(malformed is DatasetSnapshotCreateResult.REJECTED)
+        assertTrue(missing is DatasetSnapshotCreateResult.REJECTED)
 
-        val otherProduct = powerRow("wrong-product", "2026-12-01T11:00:00Z").copy(
+        val otherProduct = row.copy(
             identity = DrawIdentity(
                 "MEGA_6_45",
                 "wrong-product",
-                Instant.parse("2026-12-01T11:00:00Z"),
+                row.identity.drawAt,
                 "EVENING"
             ),
             payload = LotteryResultPayload.NumberDraw(
@@ -180,15 +237,33 @@ class DatasetSnapshotUseCaseTest {
                 listOf("1", "2", "3", "4", "5", "6")
             )
         )
-        val crossProduct = CreateDatasetSnapshotUseCase(
-            FakeReader(listOf(otherProduct)),
-            MemoryStore()
-        ).execute(CreateDatasetSnapshotRequest("POWER_6_55", cutoff))
+        val crossProduct = useCase(listOf(otherProduct)).execute(
+            CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
+        )
         assertTrue(crossProduct is DatasetSnapshotCreateResult.REJECTED)
     }
 
     @Test
-    fun snapshotCodecRejectsUnsortedAndDuplicateDraws() {
+    fun evidenceIdentityAndRawDigestAreRecheckedBeforeSnapshot() {
+        val row = powerRow("evidence-tamper", "2026-12-01T11:00:00Z")
+        val goodStore = MemoryEvidenceStore(listOf(row))
+        val mismatchedStore = object : SourceEvidenceStore {
+            override fun append(record: StoredSourceEvidence): String = error("Not used")
+            override fun listRecordIds(): List<String> = emptyList()
+            override fun read(recordId: String): StoredSourceEvidence? {
+                val record = goodStore.read(recordId) ?: return null
+                return record.copy(rawEvidence = record.rawEvidence + byteArrayOf(0x01))
+            }
+        }
+        val result = useCase(
+            rows = listOf(row),
+            evidenceStore = mismatchedStore
+        ).execute(CreateDatasetSnapshotRequest("POWER_6_55", cutoff))
+        assertTrue(result is DatasetSnapshotCreateResult.REJECTED)
+    }
+
+    @Test
+    fun snapshotCodecRejectsUnsortedDuplicateAndSubMillisecondCutoffs() {
         val first = powerRow("draw-001", "2026-12-01T11:00:00Z")
         val second = powerRow("draw-002", "2026-12-02T11:00:00Z")
         val toSnapshotDraw = { row: CanonicalDrawHistoryRecord ->
@@ -209,6 +284,14 @@ class DatasetSnapshotUseCaseTest {
                 LotteryDataPool.POWER_POOL.poolId,
                 cutoff,
                 listOf(toSnapshotDraw(first), toSnapshotDraw(first))
+            )
+        }.isSuccess)
+        assertFalse(runCatching {
+            DatasetSnapshotCodec.create(
+                "POWER_6_55",
+                LotteryDataPool.POWER_POOL.poolId,
+                cutoff.plusNanos(1),
+                listOf(toSnapshotDraw(first))
             )
         }.isSuccess)
     }
