@@ -134,7 +134,7 @@ class ApprovedPrimarySourceHttpClient(
                 val name = rawName?.trim()?.lowercase(Locale.ROOT) ?: return@mapNotNull null
                 if (name !in CAPTURED_RESPONSE_HEADERS) return@mapNotNull null
                 val value = values.orEmpty().joinToString(", ").trim()
-                if (value.isBlank()) null else name to value.take(MAX_HEADER_VALUE_CHARS)
+                if (value.isBlank() && name != "age") null else name to value.take(MAX_HEADER_VALUE_CHARS)
             }
             .toMap()
             .toSortedMap()
