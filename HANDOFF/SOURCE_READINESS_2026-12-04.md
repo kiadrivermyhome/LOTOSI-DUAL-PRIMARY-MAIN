@@ -105,3 +105,22 @@ User-approved source change: replace XoSo.xyz with Xổ Số Minh Ngọc, canoni
 - https://xosominhngoc.net.vn/max3dpro
 
 The public pages were inspected through web retrieval, but returned content is several months old. This verifies page existence and product routing only, not current-data freshness or parser correctness. The active third primary source is now `MINH_NGOC_NET_VN`. Historical `XOSO_XYZ` evidence identity is retained as archived-only for immutable-store decoding and is explicitly excluded from active quorum. No source adapter is marked implemented or PASS. No screenshot-derived observations are admitted as source evidence.
+
+
+## Authoritative correction — active source set and current implementation state (2026-12-04)
+
+This section supersedes the earlier historical paragraphs in this file that describe XoSo.xyz as an active/configured primary source. The current, user-approved primary trio is:
+1. XSKT.com.vn (`XSKT_COM_VN`)
+2. Minh Chính (`MINH_CHINH`)
+3. Xổ Số Minh Ngọc, host `xosominhngoc.net.vn` (`MINH_NGOC_NET_VN`)
+
+XoSo.xyz is retired. Its enum literals may remain solely for decoding immutable historical records; they are not active sources and cannot contribute to verification or training. Historical screenshots/observations from that source must not be relabeled as Minh Ngọc evidence.
+
+Repository inspection at HEAD `3d85a852385470f27bd6810585bf5808d17f77b2` confirms:
+- `PrimarySourceAdapter` is only an interface contract; no concrete live-fetch adapters were found in the canonical source tree.
+- `PrimarySource.ACTIVE_PRIMARY_SOURCES` contains exactly XSKT, Minh Chính and Minh Ngọc.
+- Training admission restricts evidence URLs to the three corresponding HTTPS hosts and validates exact identity, parser metadata, raw evidence SHA-256 and chronology.
+- Public page/search observations are not raw payloads and are not eligible immutable evidence.
+- Source ingestion/production adapters remain **NOT IMPLEMENTED / NOT VERIFIED**. Do not claim source integration or training readiness.
+
+Current product scope remains five LOTOSI products only. Lotto 5/35 sessions 13:00 and 21:00 remain distinct. Android minimum remains API 30.
