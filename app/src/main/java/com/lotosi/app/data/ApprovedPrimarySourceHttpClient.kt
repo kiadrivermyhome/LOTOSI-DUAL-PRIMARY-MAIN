@@ -97,6 +97,12 @@ class ApprovedPrimarySourceHttpClient(
                     return PrimarySourceHttpResult.Unavailable("Provider response could not be read: " + (error.message ?: "I/O error"))
                 } ?: return PrimarySourceHttpResult.Invalid("Provider response exceeded the configured size limit.")
                 if (body.isEmpty()) return PrimarySourceHttpResult.Invalid("Provider returned an empty HTML response.")
+                val responseHeaders = captureResponseHeaders(connection)
+                if (HttpAgeHeaderValidator.inspect(responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                    return PrimarySourceHttpResult.Invalid(
+                        "Provider returned malformed Age metadata; cache freshness is uncertain."
+                    )
+                }
                 return PrimarySourceHttpResult.Success(
                     PrimarySourceHttpResponse(
                         requestedUrl = requestedUrl,
@@ -104,7 +110,7 @@ class ApprovedPrimarySourceHttpClient(
                         statusCode = status,
                         contentType = contentType,
                         body = body,
-                        responseHeaders = captureResponseHeaders(connection)
+                        responseHeaders = responseHeaders
                     )
                 )
             } catch (cancelled: CancellationException) {
