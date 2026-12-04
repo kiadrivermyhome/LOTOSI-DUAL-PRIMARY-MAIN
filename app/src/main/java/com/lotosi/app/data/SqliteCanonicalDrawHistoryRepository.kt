@@ -9,7 +9,15 @@ import com.lotosi.app.domain.VerifiedPoolRecord
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class CanonicalDrawHistoryEntry(\n    val identity: com.lotosi.app.domain.DrawIdentity,\n    val poolId: String,\n    val payload: LotteryResultPayload,\n    val verificationStatus: String,\n    val evidenceSha256BySource: Map<String, String>\n)\n\nenum class CanonicalDrawWriteResult {
+data class CanonicalDrawHistoryEntry(
+    val identity: com.lotosi.app.domain.DrawIdentity,
+    val poolId: String,
+    val payload: LotteryResultPayload,
+    val verificationStatus: String,
+    val evidenceSha256BySource: Map<String, String>
+)
+
+enum class CanonicalDrawWriteResult {
     INSERTED,
     ALREADY_IDENTICAL,
     CONFLICT_REJECTED
