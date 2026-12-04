@@ -43,6 +43,8 @@ Do not use province, region, station, or regional draw identity as a LOTOSI prod
 
 ## Reconciliation rules
 
+- The active provider catalog remains a fixed set of three primary sources, but runtime verification and Manual Refresh require only two unique configured adapters. At least two matching observations from that approved trio are sufficient for `TRUE`; the third provider does not have to respond or be configured for that run.
+- A source with no configured adapter is recorded as `UNAVAILABLE: adapter not configured`, never `NOT_PUBLISHED`. It cannot be counted as a negative publication response or authorize fallback to an older draw.
 - Reconcile only records sharing the same product and canonical draw identity, including exact draw date/time and slot.
 - A source that is unavailable or has not published a draw is not, by itself, a conflict.
 - If at least two primary sources match, set verification `TRUE`, preserve all available source evidence, and allow training admission.

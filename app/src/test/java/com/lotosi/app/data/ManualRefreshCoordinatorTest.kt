@@ -301,4 +301,27 @@ class ManualRefreshCoordinatorTest {
         )
         assertEquals(0, fixture.history.calls)
     }
+
+    @Test
+    fun twoConfiguredMatchingAdaptersAreSufficientWhenThirdAdapterIsMissing() {
+        val fixture = fixture(
+            mapOf(
+                PrimarySource.XSKT_COM_VN to found(PrimarySource.XSKT_COM_VN),
+                PrimarySource.MINH_CHINH to found(PrimarySource.MINH_CHINH)
+            ),
+            adapterSources = listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH)
+        )
+
+        val report = refresh(fixture)
+
+        assertEquals(ManualRefreshStatus.SAVED, report.status)
+        assertEquals(VerificationStatus.TRUE, report.verification?.status)
+        assertEquals("UNAVAILABLE: adapter not configured", report.sourceOutcomes[PrimarySource.MINH_NGOC_NET_VN])
+        assertEquals(1, fixture.history.calls)
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
+            fixture.history.savedRecords.single().evidenceRecordIds.keys
+        )
+    }
+
 }

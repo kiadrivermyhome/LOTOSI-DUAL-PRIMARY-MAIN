@@ -53,10 +53,12 @@ class ManualRefreshCoordinator(
 
     suspend fun refresh(identity: DrawIdentity): ManualRefreshReport {
         val expectedSources = PrimarySource.ACTIVE_PRIMARY_SOURCES
-        if (adapters.size != expectedSources.size ||
-            adapters.map { it.source }.toSet() != expectedSources
+        val configuredSources = adapters.map { it.source }
+        if (configuredSources.size < PrimarySource.MINIMUM_PRIMARY_QUORUM ||
+            configuredSources.toSet().size != configuredSources.size ||
+            configuredSources.any { it !in expectedSources }
         ) {
-            val detail = "Manual refresh requires exactly one adapter for each active primary source."
+            val detail = "Manual refresh requires at least two unique adapters from the three active primary sources."
             val auditId = persistAudit(identity, clock(), null, emptyMap(), emptyMap(), emptyList(), detail)
             return if (auditId != null) {
                 report(
@@ -72,6 +74,9 @@ class ManualRefreshCoordinator(
         }
 
         val outcomes = linkedMapOf<PrimarySource, String>()
+        (expectedSources - configuredSources.toSet()).forEach { source ->
+            outcomes[source] = "UNAVAILABLE: adapter not configured"
+        }
         val observations = mutableListOf<SourceObservation>()
         val capturesBySource = linkedMapOf<PrimarySource, PrimarySourceCapture>()
         val evidenceIds = linkedMapOf<PrimarySource, String>()

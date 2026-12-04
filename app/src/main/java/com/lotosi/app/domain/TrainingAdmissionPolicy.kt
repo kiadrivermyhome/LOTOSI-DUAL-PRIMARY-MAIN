@@ -59,7 +59,7 @@ class TrainingAdmissionPolicy {
         if (recomputedVerification.status != VerificationStatus.TRUE) {
             return reject("Training blocked: exact-draw 2-of-3 verification is not TRUE.")
         }
-        if (request.verification.agreeingSources.size < 2) {
+        if (request.verification.agreeingSources.size < PrimarySource.MINIMUM_PRIMARY_QUORUM) {
             return reject("Training blocked: fewer than two agreeing primary sources.")
         }
         if (request.verification.agreeingSources.any { it !in PrimarySource.ACTIVE_PRIMARY_SOURCES }) {
@@ -124,7 +124,7 @@ class TrainingAdmissionPolicy {
             }
         }
 
-        if (accepted.size < 2 || rejected.isNotEmpty()) {
+        if (accepted.size < PrimarySource.MINIMUM_PRIMARY_QUORUM || rejected.isNotEmpty()) {
             return reject(
                 "Training blocked: each agreeing source must pass provenance, raw SHA-256 and chronology checks.",
                 rejected + (agreeing - accepted - rejected)

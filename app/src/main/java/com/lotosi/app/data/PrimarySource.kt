@@ -20,6 +20,9 @@ enum class PrimarySource {
     XOSO_XYZ_ARCHIVED;
 
     companion object {
+        /** Minimum matching providers required for a valid primary-source quorum. */
+        const val MINIMUM_PRIMARY_QUORUM: Int = 2
+
         val ACTIVE_PRIMARY_SOURCES: Set<PrimarySource> = setOf(
             XSKT_COM_VN,
             MINH_CHINH,

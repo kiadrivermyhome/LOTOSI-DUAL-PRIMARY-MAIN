@@ -57,15 +57,19 @@ class LatestDrawDiscoveryCoordinator(
         val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot }
             ?: return noData(query, null, "Draw slot is not configured for this product.", LatestDrawDiscoveryStatus.INVALID_QUERY)
 
-        if (adapters.size != PrimarySource.ACTIVE_PRIMARY_SOURCES.size ||
-            adapters.map { it.source }.toSet() != PrimarySource.ACTIVE_PRIMARY_SOURCES
+        val configuredSources = adapters.map { it.source }
+        if (configuredSources.size < PrimarySource.MINIMUM_PRIMARY_QUORUM ||
+            configuredSources.toSet().size != configuredSources.size ||
+            configuredSources.any { it !in PrimarySource.ACTIVE_PRIMARY_SOURCES }
         ) {
             return noData(
                 query, null,
-                "Discovery requires exactly one adapter for each of the three active primary sources.",
+                "Discovery requires at least two unique adapters from the three active primary sources.",
                 LatestDrawDiscoveryStatus.PENDING
             )
         }
+        // A missing adapter is unavailable evidence, never proof that a draw was not published.
+        val missingSources = PrimarySource.ACTIVE_PRIMARY_SOURCES - configuredSources.toSet()
 
         var lastOutcomes: Map<PrimarySource, String> = emptyMap()
         for (offset in 0 until maxLookbackDays) {
@@ -89,9 +93,12 @@ class LatestDrawDiscoveryCoordinator(
             }
 
             val outcomes = linkedMapOf<PrimarySource, String>()
+            missingSources.forEach { source ->
+                outcomes[source] = "UNAVAILABLE: adapter not configured"
+            }
             val captures = mutableListOf<PrimarySourceCapture>()
-            var hasUncertainResponse = false
-            var everySourceNotPublished = true
+            var hasUncertainResponse = missingSources.isNotEmpty()
+            var everySourceNotPublished = missingSources.isEmpty()
 
             results.forEach { (source, result) ->
                 val fetch = result.getOrElse { error ->

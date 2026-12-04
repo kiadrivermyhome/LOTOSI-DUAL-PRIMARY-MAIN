@@ -76,7 +76,7 @@ class TwoOfThreeVerifier {
 
         val resultGroups = usableBySource.values.groupBy { it.normalizedResult }
         val quorum = resultGroups.values
-            .filter { it.map(SourceObservation::source).distinct().size >= 2 }
+            .filter { it.map(SourceObservation::source).distinct().size >= PrimarySource.MINIMUM_PRIMARY_QUORUM }
             .maxByOrNull { it.map(SourceObservation::source).distinct().size }
 
         if (quorum != null) {

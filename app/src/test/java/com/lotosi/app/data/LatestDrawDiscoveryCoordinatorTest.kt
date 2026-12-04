@@ -159,4 +159,51 @@ class LatestDrawDiscoveryCoordinatorTest {
             )
         )
     }
+
+    @Test
+    fun twoConfiguredMatchingAdaptersAreSufficientForQuorumTrue() = runBlocking {
+        val latest = identity("01597", "2026-12-04T11:00:00Z")
+        val adapters = listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH).map { source ->
+            FakeAdapter(source) { request ->
+                if (request.localDate == latestDate) found(source, latest)
+                else SourceFetchResult.NotPublished
+            }
+        }
+
+        val result = LatestDrawDiscoveryCoordinator(adapters).discover(query, latestDate)
+
+        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
+        assertEquals(latest, result.refreshCandidate)
+        assertEquals("UNAVAILABLE: adapter not configured", result.sourceOutcomes[PrimarySource.MINH_NGOC_NET_VN])
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
+            result.report?.verification?.agreeingSources
+        )
+    }
+
+    @Test
+    fun missingThirdAdapterDoesNotCountAsNotPublishedForOlderDateFallback() = runBlocking {
+        val older = identity("01596", "2026-12-02T11:00:00Z")
+        val calls = mutableListOf<LocalDate>()
+        val adapters = listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH).map { source ->
+            FakeAdapter(source) { request ->
+                calls += request.localDate
+                when (request.localDate) {
+                    latestDate -> SourceFetchResult.NotPublished
+                    olderDate -> found(source, older)
+                    else -> SourceFetchResult.NotPublished
+                }
+            }
+        }
+
+        val result = LatestDrawDiscoveryCoordinator(adapters, maxLookbackDays = 7)
+            .discover(query, latestDate)
+
+        assertEquals(LatestDrawDiscoveryStatus.PENDING, result.status)
+        assertEquals(latestDate, result.inspectedDate)
+        assertNull(result.refreshCandidate)
+        assertEquals(2, calls.size)
+        assertEquals("UNAVAILABLE: adapter not configured", result.sourceOutcomes[PrimarySource.MINH_NGOC_NET_VN])
+    }
+
 }
