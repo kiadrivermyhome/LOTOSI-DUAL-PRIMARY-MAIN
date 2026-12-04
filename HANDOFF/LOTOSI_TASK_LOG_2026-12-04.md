@@ -218,3 +218,22 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - Android compile/unit/instrumentation: **NOT RUN** (no application source changed).
 - Clean Source Guard for documentation-only commit: to be checked after commit.
 - Next user-side prerequisite: register a LOTOSI GitHub App restricted to this single repository, with Contents read/write and Metadata read; grant Actions/Workflows only if the app must operate CI. Store its private key in a backend secret manager, not in the APK or repository.
+
+
+---
+
+## TASK RECORD — LOTOSI-GITHUB-APP-INSTALL-2026-12-04-003
+- Timestamp: 04/12/2026 (Asia/Ho_Chi_Minh).
+- Baseline HEAD before this record: `f9b69f42641824d3deab0f1d180304c8b9b2aa06`.
+- GitHub App: `LOTOSI Private Connector`; App ID `6057155` (based on owner-provided screenshot).
+- Installation evidence: owner-provided GitHub installation page shows app installed successfully for account `kiadrivermyhome`.
+- Repository selection: **Only select repositories**; exactly one selected repository shown: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`.
+- Installed permissions shown: read access to Actions and Metadata; read/write access to code and workflows.
+- Repository visibility re-verified through GitHub API as **PRIVATE**; default branch remains `main`; connector read/write permissions remain available.
+- Installation ID: **NOT YET CAPTURED** from the installation URL or installation details.
+- Private Key: **NOT VERIFIED**. Earlier Credentials screenshot showed 0 key pairs before the installation step; user must check Credentials → Key pairs and generate a key if still absent. Never upload the PEM to chat, repository, or APK.
+- ChatGPT access to Private repository: **PASS** (current connector can read and write the task log).
+- LOTOSI runtime access: **BLOCKED / NOT YET INTEGRATED**. The newly registered app does not by itself give the Android application safe credentials. Requires server-side credential storage and short-lived installation-token issuance; the PEM must not be packaged in the Android APK.
+- Source files changed: 0. Application code changed: 0.
+- Android compile/unit/instrumentation: **NOT RUN** (no app source change).
+- Next steps: (1) verify/generate App Private Key; (2) capture Installation ID from the installation page URL/details; (3) select a trusted backend/secret manager and implement short-lived token broker; (4) test read/write against this single private repository; (5) record each completed action and CI evidence here.
