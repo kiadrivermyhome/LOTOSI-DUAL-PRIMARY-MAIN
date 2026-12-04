@@ -178,6 +178,9 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
             }
             require(value.none { it == '\r' || it == '\n' }) { "Response header contains a line break." }
         }
+        require(HttpAgeHeaderValidator.inspect(headers) !is HttpAgeHeaderStatus.Invalid) {
+            "Malformed Age response metadata cannot be persisted as immutable evidence."
+        }
     }
 
     private fun fileFor(id: String) = File(directory, "$id.evidence")
