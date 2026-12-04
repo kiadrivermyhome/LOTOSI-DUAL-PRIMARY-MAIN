@@ -39,6 +39,7 @@ class ApprovedPrimarySourceHttpClientTest {
             FakeConnection(url, 200, mapOf(
                 "Content-Type" to "text/html; charset=UTF-8",
                 "ETag" to "\"lotosi-v1\"",
+                "Age" to "710",
                 "Set-Cookie" to "session=secret"
             ), body).also(connections::add)
         })
@@ -48,6 +49,7 @@ class ApprovedPrimarySourceHttpClientTest {
         assertEquals(200, result.response.statusCode)
         assertEquals("text/html; charset=UTF-8", result.response.responseHeaders["content-type"])
         assertEquals("\"lotosi-v1\"", result.response.responseHeaders["etag"])
+        assertEquals("710", result.response.responseHeaders["age"])
         assertFalse(result.response.responseHeaders.containsKey("set-cookie"))
         assertEquals("no-cache", connections.single().requestProperties["cache-control"])
         assertEquals("no-cache", connections.single().requestProperties["pragma"])
