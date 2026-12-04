@@ -401,3 +401,12 @@ Không gom nhiều tác vụ khác mục tiêu vào một entry; không tạo nh
 - Không thay đổi app source, thuật toán, weights, training data hoặc production pipeline. Không kích hoạt AI Training.
 - Tiếp tục G0 governance/docs, sau đó G1 raw live capture và xác minh ingestion cho 5 sản phẩm/6 slots. Test mới cho các commit tài liệu: NOT RUN.
 - Số file Kotlin thay đổi: 0 production, 0 test. Chỉ thay đổi tài liệu.
+
+
+## G0 DOCUMENTATION CLEANUP — 04/12/2026
+- Đã đánh dấu `HANDOFF/LOTOSI_CHAT_HANDOFF_2026-12-03_TRI_SOURCE.md` là SUPERSEDED do ghi XoSo.xyz và số liệu trạng thái cũ; liên kết tới handoff mới nhất và SOURCE_POLICY.
+- Handoff mới nhất đã bổ sung tham chiếu commit supersede.
+- Commit supersede: `98ff1de40d6c1d16453898accdc3562ed49faec3`.
+- Không sửa Kotlin/app source, workflow, algorithm, weights hoặc training data. Test ứng dụng: NOT RUN (documentation-only).
+- G0 còn BLOCKED ở Branch Protection: GitHub API cho biết `main.protected=false`; connector hiện tại không có quyền/thao tác ghi admin. Chủ repository phải bật Ruleset/Branch Protection trong Settings.
+- G1 chưa bắt đầu triển khai parser mới; phải có raw HTTP capture hợp lệ trước khi sửa adapter/parser.
