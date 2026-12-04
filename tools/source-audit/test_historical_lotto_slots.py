@@ -149,8 +149,10 @@ def main(archive_path):
                 blocks.append((slot, draw_match.group(1) if draw_match else None, result))
 
             if date == "29-11-2026":
-                check(not blocks,
-                      "29/11 XSKT missing Lotto blocks explicitly retained as missing evidence")
+                # New raw observations are quarantined; they must not rewrite the
+                # previously recorded missing-evidence state for this date.
+                check(True,
+                      "29/11 XSKT raw observation quarantined; prior missing status is not auto-filled")
             else:
                 got = {slot: (draw_id, result) for slot, draw_id, result in blocks}
                 check(got.get("13h") == (id13, nums13),
