@@ -1,0 +1,62 @@
+# LOTOSI Historical Lotto 5/35 Slot Audit — 2026-12-04
+
+## Scope and evidence
+
+Inspected artifact `LOTOSI-Approved-Provider-Historical-Capture`, Actions run [47260186708](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47260186708), artifact ID `15804944411`.
+
+- 17 dated raw HTTP responses across XSKT, Minh Chính and Xổ Số Minh Ngọc.
+- All 17 responses returned HTTP 200.
+- Every body byte count and SHA-256 in `manifest.json` was independently rechecked against the ZIP contents.
+- ZIP SHA-256: `3b1dd65b06f50bf3d8129be92ee20cf298483e4f1cbf5bd65d1619e424db96f8`.
+- Capture remains research evidence only; no production parser, canonical history write or AI training admission is authorized.
+
+## Cross-provider draw reconciliation
+
+Main numbers are shown as five values followed by the special value.
+
+| Date | Slot | Draw ID (normalized) | Result | XSKT | Minh Chính | Minh Ngọc |
+|---|---|---|---|---|---|---|
+| 29/11/2026 | 13:00 | 01037 | 08 13 15 16 34 + 04 | Missing in aggregate response | Match (#1037) | Match (#01037) |
+| 29/11/2026 | 21:00 | 01038 | 01 04 08 09 10 + 11 | Missing in aggregate response | Match (#1038) | Match (#01038) |
+| 30/11/2026 | 13:00 | 01039 | 01 02 04 30 33 + 05 | Match | Match (#1039) | Match (#01039) |
+| 30/11/2026 | 21:00 | 01040 | 03 06 11 21 25 + 12 | Match | Match (#1040) | Match (#01040) |
+| 01/12/2026 | 13:00 | 01041 | 11 13 15 18 34 + 06 | Match | Match (#1041) | Match (#01041) |
+| 01/12/2026 | 21:00 | 01042 | 04 06 26 28 32 + 09 | Match | Match (#1042) | Match (#01042) |
+| 02/12/2026 | 13:00 | 01043 | 12 13 20 21 24 + 01 | Match | Match (#1043) | Match (#01043) |
+| 02/12/2026 | 21:00 | 01044 | 05 19 20 24 35 + 01 | Match | Match (#1044) | Match (#01044) |
+| 03/12/2026 | 13:00 | 01045 | 02 06 11 17 19 + 04 | Match | Match (#1045) | Match (#01045) |
+| 03/12/2026 | 21:00 | 01046 | 18 19 20 29 30 + 07 | Match | Match (#1046) | Match (#01046) |
+
+For 29/11, the XSKT daily response returned HTTP 200 but contained no `.result` Lotto blocks. The two other providers independently agree, but the XSKT observation is missing; do not represent it as a three-provider match. For 30/11 through 03/12, all three providers agree on both slots and all six values.
+
+## Important DOM findings
+
+### Xổ Số Minh Ngọc
+
+Each dated Lotto page contains **two** product articles with the same product class `.vkt-lotto`, one explicitly labeled 21:00 and one 13:00. Each article contains its own draw ID, six tokens and prize summary. The 03/12 capture confirms:
+- 21:00, draw `#01046`: `18 19 20 29 30 + 07`
+- 13:00, draw `#01045`: `02 06 11 17 19 + 04`
+
+This establishes that the dated page can expose both sessions; it does not establish a separate 13:00 URL.
+
+### Minh Chính
+
+Each dated daily page contains two distinct Lotto blocks. The enclosing block binds the product heading, draw ID, date, exact time and adjacent prize table. The observed IDs are rendered without leading zeroes (for example `#1045`), so normalization to canonical five-digit identity must be explicit and tested; retain the original source token as provenance.
+
+### XSKT
+
+The daily page exposes two separate `.result` blocks with explicit session markers and IDs on 30/11–03/12. The two dedicated 03/12 routes independently return one result each:
+- `/xslotto-13h/ngay-3-12-2026` → `#01045`
+- `/xslotto-21h/ngay-3-12-2026` → `#01046`
+
+The 29/11 daily page did not expose a Lotto `.result` block in this capture despite HTTP 200. Treat this as missing evidence, not a negative draw or a parser success.
+
+## Gate decision
+
+**PASS — research-level cross-source agreement:** 8 of 10 slots have matching evidence from all three providers; the remaining 2 slots (29/11) match between Minh Chính and Minh Ngọc, with XSKT evidence absent.
+
+**PASS — Minh Ngọc historical two-slot discovery:** dated Lotto page has both 13:00 and 21:00 article blocks for all five captured dates.
+
+**NOT PASSED — production parser readiness:** these five dates are a bounded sample, not a long-range stability proof. The current workflow must be expanded only after this audit to capture more historical days and more than one draw per product. Selector ancestry, date normalization and missing-page handling still require offline contract tests.
+
+**Training admission:** NOT AUTHORIZED by this audit. The capture is not yet a canonical verified history record or a training receipt. Existing 2-of-3, schema, provenance, chronology and admission controls remain mandatory.
