@@ -584,6 +584,8 @@ class PrimarySourceHtmlParser {
         val DRAW_ID = Regex("""#\s*(\d+)""")
         val DRAW_DATE = Regex("""(?<!\d)(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?!\d)""")
         val LOTTO_TIME = Regex("""(?i)(?:lúc\s*)?(13|21)\s*(?::00|h|giờ)""")
+        val PUBLISHED_DRAW_TIME = Regex("""(?i)(?:mở\s*thưởng|lúc|vào\s*lúc|quay\s*số\s*lúc)\s*(\d{1,2})(?::([0-5]\d)|\s*h(?:\s*([0-5]\d))?|\s*giờ(?:\s*([0-5]\d))?)""")
+        val EXPLICIT_CLOCK_TIME = Regex("""(?<!\d)(18):([0-5]\d)(?!\d)""")
         val NUMBER_TOKEN = Regex("""\d{1,3}""")
         val TWO_DIGIT_TOKEN = Regex("""(?<!\d)\d{1,2}(?!\d)""")
         val THREE_DIGIT = Regex("""\d{3}""")
