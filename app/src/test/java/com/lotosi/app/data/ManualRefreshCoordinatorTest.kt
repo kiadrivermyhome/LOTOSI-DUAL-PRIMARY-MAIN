@@ -322,6 +322,25 @@ class ManualRefreshCoordinatorTest {
     }
 
     @Test
+    fun refreshedEvidenceForAnAlreadyCanonicalResultReturnsAlreadyCurrent() {
+        val fixture = fixture(
+            mapOf(
+                PrimarySource.XSKT_COM_VN to found(PrimarySource.XSKT_COM_VN),
+                PrimarySource.MINH_CHINH to found(PrimarySource.MINH_CHINH)
+            ),
+            historyResult = CanonicalDrawWriteResult.ALREADY_CURRENT_EVIDENCE_REFRESHED
+        )
+        val report = refresh(fixture)
+
+        assertEquals(ManualRefreshStatus.ALREADY_CURRENT, report.status)
+        assertTrue(report.detail.contains("Original evidence links were preserved"))
+        assertEquals(1, fixture.history.calls)
+        assertTrue(fixture.history.savedRecords.isEmpty())
+        assertEquals(2, report.evidenceRecordIds.size)
+        assertEquals(1, fixture.auditStore.audits.size)
+    }
+
+    @Test
     fun auditPersistenceFailureBlocksCanonicalAdmissionAndWrite() {
         val fixture = fixture(
             mapOf(

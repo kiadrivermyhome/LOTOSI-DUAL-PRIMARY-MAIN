@@ -29,6 +29,7 @@ data class CanonicalDrawHistoryEntry(
 enum class CanonicalDrawWriteResult {
     INSERTED,
     ALREADY_IDENTICAL,
+    ALREADY_CURRENT_EVIDENCE_REFRESHED,
     CONFLICT_REJECTED
 }
 
@@ -44,8 +45,10 @@ interface CanonicalDrawHistoryWriter {
  * Durable canonical draw history. Pool records are routed views over this
  * single history; the repository never duplicates a draw per logical pool.
  *
- * Existing draw identities are immutable: an identical replay is idempotent,
- * while a different payload, pool, or evidence set is rejected.
+ * Existing draw identities and their first-admitted evidence links are immutable.
+ * A verified replay with the same pool and payload is idempotent even when a fresh
+ * capture produces new evidence hashes; those captures remain in the append-only
+ * evidence store and reconciliation audit. A different pool or payload is rejected.
  */
 class SqliteCanonicalDrawHistoryRepository(context: Context) :
     SQLiteOpenHelper(context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION),
@@ -186,10 +189,10 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     .mapKeys { it.key.name }
                     .mapValues { it.value }
                 db.setTransactionSuccessful()
-                return if (sameCore && sameEvidence) {
-                    CanonicalDrawWriteResult.ALREADY_IDENTICAL
-                } else {
-                    CanonicalDrawWriteResult.CONFLICT_REJECTED
+                return when {
+                    !sameCore -> CanonicalDrawWriteResult.CONFLICT_REJECTED
+                    sameEvidence -> CanonicalDrawWriteResult.ALREADY_IDENTICAL
+                    else -> CanonicalDrawWriteResult.ALREADY_CURRENT_EVIDENCE_REFRESHED
                 }
             }
 

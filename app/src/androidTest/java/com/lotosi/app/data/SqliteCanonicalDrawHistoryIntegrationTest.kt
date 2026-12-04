@@ -206,6 +206,37 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     }
 
     @Test
+    fun sameCanonicalResultWithFreshEvidenceIsIdempotentAndPreservesOriginalEvidenceLinks() {
+        val identity = identity("MEGA_6_45", "mega-round-refresh-001", "EVENING", "2026-12-03T11:00:00Z")
+        val payload = LotteryResultPayload.NumberDraw(
+            "MEGA_6_45",
+            listOf("4", "15", "29", "36", "39", "40")
+        )
+        val original = verifiedRecord(identity, payload, evidenceRevision = "first-capture")
+        val originalEvidenceIds = original.evidenceRecordIds
+
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(original))
+
+        val refreshed = verifiedRecord(identity, payload, evidenceRevision = "fresh-capture")
+        assertTrue(originalEvidenceIds != refreshed.evidenceRecordIds)
+        assertEquals(
+            CanonicalDrawWriteResult.ALREADY_CURRENT_EVIDENCE_REFRESHED,
+            repository.save(refreshed)
+        )
+
+        val rows = repository.readHistory(productId = "MEGA_6_45")
+        assertEquals(1, rows.size)
+        assertEquals(identity, rows.single().identity)
+        assertEquals(payload, rows.single().payload)
+        assertEquals(
+            originalEvidenceIds.mapKeys { it.key.name }.mapValues { it.value },
+            rows.single().evidenceSha256BySource
+        )
+        assertTrue(originalEvidenceIds.values.all { evidenceStore.read(it) != null })
+        assertTrue(refreshed.evidenceRecordIds.values.all { evidenceStore.read(it) != null })
+    }
+
+    @Test
     fun conflictingReplayIsRejectedWithoutOverwritingOriginalRow() {
         val identity = identity("MEGA_6_45", "mega-round-002", "EVENING", "2026-12-03T11:00:00Z")
         val original = LotteryResultPayload.NumberDraw(
@@ -420,7 +451,8 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     private fun verifiedRecord(
         identity: DrawIdentity,
-        payload: LotteryResultPayload
+        payload: LotteryResultPayload,
+        evidenceRevision: String = "initial"
     ): VerifiedPoolRecord {
         val normalizedResult = when (payload) {
             is LotteryResultPayload.NumberDraw ->
@@ -437,7 +469,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
             PrimarySource.MINH_CHINH to "https://minhchinh.com/instrumentation-fixture"
         )
         val observationsAndIds = agreeingSources.map { source ->
-            val raw = "LOCAL_TEST_FIXTURE:$source:${identity.productId}:${identity.drawId}:$normalizedResult"
+            val raw = "LOCAL_TEST_FIXTURE:$source:${identity.productId}:${identity.drawId}:$normalizedResult:$evidenceRevision"
                 .toByteArray(Charsets.UTF_8)
             val observation = SourceObservation(
                 source = source,

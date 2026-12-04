@@ -213,6 +213,10 @@ class ManualRefreshCoordinator(
                         report(identity, ManualRefreshStatus.ALREADY_CURRENT, verification, outcomes, evidenceIds,
                             "The exact verified draw already exists unchanged in canonical history.",
                             auditId)
+                    CanonicalDrawWriteResult.ALREADY_CURRENT_EVIDENCE_REFRESHED ->
+                        report(identity, ManualRefreshStatus.ALREADY_CURRENT, verification, outcomes, evidenceIds,
+                            "The verified result matches canonical history. Original evidence links were preserved; new captures remain in immutable evidence and this refresh audit.",
+                            auditId)
                     CanonicalDrawWriteResult.CONFLICT_REJECTED ->
                         report(identity, ManualRefreshStatus.STORAGE_REJECTED, verification, outcomes, evidenceIds,
                             "An existing canonical draw identity differs; immutable history was not overwritten.",

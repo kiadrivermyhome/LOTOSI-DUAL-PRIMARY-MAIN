@@ -385,7 +385,12 @@ class PrimarySourceHtmlParserTest {
     fun xsktEmptyDailyPageIsNotPublishedBeforeTheEveningWindow() {
         val html = """
             <html><head><title>Kết quả xổ số toàn quốc ngày 5/12/2026- KQXS 5/12</title></head>
-            <body><main><h1>Kết quả xổ số toàn quốc ngày 5/12/2026</h1></main></body></html>
+            <body>
+              <div class="box-ketqua">XS Mega 6/45 ngày 5-12-2026 Kỳ mở thưởng: #01599
+                <table class="result"><tr><td class="kmt">#01599</td></tr>
+                  <tr><td class="megaresult">05 12 21 30 33 41</td></tr></table>
+              </div>
+            </body></html>
         """.trimIndent()
         val retrievedBeforeWindow = Instant.parse("2026-12-04T17:00:00Z") // 00:00 local, before 18:00
         listOf("POWER_6_55", "MAX_3D_PRO").forEach { productId ->
@@ -430,13 +435,25 @@ class PrimarySourceHtmlParserTest {
         val htmlBySlot = mapOf(
             "DAY_13" to """
                 <html><head><title>Kết quả xổ số Lotto 5/35 13h ngày 5/12/2026- XSL13 5/12</title></head>
-                <body><p>Nếu kqxs Lotto 5/35 13h không được tìm thấy, có thể do 1 trong các nguyên nhân sau đây</p>
-                <p>Xổ số Lotto 5/35 13h ngày 5/12/2026 chưa có kết quả</p></body></html>
+                <body>
+                  <div class="box-ketqua">XS Mega 6/45 ngày 5-12-2026 Kỳ mở thưởng: #01599
+                    <table class="result"><tr><td class="kmt">#01599</td></tr>
+                      <tr><td class="megaresult">05 12 21 30 33 41</td></tr></table>
+                  </div>
+                  <p>Nếu kqxs Lotto 5/35 13h không được tìm thấy, có thể do 1 trong các nguyên nhân sau đây</p>
+                  <p>Xổ số Lotto 5/35 13h ngày 5/12/2026 chưa có kết quả</p>
+                </body></html>
             """.trimIndent(),
             "NIGHT_21" to """
                 <html><head><title>Kết quả xổ số Lotto 5/35 21h ngày 5/12/2026- XSL21 5/12</title></head>
-                <body><p>Nếu kqxs Lotto 5/35 21h không được tìm thấy, có thể do 1 trong các nguyên nhân sau đây</p>
-                <p>Xổ số Lotto 5/35 21h ngày 5/12/2026 chưa có kết quả</p></body></html>
+                <body>
+                  <div class="box-ketqua">XS Mega 6/45 ngày 5-12-2026 Kỳ mở thưởng: #01599
+                    <table class="result"><tr><td class="kmt">#01599</td></tr>
+                      <tr><td class="megaresult">05 12 21 30 33 41</td></tr></table>
+                  </div>
+                  <p>Nếu kqxs Lotto 5/35 21h không được tìm thấy, có thể do 1 trong các nguyên nhân sau đây</p>
+                  <p>Xổ số Lotto 5/35 21h ngày 5/12/2026 chưa có kết quả</p>
+                </body></html>
             """.trimIndent()
         )
         val queryDate = java.time.LocalDate.of(2026, 12, 5)

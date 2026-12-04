@@ -145,8 +145,7 @@ class PrimarySourceHtmlParser {
             val bodyText = document.text()
             if (!title.contains("Lotto 5/35 " + session, ignoreCase = true) ||
                 !title.contains(displayDate) ||
-                document.select("table.result").isNotEmpty() ||
-                document.select("div.box-ketqua").isNotEmpty()
+                hasXsktResultForQuery(query, document)
             ) return null
 
             val noResultExplanation = bodyText.contains(
@@ -162,7 +161,7 @@ class PrimarySourceHtmlParser {
             val title = document.title()
             if (!title.contains("Kết quả xổ số toàn quốc", ignoreCase = true) ||
                 !title.contains(displayDate) ||
-                document.select("div.box-ketqua").isNotEmpty()
+                hasXsktResultForQuery(query, document)
             ) return null
         }
 
@@ -173,6 +172,26 @@ class PrimarySourceHtmlParser {
             SourceFetchResult.Unavailable(
                 "XSKT returned the exact date page without the requested result at or after its configured publication window; publication is not confirmed."
             )
+        }
+    }
+
+    private fun hasXsktResultForQuery(
+        query: PrimarySourceDiscoveryQuery,
+        document: Document
+    ): Boolean {
+        if (query.productId == "LOTTO_5_35") {
+            return document.select("table.result").any { table ->
+                val meta = table.selectFirst(".kmt")?.text().orEmpty()
+                val context = candidateContext(table, document)
+                runCatching {
+                    drawDate(context) == query.localDate &&
+                        lottoSlot(meta + " " + context) == query.drawSlot
+                }.getOrDefault(false)
+            }
+        }
+        return document.select("div.box-ketqua").any { container ->
+            productFromText(container.text()) == query.productId &&
+                runCatching { drawDate(container.text()) == query.localDate }.getOrDefault(false)
         }
     }
 
