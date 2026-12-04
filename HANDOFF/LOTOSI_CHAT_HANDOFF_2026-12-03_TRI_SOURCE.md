@@ -1,3 +1,7 @@
+> **SUPERSEDED — HISTORICAL SNAPSHOT (2026-12-03).** Do not use this file as the current project state or current provider policy. Its third-provider reference to XoSo.xyz, its source-code inventory, and its CI status are outdated. The current authoritative handoff is [LOTOSI_HANDOFF_LATEST_2026-12-04.md](LOTOSI_HANDOFF_LATEST_2026-12-04.md); the current provider trio and all immutable rules are in [SOURCE_POLICY.md](../SOURCE_POLICY.md). Always fetch the latest `main` HEAD and Actions before work.
+
+---
+
 # LOTOSI — CURRENT CHAT HANDOFF
 Date: 2026-12-03
 
