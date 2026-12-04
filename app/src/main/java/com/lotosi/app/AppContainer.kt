@@ -5,6 +5,11 @@ import com.lotosi.app.data.FileDatasetSnapshotRepository
 import com.lotosi.app.data.FileImmutableEvidenceRepository
 import com.lotosi.app.data.FileNeuralCheckpointRepository
 import com.lotosi.app.data.FileTrainingReceiptRepository
+import com.lotosi.app.data.ApprovedPrimarySourceHttpClient
+import com.lotosi.app.data.HttpPrimarySourceAdapter
+import com.lotosi.app.data.ManualRefreshCoordinator
+import com.lotosi.app.data.PrimarySource
+import com.lotosi.app.data.PrimarySourceHtmlParser
 import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
 import com.lotosi.app.domain.AdmittedNeuralTrainingPipeline
 import com.lotosi.app.domain.BuildP9NeuralTrainingAuditReportUseCase
@@ -59,5 +64,16 @@ class AppContainer(context: Context) {
     )
     val createVerifiedPoolRecord = CreateVerifiedPoolRecordUseCase(
         evaluateStoredTrainingAdmission
+    )
+    val primarySourceHttpClient = ApprovedPrimarySourceHttpClient()
+    val primarySourceHtmlParser = PrimarySourceHtmlParser()
+    val primarySourceAdapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+        HttpPrimarySourceAdapter(source, primarySourceHttpClient, primarySourceHtmlParser)
+    }
+    val manualRefreshCoordinator = ManualRefreshCoordinator(
+        adapters = primarySourceAdapters,
+        evidenceStore = immutableEvidenceRepository,
+        createVerifiedPoolRecord = createVerifiedPoolRecord,
+        historyRepository = canonicalDrawHistoryRepository
     )
 }

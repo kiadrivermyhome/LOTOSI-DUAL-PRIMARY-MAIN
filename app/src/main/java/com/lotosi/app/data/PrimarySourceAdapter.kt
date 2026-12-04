@@ -22,6 +22,10 @@ sealed interface SourceFetchResult {
     data class Invalid(val reason: String) : SourceFetchResult
 }
 
+interface PrimarySourceHttpFetcher {
+    suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult
+}
+
 interface PrimarySourceAdapter {
     val source: PrimarySource
     suspend fun fetch(identity: DrawIdentity): SourceFetchResult

@@ -29,13 +29,13 @@ class ApprovedPrimarySourceHttpClient(
     private val readTimeoutMs: Int = 15_000,
     private val maxResponseBytes: Int = 2 * 1024 * 1024,
     private val maxRedirects: Int = 4
-) {
+) : PrimarySourceHttpFetcher {
     init {
         require(connectTimeoutMs > 0 && readTimeoutMs > 0 && maxResponseBytes > 0)
         require(maxRedirects in 0..8)
     }
 
-    suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult =
+    override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult =
         withContext(Dispatchers.IO) { execute(source, requestedUrl) }
 
     private fun execute(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
