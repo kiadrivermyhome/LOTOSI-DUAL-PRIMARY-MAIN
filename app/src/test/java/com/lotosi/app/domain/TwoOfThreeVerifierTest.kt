@@ -39,11 +39,11 @@ class TwoOfThreeVerifierTest {
         val decision = verifier.verify(identity, listOf(
             observation(PrimarySource.XSKT_COM_VN, "01,02,03"),
             observation(PrimarySource.MINH_CHINH, "01,02,03"),
-            observation(PrimarySource.XOSO_XYZ, "01,02,04")
+            observation(PrimarySource.MINH_NGOC_NET_VN, "01,02,04")
         ))
         assertEquals(VerificationStatus.TRUE, decision.status)
         assertFalse(decision.trainingEligible)
-        assertEquals(setOf(PrimarySource.XOSO_XYZ), decision.dissentingSources)
+        assertEquals(setOf(PrimarySource.MINH_NGOC_NET_VN), decision.dissentingSources)
     }
 
     @Test fun oneAvailableSourceIsPendingNotEligible() {
@@ -77,8 +77,8 @@ class TwoOfThreeVerifierTest {
     @Test fun everyPossiblePairAmongTheThreePrimarySourcesCanReachTrue() {
         val pairs = listOf(
             PrimarySource.XSKT_COM_VN to PrimarySource.MINH_CHINH,
-            PrimarySource.XSKT_COM_VN to PrimarySource.XOSO_XYZ,
-            PrimarySource.MINH_CHINH to PrimarySource.XOSO_XYZ
+            PrimarySource.XSKT_COM_VN to PrimarySource.MINH_NGOC_NET_VN,
+            PrimarySource.MINH_CHINH to PrimarySource.MINH_NGOC_NET_VN
         )
         pairs.forEach { (first, second) ->
             val decision = verifier.verify(identity, listOf(
@@ -90,12 +90,22 @@ class TwoOfThreeVerifierTest {
         }
     }
 
+    @Test fun archivedXosoObservationCannotParticipateInPrimaryQuorum() {
+        val decision = verifier.verify(identity, listOf(
+            observation(PrimarySource.XSKT_COM_VN, "01,02,03"),
+            observation(PrimarySource.XOSO_XYZ_ARCHIVED, "01,02,03")
+        ))
+        assertEquals(VerificationStatus.PENDING, decision.status)
+        assertFalse(decision.trainingEligible)
+        assertTrue(decision.agreeingSources.isEmpty())
+    }
+
     @Test fun conflictingDuplicateFromOneSourceIsExcluded() {
         val decision = verifier.verify(identity, listOf(
             observation(PrimarySource.XSKT_COM_VN, "01,02,03"),
             observation(PrimarySource.XSKT_COM_VN, "01,02,04"),
             observation(PrimarySource.MINH_CHINH, "01,02,03"),
-            observation(PrimarySource.XOSO_XYZ, "01,02,04")
+            observation(PrimarySource.MINH_NGOC_NET_VN, "01,02,04")
         ))
         assertEquals(VerificationStatus.CONFLICT, decision.status)
         assertFalse(decision.trainingEligible)
