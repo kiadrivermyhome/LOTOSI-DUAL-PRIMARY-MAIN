@@ -23,6 +23,7 @@ class FileDatasetSnapshotRepositoryTest {
     private fun snapshot(): DatasetSnapshot = DatasetSnapshotCodec.create(
         productId = "MEGA_6_45",
         poolId = LotteryDataPool.MEGA_POOL.poolId,
+        drawSlot = "EVENING",
         cutoffAt = Instant.parse("2026-12-04T11:00:00Z"),
         draws = listOf(
             DatasetSnapshotDraw(
@@ -83,6 +84,7 @@ class FileDatasetSnapshotRepositoryTest {
         val changed = DatasetSnapshotCodec.create(
             productId = original.productId,
             poolId = original.poolId,
+            drawSlot = original.drawSlot,
             cutoffAt = original.cutoffAt,
             draws = original.draws.map { draw ->
                 draw.copy(
