@@ -254,18 +254,20 @@ class MainActivity : ComponentActivity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         ))
 
-        if (product.refreshCandidate != null &&
+        val saveEligible = product.refreshCandidate != null &&
             product.discoveryStatus == LatestDrawDiscoveryStatus.QUORUM_TRUE
-        ) {
-            addView(Button(context).apply {
-                text = if (product.isRefreshing) "Đang xác minh và lưu..." else "LƯU VÀO KHO LỊCH SỬ · XÁC MINH 2/3"
-                isEnabled = !product.isRefreshing && !product.isDiscovering
-                setOnClickListener { viewModel.refresh(product.productId, product.slotId) }
-            }, ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
-        }
+        addView(Button(context).apply {
+            text = when {
+                product.isRefreshing -> "ĐANG XÁC MINH VÀ LƯU..."
+                saveEligible -> "LƯU VÀO KHO LỊCH SỬ · XÁC MINH 2/3"
+                else -> "LƯU ĐANG KHÓA · CẦN XÁC MINH 2/3"
+            }
+            isEnabled = saveEligible && !product.isRefreshing && !product.isDiscovering
+            setOnClickListener { viewModel.refresh(product.productId, product.slotId) }
+        }, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
 
         addView(TextView(context).apply {
             text = "────────────────────────"
