@@ -139,7 +139,7 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
     fun storageStats(): ImmutableEvidenceStorageStats {
         val records = directory.listFiles()
             .orEmpty()
-            .filter { it.isFile && it.name.matches(Regex("[a-f0-9]{64}\\\\.evidence")) }
+            .filter { it.isFile && it.name.matches(Regex("[a-f0-9]{64}\\.evidence")) }
         return ImmutableEvidenceStorageStats(
             recordCount = records.size,
             totalBytes = records.sumOf { it.length() },
