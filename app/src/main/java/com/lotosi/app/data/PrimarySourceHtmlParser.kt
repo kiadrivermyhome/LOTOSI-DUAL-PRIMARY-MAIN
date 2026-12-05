@@ -159,9 +159,8 @@ class PrimarySourceHtmlParser {
             // document title and cannot be satisfied by the other daily slot.
             val anchorSuffix = if (query.drawSlot == "DAY_13") "xsl13" else "xsl21"
             val resultAnchorId = "lotto-5/35-" + session + "-" + anchorSuffix
-            val resultAnchor = document.selectFirst(
-                "#center-content [id=" + resultAnchorId + "]"
-            )
+            val resultAnchor = document.select("#center-content a[id]")
+                .firstOrNull { it.id() == resultAnchorId }
             val resultHeading = resultAnchor?.nextElementSibling()?.takeIf { it.tagName() == "h2" }
             val sourceDate = query.localDate.dayOfMonth.toString() + "-" +
                 query.localDate.monthValue + "-" + query.localDate.year
