@@ -5,6 +5,32 @@ import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
 import com.lotosi.app.domain.VerificationDecision
 
+data class ArchiveRecordUiState(
+    val productId: String,
+    val drawId: String,
+    val drawSlot: String,
+    val drawAt: String,
+    val savedAt: String,
+    val result: String,
+    val evidenceCount: Int
+)
+
+data class ArchiveOverviewUiState(
+    val isLoading: Boolean = true,
+    val totalRecords: Int = 0,
+    val productCounts: List<String> = emptyList(),
+    val drawDateRange: String = "Chưa có bản ghi",
+    val latestSavedAt: String = "Chưa có dữ liệu lưu",
+    val evidenceRecordCount: Int = 0,
+    val evidenceStorageSize: String = "0 B",
+    val databaseSize: String = "0 B",
+    val totalStorageSize: String = "0 B",
+    val auditAttemptCount: Int = 0,
+    val latestAuditAt: String = "Chưa có đối chiếu",
+    val recentRecords: List<ArchiveRecordUiState> = emptyList(),
+    val error: String? = null
+)
+
 data class DashboardUiState(
     val title: String = "LOTOSI",
     val products: List<ProductRowUiState> = emptyList()
