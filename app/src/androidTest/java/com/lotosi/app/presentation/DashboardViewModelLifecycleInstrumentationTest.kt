@@ -83,6 +83,13 @@ class DashboardViewModelLifecycleInstrumentationTest {
         val firstQueries = ConcurrentLinkedQueue<String>()
         val firstAdapters = blockingAdapters(firstStarted, firstCancelled, firstQueries)
         val firstViewModel = newViewModel(firstAdapters)
+        val firstQuery = com.lotosi.app.domain.LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
+        val firstPowerHistory = history.readHistory(productId = firstQuery.productId, drawSlot = firstQuery.drawSlot)
+        assertTrue("Lifecycle test must start with an empty Power history.", firstPowerHistory.isEmpty())
+        val firstPowerPlan = SyncDatePlanner(checkpoints).plan(firstQuery, firstPowerHistory, clock.instant())
+        assertEquals("INSPECT", firstPowerPlan.status)
+        assertEquals(LocalDate.of(2026, 12, 5), firstPowerPlan.date)
+        assertEquals("POWER_6_55", firstViewModel.uiState.value.products.first().productId)
         val firstStore = ViewModelStore()
         stores += firstStore
 
@@ -99,7 +106,6 @@ class DashboardViewModelLifecycleInstrumentationTest {
             setOf("POWER_6_55::EVENING"),
             firstQueries.toSet()
         )
-        val firstQuery = com.lotosi.app.domain.LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
         assertFalse(
             "The checkpoint must use the exact injected Clock instant used by the planner.",
             checkpoints.canAttempt(firstQuery, LocalDate.of(2026, 12, 5), clock.instant().toEpochMilli())
