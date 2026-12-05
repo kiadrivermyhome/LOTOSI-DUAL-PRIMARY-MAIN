@@ -1,0 +1,138 @@
+# LOTOSI — UI DESIGN BASELINE, ALGORITHM GAP AUDIT & COMPLETION ROADMAP
+**Ngày:** 05/12/2026 (Asia/Ho_Chi_Minh)  
+**Repository chuẩn:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`  
+**Nhánh:** duy nhất `main`  
+**HEAD được rà soát:** `5ec25f11317986fad350b4a7ad84a462f5165ea7`  
+**Phạm vi:** tài liệu định hướng và audit tĩnh; không thay đổi mã nguồn ứng dụng, predictor, AI weights, dữ liệu huấn luyện hoặc trạng thái bật/tắt training.
+
+---
+
+## 1. Giao diện chuẩn được chốt từ hai mẫu người dùng cung cấp
+
+### 1.1 Ngôn ngữ thiết kế
+- Nền **Deep Navy** làm màu nền xuyên suốt; không dùng nền đen tuyệt đối.
+- Thẻ nội dung xanh navy sáng hơn nền, bo góc; viền Sapphire/Cyan mảnh, có hiệu ứng sáng vừa phải.
+- Chữ trắng/ngà, tiêu đề đậm, số liệu dễ đọc; trạng thái dùng xanh lá/vàng/đỏ có ý nghĩa nhất quán.
+- Nút hành động chính **CẬP NHẬT TẤT CẢ TRÒ CHƠI** nổi bật, một thao tác cập nhật chung; không tạo thêm nút cập nhật riêng cho từng trò chơi.
+- Dữ liệu hiển thị phải lấy từ SQLite/kho bằng chứng/đầu ra nghiệp vụ thật. Không dùng số liệu, ngày, mã kỳ hoặc kết quả giả từ ảnh mẫu làm dữ liệu thật.
+
+### 1.2 Cấu trúc màn hình
+1. **Trang chủ:** nhận diện LOTOSI; nút cập nhật tất cả; trạng thái đồng bộ; số bản ghi mới/đã có/chờ xác minh/lỗi; danh sách năm sản phẩm và sáu phiên; điều hướng dưới.
+2. **Kho dữ liệu:** tab Tổng quan / Lịch sử kỳ quay / Nhật ký cập nhật; tổng số kỳ, dung lượng, khoảng ngày, số kỳ từng sản phẩm, lần cập nhật gần nhất và quy tắc lưu trữ.
+3. **Kết quả trùng A – B – C:** ba tab sản phẩm số; giải thích A/B/C; tổng hợp số kỳ và tỷ lệ; kết quả gần nhất; chỉ số liệu đã đối chiếu từ lịch sử.
+4. **Danh sách kết quả trùng:** lọc theo sản phẩm, loại trùng và khoảng ngày; hiển thị kỳ quay, mã kỳ, ngày quay, kết quả thật, nhóm trùng; phân trang và xuất CSV.
+5. **Thống kê trùng A – B – C:** thống kê theo giai đoạn, tổng hợp toàn bộ và xu hướng; cho phép mở bảng dữ liệu chi tiết.
+6. **Max 3D / Max 3D Pro:** khu vực phân tích riêng cho kết quả 3 chữ số; giữ nguyên token 3 ký tự và tách biệt hai sản phẩm/model. Không áp dụng nhãn A/B/C của trò chơi 6 số cho 3D.
+
+### 1.3 Định nghĩa nghiệp vụ A/B/C
+- **A:** kết quả lịch sử có đúng 3 số trùng với nhóm số được đối chiếu.
+- **B:** kết quả lịch sử có đúng 4 số trùng.
+- **C:** kết quả lịch sử có đúng 5 số trùng.
+- Đây là **phân loại kết quả đã xảy ra**, không phải dự báo, không phải nhóm số dự báo, không phải cấp độ AI.
+- Ba tab sản phẩm theo thiết kế: Power 6/55, Mega 6/45, Lotto 5/35.
+- Trước khi viết bộ đếm chính thức, phải khóa quy tắc đếm số trùng theo từng payload. Hiện schema lưu số chính và số đặc biệt/bonus ở trường riêng; không tự ý gộp bonus của Power 6/55 hoặc Lotto 5/35 vào số chính, không tự ý loại bonus. Chính sách tính match phải được ghi rõ và có test riêng cho từng sản phẩm. Nhóm đúng 6 số (nếu có) phải có quy tắc riêng, không được cộng chồng vào A/B/C.
+- Tất cả thống kê A/B/C phải tái lập được từ dữ liệu lịch sử chuẩn; không được lấy ví dụ minh họa trên mockup làm số liệu.
+
+---
+
+## 2. Trạng thái kiểm tra mã nguồn trên main
+
+### 2.1 Tình trạng repository/CI tại thời điểm audit
+- HEAD `main`: `5ec25f11317986fad350b4a7ad84a462f5165ea7`.
+- Chỉ có một nhánh: `main`; không tạo nhánh mới hoặc cây nguồn song song.
+- Inventory: **162 entries / 125 blobs; 45 Kotlin production, 32 Kotlin unit-test, 4 Kotlin instrumentation-test**.
+- Android CI [#47475304690](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47475304690): **SUCCESS** trên mã ứng dụng `553b4fbe8bb620be595f284f3891105703fe7ef4`; toàn bộ các bước của job gồm Android API 30+, Kotlin compile, unit tests, Debug APK, signing fingerprint và SQLite instrumentation API 35 đều SUCCESS.
+- Clean Source Guard [#47475304700](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47475304700): **SUCCESS** trên commit ứng dụng `553b4fbe...`.
+- Clean Source Guard [#47475363055](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47475363055): **SUCCESS** trên HEAD tài liệu `5ec25f1...`.
+- `main.protected=false`: bảo vệ nhánh chưa bật; chủ repo cần bật required checks, cấm force-push và xóa nhánh trong GitHub Settings.
+- CI thành công không đồng nghĩa đã kiểm thử live mọi nguồn trên thiết bị thật; G1 physical acceptance còn các bước read-back SQLite/bằng chứng và xác nhận đủ sáu phiên theo handoff hiện hành.
+
+### 2.2 Phần đã có trong mã vận hành
+- Danh mục năm sản phẩm và sáu phiên quay; Lotto 5/35 DAY_13 và NIGHT_21 tách biệt.
+- Ba nguồn chính và quorum 2/3; kiểm tra exact draw identity, payload, provenance, raw SHA-256, chronology, immutable evidence, audit và canonical SQLite write.
+- Dataset Snapshot có product/pool/slot riêng, fingerprint bất biến, kiểm tra dữ liệu không vượt cutoff.
+- Feature Dataset có schema ID, source lineage, feature cutoff, target identity, thứ tự thời gian, vector hữu hạn và kiểm tra không dùng source draw sau cutoff/target.
+- Checkpoint và Training Receipt có lưu trữ append-only, kiểm tra digest/lineage và read-back.
+- P9 là báo cáo đối chiếu receipt/checkpoint theo kiểu read-only; không tự chạy hoặc sửa training state.
+
+### 2.3 Khoảng trống thuật toán và dự báo đã xác nhận
+**A. Predictor production chưa có**
+- Không thấy engine dự báo 6 số hoặc 3D đang được nối trong cây production hiện tại trên `main`.
+- Báo cáo audit trước xác định các candidate (logistic scoring, long-frequency, recent-20, adaptive blend, special-number path, random baseline, exact hypergeometric baseline; 3D occurrence ranking, special-prize blend, positional feedback, Online Learner V3.2) nằm trong archive lịch sử, **không phải engine production hiện tại**.
+- Không được nhập lại archive nguyên gói; archive có dấu vết nguồn cũ bị loại trừ. Chỉ xem xét module thuần sau dependency/source review và parity tests.
+
+**B. Feature Store mới là hợp đồng + validator, chưa phải feature builder hoàn chỉnh**
+- `FeatureSchemaDefinition` hiện lưu field ID có thứ tự; `FeatureSample` lưu vector số.
+- Validator kiểm tra lineage, schema, cutoff và chống temporal leakage, nhưng mã hiện tại không định nghĩa ý nghĩa và công thức của từng feature, cũng không chứng minh giá trị số thực sự được tính đúng từ các draw đã khai báo.
+- Cần feature catalog có định nghĩa, version, công thức, nguồn đầu vào, kiểm thử tính lặp lại và test đối chiếu độc lập trước khi huấn luyện.
+
+**C. Neural trainer đang bị khóa ở stub**
+- `AppContainer.kt` nối `AdmittedNeuralTrainingPipeline` với executor trả về `completed=false` và thông báo không có production trainer; training vẫn DISABLED.
+- Pipeline hiện cung cấp admission/snapshot/feature/checkpoint/receipt boundary và có test với test executor. Điều này không chứng minh mô hình đã train.
+- Chưa có model architecture/runtime/trainer production, model registry, metric output và evaluator gắn với pipeline.
+- Checkpoint payload là opaque bytes. Repository đã lưu/đọc và kiểm integrity; chưa có model-specific decoder/restore/resume runtime được nối.
+- P9 xác minh receipt/checkpoint lineage và integrity, không đánh giá model có dự báo tốt hay không.
+
+**D. Backtest/OOS và statistical validation chưa được hoàn tất trên main**
+- Chưa có production backtest/OOS evaluator được kết nối với predictor.
+- Những phép kiểm định dưới đây vẫn là backlog; không được diễn giải là đã chạy: exact hypergeometric/joint bonus null; Welford + Bessel correction; Student-t; Moving Block/Stationary Bootstrap tối thiểu 10.000 lần; Chi-square đã hiệu chuẩn; Runs/Ljung–Box; Holm/Bonferroni/BH; Diebold–Mariano với Newey–West HAC.
+- G1 live-device acceptance và freshness policy vẫn cần hoàn thành riêng trước khi mở đường dữ liệu huấn luyện.
+
+**E. Điểm hardening trong pipeline**
+- `AdmittedNeuralTrainingPipeline` dùng `require` khi executor trả về runId khác command. Nếu executor production lỗi hợp đồng, lời gọi có thể ném exception thay vì trả kết quả rejection có kiểu rõ ràng. Cần đổi sang fail-closed typed rejection và thêm regression test trước khi nối trainer thật.
+- Không có căn cứ để bật training hoặc promotion chỉ vì checkpoint/receipt ghi được; phải bổ sung đánh giá chất lượng, OOS và registry gate.
+
+---
+
+## 3. Công việc cần tiếp tục — thứ tự và tiêu chí đóng
+
+| Mã | Công việc | Trạng thái | Điều kiện hoàn tất |
+|---|---|---|---|
+| UI-01 | Chuẩn hóa Deep Navy theo các mẫu đã duyệt | SPECIFIED / chưa code | Trang chủ, kho dữ liệu, lịch sử, thống kê và màn hình chi tiết đồng bộ; dữ liệu thật; không placeholder |
+| UI-02 | Màn hình kết quả trùng A/B/C cho ba sản phẩm số | SPECIFIED / chưa code | A=đúng 3, B=đúng 4, C=đúng 5; semantics bonus đã khóa; không hiển thị như dự báo |
+| ALG-01 | Rà soát archive thuật toán và nguồn phụ thuộc | TODO | Có manifest candidate, license/source review, dependency scan, source-exclusion scan; không merge nguyên archive |
+| ALG-02 | Khôi phục candidate 6 số vào SHADOW | TODO | Golden parity, deterministic replay, exact/random baseline và no-future-leakage PASS |
+| ALG-03 | Khôi phục candidate 3D vào SHADOW | TODO | Token 3 ký tự giữ dạng String; Max 3D và Max 3D Pro tách data/model/state; parity và no-leakage PASS |
+| D5-01 | Hoàn thiện semantic Feature Store | TODO | Feature ID có công thức/version/đơn vị/nguồn; builder xác định; deterministic values; lineage và cutoff tests PASS |
+| D5-02 | Hoàn thiện Prospective / Backtest / OOS repositories và validators | TODO | Một canonical read/write path; schema-specific validation; không đọc tương lai; migration không mất dữ liệu |
+| STAT-01 | Xây bộ kiểm định thống kê độc lập | TODO | Mỗi phép kiểm định có null, assumptions, test fixtures và report; không tự sửa weights/predictor |
+| TRAIN-01 | Đổi executor stub thành trainer SHADOW có kiểm soát | BLOCKED | Chỉ mở sau G1 và D5/STAT gates; train chỉ trên admitted snapshot; receipt/checkpoint liên kết đúng run/product/model/schema |
+| TRAIN-02 | Model Registry + checkpoint resume | TODO | Version/model compatibility; restore exact state; interrupted/resumed run reproducible; conflict/corrupt checkpoint fail closed |
+| FORECAST-01 | Hoàn thiện forecast engine 6 số | TODO | Mỗi sản phẩm độc lập; output tái lập; baseline comparison; rolling-origin backtest và OOS report |
+| FORECAST-02 | Hoàn thiện forecast engine 3D | TODO | Max 3D / Max 3D Pro tách biệt; bảo toàn leading zero; đánh giá riêng từng prize group |
+| RELEASE-01 | Promotion sang production | DISABLED | Tất cả quality/OOS/integrity gates PASS và có phê duyệt riêng; không tự bật |
+
+### 3.1 Bộ kiểm định bắt buộc cho candidate forecasting
+1. Đối chiếu xác suất nền bằng phân phối hypergeometric đúng cho từng sản phẩm; bonus/special phải dùng joint/multivariate distribution phù hợp, không lấy công thức 6/45 áp cho mọi loại.
+2. Rolling-origin / walk-forward: tại mỗi kỳ chỉ được dùng lịch sử đã tồn tại trước kỳ mục tiêu.
+3. So sánh candidate với uniform-random/exact-null; báo cáo uncertainty, sample size và multiple-testing correction.
+4. Kiểm tra ổn định qua nhiều cửa sổ, thời kỳ và phiên; không chỉ chọn cửa sổ đẹp nhất.
+5. Báo cáo OOS riêng, không dùng tập OOS để chỉnh feature/weight rồi vẫn gọi là OOS.
+6. A/B/C là kết quả thống kê lịch sử theo match count; không lấy tỷ lệ A/B/C làm bằng chứng tự thân rằng predictor có khả năng dự báo.
+
+### 3.2 Quy trình huấn luyện dự kiến (chưa bật)
+1. Chỉ đọc canonical history đã qua 2/3 và Training Admission; xác minh lại immutable evidence.
+2. Tạo snapshot bất biến theo product + pool + draw slot + cutoff; lưu history fingerprint.
+3. Dùng feature builder có semantic version để tạo feature artifact; mỗi sample có target, feature cutoff và source draw lineage.
+4. Chia train/validation/OOS theo thời gian, không random shuffle phá vỡ chronology.
+5. Chạy trainer ở SHADOW; ghi model version, hyperparameters, seed, dataset/snapshot/fingerprint, feature schema, start/end, metrics và log.
+6. Lưu checkpoint; read-back, xác minh digest và model compatibility; test resume từ checkpoint.
+7. Đánh giá baseline, calibration, stability và OOS; ghi evaluation receipt độc lập với training receipt.
+8. Chỉ promotion sau tất cả quality gates và phê duyệt riêng. Hiện bước 4–8 chưa có production implementation/activation; training vẫn DISABLED.
+
+---
+
+## 4. Các nguyên tắc không thay đổi
+- Một repo, một cây nguồn chuẩn, một nhánh `main`; không tự tạo nhánh hoặc ZIP song song.
+- LOTOSI độc lập, không đưa Vietlott hoặc nguồn bị loại trừ vào operational code, data, tests, fixtures, workflows hay AI pipeline.
+- Năm sản phẩm và sáu phiên quay; Lotto DAY_13/NIGHT_21 tách biệt.
+- Ba nguồn chính hiện hành và quorum 2/3 giữ nguyên.
+- Android 11+ (API 30+) giữ nguyên.
+- Không thay đổi prediction algorithm, weights, training inputs, product schedule, canonical schema meaning hoặc dữ liệu lịch sử trong đợt cập nhật tài liệu này.
+- AI Training, Neural Training, checkpoint resume activation và Production Promotion tiếp tục **DISABLED**.
+- Không gọi A/B/C là dự báo. Không dùng ảnh mockup hoặc dữ liệu giả làm kết quả thật.
+
+---
+
+## 5. Kết luận audit
+Ở HEAD được rà soát, nền móng dữ liệu và admission tương đối đầy đủ, nhưng LOTOSI chưa có chuỗi sản phẩm dự báo hoàn chỉnh: **predictor production chưa có; feature semantics/builder còn thiếu; trainer thật chưa nối; checkpoint chưa có runtime resume; backtest/OOS và evaluator thống kê chưa hoàn tất**. Vì vậy công việc tiếp theo phải là hoàn thành audit + shadow candidates + semantic Feature Store + validation, rồi mới nối trainer và triển khai dự báo; không bật training/promotion trong lúc các cổng này chưa đạt.
