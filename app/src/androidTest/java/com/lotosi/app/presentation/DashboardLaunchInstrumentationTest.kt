@@ -54,8 +54,12 @@ class DashboardLaunchInstrumentationTest {
             assertEquals(1, visibleTexts.count { it.endsWith(" · DAY_13") })
             assertEquals(1, visibleTexts.count { it.endsWith(" · NIGHT_21") })
 
-            assertEquals(6, visibleTexts.count { it == "Tìm kỳ quay mới nhất" })
-            assertEquals(6, visibleTexts.count { it == "CHƯA KIỂM TRA" })
+            assertTrue("Exactly one all-games update button must be visible.",
+                visibleTexts.count { it == "CẬP NHẬT TẤT CẢ TRÒ CHƠI" } == 1)
+            assertEquals("Per-game discovery controls must be removed.",
+                0, visibleTexts.count { it == "Tìm kỳ quay mới nhất" })
+            assertEquals("Per-game save controls must be removed.",
+                0, visibleTexts.count { it.contains("LƯU VÀO KHO LỊCH SỬ") || it.contains("LƯU ĐANG KHÓA") })
             assertTrue("Archive browser must be visible on the dashboard.", 
                 "MỞ KHO LỊCH SỬ · XEM 50 BẢN GHI GẦN NHẤT" in visibleTexts)
             assertTrue("Archive inventory refresh control must be visible.",
