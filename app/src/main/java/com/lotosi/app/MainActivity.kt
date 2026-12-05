@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         ))
         addView(Button(context).apply {
-            text = if (archive.isLoading) "ĐANG KIỂM TRA KHO..." else "KIỂM TRA LẠI KHO ĐÃ LƯU"
+            text = "KIỂM TRA LẠI KHO ĐÃ LƯU"
             isEnabled = !archive.isLoading
             setOnClickListener { viewModel.refreshArchive() }
         }, ViewGroup.LayoutParams(
