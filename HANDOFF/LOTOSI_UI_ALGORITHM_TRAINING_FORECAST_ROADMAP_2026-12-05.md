@@ -1,3 +1,302 @@
+# LOTOSI — MASTER PROJECT ROADMAP / LIVE HANDOFF
+**Cập nhật:** 05/12/2026 — Asia/Ho_Chi_Minh  
+**Tài liệu roadmap chuẩn:** `HANDOFF/LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.md`  
+**Repository:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN` (Private)  
+**Canonical branch:** `main` duy nhất  
+**HEAD mã ứng dụng tại thời điểm cập nhật:** `25d0bd23c40cdc6afd5f790b1614552d2c971d00`  
+**Nguyên tắc:** Mọi trạng thái phải bám theo commit/CI thực tế; các phần cũ bên dưới được giữ làm lịch sử và chỉ bị thay thế khi addendum này nói rõ.
+
+> Đây là phần điều hành mới nhất và được ưu tiên khi có mâu thuẫn với các ghi chú lịch sử bên dưới. Các handoff tải lên ngày 03/12 là tài liệu lịch sử; không dùng chúng để suy ra cấu hình nguồn/lịch quay hiện hành.
+
+---
+
+## A. Khóa bất biến hiện hành
+
+1. **Một mã nguồn chuẩn:** một repository, một cây ứng dụng, một nhánh `main`; không tạo nhánh hoặc ZIP song song nếu không có yêu cầu/điều kiện kỹ thuật thực sự.
+2. **Dự án độc lập LOTOSI — XỔ SỐ KIỂU MỸ:** không có Vietlott ở source, data, fixture, test, URL, CI, canonical history, Feature Store, Backtest/OOS, forecast, training hoặc provenance.
+3. **Ba nguồn chính hiện hành:** XSKT.com.vn, Minh Chính, Xổ Số Minh Ngọc (`xosominhngoc.net.vn`). XoSo.xyz đã nghỉ, chỉ còn enum nhận diện lịch sử để đọc dữ liệu cũ; không được tham gia quorum hoặc dữ liệu vận hành.
+4. **Quorum khóa 2/3:** đúng hai nguồn độc lập khớp cùng product/draw/date/slot và payload là đủ điều kiện `TRUE`; nguồn thứ ba bất đồng phải được giữ trong audit nhưng không phủ quyết cặp khớp. `TRUE` không tự động đồng nghĩa Training Admission.
+5. **Năm sản phẩm / sáu phiên:**
+
+| Product ID | Lịch | Phiên |
+|---|---|---|
+| `POWER_6_55` | Thứ Ba / Năm / Bảy | EVENING |
+| `MAX_3D_PRO` | Thứ Ba / Năm / Bảy | EVENING |
+| `MEGA_6_45` | Thứ Tư / Sáu / Chủ Nhật | EVENING |
+| `MAX_3D` | Thứ Hai / Tư / Sáu | EVENING |
+| `LOTTO_5_35` | Hằng ngày | DAY_13 và NIGHT_21 |
+
+6. **Danh tính kỳ:** product + draw ID + local draw date + draw slot; Lotto DAY_13 và NIGHT_21 là hai kỳ riêng. Giá trị 3D luôn là chuỗi đúng ba ký tự, không bỏ số 0 đầu.
+7. **Android API 30+ (Android 11+).** Không đưa Android 10 hoặc thấp hơn vào acceptance.
+8. **Không tự ý đổi** thuật toán dự báo, AI weights, canonical schema meaning, dữ liệu lịch sử/training, lịch quay, quorum, nguồn chính hoặc production pipeline.
+9. **DISABLED:** Neural/AI production training, checkpoint resume activation và production model promotion. Không thay trạng thái chỉ vì CI hoặc artifact PASS.
+
+Nguồn chính sách bắt buộc: [SOURCE_POLICY.md](../SOURCE_POLICY.md). Những handoff 03/12 ghi XoSo.xyz là nguồn chính đã lỗi thời và bị thay thế bởi chính sách này. Lịch Mega 6/45 hiện hành là Thứ Tư / Sáu / Chủ Nhật; không dùng lịch cũ ở tài liệu 03/12.
+
+## B. Trạng thái repository và CI
+
+### B.1 Inventory được kiểm tra tại HEAD `25d0bd23c40cdc6afd5f790b1614552d2c971d00`
+
+- Git tree: **171 entries**, **134 blobs**.
+- Kotlin production: **47**.
+- Kotlin unit tests: **34**.
+- Kotlin Android instrumentation tests: **6**.
+- Branch inventory: chỉ `main`; HEAD `25d0bd23c40cdc6afd5f790b1614552d2c971d00`.
+- Đây là inventory tree tại commit P1.2 hiện tại, không phải số lượng của ZIP handoff năm 2023/2024 hoặc bản ZIP tham khảo.
+
+### B.2 P1.1 — đã nghiệm thu
+
+- Commit: `4b7d19107e2ba68f40907b01afb6bc38e8a9d57b`.
+- Thực hiện archive overview read UseCase và repository read interfaces; giữ nguyên sort/savedAt/fallback/top-50, catalog counts và storage/audit metrics.
+- Source Guard [47484732890](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47484732890): SUCCESS.
+- Android CI [47484732906](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47484732906): SUCCESS; Android API 35 SQLite instrumentation và artifact upload đều SUCCESS.
+- Artifact `LOTOSI-Android-CI-Results`: ID `15918600965`, **2,655,087 bytes**, chưa hết hạn.
+- **Kết luận: P1.1 PASS / ACCEPTED.**
+
+### B.3 P1.2 — đang xác minh
+
+- Commit ứng dụng: `25d0bd23c40cdc6afd5f790b1614552d2c971d00`.
+- Thay đổi sáu tệp: bốn Kotlin production và hai Kotlin test; 80 additions / 10 deletions.
+- Đưa một `java.time.Clock` có thể inject từ AppContainer → MainActivity → ViewModelFactory → DashboardViewModel.
+- Mỗi phiên chụp một instant và tái sử dụng instant ấy cho planner và retry checkpoint; timestamp bắt đầu/kết thúc cũng đọc từ Clock.
+- Giữ nguyên thuật toán `SyncDatePlanner.plan(query, records, now)`, lịch sản phẩm, lookback 31 ngày, ngày gap, NOT_PUBLISHED, cooldown 60 phút và khóa checkpoint.
+- Thêm ba unit tests: trước ngưỡng 18:30; đúng ngưỡng 18:30; planner/checkpoint dùng cùng instant. Lifecycle instrumentation dùng Clock cố định.
+- Clean Source Guard [47485700924](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47485700924): **SUCCESS** trên đúng commit P1.2.
+- Android CI [47485700908](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47485700908): **IN PROGRESS** tại API 35 SQLite instrumentation trong lần kiểm tra gần nhất; compile, unit tests và Debug APK đã PASS; upload chưa hoàn tất.
+- **Lưu ý cần xử lý:** `DashboardViewModelLifecycleInstrumentationTest.kt` gọi `assertFalse` nhưng import hiện tại chưa có `org.junit.Assert.assertFalse`. Chưa sửa trong lúc workflow đang chạy. Sau khi workflow kết thúc phải kiểm tra kết luận chính thức; nếu API 35 instrumentation thất bại do lỗi import này, sửa đúng import, không thay đổi logic, rồi chạy lại full CI + Source Guard.
+- **Kết luận: P1.2 NOT ACCEPTED cho đến khi Android CI exact commit/fix hoàn tất SUCCESS và artifact được upload.**
+
+### B.4 Kỷ luật CI
+
+- Không commit vào `app/**` khi Android workflow có concurrency `cancel-in-progress: true` đang chạy.
+- Tài liệu handoff có thể cập nhật riêng, nhưng không được làm nhiễu mốc code SHA đang được kiểm thử; mọi tài liệu phải chỉ rõ app SHA và documentation SHA.
+- Không đánh dấu PASS từ trạng thái in-progress, không lấy PASS của commit cha thay cho commit mới.
+- Khi workflow kết thúc: đọc jobs/steps/artifacts; khi fail đọc log và XML test report, sửa nhỏ nhất rồi chạy lại.
+- Mỗi hạng mục accepted phải có commit SHA, run IDs, artifact ID/size, số file và số test thay đổi.
+
+## C. Kiến trúc tổng thể
+
+Dùng một kiến trúc thống nhất:
+- **L0 Governance / LOTOSI Global Supervisor:** một control plane duy nhất.
+- **Bốn peer domains:** DATA_FOUNDATION, FEATURE_ANALYSIS, AI_TRAINING, VALIDATION.
+- **L1–L8 là các lớp workflow**, không phải tám Gradle module và không phải tám cấp quản lý:
+  - L1 Source Ingestion & Verification.
+  - L2 Canonical Data & Snapshots.
+  - L3 Semantic Feature Engineering.
+  - L4 Prediction Engines.
+  - L5 Ensemble / Ranking / Selection.
+  - L6 Forecast Freeze / Publication.
+  - L7 Evaluation / OOS / diagnostic feedback.
+  - L8 Controlled Learning / Model Lifecycle.
+
+Hiện data foundation đã có parser/adapters, 2-of-3 verifier, immutable raw evidence, canonical SQLite, reconciliation audit, product pools, snapshots và admission boundaries. Feature Store, AI Training và Validation vẫn là các domain PARTIAL; không được tuyên bố toàn bộ pipeline AI đã hoàn tất chỉ vì có interface, validator, snapshot, checkpoint hoặc receipt.
+
+## D. Lộ trình thực thi theo thứ tự — cổng nghiệm thu bắt buộc
+
+### PHASE 0 — Governance / Single Source of Truth
+**Trạng thái: nền tảng đã có; tiếp tục là gate bắt buộc.**
+
+- Chỉ `main` là canonical.
+- Clean Source Guard phải scan operational code/test/config/fixtures/workflows và khóa quorum 2.
+- ZIP tham khảo/handoff không được dùng để bootstrap hoặc ghi đè source tree.
+- Không cho nguồn đã nghỉ hoặc nguồn bị cấm đi vào runtime/training.
+- Giữ cấu trúc một Supervisor + bốn peer domains; L0–L8 chỉ là workflow.
+- Mỗi lần sửa phải khóa expected HEAD và kiểm tra lại HEAD trước khi ref update.
+
+**Exit:** source guard PASS; exact branch/HEAD verified; không có nguồn cấm ở operational paths.
+
+### PHASE 1 — P1 Architecture / MainActivity responsibility reduction
+**Trạng thái: P1.1 PASS; P1.2 đang kiểm thử; P1.3–P1.5 chưa mở.**
+
+| Step | Scope | Không được thay đổi | Exit criteria |
+|---|---|---|---|
+| P1.1 | Archive overview UseCase + read interfaces | schema/write behavior/sort/savedAt/storage meaning | PASS trên exact-head CI — đã đạt |
+| P1.2 | Explicit Clock injection cho sync-date planner | date-selection algorithm, schedules, 31-day lookback, cooldown, checkpoints | unit + API 35 instrumentation + Source Guard + artifact PASS |
+| P1.3 | Tách tuần tự sáu session updater thành app-scoped coordinator/UseCase; explicit progress/cancel/recovery | discovery frontier, 2/3, retry, source captures reuse, persistence ordering | coordinator unit/instrumentation tests chứng minh 6 session, cancellation, recovery, no duplicate work |
+| P1.4 | Giảm DashboardViewModel thành state observation/event dispatch; MainActivity vẫn là UI host | UI state semantics và hành vi đã nghiệm thu | constructor/call graph/test seams rõ ràng; full regression PASS |
+| P1.5 | Deep Navy/Sapphire UI shell theo mockup đã duyệt | không dùng dữ liệu giả; không đưa nghiệp vụ vào UI | screen shell responsive; mọi số liệu từ state/repository thật; instrumentation UI PASS |
+
+**Thứ tự:** không bắt đầu P1.3 trước khi P1.2 accepted; không bắt đầu P1.4 trước P1.3; không mở UI polish P1.5 trước khi trách nhiệm state/event đã ổn định.
+
+### PHASE 2 — G1 Physical-device / Live source acceptance
+**Trạng thái: PARTIALLY EXECUTED theo handoff vật lý ngày 05/12; chưa nghiệm thu đầy đủ.**
+
+- Cài đúng APK CI đã chấp nhận trên thiết bị Android 11+; ghi model, Android API, version và APK SHA-256.
+- Thực hiện một lần cập nhật quan sát đủ năm sản phẩm/sáu phiên; ghi draw identity/date/slot và outcome từng nguồn.
+- Cho từng capture: exact URL, HTTP status, response metadata (Age/Date/ETag/Last-Modified nếu có), retrieval time, parser version, raw-body SHA-256.
+- Kiểm tra các ca positive: hai nguồn khớp + nguồn thứ ba unavailable; hai nguồn khớp + nguồn thứ ba dissent.
+- Kiểm tra negative: không đủ cặp, payload/identity/slot sai, stale/invalid, malformed Age, chronology fail, duplicate refresh, existing-row conflict, storage failure.
+- Đọc lại canonical SQLite row, savedAt, evidence record, audit record và count trước/sau. Không lấy screenshot UI thay thế read-back.
+- Chưa có ngưỡng Age tối đa được phê duyệt; không tự đặt cutoff. Missing Age là missing metadata, không phải Age=0.
+- Emulator API 35 PASS không thay thế nghiệm thu vật lý.
+
+**Exit:** toàn bộ sáu phiên có bằng chứng vật lý, persistence/read-back và negative-path fail-closed; không có dữ liệu chưa xác minh lọt vào canonical history.
+
+### PHASE 3 — D5 Semantic Feature Store
+**Trạng thái: PARTIAL; validator/boundary có, semantic builder còn thiếu.**
+
+- Chốt Feature Catalog: ID, tên nghiệp vụ, định nghĩa toán học, version, unit, type, source, lookback, cutoff và null handling.
+- Tách feature cho từng product/slot; không dùng cùng formula nếu sample space/payload khác nhau.
+- Xây deterministic Feature Builder từ snapshot bất biến; cùng snapshot + schema version phải tạo đúng cùng vector và fingerprint.
+- Các candidate như frequency, recency, gap, density, heavy/light chỉ là feature/hypothesis cần kiểm định, không được coi là quy luật dự báo đã chứng minh.
+- Mọi sample phải giữ source draw lineage, target identity, feature cutoff và time ordering; tuyệt đối không đọc draw sau target.
+- Thêm independent recomputation tests và tests cho missing/invalid/out-of-range/leading-zero 3D values.
+- Snapshot không phải checkpoint; Feature Store không được trộn với model weights.
+
+**Exit:** semantic catalog/version + builder + deterministic values + lineage/cutoff + schema migration/read-back tests PASS.
+
+### PHASE 4 — D5 Data path: Prospective / Backtest / OOS
+**Trạng thái: NOT COMPLETE / cần triển khai có kiểm soát.**
+
+- Kiểm tra schema/data path hiện hữu của Prospective Forecast, Backtest Audit và OOS trước khi thêm repository mới.
+- Lập read/write matrix giữa MainActivity, ViewModel, UseCase, Repository, SQLite và các file stores.
+- Xác định một canonical writer cho từng loại record; không tạo hai nơi cùng ghi một meaning.
+- Tách rõ Forecast Receipt, Evaluation Receipt, Training Receipt, P9 Audit, Dataset Snapshot, Feature Artifact và Neural Checkpoint.
+- Mỗi loại có identity/idempotency, append-only/correction semantics, version, digest, lineage và recovery behavior.
+- Nếu cần migration, phải chứng minh mapping cũ → mới, giữ bản gốc, backup, rollback và kiểm thử không mất dữ liệu.
+
+**Exit:** một read/write path; schema/version contract rõ; duplicate/conflict/corruption/migration/no-future-leakage tests PASS.
+
+### PHASE 5 — ALG-01 Historical predictor source intake
+**Trạng thái: BLOCKED / NOT RUN.**
+
+- Hai ZIP handoff 03/12 mà người dùng tải lên chỉ chứa Markdown; không chứa source Kotlin của predictor.
+- Gói Android CI chứa APK/report, không phải source archive thuật toán.
+- Git tree hiện không có production predictor/forecast engine/backtest evaluator đủ để phục hồi formulas.
+- Phải nhận đúng source archive lịch sử hoặc exact Git commit có source và provenance. Không suy ra công thức từ tên candidate, không viết lại theo trí nhớ, không merge archive nguyên gói.
+- Khi có source: inventory module/file, license/provenance, dependencies, prohibited-source scan, test/data fixtures; xác minh formula và semantics độc lập.
+
+**Exit:** source provenance + dependency audit + exclusion scan + manifest; không có module chưa kiểm chứng đi vào production.
+
+### PHASE 6 — ALG-02 / ALG-03 SHADOW predictors
+**Trạng thái: BLOCKED theo PHASE 5.**
+
+- 6 số: Power 6/55, Mega 6/45; Lotto 5/35 có 5 số chính + bonus tách riêng.
+- 3D: Max 3D và Max 3D Pro là hai model/data track riêng; mọi số 3 chữ số là String, giữ số 0 đầu.
+- Candidate chỉ chạy SHADOW, không ghi đè weights hoặc production output.
+- Golden parity/replay: kết quả trên cùng input/parameters phải tái lập.
+- So sánh với exact null/random baseline với cùng ticket budget.
+- Không kết luận tốt hơn random chỉ từ tần suất hoặc vài kỳ trúng.
+
+**Exit:** parity, deterministic replay, source exclusion, no leakage, independent baseline PASS trên cùng tập target.
+
+### PHASE 7 — STAT-01 Statistical validation toolkit
+**Trạng thái: TODO / chưa được coi là đã chạy.**
+
+Bắt buộc triển khai và kiểm thử riêng:
+1. Exact hypergeometric distribution cho 6/45, 6/55, 5/35; multivariate/joint null cho bonus/special đúng sample space.
+2. Monte Carlo/Welford online mean-variance với Bessel correction (n-1).
+3. Student-t critical values và confidence intervals.
+4. Bootstrap tối thiểu **10.000 iterations**; ưu tiên Moving Block hoặc Stationary Bootstrap khi phụ thuộc chuỗi thời gian.
+5. Chi-square Goodness-of-Fit với expected-cell assumptions/combining rules hợp lệ.
+6. Runs test hoặc Ljung–Box cho autocorrelation.
+7. Multiple-testing correction: Holm/Bonferroni và/hoặc Benjamini–Hochberg tùy hypothesis family đã khai báo.
+8. Diebold–Mariano với HAC/Newey–West variance cho so sánh forecast loss.
+9. Stability theo cửa sổ, product, slot và time regime; report sample size, null, assumptions, uncertainty, effect size.
+
+Các phép kiểm định này chỉ đánh giá; không tự động cập nhật predictor weights.
+
+**Exit:** independent tests, calibrated null, known-case fixtures, reproducible reports và no-look-ahead PASS.
+
+### PHASE 8 — Forecast Receipt + Forecast Evaluation
+**Trạng thái: CONTRACT DOCUMENTED / production NOT IMPLEMENTED.**
+
+- Trước giờ quay, phát hành immutable Forecast Receipt với forecastRunId, product/slot, exact next target identity, createdAt, input cutoff, snapshot/fingerprint, feature schema, predictor/model version, ordered candidates, ticket budget, seed/config và content hash.
+- Bắt buộc `inputCutoffAt <= forecastCreatedAt < targetDrawAt`; sau khi target đã quay không được sửa nội dung forecast.
+- Chỉ chấm khi actual result đúng target đã qua 2/3, evidence, chronology và canonical admission/read-back.
+- Power/Mega: số chính 0–6 hit; Power special riêng. Lotto: số chính 0–5; bonus riêng. 3D: exact token/prize group và leading-zero integrity.
+- Baseline công bằng phải dùng cùng target set, ticket budget và quy tắc; so sánh hypergeometric/uniform exact.
+- Forecast Evaluation và historical pairwise A/B/C/SPECIAL là hai subsystem riêng; không dùng nhãn A/B/C để chấm forecast.
+- Evaluation Receipt append-only; rerun identical idempotent; corrected actual result tạo correction/audit mới, không sửa forecast cũ.
+
+**Exit:** freeze-before-draw, correct next target, idempotency, exact score recomputation, baseline and no-future-leakage tests PASS.
+
+### PHASE 9 — Rolling Backtest / OOS / Feedback
+**Trạng thái: CONTRACT DOCUMENTED / production NOT IMPLEMENTED.**
+
+- Walk-forward/rolling-origin; mỗi fold chỉ dùng dữ liệu đã có trước target.
+- Train/validation/OOS chia theo thời gian; untouched OOS không được dùng điều chỉnh feature/weight/cửa sổ rồi tiếp tục gọi là OOS.
+- Tất cả candidate so sánh trên cùng target dates và budget.
+- Self-score từng forecast đã freeze; lưu hit, false positive, missed actual, rank, budget, feature vector at cutoff và baseline delta.
+- Phân tích frequency/density/heavy-light/gap như giả thuyết được kiểm tra qua nhiều kỳ; không kết luận nhân quả từ một kỳ.
+- Báo cáo coverage, missing/invalid targets, confidence interval, corrected p-values, stability và baseline delta.
+
+**Exit:** independent replay, untouched OOS, fair baseline, uncertainty and multiple-test reporting PASS.
+
+### PHASE 10 — TRAIN-01 / TRAIN-02 Controlled SHADOW Learning
+**Trạng thái: BLOCKED / production trainer DISABLED.**
+
+Chỉ mở sau PHASE 2, 3, 7, 8 và 9 đạt cổng liên quan:
+- Admission chỉ lấy verified canonical history + valid raw evidence + immutable snapshot.
+- Feature builder versioned và no-leakage.
+- Temporal train/validation/OOS splits.
+- Trainer chạy SHADOW; log model/version, hyperparameters, seed, dataset/fingerprint, feature schema, metrics và run ID.
+- Neural Checkpoint read-back digest + model compatibility + deterministic resume test.
+- Training Receipt liên kết chính xác Pipeline Run ID, checkpoint, snapshot, feature artifact và model version.
+- P9 chỉ audit/read; không tự train/activate.
+- Model Registry phải versioned và có rollback metadata.
+- Không gọi executor stub hiện tại là trainer production.
+
+**Exit:** shadow run repeatable, receipt/ checkpoint lineage, exact resume, corruption/conflict rejection và OOS quality gates PASS; vẫn cần phê duyệt riêng trước production activation.
+
+### PHASE 11 — Champion / Challenger / Promotion / Release
+**Trạng thái: SPECIFIED / production promotion DISABLED.**
+
+- Một Champion cho mỗi product/slot track; challengers chạy SHADOW.
+- Chỉ thay Champion sau rolling validation + untouched OOS + baseline comparison + uncertainty/multiple-testing + minimum evidence thresholds và phê duyệt riêng.
+- Nếu không có ứng viên vượt baseline robust: `BASELINE ONLY / NO QUALIFIED CHAMPION`.
+- Giữ champion version/config/weights/snapshot/OOS receipt/approval/rollback.
+- Release chỉ dùng artifact ký đúng certificate, Android API 30+, full CI, source guard, APK hash và physical acceptance tương ứng.
+- Không tự promote model vì điểm lịch sử cao hoặc một vài kỳ trúng.
+
+**Exit:** all quality/integrity/OOS gates PASS, rollback tested, explicit owner approval. Cho đến lúc đó Training activation, checkpoint resume activation và Promotion vẫn DISABLED.
+
+## E. UI / màn hình nghiệp vụ — roadmap giao diện
+
+1. **Home / Dashboard:** một nút cập nhật tất cả, tiến độ 6 phiên, trạng thái từng nguồn, lưu mới/đã có/chờ/conflict/lỗi; tất cả từ data thật.
+2. **Data Archive:** Tổng quan, canonical history, raw evidence inventory, reconciliation/audit; lịch sử sort theo savedAt với fallback lịch sử đã khóa.
+3. **Historical Match Analytics:** A/B/C/SPECIAL là so sánh cặp lịch sử, không phải forecast. Theo correction hiện hành: A=đúng 3 common main numbers; B=4; C=5; SPECIAL=6 cho Mega/Power; Lotto 5/35 exact 5/5 nằm C. Main-only comparison; bonus tách riêng. Tuy nhiên pair enumeration, canonical reference identity và SPECIAL query/UI còn backlog; không được tuyên bố full feature đã hoàn tất.
+4. **Max 3D / Max 3D Pro:** hai vùng độc lập, giữ token ba ký tự, prize group và model/state riêng.
+5. **Forecast:** màn hình phát hành forecast đã freeze, target next draw, ticket budget, model version; không hiển thị nếu engine chưa triển khai.
+6. **Forecast Evaluation:** bảng tự chấm, hits/misses, baseline delta, history, WAITING/BLOCKED; không gộp chung A/B/C.
+7. **Design system:** Deep Navy/Sapphire/Cyan, typography rõ, trạng thái màu có ý nghĩa; không dùng mock data.
+
+UI shell P1.5 không được đi trước state/business layer. Các màn hình Forecast/Evaluation không hiển thị số liệu giả khi subsystem chưa hoạt động.
+
+## F. Nghiệm thu / bàn giao chuẩn
+
+Mỗi phase:
+- Xác nhận canonical HEAD và branch inventory trước khi sửa.
+- Ghi baseline, mục tiêu, file list và invariants bị khóa.
+- Chỉ sửa phần đúng scope; không gộp file nếu semantic chưa chứng minh tương đương.
+- Thống kê tracked files, Kotlin production, unit tests, AndroidTest.
+- Chạy Source Guard, API30+ check, Kotlin compile, unit tests, Debug APK/signing, API35 instrumentation và artifact upload theo workflow.
+- Lưu commit SHA, run IDs, artifact ID/size, ZIP CRC/SHA nếu thực sự tạo gói.
+- Không dùng PASS của commit cha cho commit mới.
+- Mỗi phase phải được chấp nhận riêng trước phase sau; không tạo tác vụ/nhánh trùng.
+- Handoff mới phải mở đầu bằng current quick state, active blocker, exact next action.
+
+## G. Tình trạng các nguồn bàn giao tải lên 03/12
+
+- `LOTOSI_GITHUB_AUDIT_HANDOFF_2026-12-03(1).md` và ZIP đồng tên: một báo cáo Markdown kiểm toán repository thời điểm 03/12; nội dung XoSo.xyz là nguồn chính và trạng thái “chưa có Android source tree” là historical state, đã superseded.
+- `LOTOSI_CHAT_HANDOFF_IMMUTABLE_3_SOURCE_2_OF_3_2026-12-03(1).md` và ZIP đồng tên: một Markdown handoff, không có algorithm Kotlin source. Các quy tắc một source tree, 2/3, cấm Vietlott tiếp tục đúng; tên nguồn thứ ba và một số lịch quay bị thay thế bởi SOURCE_POLICY hiện hành.
+- Hai ZIP chỉ chứa một Markdown file mỗi gói; không chứa source archive, predictor modules hoặc APK. Không trích xuất chúng làm source code.
+
+## H. Công việc kế tiếp ngay tại thời điểm cập nhật
+
+1. Theo dõi Android CI run `47485700908` trên commit P1.2. Nếu instrumentation FAIL, sửa import `assertFalse` duy nhất trong lifecycle test sau khi run kết thúc; không thay logic.
+2. Chạy lại Source Guard và toàn bộ Android CI trên commit sửa lỗi; xác nhận artifact.
+3. Mark P1.2 PASS chỉ sau full exact-commit success.
+4. Bắt đầu P1.3 coordinator extraction; khảo sát call graph/write path, đưa orchestration ra khỏi ViewModel nhưng giữ nguyên behavior và các checkpoint.
+5. Giữ các phase sau blocked đúng dependency; không bật training/promotion.
+
+---
+
+# HISTORICAL ROADMAP CONTENT (PRESERVED)
+The prior detailed design/audit notes follow unchanged below this heading. Their older HEADs, run states, and provider notes are historical; use the current master snapshot above wherever they differ.
+
+---
+
 # LOTOSI — UI DESIGN BASELINE, ALGORITHM GAP AUDIT & COMPLETION ROADMAP
 **Ngày:** 05/12/2026 (Asia/Ho_Chi_Minh)  
 **Repository chuẩn:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`  
