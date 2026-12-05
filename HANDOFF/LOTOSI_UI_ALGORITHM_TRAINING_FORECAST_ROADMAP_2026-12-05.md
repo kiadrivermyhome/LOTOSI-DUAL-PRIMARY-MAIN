@@ -280,3 +280,19 @@ This approval supersedes any earlier roadmap wording that conflicts with the new
 - AI Training, checkpoint resume activation and Production Promotion remain DISABLED. Architecture adoption does not authorize changing predictor algorithms, weights, historical data or production behavior.
 
 **Next sequential item: P0.1 — source-to-architecture mapping audit.** Map current entry points, repositories, UseCases, coordinators, ViewModels, tests and side effects to L0–L8 and the four peer domains. Reconcile the existing MainActivity responsibility map and symbol dependency ledger. Produce a verified gap matrix before any source refactor. This first task is audit/documentation only; do not create a branch or parallel baseline.
+
+
+---
+
+# P0.1 SOURCE-TO-ARCHITECTURE AUDIT — 2026-12-05
+
+- Audited current canonical `main` at `7e9edab2c96bdaaab7f42a1db0e19597006548f5`; inventory is 165 tree entries / 128 blobs; 45 production Kotlin, 32 unit-test Kotlin and 4 Android instrumentation Kotlin files.
+- Current canonical `MainActivity.kt` is 304 lines / 12,443 blob bytes and has seven function declarations. It is a dashboard/archive presentation host using `DashboardViewModel`; it is not the legacy 10,646-line file described in the three older MainActivity archive handoffs.
+- The older `MAINACTIVITY_RESPONSIBILITY_MAP`, `MAINACTIVITY_STATE_FIELD_AUDIT` and `MAINACTIVITY_SYMBOL_DEPENDENCY_LEDGER` documents describe `LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03.zip`, not current `main`. Their counts are reference-only and are not a safe current refactor list.
+- The current `DashboardViewModel` is the primary P1 extraction candidate: it owns `refreshArchive`, the sequential six-session incremental update loop and `planNextSyncDate`; it directly depends on concrete repositories/coordinators and launches the workflow in `viewModelScope`.
+- The dashboard instrumentation test verifies product/session rows and the single global update button but deliberately does not press the button. No `DashboardViewModelTest` was found; downstream discovery, manual refresh, persistence and policy tests exist, but the complete six-session orchestration/cooldown/cancellation matrix is not covered.
+- L1/L2 foundations and L8 receipt/checkpoint/admission infrastructure exist. L3 semantic Feature Builder is partial; L4 production predictor, L5 ranking/selection, L6 Forecast Receipt, L7 complete evaluator/OOS and L8 production trainer/Model Registry are missing or not connected.
+- Current app source was not changed. P0.1 static source mapping is complete for the first pass; full inter-file call graph and parity proof remain required before refactor.
+- **Next:** add characterization tests, then P1.1 archive read UseCase → P1.2 sync-date planning UseCase → P1.3 app-scoped six-session orchestration → P1.4 thin ViewModel → P1.5 Deep Navy/Sapphire UI shell. Preserve existing behavior and gates. No branch; main only.
+- Source Guard for the architecture adoption commit `7e9edab2c96bdaaab7f42a1db0e19597006548f5` passed as run [#47480424309](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47480424309). This is a documentation-only Source Guard result, not a new Android app build/test result.
+

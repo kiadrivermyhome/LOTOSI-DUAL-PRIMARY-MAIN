@@ -315,3 +315,102 @@ P0.1 is documentation/audit first. Do not refactor source files until the depend
 - Preserve exact product/slot identity, raw evidence provenance, append-only artifacts, content hashes, chronology and no-future-leakage.
 - AI Training, neural training execution, checkpoint resume activation and Production Promotion remain DISABLED until all gates pass and are separately approved.
 - Every code phase must report exact commit SHA, changed-file count, Kotlin production/unit/instrumentation counts and actual CI run results. A skipped or unrun test is not PASS.
+
+
+---
+
+## 12. P0.1 — VERIFIED SOURCE-TO-ARCHITECTURE MAPPING (2026-12-05)
+
+**Audited canonical HEAD:** `7e9edab2c96bdaaab7f42a1db0e19597006548f5`  
+**Audit scope:** current canonical Git tree on `main`, not a reference ZIP.  
+**Nature of audit:** static source inspection and test-inventory review. No production code was changed.
+
+### 12.1 Canonical source inventory
+
+At the audited HEAD:
+- Git tree: 165 entries / 128 blobs.
+- Kotlin: 45 production files, 32 unit-test files, 4 Android instrumentation-test files.
+- The tree contains one production Android application and the existing four-peer topology test. No branch or source tree was added for this audit.
+
+The current `app/src/main/java/com/lotosi/app/MainActivity.kt` is **304 lines / 12,443 Git blob bytes**, with seven declared functions: `onCreate`, `createDashboard`, `createUpdateAllSection`, `createArchiveSection`, `showArchiveDetails`, `refreshStatusLabel`, `createProductRow`. It is currently a dashboard/archive presentation host; it creates the ViewModel, renders UI, and forwards update/archive events. The reviewed file does not contain provider HTTP, HTML parsing, SQLite writes, prediction calculations or trainer execution.
+
+### 12.2 Mapping of current canonical production code
+
+| Layer / domain | Canonical source files | Verified current responsibility | Gap / disposition |
+|---|---|---|---|
+| L0 Governance / composition | `LOTOSIApplication.kt`, `AppContainer.kt`, `LOTOSIArchitectureTopology.kt`, `LOTOSIManagementTopology.kt`, `SOURCE_POLICY.md` | Application composition root, static architecture registry, one global product router, three game-manager descriptors, source/product policy wiring | The topology is a routing/ownership registry, not a complete runtime governance engine. Keep one supervisor + four peer domains. |
+| L1 Source ingestion | `ApprovedPrimarySourceHttpClient.kt`, `HttpPrimarySourceAdapter.kt`, `PrimarySourceAdapter.kt`, `PrimarySource.kt`, `PrimarySourceEndpointResolver.kt`, `PrimarySourceHtmlParser.kt`, `HttpAgeHeaderValidator.kt`, `LatestDrawDiscoveryCoordinator.kt`, `ManualRefreshCoordinator.kt`, `DrawVerification.kt`, `SourceReconciliationAudit.kt`, `ImmutableEvidenceRepository.kt` | Approved-provider HTTP capture, parsing, exact product/draw/date/slot validation, raw evidence persistence, source reconciliation, 2-of-3 verification and admission-before-write orchestration | Preserve. Add new tests only for identified gaps; no source roster/quorum change. |
+| L2 Canonical data & snapshots | `SqliteCanonicalDrawHistoryRepository.kt`, `CanonicalPoolHistory.kt`, `LotteryDataPool.kt`, `LotteryProduct.kt`, `DatasetSnapshot.kt`, `FileDatasetSnapshotRepository.kt`, `CreateVerifiedPoolRecordUseCase.kt` | Canonical SQLite history, logical product pools, product/slot catalog, verified history reads, immutable snapshots and lineage/fingerprint checks | Foundations exist. Physical-device acceptance remains distinct from static/code verification. |
+| L3 Feature engineering | `FeatureDatasetContract.kt`, `FeatureArtifact.kt`, `FileFeatureArtifactRepository.kt`, feature creation/read UseCases | Ordered product/slot schema, finite numeric vectors, snapshot-bound artifacts, content hash, declared source lineage and cutoff validation | PARTIAL. No approved semantic feature catalogue or deterministic builder formulas were found. |
+| L4 Prediction engines | No connected production predictor implementation found in the current production Kotlin inventory | No verified statistical/ML/neural forecast engine registered in `AppContainer` | NOT IMPLEMENTED as production forecasting. Old algorithm names in historical audit/archive documents do not establish current source code. |
+| L5 Ensemble / ranking / selection | No production candidate-bank, ensemble, portfolio/ranking or ticket-budget selection service found | None verified | NOT IMPLEMENTED. |
+| L6 Forecast freeze / publication | No immutable production Forecast Receipt model/repository or publication service found | None verified | NOT IMPLEMENTED. |
+| L7 Evaluation / diagnostic feedback | No complete next-draw evaluator, Evaluation Receipt store, baseline comparator or rolling OOS execution path found | No production self-scoring loop verified | NOT IMPLEMENTED. Existing historical A/B/C domain logic is separate from forecast scoring. |
+| L8 Controlled learning / model lifecycle | `AdmittedNeuralTrainingPipeline.kt`, `NeuralCheckpoint.kt`, `FileNeuralCheckpointRepository.kt`, `TrainingReceipt.kt`, `FileTrainingReceiptRepository.kt`, `P9NeuralTrainingAuditReport.kt` | Admission/snapshot/feature contract, checkpoint and training receipt persistence, read-only P9 lineage audit | PARTIAL infrastructure only. `AppContainer` wires a stub executor returning `completed=false`; no production trainer, Model Registry or verified model-specific restore/resume/promotion runtime. DISABLED remains mandatory. |
+
+### 12.3 Current presentation and orchestration boundary
+
+Current presentation files:
+- `MainActivity.kt`: 304-line dashboard/archive renderer and UI event host.
+- `DashboardUiState.kt`: immutable UI state/data classes.
+- `DashboardViewModelFactory.kt`: ViewModel construction using concrete application services.
+- `DashboardViewModel.kt`: screen state, archive queries and the complete six-session incremental update workflow.
+
+The current ViewModel is the main P1 boundary concern:
+- `refreshArchive()` directly calls concrete canonical-history and immutable-evidence repositories for storage statistics, history rows and evidence inventory.
+- `updateAllGames()` owns the six-session sequential loop, retry/cooldown accounting, status aggregation and orchestration.
+- `planNextSyncDate()` combines date/schedule rules, stored-history inspection, confirmed-not-published checkpoints and retry checks inside the ViewModel.
+- The ViewModel directly depends on concrete discovery/manual-refresh coordinators and concrete persistence classes.
+- Long-running work is launched in `viewModelScope`; the operation is therefore ViewModel-lifecycle scoped rather than owned by an application-level update orchestrator.
+
+The existing single-button behavior must be preserved: one action processes the five products / six configured sessions sequentially; only incremental gaps/next eligible dates are checked; raw discovery captures are reused by Manual Refresh; canonical writes remain behind the exact 2-of-3 and admission gates.
+
+### 12.4 Test coverage and verified gaps
+
+Existing relevant tests:
+- Source HTTP, endpoint resolution, parser and captured DOM fixture tests.
+- `LatestDrawDiscoveryCoordinatorTest` for discovery identities, source outcomes and no older-draw substitution.
+- `ManualRefreshCoordinatorTest` for evidence integrity, exact quorum, pending/conflict rejection, no-write behavior and reuse of prefetched captures.
+- Snapshot, feature schema/artifact, training admission, checkpoint, receipt, pipeline and topology unit tests.
+- `DashboardVerificationSummaryTest` for source-result display mapping.
+- `DashboardLaunchInstrumentationTest` verifies five products, six independent sessions, one global update button and archive controls. It intentionally does **not** press the button or perform network/write operations.
+- SQLite instrumentation verifies canonical history and manual refresh integration.
+
+Gap found: no `DashboardViewModelTest` or focused use-case test was found for the end-to-end six-session update orchestration and `planNextSyncDate()`. Current tests cover important downstream components, but not the complete dashboard orchestration sequence, its retry/checkpoint decision matrix, or cancellation/lifecycle behavior. Do not infer that this entire user flow is covered because lower-level tests pass.
+
+The Deep Navy/Sapphire design direction remains a design specification; the current MainActivity source has not yet been verified as implementing the complete shared visual system or screen map.
+
+### 12.5 Reference-archive audit clarification
+
+The following existing handoff documents describe a legacy `MainActivity.kt` from `LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03.zip`, not the current canonical MainActivity on `main`:
+- `HANDOFF/MAINACTIVITY_RESPONSIBILITY_MAP_2026-12-04.md`
+- `HANDOFF/MAINACTIVITY_STATE_FIELD_AUDIT_2026-12-04.md`
+- `HANDOFF/MAINACTIVITY_SYMBOL_DEPENDENCY_LEDGER_2026-12-04.md`
+
+Their 10,646-line / hundreds-of-declarations inventory is archive/reference-only. It must not be used as the current MainActivity size, current call graph or direct move list. Keep those documents as historical reference; use the canonical-main inventory in this section for current work.
+
+### 12.6 P0.1 conclusion and P1 preparation order
+
+**P0.1 static first-pass source mapping: COMPLETE.**  
+**Full symbol-level inter-file call graph and write-path parity proof: NOT COMPLETE.**  
+**Application refactor: NOT STARTED.**
+
+Before extracting or moving code, add focused characterization tests for:
+1. six exact product/slot tasks, unique identities and sequential processing order;
+2. empty archive → newest eligible scheduled date only;
+3. known gap → oldest unresolved scheduled date first;
+4. fully current archive → no provider calls;
+5. confirmed NOT_PUBLISHED checkpoint → suppress repeat scans;
+6. pending/unavailable/conflict → preserve cooldown and fail-closed outcomes;
+7. discovery raw captures → no second provider download in Manual Refresh;
+8. exact saved / already-identical / rejected outcomes and archive refresh;
+9. coroutine cancellation, ViewModel recreation and process-lifecycle policy.
+
+Then proceed in small reversible P1 steps:
+- P1.1 extract an archive-overview read UseCase and repository interfaces while preserving sorting, saved-at display and storage statistics;
+- P1.2 extract deterministic sync-date planning behind an explicit clock and unit-test its complete decision matrix;
+- P1.3 extract the sequential six-session workflow into an application-scoped coordinator/use case with explicit progress and cancellation/recovery contract;
+- P1.4 reduce DashboardViewModel to state observation and event dispatch; keep MainActivity as presentation host;
+- P1.5 implement shared Deep Navy/Sapphire UI components and the approved screen map only against real domain data.
+
+Do not change provider policy, schedules, database identity, stored history, source evidence, predictor algorithms, model weights, training inputs or admission behavior during these extractions. Keep the P1 changes gated by output parity and actual Android 11+ CI. Do not activate AI Training, checkpoint resume or Production Promotion.
