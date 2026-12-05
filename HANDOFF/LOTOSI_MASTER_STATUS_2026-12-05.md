@@ -189,3 +189,17 @@ The isolated source-matched G2/G3 calculation cores are now **CI-ACCEPTED IN SHA
 - No four-prize output, 20-code payload, ForecastReceipt, ticket-selection rule, production caller or persistence is invented or connected.
 - Position feedback and Monte Carlo control remain blocked pending typed, product-scoped data contracts. AI Training, neural resume and Promotion remain DISABLED.
 - Exact implementation CI and test artifact are pending. See `HANDOFF/LOTOSI_G3_PROSPECTIVE_SPECIAL_SOURCE_AUDIT_2026-12-05.md`.
+
+
+---
+
+## G3 prospective SPECIAL prize — SHADOW CI ACCEPTED (2026-12-06)
+
+- Code commit `4a73ddc58766897a39999c91f0d2ec74842eb5b0`: exact source-matched prospective SPECIAL-prize engine and five golden/boundary tests.
+- Android CI [#47546984614](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47546984614) SUCCESS; Clean Source Guard [#47546984632](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47546984632) SUCCESS on the same SHA.
+- Verified artifact `15944382376`: SHA-256 `a78922ce2915ac9b99dd5fc948e7ed168ab1f7d10152e7548de3d703e38460f4`, CRC PASS, 164 entries.
+- 332 Unit Tests + 23 API 35 instrumentation = **355/355 PASS**. Debug APK 7,307,688 bytes; SHA-256 `5ca60efb1228d10cc7f6e7babf7821b7d9290caafff13a97d65492eb0a3fa7a4`.
+- Output remains four Top-10 SHADOW methods, strictly using the SPECIAL group. It does not generate a four-prize/20-token result payload or ticket portfolio, nor persist learner weights. Positional feedback and Monte Carlo control remain pending separate contracts.
+- Max 3D and Max 3D Pro remain independent. No source roster, quorum, product schema/schedule, canonical history, production weights or production pipeline changed. AI Training, checkpoint resume and Promotion remain disabled.
+- G1 remains DONE by owner acceptance. Single canonical repository and main branch remain enforced by project process; no branch was created for this phase.
+- Details: `HANDOFF/LOTOSI_G3_PROSPECTIVE_SPECIAL_CI_ACCEPTANCE_2026-12-06.md`.

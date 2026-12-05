@@ -68,3 +68,19 @@ PASS, if and only if, the exact implementation commit succeeds on canonical Andr
 
 ## Compile correction note
 The first canonical Android CI attempt reported two Kotlin type errors: Regex constant type and Int-vs-String membership test in development-hit counting. The correction uses a Regex-typed matcher and parses validated three-digit target tokens to Int for membership comparison. No algorithmic formula, source pool, development split or tie-break changed. Follow-up CI on the fix commit is required before acceptance.
+
+
+---
+
+## 8. Exact CI acceptance — 2026-12-06
+
+The prospective SPECIAL-only SHADOW ranker is **CI-ACCEPTED** on code commit `4a73ddc58766897a39999c91f0d2ec74842eb5b0`.
+
+- Android CI [#47546984614](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47546984614): SUCCESS on exact code SHA. API 30+ gate, source fixture verification/scan, Kotlin compilation, all unit tests, APK build/signature check and API 35 SQLite instrumentation completed successfully.
+- Clean Source Guard [#47546984632](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47546984632): SUCCESS on same exact code SHA.
+- Tests: 332 unit + 23 instrumentation = 355/355 PASS; no failures/errors/skips. Five prospective-specific tests PASS.
+- Artifact ID `15944382376`; digest `a78922ce2915ac9b99dd5fc948e7ed168ab1f7d10152e7548de3d703e38460f4`; 164 entries; CRC PASS. APK SHA-256 `5ca60efb1228d10cc7f6e7babf7821b7d9290caafff13a97d65492eb0a3fa7a4`.
+- The first build attempt exposed two Kotlin typing errors and failed compile. The correction on `4a73ddc58766897a39999c91f0d2ec74842eb5b0` fixed only the matcher and membership comparison types; no scoring formula was changed. The corrected run is the one accepted.
+- Scope is strictly SHADOW: four Top-10 SPECIAL methods only. No 20-token/four-prize output, candidate tickets, persistence, ForecastReceipt, production caller, training, checkpoint resume or Promotion.
+- Position-feedback and Monte Carlo control are not included; they require separately approved typed contracts. The position-feedback legacy path has unproven product scoping, so it remains blocked.
+- Full evidence: `HANDOFF/LOTOSI_G3_PROSPECTIVE_SPECIAL_CI_ACCEPTANCE_2026-12-06.md`.

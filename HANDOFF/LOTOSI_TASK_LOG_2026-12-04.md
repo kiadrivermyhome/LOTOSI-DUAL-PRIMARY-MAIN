@@ -782,3 +782,17 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - Initial Android CI run #47546758539 failed at Kotlin compilation only. Exact diagnostics: string passed where Regex was required in token filter; the development-hit test compared integer candidate codes against string actual codes.
 - Corrective change: define the three-digit token matcher as a Regex and convert the validated target special-prize tokens to integer codes for the Top-10 membership comparison. Scoring equations, order, split, data selection and weights are unchanged.
 - Fix baseline: `98be06655eb15046874d7f30e05fc60cadccfe35`; corrected source remains one production file. The exact follow-up CI result is pending; no PASS claim until then.
+
+
+---
+
+## G3-PROSPECTIVE-SPECIAL-CI-ACCEPTANCE-2026-12-06
+- Exact source parity checked against historical archive `ce4e1feeaf59cab9dffd1df51585e0111d2e65761e140d5919c9b8cee6a301b4` and `LoteThreeDigitProspectiveForecastUseCase.kt` SHA-256 `ae7ba546220ef3c555529761110d60aff8b801827578669347a540e66c304e26`.
+- Implementation/fix code commit: `4a73ddc58766897a39999c91f0d2ec74842eb5b0`. The initial implementation attempt `98be06655eb15046874d7f30e05fc60cadccfe35` had two Kotlin type compile errors. First CI #47546758539 failed at compile and correctly skipped downstream tests. Commit `4a73ddc58766897a39999c91f0d2ec74842eb5b0` corrected Regex typing and Int/String membership typing only; algorithmic formulas and data chronology were unchanged.
+- Android CI [#47546984614](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47546984614): SUCCESS on exact code commit `4a73ddc58766897a39999c91f0d2ec74842eb5b0`; Clean Source Guard [#47546984632](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47546984632): SUCCESS on the same SHA.
+- Artifact `15944382376`, 2,901,561 bytes; independently downloaded SHA-256 `a78922ce2915ac9b99dd5fc948e7ed168ab1f7d10152e7548de3d703e38460f4`, exact GitHub digest match; ZIP CRC PASS, 164 entries.
+- XML-confirmed results: 332 Unit Tests + 23 API 35 instrumentation = **355/355 PASS**, failures=0, errors=0, skipped=0. G3 prospective golden/boundary tests = 5/5 PASS.
+- APK: 7,307,688 bytes; SHA-256 `5ca60efb1228d10cc7f6e7babf7821b7d9290caafff13a97d65492eb0a3fa7a4`.
+- Current tree inventory at acceptance: 225 tracked entries; 71 production Kotlin files; 51 unit-test Kotlin files; 8 instrumentation Kotlin files.
+- G3 prospective SPECIAL engine is accepted as SHADOW-only. Does not assemble 20-token four-prize payload, create ticket candidates/ForecastReceipt or connect production. Position feedback and Monte Carlo control remain separate blocked/pending work. AI Training, checkpoint resume and Promotion remain DISABLED.
+- Detailed CI acceptance: `HANDOFF/LOTOSI_G3_PROSPECTIVE_SPECIAL_CI_ACCEPTANCE_2026-12-06.md`.
