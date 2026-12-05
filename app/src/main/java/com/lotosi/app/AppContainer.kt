@@ -4,6 +4,8 @@ import android.content.Context
 import com.lotosi.app.data.FileDatasetSnapshotRepository
 import com.lotosi.app.data.FileFeatureArtifactRepository
 import com.lotosi.app.data.FileFeatureSemanticCatalogRepository
+import com.lotosi.app.data.FileForecastReceiptRepository
+import com.lotosi.app.data.FileForecastEvaluationRepository
 import com.lotosi.app.data.LOTOSIBackupCoordinator
 import com.lotosi.app.data.LOTOSIBackupRestoreCoordinator
 import com.lotosi.app.data.FileImmutableEvidenceRepository
@@ -23,6 +25,9 @@ import com.lotosi.app.domain.BuildP9NeuralTrainingAuditReportUseCase
 import com.lotosi.app.domain.BuildPersistFeatureDatasetUseCase
 import com.lotosi.app.domain.CreateSnapshotAndBuildFeatureDatasetUseCase
 import com.lotosi.app.domain.DeterministicFeatureDatasetBuilder
+import com.lotosi.app.domain.ForecastReceiptStore
+import com.lotosi.app.domain.ForecastEvaluationStore
+import com.lotosi.app.domain.EvaluateForecastAgainstCanonicalDrawUseCase
 import com.lotosi.app.domain.CreateDatasetSnapshotUseCase
 import com.lotosi.app.domain.CreateValidatedFeatureArtifactUseCase
 import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
@@ -51,6 +56,14 @@ class AppContainer(context: Context) {
     val canonicalDrawHistoryRepository = SqliteCanonicalDrawHistoryRepository(context)
     val backupCoordinator = LOTOSIBackupCoordinator(context.applicationContext, canonicalDrawHistoryRepository)
     val backupRestoreCoordinator = LOTOSIBackupRestoreCoordinator(context.applicationContext, canonicalDrawHistoryRepository)
+    // Immutable forecast/evaluation journals are passive until an approved predictor caller supplies a receipt.
+    val forecastReceiptRepository: ForecastReceiptStore = FileForecastReceiptRepository(
+        java.io.File(context.filesDir, "forecast-receipts")
+    )
+    val forecastEvaluationRepository: ForecastEvaluationStore = FileForecastEvaluationRepository(
+        java.io.File(context.filesDir, "forecast-evaluations")
+    )
+    val evaluateForecastAgainstCanonicalDraw = EvaluateForecastAgainstCanonicalDrawUseCase()
     val getDashboardArchiveOverview = GetDashboardArchiveOverviewUseCase(
         historyReader = canonicalDrawHistoryRepository,
         evidenceReader = immutableEvidenceRepository,
