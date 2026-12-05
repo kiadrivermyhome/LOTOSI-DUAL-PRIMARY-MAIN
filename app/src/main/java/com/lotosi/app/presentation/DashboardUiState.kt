@@ -31,10 +31,21 @@ data class ArchiveOverviewUiState(
     val error: String? = null
 )
 
+data class UpdateAllGamesUiState(
+    val isRunning: Boolean = false,
+    val totalSlots: Int = 6,
+    val completedSlots: Int = 0,
+    val currentSlotLabel: String? = null,
+    val startedAt: String? = null,
+    val completedAt: String? = null,
+    val summary: String = "Chưa chạy cập nhật."
+)
+
 data class DashboardUiState(
     val title: String = "LOTOSI",
     val products: List<ProductRowUiState> = emptyList(),
-    val archive: ArchiveOverviewUiState = ArchiveOverviewUiState()
+    val archive: ArchiveOverviewUiState = ArchiveOverviewUiState(),
+    val updateAll: UpdateAllGamesUiState = UpdateAllGamesUiState()
 )
 
 data class VerificationSummary(
