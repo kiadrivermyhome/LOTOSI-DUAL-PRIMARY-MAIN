@@ -63,11 +63,11 @@ class P6PairedChampionChallengerComparisonTest {
     private fun track(
         trackId: String,
         modelVersion: String,
-        hitsForIndex: (Int) -> Pair<Int, Int>,
         targetCount: Int = scheduledDates.size,
         snapshotNamespace: String = "shared",
         actualNumbersOverride: List<String> = actualNumbers,
-        ticketBudget: Int = 2
+        ticketBudget: Int = 2,
+        hitsForIndex: (Int) -> Pair<Int, Int>
     ): P6OosModelTrack {
         val forecasts = mutableListOf<ForecastReceipt>()
         val evaluations = mutableListOf<ForecastEvaluationReceipt>()
