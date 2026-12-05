@@ -4,6 +4,7 @@ import android.content.Context
 import com.lotosi.app.data.FileDatasetSnapshotRepository
 import com.lotosi.app.data.FileFeatureArtifactRepository
 import com.lotosi.app.data.FileImmutableEvidenceRepository
+import com.lotosi.app.data.SharedPreferencesDrawSyncCheckpointStore
 import com.lotosi.app.data.FileNeuralCheckpointRepository
 import com.lotosi.app.data.FileTrainingReceiptRepository
 import com.lotosi.app.data.ApprovedPrimarySourceHttpClient
@@ -96,6 +97,9 @@ class AppContainer(context: Context) {
     val primarySourceAdapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
         HttpPrimarySourceAdapter(source, primarySourceHttpClient, primarySourceHtmlParser)
     }
+    val drawSyncCheckpointStore = SharedPreferencesDrawSyncCheckpointStore(
+        context.getSharedPreferences("lotosi-draw-sync-checkpoints-v1", Context.MODE_PRIVATE)
+    )
     val manualRefreshCoordinator = ManualRefreshCoordinator(
         adapters = primarySourceAdapters,
         evidenceStore = immutableEvidenceRepository,
@@ -104,5 +108,10 @@ class AppContainer(context: Context) {
         reconciliationAuditStore = canonicalDrawHistoryRepository
     )
     // Date-scoped discovery shares the approved adapters but never writes history or trains.
-    val latestDrawDiscoveryCoordinator = LatestDrawDiscoveryCoordinator(primarySourceAdapters)
+    // The ViewModel chooses one exact missing/new date; production discovery must not
+    // crawl backward across already-inspected dates.
+    val latestDrawDiscoveryCoordinator = LatestDrawDiscoveryCoordinator(
+        primarySourceAdapters,
+        maxLookbackDays = 1
+    )
 }
