@@ -147,6 +147,188 @@ class DashboardViewModel(
                 }.take(320)
         }
 
+    /**
+     * One user action processes every configured product/session in catalog order.
+     * Each latest draw is discovered independently, then re-fetched and persisted
+     * only through the existing exact-identity 2-of-3 Manual Refresh admission gate.
+     */
+    fun updateAllGames() {
+        if (_uiState.value.updateAll.isRunning) return
+        val tasks = _uiState.value.products
+            .map { it.productId to it.slotId }
+            .distinct()
+        if (tasks.size != 6) {
+            _uiState.value = _uiState.value.copy(
+                updateAll = UpdateAllGamesUiState(
+                    isRunning = false,
+                    totalSlots = tasks.size,
+                    summary = "TỪ CHỐI: danh mục phải có đúng 6 phiên quay độc lập."
+                )
+            )
+            return
+        }
+
+        val startedAt = formatEpochMillis(System.currentTimeMillis())
+        _uiState.value = _uiState.value.copy(
+            updateAll = UpdateAllGamesUiState(
+                isRunning = true,
+                totalSlots = tasks.size,
+                completedSlots = 0,
+                currentSlotLabel = null,
+                startedAt = startedAt,
+                summary = "BẮT ĐẦU CẬP NHẬT 5 TRÒ CHƠI / 6 PHIÊN..."
+            ),
+            products = _uiState.value.products.map { product ->
+                product.copy(
+                    isDiscovering = false,
+                    isRefreshing = false,
+                    discoveryStatus = null,
+                    inspectedDate = null,
+                    reason = null,
+                    sourceOutcomes = emptyMap(),
+                    verificationSummary = null,
+                    refreshCandidate = null,
+                    lastRefreshStatus = null
+                )
+            }
+        )
+
+        viewModelScope.launch {
+            var saved = 0
+            var alreadyCurrent = 0
+            var pending = 0
+            var conflicts = 0
+            var failed = 0
+            var completed = 0
+
+            tasks.forEach { (productId, drawSlot) ->
+                val rowId = "$productId::$drawSlot"
+                val label = row(rowId)?.let { "${it.name} · $drawSlot" }
+                    ?: "$productId · $drawSlot"
+                _uiState.value = _uiState.value.copy(
+                    updateAll = _uiState.value.updateAll.copy(
+                        currentSlotLabel = label,
+                        summary = "ĐANG XỬ LÝ ${completed + 1}/${tasks.size}: $label"
+                    )
+                )
+                updateRow(rowId) {
+                    it.copy(
+                        isDiscovering = true,
+                        isRefreshing = false,
+                        discoveryStatus = null,
+                        inspectedDate = null,
+                        reason = "Đang tìm mã kỳ mới nhất cho đúng ngày và phiên quay.",
+                        sourceOutcomes = emptyMap(),
+                        verificationSummary = null,
+                        refreshCandidate = null,
+                        lastRefreshStatus = "DISCOVERING"
+                    )
+                }
+
+                try {
+                    val discovery = latestDrawDiscovery.discover(
+                        LatestDrawDiscoveryQuery(productId, drawSlot),
+                        LocalDate.now(zoneId)
+                    )
+                    val candidate = discovery.refreshCandidate
+                    if (candidate != null) {
+                        updateRow(rowId) {
+                            it.copy(
+                                isDiscovering = false,
+                                isRefreshing = true,
+                                discoveryStatus = discovery.status,
+                                inspectedDate = discovery.inspectedDate?.toString(),
+                                reason = "Đã nhận diện mã kỳ ${candidate.drawId}; đang tải lại cả ba nguồn và xác minh trước khi tự lưu.",
+                                sourceOutcomes = discovery.sourceOutcomes.mapKeys { entry -> entry.key.name },
+                                verificationSummary = discovery.report?.verification?.let { VerificationSummary.from(it) },
+                                refreshCandidate = candidate,
+                                lastRefreshStatus = "REFRESHING"
+                            )
+                        }
+                        val report = manualRefresh.refresh(candidate)
+                        updateRow(rowId) {
+                            it.copy(
+                                isDiscovering = false,
+                                isRefreshing = false,
+                                discoveryStatus = discovery.status,
+                                inspectedDate = discovery.inspectedDate?.toString(),
+                                reason = report.detail,
+                                sourceOutcomes = report.sourceOutcomes.mapKeys { entry -> entry.key.name },
+                                verificationSummary = report.verification?.let { VerificationSummary.from(it) },
+                                refreshCandidate = null,
+                                lastRefreshStatus = report.status.name
+                            )
+                        }
+                        when (report.status) {
+                            com.lotosi.app.data.ManualRefreshStatus.SAVED -> saved++
+                            com.lotosi.app.data.ManualRefreshStatus.ALREADY_CURRENT -> alreadyCurrent++
+                            com.lotosi.app.data.ManualRefreshStatus.PENDING -> pending++
+                            com.lotosi.app.data.ManualRefreshStatus.CONFLICT -> conflicts++
+                            else -> failed++
+                        }
+                    } else {
+                        val status = when (discovery.status) {
+                            LatestDrawDiscoveryStatus.PENDING -> "PENDING"
+                            LatestDrawDiscoveryStatus.CONFLICT -> "CONFLICT"
+                            else -> discovery.status.name
+                        }
+                        updateRow(rowId) {
+                            it.copy(
+                                isDiscovering = false,
+                                isRefreshing = false,
+                                discoveryStatus = discovery.status,
+                                inspectedDate = discovery.inspectedDate?.toString(),
+                                reason = discovery.reason,
+                                sourceOutcomes = discovery.sourceOutcomes.mapKeys { entry -> entry.key.name },
+                                verificationSummary = discovery.report?.verification?.let { VerificationSummary.from(it) },
+                                refreshCandidate = null,
+                                lastRefreshStatus = status
+                            )
+                        }
+                        when (discovery.status) {
+                            LatestDrawDiscoveryStatus.PENDING -> pending++
+                            LatestDrawDiscoveryStatus.CONFLICT -> conflicts++
+                            else -> failed++
+                        }
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    updateRow(rowId) {
+                        it.copy(
+                            isDiscovering = false,
+                            isRefreshing = false,
+                            reason = "Cập nhật phiên này thất bại an toàn: ${error.message ?: error.javaClass.simpleName}",
+                            refreshCandidate = null,
+                            lastRefreshStatus = "FAILED"
+                        )
+                    }
+                    failed++
+                }
+
+                completed++
+                _uiState.value = _uiState.value.copy(
+                    updateAll = _uiState.value.updateAll.copy(
+                        completedSlots = completed,
+                        summary = "ĐÃ XỬ LÝ $completed/${tasks.size} · LƯU MỚI $saved · ĐÃ CÓ $alreadyCurrent · CHỜ $pending · MÂU THUẪN $conflicts · LỖI $failed"
+                    )
+                )
+            }
+
+            val finishedAt = formatEpochMillis(System.currentTimeMillis())
+            _uiState.value = _uiState.value.copy(
+                updateAll = _uiState.value.updateAll.copy(
+                    isRunning = false,
+                    completedSlots = completed,
+                    currentSlotLabel = null,
+                    completedAt = finishedAt,
+                    summary = "HOÀN TẤT ${completed}/${tasks.size} PHIÊN · LƯU MỚI $saved · ĐÃ CÓ $alreadyCurrent · CHỜ XÁC MINH $pending · MÂU THUẪN $conflicts · LỖI $failed"
+                )
+            )
+            refreshArchive()
+        }
+    }
+
     fun discover(productId: String, drawSlot: String) {
         val rowId = "$productId::$drawSlot"
         val current = row(rowId) ?: return
