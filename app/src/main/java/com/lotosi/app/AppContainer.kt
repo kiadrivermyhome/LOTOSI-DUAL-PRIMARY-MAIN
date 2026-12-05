@@ -2,6 +2,7 @@ package com.lotosi.app
 
 import android.content.Context
 import com.lotosi.app.data.FileDatasetSnapshotRepository
+import com.lotosi.app.data.FileFeatureArtifactRepository
 import com.lotosi.app.data.FileImmutableEvidenceRepository
 import com.lotosi.app.data.FileNeuralCheckpointRepository
 import com.lotosi.app.data.FileTrainingReceiptRepository
@@ -15,6 +16,7 @@ import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
 import com.lotosi.app.domain.AdmittedNeuralTrainingPipeline
 import com.lotosi.app.domain.BuildP9NeuralTrainingAuditReportUseCase
 import com.lotosi.app.domain.CreateDatasetSnapshotUseCase
+import com.lotosi.app.domain.CreateFeatureArtifactUseCase
 import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
 import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
 import com.lotosi.app.domain.GetProductCatalogUseCase
@@ -40,6 +42,14 @@ class AppContainer(context: Context) {
         canonicalDrawHistoryRepository,
         immutableEvidenceRepository,
         datasetSnapshotRepository
+    )
+    // Feature Store is a separate immutable artifact domain, not a trainer or a prediction engine.
+    val featureArtifactRepository = FileFeatureArtifactRepository(
+        java.io.File(context.filesDir, "feature-store")
+    )
+    val createFeatureArtifact = CreateFeatureArtifactUseCase(
+        datasetSnapshotRepository,
+        featureArtifactRepository
     )
     val neuralCheckpointRepository = FileNeuralCheckpointRepository(
         java.io.File(context.filesDir, "neural-checkpoints")

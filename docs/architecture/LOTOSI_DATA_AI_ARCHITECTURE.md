@@ -32,7 +32,7 @@ flowchart TB
   subgraph DATA["Data-management storage"]
     R["Raw Evidence Store"]
     C["Canonical History Store"]
-    FS["Feature Store"]
+    FS["Feature Store<br/>versioned opaque feature artifacts"]
     DS["Immutable Training Dataset Snapshots"]
   end
   subgraph MODEL["AI-model storage"]
@@ -68,9 +68,9 @@ Storage components are not additional AI hierarchy levels. A repository is a per
 | Raw Evidence | Exact provider response, URL, timestamps, parser version, SHA-256 and provenance | Append-only, content-addressed | `FileImmutableEvidenceRepository` |
 | Canonical History | One verified record per product/draw/time/slot identity, with evidence references | Transactional; reject conflicting payloads | `SqliteCanonicalDrawHistoryRepository` |
 | Logical Product Pools | Product-specific views; A/B/C are cumulative overlap classifications, not duplicated raw history | Derived/read views | `LotteryDataPool` |
-| Feature Store | Versioned derived features with product, slot, schema version, cutoff and source-history fingerprint | Target: immutable and content-addressed | **Not implemented** |
+| Feature Store | Opaque, versioned feature payload bound to exact snapshot, product, pool, slot, cutoff and source-history fingerprint | Append-only, content-addressed, read-back verified | `FileFeatureArtifactRepository` / `CreateFeatureArtifactUseCase` |
 | Training Dataset Snapshot | Frozen, validated training input with exact product/pool/slot, cutoff, lineage and fingerprint | Immutable, content-addressed | `FileDatasetSnapshotRepository` |
-| Model Registry | Model identity, product ownership, version, approved state and artifact references | Versioned; promotion controlled | **Not complete** |
+| Model Registry | Model identity, product ownership, version, approved state and artifact references | Versioned; promotion controlled | **Not implemented** |
 | Checkpoints / Weights | Opaque model state bound to run, product, snapshot and model version | Append-only, content-addressed, read-back verified | `FileNeuralCheckpointRepository` |
 | Training Receipts | Run status, product, snapshot, model version and checkpoint lineage | Append-only | `FileTrainingReceiptRepository` |
 | Evaluation / OOS | Time-bounded evaluation evidence and promotion decision | Immutable reports | **Not implemented as a complete store** |
@@ -84,6 +84,7 @@ Storage components are not additional AI hierarchy levels. A repository is a per
 - Checkpoints are model state, not historical draw records.
 - Training Receipts describe executions; they do not prove training succeeded unless status and checkpoint lineage verify.
 - Backtest/OOS results never write back into source history.
+- The current Feature Store stores opaque, versioned artifacts only. Feature calculation semantics are intentionally not invented or changed, and artifacts are not yet connected to the training executor.
 
 Logical pools remain views over the canonical history. Do not create duplicate raw-history tables or duplicate source evidence for the parent and ABC child pools.
 
@@ -112,7 +113,7 @@ A `TRUE` source quorum is necessary but is not by itself sufficient for training
 - The current catalog contains five implemented products. The 3D+ extension remains pending its verified product/schema/source contract; do not activate a model route or change the current catalog until that contract is approved.
 - The active provider list and quorum are owned by `SOURCE_POLICY.md`; architecture changes must not silently change them.
 
-## 6. Current implementation status at the inspected baseline
+## 6. Current implementation status
 
 ### Implemented foundations
 
@@ -123,10 +124,11 @@ A `TRUE` source quorum is necessary but is not by itself sufficient for training
 - Immutable, content-addressed dataset snapshots with product/slot/cutoff/history-fingerprint validation.
 - Immutable checkpoint and training-receipt repositories.
 - Admission checks and read-only P9 receipt/checkpoint/snapshot audit.
+- Feature Store persistence with content-addressed opaque artifacts, immutable append/read-back, and exact source-snapshot lineage.
 
 ### Incomplete and explicitly not active
 
-- Feature Store and feature-schema/version contracts.
+- Feature calculation engine and approved feature-schema semantics. The storage contract does not generate statistical or predictive features.
 - Complete Model Registry and product-specific model lifecycle.
 - Production neural trainer: the current executor is a disabled stub and returns `completed=false`.
 - Verified checkpoint resume end-to-end.
@@ -138,15 +140,14 @@ Do not report autonomous prediction, production neural training, checkpoint resu
 ## 7. Staged implementation sequence
 
 ### Phase A — Architecture and boundary baseline
-- Keep this document as the architecture decision record.
-- Map each layer to existing interfaces/repositories.
-- Add architecture contract tests before changing persistence or training behavior.
+- Completed: architecture decision record, four peer-function contract, two storage-domain contract, and architecture tests.
 
 ### Phase B — Feature Store
-- Define a versioned feature artifact schema without inventing or changing prediction features.
-- Persist feature artifacts immutably and bind them to product, slot, cutoff, source-history fingerprint and dataset lineage.
-- Test idempotency, digest verification, corruption, wrong-product/slot rejection, and stale/future lineage.
-- Do not change the current trainer input until feature parity and algorithm-impact review are complete.
+- Implemented: immutable, content-addressed feature artifact persistence with schema-version token and product/pool/slot/cutoff/snapshot/history lineage.
+- Implemented: fail-closed use case that accepts only an existing valid persisted dataset snapshot.
+- Implemented: repository idempotency, defensive payload copies, digest validation, corruption rejection and read-back tests.
+- Pending: domain-approved feature calculation definitions and independent golden/parity validation.
+- Feature artifacts are not trainer inputs yet. No prediction algorithm or model behavior changed.
 
 ### Phase C — Model Registry and training isolation
 - Define stable model IDs and artifact ownership from the approved product catalog.

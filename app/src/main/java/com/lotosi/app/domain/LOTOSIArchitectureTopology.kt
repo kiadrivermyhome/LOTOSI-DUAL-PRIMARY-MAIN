@@ -62,10 +62,7 @@ data class LOTOSIStorageDescriptor(
     }
 }
 
-/**
- * Registry of storage boundaries and their actual implementation state.
- * Pool entries are logical views, not duplicated canonical draw databases.
- */
+/** Registry of storage boundaries and their actual implementation state. */
 class LOTOSIArchitectureTopology(
     val supervisorId: String = LOTOSIGlobalSupervisor.SUPERVISOR_ID
 ) {
@@ -94,8 +91,8 @@ class LOTOSIArchitectureTopology(
         LOTOSIStorageDescriptor(
             "FEATURE_STORE",
             LOTOSIStorageDomain.DATA_MANAGEMENT,
-            LOTOSIStoragePersistence.PLANNED,
-            LOTOSIArchitectureImplementationStatus.NOT_IMPLEMENTED
+            LOTOSIStoragePersistence.DURABLE,
+            LOTOSIArchitectureImplementationStatus.PARTIAL
         ),
         LOTOSIStorageDescriptor(
             "TRAINING_DATASET_SNAPSHOTS",

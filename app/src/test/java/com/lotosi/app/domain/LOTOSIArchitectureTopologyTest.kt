@@ -45,16 +45,16 @@ class LOTOSIArchitectureTopologyTest {
     }
 
     @Test
-    fun featureStoreModelRegistryAndEvaluationStoreAreNotMisreportedAsImplemented() {
-        listOf("FEATURE_STORE", "MODEL_REGISTRY", "EVALUATION_OOS_REPORTS").forEach { id ->
-            val store = topology.storage(id)
-            assertNotNull(store)
-            assertEquals(
-                LOTOSIArchitectureImplementationStatus.NOT_IMPLEMENTED,
-                store?.implementationStatus
-            )
-            assertEquals(LOTOSIStoragePersistence.PLANNED, store?.persistence)
-        }
+    fun featureStoreIsDurableButFeatureEngineeringRemainsPartial() {
+        val store = topology.storage("FEATURE_STORE")
+        assertNotNull(store)
+        assertEquals(LOTOSIStorageDomain.DATA_MANAGEMENT, store?.domain)
+        assertEquals(LOTOSIStoragePersistence.DURABLE, store?.persistence)
+        assertEquals(LOTOSIArchitectureImplementationStatus.PARTIAL, store?.implementationStatus)
+        assertEquals(LOTOSIArchitectureImplementationStatus.NOT_IMPLEMENTED,
+            topology.storage("MODEL_REGISTRY")?.implementationStatus)
+        assertEquals(LOTOSIArchitectureImplementationStatus.NOT_IMPLEMENTED,
+            topology.storage("EVALUATION_OOS_REPORTS")?.implementationStatus)
     }
 
     @Test
