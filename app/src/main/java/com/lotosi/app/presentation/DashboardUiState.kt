@@ -33,7 +33,8 @@ data class ArchiveOverviewUiState(
 
 data class DashboardUiState(
     val title: String = "LOTOSI",
-    val products: List<ProductRowUiState> = emptyList()
+    val products: List<ProductRowUiState> = emptyList(),
+    val archive: ArchiveOverviewUiState = ArchiveOverviewUiState()
 )
 
 data class VerificationSummary(
