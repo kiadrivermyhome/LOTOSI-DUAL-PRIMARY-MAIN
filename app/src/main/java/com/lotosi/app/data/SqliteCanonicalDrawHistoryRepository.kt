@@ -17,6 +17,7 @@ import com.lotosi.app.domain.VerificationDecision
 import com.lotosi.app.domain.VerificationStatus
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 data class CanonicalDrawHistoryEntry(
     val identity: com.lotosi.app.domain.DrawIdentity,
