@@ -69,7 +69,7 @@ class DashboardViewModel(
                         inspectedDate = result.inspectedDate?.toString(),
                         reason = result.reason,
                         sourceOutcomes = result.sourceOutcomes.mapKeys { entry -> entry.key.name },
-                        verificationSummary = result.report?.verification?.let(VerificationSummary::from),
+                        verificationSummary = result.report?.verification?.let { VerificationSummary.from(it) },
                         refreshCandidate = result.refreshCandidate
                     )
                 }
@@ -115,7 +115,7 @@ class DashboardViewModel(
                         lastRefreshStatus = report.status.name,
                         reason = report.detail,
                         sourceOutcomes = report.sourceOutcomes.mapKeys { entry -> entry.key.name },
-                        verificationSummary = report.verification?.let(VerificationSummary::from),
+                        verificationSummary = report.verification?.let { VerificationSummary.from(it) },
                         refreshCandidate = null
                     )
                 }
