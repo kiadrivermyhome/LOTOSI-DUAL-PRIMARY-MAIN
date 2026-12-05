@@ -141,8 +141,10 @@ class AdmittedNeuralTrainingPipeline(
                     (error.message ?: error.javaClass.simpleName)
             )
         }
-        require(execution.runId == command.runId) {
-            "Training executor returned a result for a different run ID."
+        if (execution.runId != command.runId) {
+            return NeuralTrainingPipelineResult.ReceiptRejected(
+                "Training executor returned a result for a different run ID; no checkpoint or receipt was written."
+            )
         }
         val completedAt = Instant.now()
         val candidate = execution.checkpointCandidate
