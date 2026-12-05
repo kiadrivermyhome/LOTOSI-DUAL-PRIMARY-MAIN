@@ -203,3 +203,16 @@ The isolated source-matched G2/G3 calculation cores are now **CI-ACCEPTED IN SHA
 - Max 3D and Max 3D Pro remain independent. No source roster, quorum, product schema/schedule, canonical history, production weights or production pipeline changed. AI Training, checkpoint resume and Promotion remain disabled.
 - G1 remains DONE by owner acceptance. Single canonical repository and main branch remain enforced by project process; no branch was created for this phase.
 - Details: `HANDOFF/LOTOSI_G3_PROSPECTIVE_SPECIAL_CI_ACCEPTANCE_2026-12-06.md`.
+
+
+---
+
+## G3 Monte Carlo random-control — SHADOW port added; CI PENDING (2026-12-06)
+
+- Added `ThreeDigitMonteCarloRandomControlShadowEngine` as a standalone descriptive control over a validated, single-product 3D `DatasetSnapshot`.
+- Matches historical random controls: one deterministic random Top-10 set and 200 independent unique Top-10 samples per walk-forward target, using original Java PRNG/Collections.shuffle and product display-name seeds.
+- It pools all valid prize-group codes per target, starts after the strict-prior 50-draw training prefix, and is isolated by Max 3D / Max 3D Pro pool and product.
+- This is a baseline diagnostic only. It does not change predictor rankings, weights, training inputs, persisted state or production forecast paths.
+- Source-golden test cases are included; exact implementation CI and artifact verification are pending.
+- Saved-forecast positional feedback remains a separate next task. The historic feedback event was product-filtered within each product's outer learner loop; LOTOSI still lacks a typed immutable receipt/evaluation journal for these separate Top-10 prospective forecasts. Do not route them through the general 20-token 3D ticket receipt.
+- See `HANDOFF/LOTOSI_G3_MONTE_CARLO_CONTROL_SOURCE_AUDIT_2026-12-06.md`.

@@ -796,3 +796,17 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - Current tree inventory at acceptance: 225 tracked entries; 71 production Kotlin files; 51 unit-test Kotlin files; 8 instrumentation Kotlin files.
 - G3 prospective SPECIAL engine is accepted as SHADOW-only. Does not assemble 20-token four-prize payload, create ticket candidates/ForecastReceipt or connect production. Position feedback and Monte Carlo control remain separate blocked/pending work. AI Training, checkpoint resume and Promotion remain DISABLED.
 - Detailed CI acceptance: `HANDOFF/LOTOSI_G3_PROSPECTIVE_SPECIAL_CI_ACCEPTANCE_2026-12-06.md`.
+
+
+---
+
+## TASK RECORD — G3-MONTE-CARLO-RANDOM-CONTROL-SHADOW-PORT-2026-12-06
+- Baseline main HEAD: `53bac426f6a28ed04760eed0970b8bd0738333be`.
+- Exact source archive SHA-256: `ce4e1feeaf59cab9dffd1df51585e0111d2e65761e140d5919c9b8cee6a301b4`.
+- Historic `LoteThreeDigitOnlineLearningEngine.kt` SHA-256: `5bb8475f1b34a5debb04105914ad24e77530e5fec62a80b9e595cde0b28fb4d5`.
+- Added isolated `ThreeDigitMonteCarloRandomControlShadowEngine.kt` and five golden/boundary tests. Source behavior preserves one deterministic random Top-10 baseline and 200 deterministic unique random Top-10 samples per target, using the legacy product display-name seeds and all-prize pooled actual codes. Walk-forward evaluation starts after a strict-prior 50-draw training prefix.
+- G2/G3 algorithms, predictor scores/weights, source roster/quorum, history, schema and production paths are untouched. The control emits diagnostics only; it is not training data and cannot promote a model.
+- Source parity fixture golden: Max 3D 52 draws -> 400 MC trials, 67 with any hit, mean 0.1925 hits/trial, hit-trial rate 0.1675; Max 3D Pro -> 400 trials, 63 with any hit, mean 0.1725, hit-trial rate 0.1575.
+- New files: 1 production Kotlin + 1 unit-test Kotlin. No existing application file modified.
+- Current Android CI and Source Guard for the exact port commit: pending; no PASS claim until test artifact is reviewed.
+- Audit: `HANDOFF/LOTOSI_G3_MONTE_CARLO_CONTROL_SOURCE_AUDIT_2026-12-06.md`.
