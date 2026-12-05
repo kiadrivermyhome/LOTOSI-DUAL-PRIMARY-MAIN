@@ -107,6 +107,19 @@ jobs:
       - name: Build Debug APK
         run: gradle --no-daemon :app:assembleDebug
 
+      - name: Verify stable LOTOSI debug signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          expected="ec2f5ba8ff2286606a0a242253d1d4c4dc7032a1e7da4153eb6de0996d5d346c"
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          actual="$("$apksigner" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ { print tolower($2) }')"
+          echo "Expected LOTOSI shared debug certificate: $expected"
+          echo "Actual APK signing certificate:          $actual"
+          test -n "$actual"
+          test "$actual" = "$expected"
+
       - name: Enable KVM for Android Emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

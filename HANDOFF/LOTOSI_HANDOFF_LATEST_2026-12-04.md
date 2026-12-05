@@ -540,3 +540,38 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 4. Keep AI Training and Promotion disabled. Do not clear app data, overwrite history, infer a result from a schedule, substitute an older draw, or weaken the 2-of-3 quorum.
 5. Repository owner action remains outstanding: enable main branch protection/required checks if the private repository plan and permissions allow it.
 
+
+
+---
+
+# APK SIGNATURE CONFLICT + STABLE DEBUG SIGNER — 05/12/2026
+
+## Root cause verified from the two APK binaries
+The installed APK `LOTOSI-debug-c880015.apk` and newer `LOTOSI-debug-561e473.apk` both use package ID `com.lotosi.app`, but their APK v2 signing certificates differ:
+- Installed `c880015`: SHA-256 `c98d7b103d658df4b7cf7dfd203c818cc39089dac2c9a815b842b3e0a332f7a6`.
+- Rejected `561e473`: SHA-256 `049309d75d7310b69eed6c548191d5be7d06210a6d4b77044e4fdb5d39ec50e1`.
+This fully explains Android's “package conflicts with an existing package” installation rejection. It is not a time-scheduler defect and not a database conflict.
+
+The old CI build was signed with an ephemeral runner-generated Android Debug certificate. Its private key was not included in the workflow artifact or repository. The public certificate embedded in the APK cannot be used to reconstruct that private key. Therefore a new APK cannot be signed as an in-place update to c880015 unless that exact old private key is separately recovered. Do not claim otherwise.
+
+## Stable debug signing now committed
+- Debug APKs use a single repository-managed, development-only JKS key at `.ci/signing/lotosi-debug.keystore.b64`.
+- Stable signer SHA-256: `ec2f5ba8ff2286606a0a242253d1d4c4dc7032a1e7da4153eb6de0996d5d346c`.
+- Workflow verifies the exact signer fingerprint after `:app:assembleDebug`; mismatch fails CI.
+- Debug version incremented to `versionCode=2`, `versionName=1.0.1`.
+- `applicationId=com.lotosi.app`, namespace, algorithms, weights, training inputs and data schemas are unchanged.
+- The shared key is for this PRIVATE repository's development/debug APKs only. It is not a production release key and must not be used for Play Store/production publishing.
+
+## Mandatory device data migration before changing signer
+The currently installed c880015 APK is a Gradle Debug build, so its merged manifest is expected to be debuggable. Android `run-as` is available only if the installed package passes that check. Before any uninstall:
+1. Connect the phone to the Windows PC by USB, enable USB debugging, authorize the PC, and verify `adb devices` shows exactly one device.
+2. Run `adb shell run-as com.lotosi.app id`. If this fails, STOP: do not uninstall or clear app data.
+3. Force-stop LOTOSI: `adb shell am force-stop com.lotosi.app`.
+4. In Windows Command Prompt (not a text-processing pipeline), export the entire app sandbox as a binary-safe archive:
+   `adb exec-out run-as com.lotosi.app tar cf - . > LOTOSI-c880015-data.tar`
+5. Verify the archive is non-empty and listable with `tar -tf LOTOSI-c880015-data.tar`; compute and retain its SHA-256. Make a second copy of the archive on a separate drive. Do not proceed if archive creation or listing fails.
+6. Only after the archive is verified may the old package be uninstalled and the new stable-signed Debug APK installed. Do not open the new app before restoring data.
+7. Restore the archive into the newly installed debuggable package with `adb exec-in run-as com.lotosi.app tar xf - < LOTOSI-c880015-data.tar`, then launch LOTOSI and verify canonical history, evidence files, snapshots and audit records.
+8. Keep the original archive untouched until the restored app has been inspected and accepted.
+
+`adb exec-out`/ `run-as` are binary-safe app-sandbox transfer mechanisms for debuggable builds; Android's Debug build variant is debuggable by default. Reference: Android Debug Bridge documentation and ADB source implementation.
