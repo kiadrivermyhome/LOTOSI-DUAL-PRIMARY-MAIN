@@ -16,6 +16,12 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.time.Instant
 
+data class ImmutableEvidenceStorageStats(
+    val recordCount: Int,
+    val totalBytes: Long,
+    val newestFileModifiedAtEpochMs: Long?
+)
+
 /**
  * Content-addressed, append-only evidence storage.
  * A record ID is the SHA-256 of its complete encoded content. Existing records
@@ -127,6 +133,18 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
                 )
             }
         }.getOrNull()
+    }
+
+    /** Read-only storage inventory; evidence files are never pruned by this repository. */
+    fun storageStats(): ImmutableEvidenceStorageStats {
+        val records = directory.listFiles()
+            .orEmpty()
+            .filter { it.isFile && it.name.matches(Regex("[a-f0-9]{64}\\\\.evidence")) }
+        return ImmutableEvidenceStorageStats(
+            recordCount = records.size,
+            totalBytes = records.sumOf { it.length() },
+            newestFileModifiedAtEpochMs = records.maxOfOrNull { it.lastModified() }
+        )
     }
 
     override fun listRecordIds(): List<String> {
