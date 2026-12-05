@@ -148,30 +148,6 @@ class PrimarySourceHtmlParser {
                 hasXsktResultForQuery(query, document)
             ) return null
 
-            val sessionToken = session.uppercase(Locale.ROOT)
-            val pageHeading = document.selectFirst("#center-content > .box-kq-toanquoc > h1")
-                ?.text().orEmpty()
-            val expectedPageHeading =
-                "XỔ SỐ LOTTO 5/35 " + sessionToken + " NGÀY " + displayDate
-
-            // The approved Android DOM uses a slot-specific anchor and an H2
-            // for the exact dated Lotto result section; this is not the generic
-            // document title and cannot be satisfied by the other daily slot.
-            val anchorSuffix = if (query.drawSlot == "DAY_13") "xsl13" else "xsl21"
-            val resultAnchorId = "lotto-5/35-" + session + "-" + anchorSuffix
-            val resultAnchor = document.select("#center-content a[id]")
-                .firstOrNull { it.id() == resultAnchorId }
-            val resultHeading = resultAnchor?.nextElementSibling()?.takeIf { it.tagName() == "h2" }
-            val sourceDate = query.localDate.dayOfMonth.toString() + "-" +
-                query.localDate.monthValue + "-" + query.localDate.year
-
-            if (!pageHeading.equals(expectedPageHeading, ignoreCase = true) ||
-                resultHeading == null ||
-                !resultHeading.text().contains("Lotto 5/35 " + session, ignoreCase = true) ||
-                !resultHeading.text().contains(sourceDate) ||
-                hasXsktResultForQuery(query, document)
-            ) return null
-
             val legacyNoResultExplanation = bodyText.contains(
                 "Nếu kqxs Lotto 5/35 " + session + " không được tìm thấy",
                 ignoreCase = true
@@ -179,10 +155,34 @@ class PrimarySourceHtmlParser {
                 "Lotto 5/35 " + session + " ngày " + displayDate + " chưa có kết quả",
                 ignoreCase = true
             )
+
+            val sessionToken = session.uppercase(Locale.ROOT)
+            val pageHeading = document.selectFirst("#center-content > .box-kq-toanquoc > h1")
+                ?.text().orEmpty()
+            val expectedPageHeading =
+                "XỔ SỐ LOTTO 5/35 " + sessionToken + " NGÀY " + displayDate
+            val anchorSuffix = if (query.drawSlot == "DAY_13") "xsl13" else "xsl21"
+            val resultAnchorId = "lotto-5/35-" + session + "-" + anchorSuffix
+            val resultAnchor = document.select("#center-content a[id]")
+                .firstOrNull { it.id() == resultAnchorId }
+            val resultHeading = resultAnchor?.nextElementSibling()?.takeIf { it.tagName() == "h2" }
+            val sourceDate = query.localDate.dayOfMonth.toString() + "-" +
+                query.localDate.monthValue + "-" + query.localDate.year
+            val androidStructureMatches =
+                pageHeading.equals(expectedPageHeading, ignoreCase = true) &&
+                    resultHeading != null &&
+                    resultHeading.text().contains("Lotto 5/35 " + session, ignoreCase = true) &&
+                    resultHeading.text().contains(sourceDate)
+
+            // Keep two explicit provider contracts: current Android uses a
+            // slot anchor + dated H1/H2 and a generic no-result message; the
+            // supported desktop DOM uses its product/session/date-specific text.
             val androidNoResultMessage = document.selectFirst("#center-content")
                 ?.text().orEmpty()
                 .contains("Không có kết quả nào được tìm thấy!", ignoreCase = true)
-            if (!legacyNoResultExplanation && !androidNoResultMessage) return null
+            val androidNoResultPage = androidStructureMatches && androidNoResultMessage
+            val legacyDesktopNoResultPage = legacyNoResultExplanation
+            if (!androidNoResultPage && !legacyDesktopNoResultPage) return null
         } else {
             val title = document.title()
             if (!title.contains("Kết quả xổ số toàn quốc", ignoreCase = true) ||
