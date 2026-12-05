@@ -158,3 +158,35 @@
 - Source Guard #47478413174: SUCCESS on code commit `8a5678f38dc51df6de3e5a87eea73d478d97571a`.
 - Android CI #47478413234: launched on the same commit; final conclusion and test counts must be read from that run before declaring PASS.
 - Code commits: `d9efb89d7151ad9a5ebacf495290d8e0374ed477` (typed executor rejection + unit test), followed by `8a5678f38dc51df6de3e5a87eea73d478d97571a` (exact ABC domain + tests).
+
+
+---
+
+## 6. Audit correction and execution status — 2026-12-05 (latest main review)
+
+This addendum supersedes any earlier status in this roadmap where it conflicts with the latest code or the current handoff.
+
+### Verified implementation updates
+- **A/B/C backend classification is implemented** in `LotteryDataPool.kt` and `CanonicalPoolHistory.kt`: A/B/C are mutually exclusive exact counts (3/4/5 main-number matches). Six matches belong to none of these groups. Unit and Android SQLite integration expectations were updated in commit `8a5678f38dc51df6de3e5a87eea73d478d97571a`. The corresponding user-facing full Navy screen flow is still a UI implementation task, not complete merely because the query/domain layer exists.
+- The current A/B/C implementation explicitly excludes special/bonus numbers from the match count. This is the current code behavior, not a newly approved rule for every product. Product-specific bonus treatment must be confirmed before expanding the UI or changing the query semantics.
+- **Training executor run-ID mismatch is already hardened**: commit `8a6d5fc404fca11f2d9b6063806269d11ac5d27a` replaces a throwing `require` with typed `ReceiptRejected`; commit `d9efb89d7151ad9a5ebacf495290d8e0374ed477` adds regression coverage asserting no checkpoint or receipt is written. The earlier note describing this as a pending fix is superseded.
+- Production neural executor remains a deliberate disabled stub in `AppContainer.kt`; no real model training is running.
+
+### Source archive intake result
+- The two uploaded handoff ZIPs contain only Markdown documents, not historical algorithm Kotlin modules.
+- The uploaded Android CI ZIP contains the built APK and test reports, not the predictor source archive.
+- The current canonical Git tree has no production predictor, forecasting engine, backtest/OOS evaluator or semantic feature-builder implementation files.
+- Therefore ALG-01 candidate source restoration/parity/dependency review remains **BLOCKED / NOT RUN** until the actual historical algorithm source archive or exact repository commit is supplied. Candidate names in old reports are not sufficient to reconstruct formulas or dependencies. No algorithm was guessed or copied.
+
+### Current repository and CI evidence
+- Latest reviewed canonical `main` HEAD: `cc334c60843352920d461aac87497075ff48fb70`.
+- Only branch: `main`.
+- Clean Source Guard #47478503700: **SUCCESS** on the latest reviewed handoff HEAD.
+- Android CI #47478413234: **IN PROGRESS** on code commit `8a5678f38dc51df6de3e5a87eea73d478d97571a`; do not mark the A/B/C code update fully CI-accepted until API 35 instrumentation and the workflow finish successfully.
+- The 2-of-3 active provider roster in current `SOURCE_POLICY.md` and `PrimarySource.kt` is XSKT.com.vn, Minh Chính and Xổ Số Minh Ngọc. XoSo.xyz appears only as a deprecated historical identity for reading old evidence and is not an active provider. The 2026-12-03 handoff's old trio wording is superseded by the 2026-12-04 replacement recorded in SOURCE_POLICY.
+
+### Next executable sequence
+1. Obtain the actual legacy algorithm source archive or exact source repository/commit; inspect it offline first, inventory all modules/dependencies and prohibited-source contamination, then compare candidate behavior against documented baselines.
+2. Until source arrives, do not invent feature formulas or forecast weights. Keep semantic Feature Builder, production predictor, OOS evaluator, real trainer and checkpoint resume **NOT IMPLEMENTED / DISABLED**.
+3. After algorithm provenance and formula approval, define per-product feature semantics and build deterministic, independently tested feature generation; then construct rolling-origin backtest/OOS.
+4. Keep production promotion disabled until all statistical and OOS gates pass.
