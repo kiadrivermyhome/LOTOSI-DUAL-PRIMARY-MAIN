@@ -78,7 +78,7 @@ class DashboardViewModel(
                                 productId = entry.identity.productId,
                                 drawId = entry.identity.drawId,
                                 drawSlot = entry.identity.drawSlot,
-                                drawAt = formatEpochMillis(entry.identity.drawAt.toEpochMilli()),
+                                drawAt = formatDrawDate(entry.identity.drawAt.toEpochMilli()),
                                 savedAt = entry.savedAtEpochMs?.let(::formatEpochMillis)
                                     ?: "Không rõ — bản ghi cũ chưa có dấu thời gian lưu",
                                 result = formatResult(entry.payload),
@@ -90,7 +90,7 @@ class DashboardViewModel(
                     val dateRange = if (oldest == null || newest == null) {
                         "Chưa có bản ghi"
                     } else {
-                        "${formatEpochMillis(oldest)} → ${formatEpochMillis(newest)}"
+                        "${formatDrawDate(oldest)} → ${formatDrawDate(newest)}"
                     }
                     val latestAudit = historyStats.lastAuditAtIso
                         ?.let { runCatching { formatEpochMillis(Instant.parse(it).toEpochMilli()) }.getOrNull() }
@@ -126,6 +126,9 @@ class DashboardViewModel(
 
     private fun formatEpochMillis(value: Long): String =
         Instant.ofEpochMilli(value).atZone(zoneId).format(DATE_TIME_FORMAT)
+
+    private fun formatDrawDate(value: Long): String =
+        Instant.ofEpochMilli(value).atZone(zoneId).format(DRAW_DATE_FORMAT)
 
     private fun formatBytes(value: Long): String = when {
         value < 1024L -> "$value B"
@@ -247,6 +250,8 @@ class DashboardViewModel(
     private companion object {
         val DATE_TIME_FORMAT: DateTimeFormatter =
             DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss")
+        val DRAW_DATE_FORMAT: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("dd/MM/yyyy")
     }
 
     private fun updateRow(rowId: String, transform: (ProductRowUiState) -> ProductRowUiState) {
