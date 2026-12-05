@@ -7,6 +7,8 @@ on:
     paths:
       - 'app/**'
       - 'tools/source-audit/extract_parser_dom_fixtures.py'
+      - 'tools/source-audit/scan_operational_sources.py'
+      - 'tools/source-audit/test_scan_operational_sources.py'
       - 'settings.gradle.kts'
       - 'build.gradle.kts'
       - 'gradle.properties'
@@ -92,6 +94,9 @@ jobs:
 
       - name: Extract SHA-256-verified parser DOM fixtures
         run: python tools/source-audit/extract_parser_dom_fixtures.py provider-capture app/src/test/resources/provider-fixtures/LOTOSI_Parser_DOM_Fixtures_2026-12-04.bin
+      - name: Test binary and nested-archive source scanner
+        run: python tools/source-audit/test_scan_operational_sources.py
+
       - name: Scan extracted provider fixture and admission paths
         run: python tools/source-audit/scan_operational_sources.py --extra-path app/src/test/resources/provider-fixtures/LOTOSI_Parser_DOM_Fixtures_2026-12-04.bin
 
