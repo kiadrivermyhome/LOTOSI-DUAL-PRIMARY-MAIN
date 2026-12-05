@@ -26,6 +26,7 @@ import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
 import com.lotosi.app.domain.LOTOSIGlobalSupervisor
 import com.lotosi.app.domain.LOTOSIArchitectureTopology
 import com.lotosi.app.domain.ReadCanonicalPoolHistoryUseCase
+import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
 import com.lotosi.app.domain.ReadValidatedFeatureDatasetUseCase
 import java.time.Clock
 
@@ -47,6 +48,9 @@ class AppContainer(context: Context) {
         getProductCatalog = getProductCatalog
     )
     val readCanonicalPoolHistory = ReadCanonicalPoolHistoryUseCase(canonicalDrawHistoryRepository)
+    val readCanonicalPairwiseOverlapHistory = ReadCanonicalPairwiseOverlapHistoryUseCase(
+        canonicalDrawHistoryRepository
+    )
     val datasetSnapshotRepository = FileDatasetSnapshotRepository(
         java.io.File(context.filesDir, "dataset-snapshots")
     )
