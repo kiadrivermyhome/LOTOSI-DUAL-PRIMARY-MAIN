@@ -452,8 +452,8 @@ data class ReadValidatedFeatureDatasetRequest(
 
 sealed interface ReadValidatedFeatureDatasetResult {
     data class VALID(val artifact: FeatureArtifact, val dataset: FeatureDataset) :
-        ReadValidatedFeatureDatasetResult()
-    data class REJECTED(val reason: String) : ReadValidatedFeatureDatasetResult()
+        ReadValidatedFeatureDatasetResult
+    data class REJECTED(val reason: String) : ReadValidatedFeatureDatasetResult
 }
 
 /**
