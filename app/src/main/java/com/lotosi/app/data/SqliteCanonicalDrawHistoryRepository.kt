@@ -304,8 +304,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                             poolId = poolId,
                             payload = payload,
                             verificationStatus = verificationStatus,
-                            evidenceSha256BySource = evidence,
-                            savedAtEpochMs = if (cursor.isNull(8)) null else cursor.getLong(8)
+                            evidenceSha256BySource = evidence
                         )
                     ) {
                         CanonicalDrawHistoryIntegrity.Valid -> Unit
@@ -319,7 +318,8 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                             poolId = poolId,
                             payload = payload,
                             verificationStatus = verificationStatus,
-                            evidenceSha256BySource = evidence
+                            evidenceSha256BySource = evidence,
+                            savedAtEpochMs = if (cursor.isNull(8)) null else cursor.getLong(8)
                         )
                     )
                 }
