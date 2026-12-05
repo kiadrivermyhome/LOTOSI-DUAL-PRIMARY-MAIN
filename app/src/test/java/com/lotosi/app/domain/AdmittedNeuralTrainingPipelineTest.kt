@@ -386,7 +386,7 @@ class AdmittedNeuralTrainingPipelineTest {
         assertTrue(checkpoints.readAll().isEmpty())
     }
 
-    @Test fun executorRunIdMustMatchCommand() {
+    @Test fun executorRunIdMustMatchCommandAndRejectWithoutThrowing() {
         val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
         val request = configured(evidence)
         val snap = snapshot(request.evidenceRecordIds)
@@ -397,13 +397,16 @@ class AdmittedNeuralTrainingPipelineTest {
             ) = NeuralTrainingExecutionResult("wrong-run", true, "unexpected")
         }
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
+        val checkpoints = FileNeuralCheckpointRepository(temporaryFolder.newFolder())
 
-        try {
-            pipeline(evidence, snap, wrongIdExecutor, receipts).run(command(snap), request)
-            fail("Expected mismatched run ID to be rejected.")
-        } catch (_: IllegalArgumentException) {
-            // Expected fail-closed behavior.
-        }
+        val result = pipeline(evidence, snap, wrongIdExecutor, receipts, checkpoints)
+            .run(command(snap), request)
+
+        assertTrue(result is NeuralTrainingPipelineResult.ReceiptRejected)
+        assertTrue(
+            (result as NeuralTrainingPipelineResult.ReceiptRejected).reason
+                .contains("different run ID")
+        )
         assertNull(receipts.read("run-001"))
-    }
-}
+        assertTrue(checkpoints.readAll().isEmpty())
+    }}
