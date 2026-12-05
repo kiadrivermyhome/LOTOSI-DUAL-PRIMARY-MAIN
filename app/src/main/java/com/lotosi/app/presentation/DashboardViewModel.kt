@@ -7,6 +7,12 @@ import com.lotosi.app.data.UpdateAllGamesRunResult
 import com.lotosi.app.data.UpdateAllGamesRunner
 import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
 import com.lotosi.app.domain.GetProductCatalogUseCase
+import com.lotosi.app.domain.LotteryDataPool
+import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.CanonicalPairOverlapCategory
+import com.lotosi.app.domain.CanonicalPairwiseOverlapQuery
+import com.lotosi.app.domain.CanonicalPairwiseOverlapQueryResult
+import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +25,8 @@ class DashboardViewModel(
     getProductCatalog: GetProductCatalogUseCase,
     private val updateAllGamesRunner: UpdateAllGamesRunner,
     private val getDashboardArchiveOverview: GetDashboardArchiveOverviewUseCase,
-    clock: Clock = Clock.systemUTC()
+    clock: Clock = Clock.systemUTC(),
+    private val readCanonicalPairwiseOverlapHistory: ReadCanonicalPairwiseOverlapHistoryUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -34,6 +41,7 @@ class DashboardViewModel(
         when (event) {
             DashboardUiEvent.RefreshArchive -> refreshArchive()
             DashboardUiEvent.UpdateAllGames -> updateAllGames()
+            DashboardUiEvent.AnalyzePairwiseOverlap -> analyzePairwiseOverlap()
         }
     }
 
@@ -53,6 +61,54 @@ class DashboardViewModel(
                     stateReducer.archiveFailed(_uiState.value, error)
                 }
             )
+        }
+    }
+
+    private fun analyzePairwiseOverlap() {
+        if (_uiState.value.pairwiseOverlap.isLoading) return
+        val useCase = readCanonicalPairwiseOverlapHistory
+        if (useCase == null) {
+            _uiState.value = stateReducer.pairwiseFailed(
+                _uiState.value,
+                IllegalStateException("Pairwise history analysis is not configured.")
+            )
+            return
+        }
+
+        _uiState.value = stateReducer.pairwiseLoading(_uiState.value)
+        viewModelScope.launch {
+            try {
+                val summaries = withContext(Dispatchers.IO) {
+                    LotteryDataPool.entries.filter { it.abcEnabled }.map { pool ->
+                        val productId = pool.supportedProductIds.single()
+                        val product = LotteryProduct.entries.single { it.productId == productId }
+                        when (val result = useCase.execute(CanonicalPairwiseOverlapQuery(pool.poolId))) {
+                            is CanonicalPairwiseOverlapQueryResult.Success -> {
+                                val counts = result.countsByCategory
+                                PairwiseOverlapProductUiState(
+                                    productId = productId,
+                                    displayName = product.displayName,
+                                    aCount = counts[CanonicalPairOverlapCategory.A] ?: 0,
+                                    bCount = counts[CanonicalPairOverlapCategory.B] ?: 0,
+                                    cCount = counts[CanonicalPairOverlapCategory.C] ?: 0,
+                                    specialSixCount = if (
+                                        productId == LotteryProduct.MEGA_6_45.productId ||
+                                        productId == LotteryProduct.POWER_6_55.productId
+                                    ) counts[CanonicalPairOverlapCategory.SPECIAL_SIX] ?: 0 else null,
+                                    classifiedPairCount = result.pairs.size
+                                )
+                            }
+                            is CanonicalPairwiseOverlapQueryResult.Rejected ->
+                                throw IllegalStateException(product.displayName + ": " + result.reason)
+                        }
+                    }
+                }
+                _uiState.value = stateReducer.pairwiseLoaded(_uiState.value, summaries)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.value = stateReducer.pairwiseFailed(_uiState.value, error)
+            }
         }
     }
 

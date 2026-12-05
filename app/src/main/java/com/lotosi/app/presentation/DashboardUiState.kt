@@ -31,6 +31,24 @@ data class ArchiveOverviewUiState(
     val error: String? = null
 )
 
+data class PairwiseOverlapProductUiState(
+    val productId: String,
+    val displayName: String,
+    val aCount: Int,
+    val bCount: Int,
+    val cCount: Int,
+    /** Null for Lotto 5/35 because its maximum main-number match is five. */
+    val specialSixCount: Int?,
+    val classifiedPairCount: Int
+)
+
+data class PairwiseOverlapUiState(
+    val isLoading: Boolean = false,
+    val hasRun: Boolean = false,
+    val products: List<PairwiseOverlapProductUiState> = emptyList(),
+    val error: String? = null
+)
+
 data class UpdateAllGamesUiState(
     val isRunning: Boolean = false,
     val totalSlots: Int = 6,
@@ -45,7 +63,8 @@ data class DashboardUiState(
     val title: String = "LOTOSI",
     val products: List<ProductRowUiState> = emptyList(),
     val archive: ArchiveOverviewUiState = ArchiveOverviewUiState(),
-    val updateAll: UpdateAllGamesUiState = UpdateAllGamesUiState()
+    val updateAll: UpdateAllGamesUiState = UpdateAllGamesUiState(),
+    val pairwiseOverlap: PairwiseOverlapUiState = PairwiseOverlapUiState()
 )
 
 data class VerificationSummary(

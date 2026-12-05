@@ -118,6 +118,28 @@ internal class DashboardUiStateReducer(
             }
         )
 
+    fun pairwiseLoading(state: DashboardUiState): DashboardUiState =
+        state.copy(pairwiseOverlap = state.pairwiseOverlap.copy(isLoading = true, error = null))
+
+    fun pairwiseLoaded(
+        state: DashboardUiState,
+        products: List<PairwiseOverlapProductUiState>
+    ): DashboardUiState = state.copy(
+        pairwiseOverlap = PairwiseOverlapUiState(
+            isLoading = false,
+            hasRun = true,
+            products = products
+        )
+    )
+
+    fun pairwiseFailed(state: DashboardUiState, error: Throwable): DashboardUiState =
+        state.copy(
+            pairwiseOverlap = state.pairwiseOverlap.copy(
+                isLoading = false,
+                error = "Không phân tích được lịch sử: " + (error.message ?: error.javaClass.simpleName)
+            )
+        )
+
     fun updateRunFailed(state: DashboardUiState, error: Throwable): DashboardUiState =
         state.copy(
             updateAll = state.updateAll.copy(

@@ -5,13 +5,15 @@ import androidx.lifecycle.ViewModelProvider
 import com.lotosi.app.data.UpdateAllGamesRunner
 import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
 import com.lotosi.app.domain.GetProductCatalogUseCase
+import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
 import java.time.Clock
 
 class DashboardViewModelFactory(
     private val getProductCatalog: GetProductCatalogUseCase,
     private val updateAllGamesRunner: UpdateAllGamesRunner,
     private val getDashboardArchiveOverview: GetDashboardArchiveOverviewUseCase,
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock = Clock.systemUTC(),
+    private val readCanonicalPairwiseOverlapHistory: ReadCanonicalPairwiseOverlapHistoryUseCase? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -22,7 +24,8 @@ class DashboardViewModelFactory(
             getProductCatalog,
             updateAllGamesRunner,
             getDashboardArchiveOverview,
-            clock
+            clock,
+            readCanonicalPairwiseOverlapHistory
         ) as T
     }
 }

@@ -165,6 +165,39 @@ class DashboardUiStateReducerTest {
     }
 
     @Test
+    fun pairwiseAnalysisStateTransitionsPreserveExactPoolCounts() {
+        val initial = reducer.initialState()
+        val loading = reducer.pairwiseLoading(initial)
+        assertTrue(loading.pairwiseOverlap.isLoading)
+        assertFalse(loading.pairwiseOverlap.hasRun)
+
+        val loaded = reducer.pairwiseLoaded(
+            loading,
+            listOf(
+                PairwiseOverlapProductUiState(
+                    productId = "LOTTO_5_35",
+                    displayName = "Lotto 5/35",
+                    aCount = 12,
+                    bCount = 4,
+                    cCount = 1,
+                    specialSixCount = null,
+                    classifiedPairCount = 17
+                )
+            )
+        )
+        assertFalse(loaded.pairwiseOverlap.isLoading)
+        assertTrue(loaded.pairwiseOverlap.hasRun)
+        assertEquals(12, loaded.pairwiseOverlap.products.single().aCount)
+        assertEquals(4, loaded.pairwiseOverlap.products.single().bCount)
+        assertEquals(1, loaded.pairwiseOverlap.products.single().cCount)
+        assertEquals(null, loaded.pairwiseOverlap.products.single().specialSixCount)
+
+        val failed = reducer.pairwiseFailed(loading, IllegalStateException("fixture failure"))
+        assertFalse(failed.pairwiseOverlap.isLoading)
+        assertEquals("Không phân tích được lịch sử: fixture failure", failed.pairwiseOverlap.error)
+    }
+
+    @Test
     fun archiveErrorClearsLoadingAndReportsTheReadFailure() {
         val loading = reducer.archiveLoading(reducer.initialState())
         val failed = reducer.archiveFailed(loading, IllegalStateException("fixture read failure"))

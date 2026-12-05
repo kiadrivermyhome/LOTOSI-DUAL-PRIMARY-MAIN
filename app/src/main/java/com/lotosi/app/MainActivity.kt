@@ -41,7 +41,8 @@ class MainActivity : ComponentActivity() {
                 app.container.getProductCatalog,
                 app.container.updateAllGamesCoordinator,
                 app.container.getDashboardArchiveOverview,
-                app.container.clock
+                app.container.clock,
+                app.container.readCanonicalPairwiseOverlapHistory
             )
         )[DashboardViewModel::class.java]
 
@@ -49,7 +50,8 @@ class MainActivity : ComponentActivity() {
             context = this,
             onUpdateAll = { viewModel.onEvent(DashboardUiEvent.UpdateAllGames) },
             onRefreshArchive = { viewModel.onEvent(DashboardUiEvent.RefreshArchive) },
-            onCreateBackup = { requestBackupDestination() }
+            onCreateBackup = { requestBackupDestination() },
+            onAnalyzePairwiseOverlap = { viewModel.onEvent(DashboardUiEvent.AnalyzePairwiseOverlap) }
         )
         setContentView(screen.root)
 

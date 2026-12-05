@@ -23,7 +23,8 @@ internal class DashboardScreenRenderer(
     private val context: Context,
     private val onUpdateAll: () -> Unit,
     private val onRefreshArchive: () -> Unit,
-    private val onCreateBackup: () -> Unit
+    private val onCreateBackup: () -> Unit,
+    private val onAnalyzePairwiseOverlap: () -> Unit
 ) {
     private enum class Destination { HOME, ARCHIVE }
 
@@ -125,7 +126,7 @@ internal class DashboardScreenRenderer(
         content.removeAllViews()
         when (destination) {
             Destination.HOME -> renderHome(current)
-            Destination.ARCHIVE -> renderArchive(current.archive)
+            Destination.ARCHIVE -> renderArchive(current.archive, current.pairwiseOverlap)
         }
         updateNavigationAppearance()
         content.post {
@@ -420,7 +421,10 @@ internal class DashboardScreenRenderer(
         }
     }
 
-    private fun renderArchive(archive: ArchiveOverviewUiState) {
+    private fun renderArchive(
+        archive: ArchiveOverviewUiState,
+        pairwiseOverlap: PairwiseOverlapUiState
+    ) {
         addPageHeading(
             "KHO DỮ LIỆU",
             "Lịch sử chuẩn, bằng chứng nguồn và nhật ký đối chiếu."
@@ -541,6 +545,96 @@ internal class DashboardScreenRenderer(
             ).apply { topMargin = dp(10) }
         )
         addCard(summaryCard)
+
+        addSectionHeading(
+            "THỐNG KÊ CẶP KẾT QUẢ A/B/C",
+            "Đối chiếu toàn bộ các cặp kỳ đã xác minh trong từng bể dữ liệu."
+        )
+        val pairwiseCard = card()
+        when {
+            pairwiseOverlap.isLoading -> pairwiseCard.addView(
+                styledText("ĐANG PHÂN TÍCH TOÀN BỘ LỊCH SỬ...", 12f, warningColor, true)
+            )
+            pairwiseOverlap.error != null -> pairwiseCard.addView(
+                styledText(pairwiseOverlap.error, 12f, errorColor)
+            )
+            pairwiseOverlap.hasRun -> pairwiseOverlap.products.forEach { product ->
+                pairwiseCard.addView(
+                    styledText(product.displayName, 14f, cyanColor, true)
+                )
+                pairwiseCard.addView(
+                    styledText(
+                        "A · đúng 3 số: " + product.aCount + " cặp    B · đúng 4 số: " + product.bCount + " cặp",
+                        11f,
+                        primaryTextColor
+                    ),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(5) }
+                )
+                pairwiseCard.addView(
+                    styledText("C · đúng 5 số: " + product.cCount + " cặp", 11f, primaryTextColor)
+                )
+                product.specialSixCount?.let { count ->
+                    pairwiseCard.addView(
+                        styledText("SPECIAL · đúng 6/6 số: " + count + " cặp", 11f, cyanColor, true)
+                    )
+                }
+                pairwiseCard.addView(
+                    styledText(
+                        "Tổng cặp thuộc các nhóm: " + product.classifiedPairCount,
+                        10f,
+                        secondaryTextColor
+                    ),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(3); bottomMargin = dp(8) }
+                )
+            }
+            else -> pairwiseCard.addView(
+                styledText(
+                    "Chưa chạy phân tích. Dữ liệu lịch sử không bị thay đổi khi phân tích.",
+                    11f,
+                    secondaryTextColor
+                )
+            )
+        }
+        pairwiseCard.addView(
+            styledText(
+                "LOTTO 5/35 dùng chung bể cho hai phiên 13h và 21h; khi so sánh không tách phiên. Mã phiên vẫn được giữ trong từng kỳ lịch sử.",
+                10f,
+                secondaryTextColor
+            ),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(7) }
+        )
+        val analyzeButton = Button(context).apply {
+            text = if (pairwiseOverlap.isLoading) "ĐANG PHÂN TÍCH..." else "PHÂN TÍCH LỊCH SỬ A/B/C"
+            isEnabled = !pairwiseOverlap.isLoading
+            isAllCaps = false
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(primaryTextColor)
+            background = roundedDrawable(
+                if (pairwiseOverlap.isLoading) elevatedColor else sapphireColor,
+                borderColor,
+                14
+            )
+            minHeight = dp(48)
+            setOnClickListener { onAnalyzePairwiseOverlap() }
+        }
+        pairwiseCard.addView(
+            analyzeButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        )
+        addCard(pairwiseCard)
 
         addSectionHeading(
             "LỊCH SỬ KỲ QUAY",
