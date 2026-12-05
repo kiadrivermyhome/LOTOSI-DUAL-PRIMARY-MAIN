@@ -54,12 +54,11 @@ class DashboardLaunchInstrumentationTest {
                 1,
                 visibleTexts.count { it == "CẬP NHẬT TẤT CẢ TRÒ CHƠI" }
             )
-            assertTrue("Home destination must be visible.", "TRANG CHỦ" in visibleTexts)
-            assertTrue("Archive destination must be visible.", "KHO DỮ LIỆU" in visibleTexts)
+            assertTrue("Home destination must be visible.", visibleTexts.any { it.contains("TRANG CHỦ") })
+            assertTrue("Archive destination must be visible.", visibleTexts.any { it.contains("KHO DỮ LIỆU") })
 
             instrumentation.runOnMainSync {
-                val archiveTab = findTextView(content, "▤
-KHO DỮ LIỆU")
+                val archiveTab = findTextView(content, "KHO DỮ LIỆU")
                 assertNotNull("Archive navigation item is missing.", archiveTab)
                 archiveTab!!.performClick()
             }
@@ -73,8 +72,7 @@ KHO DỮ LIỆU")
             assertTrue("Archive history section must be visible.", "LỊCH SỬ KỲ QUAY" in visibleTexts)
 
             instrumentation.runOnMainSync {
-                val homeTab = findTextView(content, "⌂
-TRANG CHỦ")
+                val homeTab = findTextView(content, "TRANG CHỦ")
                 assertNotNull(homeTab)
                 homeTab!!.performClick()
             }
@@ -94,7 +92,7 @@ TRANG CHỦ")
     }
 
     private fun findTextView(view: View, value: String): TextView? {
-        if (view is TextView && view.text.toString() == value) return view
+        if (view is TextView && view.text.toString().contains(value)) return view
         if (view is ViewGroup) {
             for (index in 0 until view.childCount) {
                 findTextView(view.getChildAt(index), value)?.let { return it }

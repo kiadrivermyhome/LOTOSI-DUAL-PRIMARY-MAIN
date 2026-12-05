@@ -69,7 +69,7 @@ internal class DashboardScreenRenderer(
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(
                 content,
-                ScrollView.LayoutParams(
+                android.widget.FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
