@@ -1,62 +1,54 @@
 # LOTOSI — P5 Forecast Freeze / P6 Evaluation Contract
 
-**Date:** 2026-12-05  
-**Canonical repository:** \`kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN\`  
-**Branch:** \`main\` only  
-**Status:** immutable receipt and exact-target evaluator infrastructure added; production forecast generation remains blocked until P4 supplies a source-backed predictor.
+Date: 2026-12-05  
+Repository: kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN  
+Canonical branch: main only  
+Minimum Android: API 30+
 
-## P5 — Forecast Receipt
+## P5 — Forecast Receipt and Freeze Gate
 
-\`ForecastReceiptCodec\` stores and validates:
-- run ID, product, slot, target local date and configured draw instant;
-- optional target draw ID (filled only when known at pre-draw time);
-- forecast creation time and input cutoff;
-- dataset snapshot ID and history fingerprint;
-- optional feature artifact/schema pair;
-- predictor ID/version, model version and score-policy version;
-- explicit ticket budget and the exact candidate/rank/score payloads supplied by an upstream predictor;
-- immutable SHA-256 receipt digest.
+`ForecastReceiptCodec` validates the target product/slot/calendar and freezes the candidate payloads, ranks, scores, ticket budget, target local date/draw instant, optional draw ID, predictor/model/score-policy versions, input snapshot/fingerprint, cutoff, optional Feature Artifact/schema pair and content digest.
 
-Admission rejects invalid product/slot calendars, a future input cutoff, a forecast created at or after the target draw, mismatched feature-lineage pairs, invalid product-specific candidate payloads, duplicate candidates, non-finite scores, non-contiguous ranks and ticket-budget overflow.
+`FreezeForecastReceiptUseCase` is now the only app-scoped production admission boundary for writing a forecast receipt:
+1. Reads the exact snapshot ID from the persisted DatasetSnapshotStore.
+2. Revalidates the snapshot's canonical content fingerprint and snapshot ID.
+3. Requires exact product and draw-slot equality with the forecast track.
+4. Requires the request cutoff to equal the stored snapshot cutoff exactly.
+5. Rechecks that every source draw belongs to the same product/slot, is no later than the cutoff and is strictly before the target draw.
+6. If a Feature Artifact is included, requires the Validated Reader and verifies artifact ID, source snapshot ID/fingerprint, product, pool, slot, cutoff and schema ID.
+7. Creates the Forecast Receipt only after all gates pass, then appends and verifies immutable read-back. Replaying the same run ID/content is idempotent; conflicting content is rejected by the repository.
 
-\`FileForecastReceiptRepository\` is append-only, keyed by a SHA-256 derivative of the run ID, atomically committed and read-back verified. A run ID cannot be overwritten by different content.
+The use case is registered in AppContainer with the file-backed snapshot, receipt and validated feature repositories. It is fail-closed: missing snapshots, corrupt snapshots, mismatched cutoff/fingerprint, target/future draws, missing validated reader or mismatched feature lineage cannot produce a stored receipt.
 
-**Boundary:** this module does not create candidates, rank candidates, compute scores or invoke a predictor. It only freezes supplied predictor output.
+**Boundary:** this does not generate candidates, rank numbers, calculate scores or invoke a predictor. It freezes upstream output only. Production forecasts remain blocked until P4 supplies a source-backed predictor and approved score/selection policy.
 
 ## P6 — Exact-next-draw Evaluation
 
-\`EvaluateForecastAgainstCanonicalDrawUseCase\` scores only when the actual record:
-1. has status \`TRUE\`;
+`EvaluateForecastAgainstCanonicalDrawUseCase` scores only when the actual record:
+1. has status `TRUE`;
 2. passes canonical identity, payload and evidence-integrity validation;
 3. matches the forecast product, draw slot and exact configured draw instant;
 4. matches the frozen target draw ID when that ID was known at forecast time;
-5. matches the forecast target date in \`Asia/Ho_Chi_Minh\`.
+5. matches the forecast target date in `Asia/Ho_Chi_Minh`.
 
-For number draws, it records main-number hits, misses and false positives; special/bonus matching is a separate nullable field. The main-number null baseline is the exact hypergeometric distribution:
+Number draws report main-number hits/misses/false positives separately from bonus/special. The main-number null baseline is the exact hypergeometric distribution. Three-digit products preserve three-character tokens and score by prize group, including leading zeros.
 
-\[
-P(X=x)=\\frac{\\binom{r}{x}\\binom{N-r}{k-x}}{\\binom{N}{k}},
-\\qquad E[X]=\\frac{rk}{N}.
-\]
+Evaluation receipts are content-addressed and linked to the forecast digest and actual source evidence. The repositories are append-only and read-back verified.
 
-For three-digit products, it preserves three-character tokens and reports exact token intersections/misses/false positives independently by prize group. No token is parsed as an integer, so leading zeros remain significant.
+The rolling OOS batch evaluator requires one product/slot/model/predictor/policy track, identical exact ticket budget, cutoffs no later than the training freeze, all targets inside the declared OOS window and exactly one canonical actual for every target. It resolves all actuals before writing the first evaluation. Missing actuals, mixed versions or mixed budgets reject the batch.
 
-\`ForecastEvaluationCodec\` produces a content-addressed evaluation receipt linked to the forecast receipt digest, actual draw identity, exact source evidence digests, evaluation version, ticket-level scores and applicable baseline. \`FileForecastEvaluationRepository\` is append-only, atomic and read-back verified.
-
-A rolling OOS batch use case is also wired. It requires a single product/slot/model/predictor/policy track, identical exact ticket budget, all target instants inside a declared OOS window, input cutoffs no later than a model freeze, and exactly one canonical actual for every target. It resolves every actual and evaluates the full batch before appending the first evaluation receipt. Missing actuals, mixed model versions or mixed budgets reject the batch.
-
-The resulting OOS summary is explicitly `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`. It reports average main hits, hit rate and mean hypergeometric expectation (or 3D prize-group token counts). It is not a statistical acceptance gate: confidence intervals, multiplicity correction, paired model testing, calibration and Champion/Challenger promotion remain unimplemented/blocked. It only supplies deterministic exact-target scoring, rolling descriptive aggregation and an analytical main-number null distribution.
+OOS output is explicitly `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`. Confidence intervals, multiplicity correction, paired model testing, calibration and Champion/Challenger promotion remain unimplemented/blocked.
 
 ## P4 and P7 dependency gates
 
-- **P4 / ALG-01:** still BLOCKED. The supplied handoff ZIPs contain Markdown only; they do not contain an actual predictor source artifact or source provenance. No formula, weights or model behavior is reconstructed.
-- **P7:** checkpoint/receipt storage and read-only P9 audit exist. The production neural executor remains deliberately disabled and returns \`completed=false\`. There is no production trainer adapter, model-specific checkpoint decoder/resume implementation or promotion workflow. No training, resume or model promotion is activated.
+- **P4 / ALG-01:** BLOCKED. The supplied handoff ZIPs contain Markdown only; they do not contain the original predictor source or its provenance. No formula, weights, ranking or model behavior is reconstructed.
+- **P7:** checkpoint/receipt storage and read-only P9 audit exist. The production neural executor remains deliberately disabled and returns `completed=false`. No production trainer adapter, model-specific checkpoint decoder/resume implementation or promotion workflow is connected. No training, resume or promotion is activated.
 
 ## Acceptance constraints
 
 - Android API 30+ only.
-- One source tree and \`main\` only.
+- One source tree and `main` only.
 - No invented ranking/selection formula, predictor, feature formula or training weights.
-- Forecast receipts must be frozen before the target draw.
-- Evaluations only consume verified canonical actual results and must never rewrite actual history.
-- P5/P6 infrastructure PASS requires CI and instrumentation on the exact commit; production forecast/evaluation readiness requires the separate P4/P6 evidence gates above.
+- A receipt is stored only after the snapshot and optional Feature Artifact pass the freeze gate.
+- Evaluation consumes verified canonical actuals only and never rewrites actual history.
+- This infrastructure is not a production forecast until P4 and statistical OOS approval gates are satisfied.

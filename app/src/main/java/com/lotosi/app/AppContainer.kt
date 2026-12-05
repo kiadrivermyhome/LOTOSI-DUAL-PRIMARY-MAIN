@@ -29,6 +29,7 @@ import com.lotosi.app.domain.ForecastReceiptStore
 import com.lotosi.app.domain.ForecastEvaluationStore
 import com.lotosi.app.domain.EvaluateForecastAgainstCanonicalDrawUseCase
 import com.lotosi.app.domain.RollingForecastOosEvaluationUseCase
+import com.lotosi.app.domain.FreezeForecastReceiptUseCase
 import com.lotosi.app.domain.CreateDatasetSnapshotUseCase
 import com.lotosi.app.domain.CreateValidatedFeatureArtifactUseCase
 import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
@@ -102,6 +103,12 @@ class AppContainer(context: Context) {
     val readValidatedFeatureDataset = ReadValidatedFeatureDatasetUseCase(
         datasetSnapshotRepository,
         featureArtifactRepository
+    )
+    // Pre-draw freeze checks the exact persisted snapshot and optional validated feature lineage.
+    val freezeForecastReceipt = FreezeForecastReceiptUseCase(
+        snapshotStore = datasetSnapshotRepository,
+        forecastReceiptStore = forecastReceiptRepository,
+        featureDatasetReader = readValidatedFeatureDataset
     )
     val deterministicFeatureDatasetBuilder = DeterministicFeatureDatasetBuilder(
         ZoneId.of("Asia/Ho_Chi_Minh")
