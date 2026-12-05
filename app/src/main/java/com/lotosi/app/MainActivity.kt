@@ -7,8 +7,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import android.app.AlertDialog
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import com.lotosi.app.presentation.ArchiveOverviewUiState
 import com.lotosi.app.presentation.DashboardUiState
 import com.lotosi.app.presentation.DashboardViewModel
 import com.lotosi.app.presentation.DashboardViewModelFactory
@@ -26,7 +28,9 @@ class MainActivity : ComponentActivity() {
             DashboardViewModelFactory(
                 app.container.getProductCatalog,
                 app.container.latestDrawDiscoveryCoordinator,
-                app.container.manualRefreshCoordinator
+                app.container.manualRefreshCoordinator,
+                app.container.canonicalDrawHistoryRepository,
+                app.container.immutableEvidenceRepository
             )
         )[DashboardViewModel::class.java]
 
@@ -58,6 +62,8 @@ class MainActivity : ComponentActivity() {
             setPadding(0, 12, 0, 20)
         })
 
+        content.addView(createArchiveSection(state.archive, viewModel))
+
         state.products.forEach { product ->
             content.addView(createProductRow(product, viewModel))
         }
@@ -65,6 +71,115 @@ class MainActivity : ComponentActivity() {
         return ScrollView(this).apply {
             addView(content)
         }
+    }
+
+    private fun createArchiveSection(
+        archive: ArchiveOverviewUiState,
+        viewModel: DashboardViewModel
+    ): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, 12, 0, 20)
+
+        addView(TextView(context).apply {
+            text = "KHO LỊCH SỬ VÀ BẰNG CHỨNG"
+            textSize = 19f
+        })
+        val summary = if (archive.isLoading) {
+            "ĐANG ĐỌC DỮ LIỆU ĐÃ LƯU..."
+        } else if (archive.error != null) {
+            archive.error
+        } else {
+            buildString {
+                append("BẢN GHI ĐÃ LƯU: ${archive.totalRecords}\n")
+                append("KHOẢNG NGÀY KỲ QUAY: ${archive.drawDateRange}\n")
+                append("LẦN LƯU MỚI NHẤT: ${archive.latestSavedAt}\n")
+                append("RAW EVIDENCE: ${archive.evidenceRecordCount} tệp · ${archive.evidenceStorageSize}\n")
+                append("ĐỐI CHIẾU/AUDIT: ${archive.auditAttemptCount} lần · ${archive.latestAuditAt}\n")
+                append("SQLITE: ${archive.databaseSize} · TỔNG KHO: ${archive.totalStorageSize}\n")
+                append("TỰ ĐỘNG XÓA: KHÔNG")
+                if (archive.productCounts.isNotEmpty()) {
+                    append("\n\nSỐ BẢN GHI THEO SẢN PHẨM")
+                    archive.productCounts.forEach { append("\n• $it") }
+                }
+            }
+        }
+        addView(TextView(context).apply {
+            text = summary
+            textSize = 13f
+            setPadding(0, 8, 0, 10)
+        })
+        addView(TextView(context).apply {
+            text = "Thời hạn: ứng dụng không tự đặt ngày hết hạn hoặc tự xóa lịch sử. Dữ liệu nằm trên thiết bị; xóa dữ liệu ứng dụng hoặc gỡ cài đặt có thể làm mất dữ liệu. Hãy sao lưu trước các thao tác đó."
+            textSize = 12f
+            setPadding(0, 0, 0, 10)
+        })
+        addView(Button(context).apply {
+            text = "MỞ KHO LỊCH SỬ · XEM 50 BẢN GHI GẦN NHẤT"
+            setOnClickListener { showArchiveDetails(archive) }
+        }, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        addView(Button(context).apply {
+            text = if (archive.isLoading) "ĐANG KIỂM TRA KHO..." else "KIỂM TRA LẠI KHO ĐÃ LƯU"
+            isEnabled = !archive.isLoading
+            setOnClickListener { viewModel.refreshArchive() }
+        }, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        addView(TextView(context).apply {
+            text = "────────────────────────"
+            textSize = 12f
+            setPadding(0, 12, 0, 0)
+        })
+    }
+
+    private fun showArchiveDetails(archive: ArchiveOverviewUiState) {
+        val report = buildString {
+            append("TỔNG BẢN GHI: ${archive.totalRecords}\n")
+            append("THỜI ĐIỂM LƯU MỚI NHẤT: ${archive.latestSavedAt}\n")
+            append("KHOẢNG NGÀY KỲ QUAY: ${archive.drawDateRange}\n")
+            append("EVIDENCE: ${archive.evidenceRecordCount} tệp · ${archive.evidenceStorageSize}\n")
+            append("AUDIT: ${archive.auditAttemptCount} lần\n\n")
+            if (archive.recentRecords.isEmpty()) {
+                append("CHƯA CÓ BẢN GHI ĐÃ LƯU.")
+            } else {
+                append("50 BẢN GHI GẦN NHẤT (hoặc ít hơn):\n")
+                archive.recentRecords.forEachIndexed { index, record ->
+                    append("\n${index + 1}. ${record.productId} · ${record.drawSlot}\n")
+                    append("Kỳ: ${record.drawId}\n")
+                    append("Ngày kỳ quay: ${record.drawAt}\n")
+                    append("Ngày giờ lưu: ${record.savedAt}\n")
+                    append("Kết quả: ${record.result}\n")
+                    append("Bằng chứng nguồn: ${record.evidenceCount}/3 · TRUE\n")
+                    append("────────────────────\n")
+                }
+            }
+            append("\nLƯU Ý: “Không rõ” là bản ghi cũ được tạo trước khi hệ thống lưu dấu thời gian ghi; ứng dụng không tự suy đoán thời điểm.")
+        }
+        val text = TextView(this).apply {
+            this.text = report
+            textSize = 13f
+            setPadding(28, 12, 28, 12)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("KHO LỊCH SỬ · ${archive.totalRecords} BẢN GHI")
+            .setView(ScrollView(this).apply { addView(text) })
+            .setPositiveButton("ĐÓNG", null)
+            .show()
+    }
+
+    private fun refreshStatusLabel(status: String): String = when (status) {
+        "SAVED" -> "ĐÃ LƯU MỚI VÀO KHO (SAVED)"
+        "ALREADY_CURRENT" -> "ĐÃ CÓ TRONG KHO · KHÔNG TẠO BẢN TRÙNG"
+        "PENDING" -> "CHƯA LƯU · CHƯA ĐỦ 2/3"
+        "CONFLICT" -> "KHÔNG LƯU · NGUỒN MÂU THUẪN"
+        "STORAGE_REJECTED" -> "KHÔNG LƯU · KHO TỪ CHỐI"
+        "ADMISSION_REJECTED" -> "KHÔNG LƯU · KIỂM ĐỊNH TỪ CHỐI"
+        "INVALID_CAPTURE", "INVALID_SOURCE_SET" -> "KHÔNG LƯU · DỮ LIỆU/NGUỒN KHÔNG HỢP LỆ"
+        "REFRESHING" -> "ĐANG XÁC MINH VÀ GHI LỊCH SỬ"
+        else -> "CẬP NHẬT: $status"
     }
 
     private fun createProductRow(
@@ -86,7 +201,7 @@ class MainActivity : ComponentActivity() {
         val statusText = when {
             product.isDiscovering -> "ĐANG TÌM KỲ MỚI NHẤT"
             product.isRefreshing -> "ĐANG XÁC MINH LẠI TRƯỚC KHI GHI"
-            product.lastRefreshStatus != null -> "CẬP NHẬT: " + product.lastRefreshStatus
+            product.lastRefreshStatus != null -> refreshStatusLabel(product.lastRefreshStatus)
             product.discoveryStatus == LatestDrawDiscoveryStatus.QUORUM_TRUE -> "QUORUM 2/3 — SẴN SÀNG XÁC MINH LẠI"
             product.discoveryStatus != null -> product.discoveryStatus.name
             else -> "CHƯA KIỂM TRA"
@@ -143,7 +258,7 @@ class MainActivity : ComponentActivity() {
             product.discoveryStatus == LatestDrawDiscoveryStatus.QUORUM_TRUE
         ) {
             addView(Button(context).apply {
-                text = if (product.isRefreshing) "Đang cập nhật..." else "Xác minh lại và cập nhật lịch sử"
+                text = if (product.isRefreshing) "Đang xác minh và lưu..." else "LƯU VÀO KHO LỊCH SỬ · XÁC MINH 2/3"
                 isEnabled = !product.isRefreshing && !product.isDiscovering
                 setOnClickListener { viewModel.refresh(product.productId, product.slotId) }
             }, ViewGroup.LayoutParams(
