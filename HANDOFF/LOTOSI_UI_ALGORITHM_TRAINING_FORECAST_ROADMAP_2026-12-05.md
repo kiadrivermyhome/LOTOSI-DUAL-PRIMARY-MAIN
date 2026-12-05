@@ -1,3 +1,42 @@
+# PHYSICAL BACKUP EXPORT — VERIFIED FROM OWNER DEVICE — 2026-12-05
+
+**Status:** BACKUP EXPORT PASS / ARCHIVE CONTENT AND DATABASE INTEGRITY VERIFIED. G1 overall remains PARTIALLY ACCEPTED; the remaining negative-path and installed-binary identity checks are not inferred from this ZIP.
+
+## Archive identity
+- Owner-supplied file: `LOTOSI_BACKUP_20261205_145552.zip`.
+- Size: **497,699 bytes**.
+- SHA-256: `27543aeb8d6e2fae3bb3130bbcd838c6be666e9135ece5600b3b70345fab7d7a`.
+- ZIP central-directory CRC test: PASS; **21 entries** total.
+- Manifest: `backup-manifest.json`, format `LOTOSI_BACKUP`, version 1.
+- Manifest creation time: `2026-12-05T07:56:21.146306Z`.
+- Application metadata in manifest: version `1.0.1`, versionCode `2`.
+- Manifest records **20 content files**, total **2,461,830 bytes**. All 20 entries exist; byte sizes and SHA-256 values all match. No extra/unmanifested files, missing files or unsafe paths.
+- Content roots: 18 `app_files` entries, 1 SQLite database, 1 draw-sync SharedPreferences file.
+
+## SQLite and evidence integrity
+- Database: `database/lotosi-canonical-history.db`.
+- `PRAGMA integrity_check`: **ok**.
+- `PRAGMA foreign_key_check`: **no violations**.
+- `canonical_draws`: **6 rows**, all status `TRUE`, no duplicate canonical identity.
+- Rows by product: LOTTO_5_35 2; MAX_3D 1; MAX_3D_PRO 1; MEGA_6_45 1; POWER_6_55 1.
+- `canonical_draw_evidence`: **17 links**.
+- `source_reconciliation_audits`: **6 audit attempts**.
+- `source_reconciliation_source_audits`: **18 source outcome rows**.
+- Evidence files in ZIP: **17**. Every filename's content-address SHA-256 matches its bytes. All 17 canonical evidence references and all 17 audit evidence references resolve to included files; no dangling reference and no unreferenced evidence file.
+- Source outcomes: 17 `CAPTURED`; 1 source marked unavailable with publication not confirmed. No missing evidence invented.
+- `saved_at_epoch_ms` is NULL for **2 legacy rows**. This preserves the original unknown save time; backup does not fabricate timestamps. The two rows are consistent with the earlier Archive display warning for older Mega/Power history.
+- Only `immutable-source-evidence` and `profileInstalled` files existed under app files at backup time. Dataset snapshots, Feature Store artifacts, neural checkpoints and training receipts had no file entries in this archive; this means none were present in `filesDir` at export time, not that empty folders or data were silently represented as populated.
+- The APK artifact's accepted SHA-256 remains `ad34b6f9d46650be950542386910e08bdbe07523ed2f82eac5a470fa3a2f98ca`; backup manifest version metadata matches that release's `1.0.1 (2)`. The ZIP itself does not contain the installed APK hash, so exact bit-for-bit identity of the handset's installed binary remains unverified.
+
+## G1 decision
+- Physical backup export to a user-provided ZIP: **PASS**.
+- ZIP CRC, manifest, all per-file sizes and SHA-256: **PASS**.
+- SQLite canonical history, evidence links, audits, foreign keys: **PASS**.
+- Overall G1: **PARTIAL** until the required negative-path checks and exact installed APK identity are independently evidenced.
+- Do not rewrite the two legacy NULL save timestamps.
+- Keep AI production training, checkpoint resume and model promotion DISABLED.
+- Next order: G1 negative-path/storage behavior → exact device APK identity if available → then semantic D5 Feature Store and prospective/backtest/OOS audits.
+
 # OPERATIVE STATUS — BACKUP EXPORT IMPLEMENTED / CI ACCEPTED — 2026-12-05
 
 **This block is the current top-priority release record.** Historical phase records below remain preserved. The physical-device export of a backup ZIP is still pending; CI acceptance does not mean the owner's handset has already exported a backup.

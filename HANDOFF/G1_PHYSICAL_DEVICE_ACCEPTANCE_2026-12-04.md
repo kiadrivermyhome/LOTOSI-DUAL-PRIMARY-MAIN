@@ -189,3 +189,18 @@ The physical screenshot set does not display device model/API level or the insta
 - [ ] Keep AI Training, Neural Training and Promotion DISABLED.
 
 Do not clear user data, overwrite history, lower the 2-of-3 quorum, or use an older draw to satisfy a current scheduled query.
+
+
+## PHYSICAL BACKUP ARCHIVE RECEIVED AND VERIFIED — 2026-12-05
+
+The owner supplied `LOTOSI_BACKUP_20261205_145552.zip`. The archive has been read and independently checked without modifying its contents.
+
+- ZIP size **497,699 bytes**, SHA-256 `27543aeb8d6e2fae3bb3130bbcd838c6be666e9135ece5600b3b70345fab7d7a`; CRC test PASS; 21 entries.
+- Manifest `LOTOSI_BACKUP` v1: app version 1.0.1 / versionCode 2; creation `2026-12-05T07:56:21.146306Z`; 20 content files, 2,461,830 bytes. All manifest file sizes/SHA-256 match; no missing, extra, unsafe or unmanifested entries.
+- SQLite `PRAGMA integrity_check=ok`; no foreign-key violations.
+- Canonical history: 6 records (LOTTO_5_35=2, MAX_3D=1, MAX_3D_PRO=1, MEGA_6_45=1, POWER_6_55=1), all TRUE; 17 canonical evidence links; 6 audit attempts; 18 provider audit rows.
+- 17 evidence files are included. Every content-address filename hash matches the file bytes. All canonical/audit evidence references resolve; no dangling or unreferenced evidence records.
+- Two legacy canonical rows retain NULL `saved_at_epoch_ms`; no synthetic save timestamps were introduced.
+- No dataset snapshot, Feature Store artifact, neural checkpoint or training receipt files were present in app files at this export. This is recorded as an empty/not-yet-populated store state, not as evidence those stores contain data.
+- Backup export gate: **PASS**. G1 overall remains **PARTIAL** pending remaining negative-path checks and proof of exact installed APK binary identity (the ZIP manifest only confirms app version metadata).
+- Full verification record is at the top of `HANDOFF/LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.md`.
