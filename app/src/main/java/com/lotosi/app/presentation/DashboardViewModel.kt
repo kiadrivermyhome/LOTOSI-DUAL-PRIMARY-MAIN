@@ -225,6 +225,7 @@ class DashboardViewModel(
                         refreshCandidate = null
                     )
                 }
+                refreshArchive()
             } catch (error: Exception) {
                 updateRow(rowId) {
                     it.copy(
@@ -235,6 +236,7 @@ class DashboardViewModel(
                         refreshCandidate = null
                     )
                 }
+                refreshArchive()
             }
         }
     }
