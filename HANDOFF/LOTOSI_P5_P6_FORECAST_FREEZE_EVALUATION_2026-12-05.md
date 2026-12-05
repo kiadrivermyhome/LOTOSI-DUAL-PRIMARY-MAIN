@@ -70,3 +70,26 @@ This prevents tickets within the same draw from being treated as independent tem
 For fewer than 10 target draws, the calculator returns the mean baseline delta only and marks `INSUFFICIENT_SAMPLE`; no bootstrap interval or inferential p-values are emitted. Non-numeric 3D products do not receive numeric hit-count diagnostics.
 
 These diagnostics are **DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED**. The aggregate diagnostics are returned in the rolling summary and can be recomputed from the persisted per-draw evaluation receipts; a separate immutable aggregate OOS-report journal is not yet implemented. The HAC test here compares one OOS score series with its hypergeometric null baseline; it is not a paired Champion-versus-Challenger Diebold–Mariano comparison. The Holm utility is not yet wired into a multi-Challenger comparison runner. No calibration, model promotion, predictor tuning or training is performed.
+
+
+## P6 paired Champion–Challenger comparison — implementation candidate
+
+\`P6PairedChampionChallengerComparisonUseCase\` consumes the content-addressed Forecast Receipts and Evaluation Receipts for one Champion track and a predeclared Challenger family. It does not call providers, retrain, tune, change weights, write a Champion record or promote a model.
+
+Before a paired score is calculated, it requires:
+- valid Forecast Receipt and Evaluation Receipt digests, exact parent receipt linkage and matching evaluation version;
+- same product, slot, score policy and exact OOS target set (product + slot + draw ID + draw instant);
+- same ticket budget for every paired target;
+- same pre-draw input snapshot ID, history fingerprint and cutoff for each target;
+- byte-for-byte equivalent actual payload and evidence-hash map across the paired model evaluations;
+- evaluation time after the actual target and no later than the report evaluation time;
+- canonical actual identity, product-pool routing, TRUE status contract and at least two approved primary evidence references;
+- reproducible per-ticket hit counts, hit rates, false positives/missed hits, special-match flag and exact hypergeometric baseline recalculated from the frozen forecast/actual payload.
+
+The paired unit is **one target draw**, not each ticket. For each target, the model score is average main-number hits per ticket; paired differential is \`Challenger - Champion\`. Positive values favor the Challenger.
+
+For every predeclared Challenger in the request, the comparator reports draw-level paired scores and descriptive statistics, including deterministic Moving Block Bootstrap interval and Newey–West HAC DM-style comparison of paired score differentials. Holm–Bonferroni adjusts the computable p-values across the Challenger family supplied in that request. Under 10 paired target draws, inferential fields remain unavailable and the status is \`INSUFFICIENT_SAMPLE\`.
+
+The result status remains \`DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED\`. This is not a Champion selection algorithm and does not authorize promotion. No immutable aggregate model-selection report journal is created yet; the current implementation candidate returns an in-memory report. Calibration, minimum meaningful effect thresholds, untouched confirmatory holdout, approval record and rollback pointer remain separate acceptance gates.
+
+**Validation state:** implementation candidate and focused tests have been prepared after the last CI-accepted commit. They are not accepted until the next exact \`main\` commit passes Android CI and Source Guard.

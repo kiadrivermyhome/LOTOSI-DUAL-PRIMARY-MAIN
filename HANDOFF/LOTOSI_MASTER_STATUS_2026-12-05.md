@@ -61,8 +61,8 @@ A phase is PASS only when its exact commit passes applicable Android 11+, Kotlin
 ## Latest validation and active P6 work
 
 - P5 Forecast Freeze Gate commit `12c381c455eb48cd56b70dcdffcf22e11f0b6297`: Android CI run `47531599069` **SUCCESS**, including Android 11+ verification, Kotlin compile, Unit Tests, Debug APK, signature verification and SQLite integration on API 35. Source Guard run `47531599057` **SUCCESS**.
-- P6 statistical OOS diagnostics have been added to the working change set after that P5 validation. The next commit must pass its own Android CI and Source Guard before P6 additions are accepted.
-- P6 remains descriptive only. Paired Champion/Challenger testing, integrated family-wise correction across a registered challenger family, calibration and promotion gates remain incomplete.
+- P6 statistical OOS diagnostics commit `2b70e30919436f86440c9d40a37c0e58350f9e75`: Android CI run `47532522326` **SUCCESS** (including API 35 SQLite instrumentation and artifact upload); Source Guard `47532522369` **SUCCESS**.
+- P6 remains descriptive only. Paired Champion/Challenger comparison and Holm correction are the next implementation candidate; immutable aggregate selection reporting, calibration, meaningful-effect thresholds, confirmatory holdout, approval and promotion gates remain incomplete.
 
 
 ## P6 statistical diagnostics change set
@@ -72,3 +72,12 @@ The rolling numeric OOS summary now derives one observation per target draw (mea
 Fewer than 10 OOS draws produce `INSUFFICIENT_SAMPLE` with no confidence interval or inferential p-values. 3D products do not receive numeric hit-count diagnostics. Results remain `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`.
 
 This change set is not yet CI-accepted. Paired Champion–Challenger DM comparison, wiring Holm correction into a multiple-Challenger family, calibration, immutable aggregate OOS-report journal and promotion gates remain outstanding.
+
+
+## P6 paired Champion–Challenger candidate — awaiting CI
+
+The new comparator candidate pairs one Champion with a predeclared Challenger family by exact product + slot + draw ID + draw instant. It requires matching target sets, ticket budgets, input snapshot/fingerprint/cutoff, same verified actual payload/evidence and same evaluation version. It reproduces individual ticket metrics and the hypergeometric baseline from the frozen forecast and actual payload before comparing average hits per ticket by target draw.
+
+Paired differential is Challenger minus Champion and is analyzed at draw level with the Moving Block Bootstrap, Newey–West HAC DM-style diagnostic and Holm–Bonferroni family adjustment. Under 10 paired draws, inferential fields are withheld. Result stays \`DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED\`; no Champion write, model selection persistence, training or promotion is performed.
+
+This candidate has not yet been committed/CI-accepted. Only the previous P6 diagnostics commit \`2b70e30919436f86440c9d40a37c0e58350f9e75\` is currently verified PASS.

@@ -1,0 +1,263 @@
+package com.lotosi.app.domain
+
+import com.lotosi.app.data.PrimarySource
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+class P6PairedChampionChallengerComparisonTest {
+    private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+    private val trainingFreeze = Instant.parse("2026-12-05T07:00:00Z")
+    private val evaluationVersion = "paired-oos-v1"
+    private val scheduledDates = listOf(
+        LocalDate.of(2026, 12, 6),
+        LocalDate.of(2026, 12, 9),
+        LocalDate.of(2026, 12, 11),
+        LocalDate.of(2026, 12, 13),
+        LocalDate.of(2026, 12, 16),
+        LocalDate.of(2026, 12, 18),
+        LocalDate.of(2026, 12, 20),
+        LocalDate.of(2026, 12, 23),
+        LocalDate.of(2026, 12, 25),
+        LocalDate.of(2026, 12, 27),
+        LocalDate.of(2026, 12, 30),
+        LocalDate.of(2027, 1, 1)
+    )
+
+    private fun sha(value: String) = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+
+    private val actualNumbers = listOf("10", "11", "12", "13", "14", "15")
+
+    private fun candidateNumbers(hits: Int, fillerSeed: Int): List<String> {
+        require(hits in 0..6)
+        val selected = actualNumbers.take(hits).toMutableList()
+        val available = (1..45).map(Int::toString).filter { it !in actualNumbers }
+        val offset = fillerSeed % available.size
+        val rotated = available.drop(offset) + available.take(offset)
+        selected += rotated.take(6 - selected.size)
+        return selected.sortedBy { it.toInt() }
+    }
+
+    private fun actual(index: Int, numbers: List<String> = actualNumbers) =
+        CanonicalDrawHistoryRecord(
+            identity = DrawIdentity(
+                productId = "MEGA_6_45",
+                drawId = "mega-paired-" + (index + 1),
+                drawAt = scheduledDates[index].atTime(18, 0).atZone(zone).toInstant(),
+                drawSlot = "EVENING"
+            ),
+            poolId = LotteryDataPool.MEGA_POOL.poolId,
+            payload = LotteryResultPayload.NumberDraw("MEGA_6_45", numbers),
+            verificationStatus = VerificationStatus.TRUE.name,
+            evidenceSha256BySource = mapOf(
+                PrimarySource.XSKT_COM_VN.name to sha("xskt-" + index + "-" + numbers.joinToString()),
+                PrimarySource.MINH_CHINH.name to sha("minhchinh-" + index + "-" + numbers.joinToString())
+            )
+        )
+
+    private fun track(
+        trackId: String,
+        modelVersion: String,
+        hitsForIndex: (Int) -> Pair<Int, Int>,
+        targetCount: Int = scheduledDates.size,
+        snapshotNamespace: String = "shared",
+        actualNumbersOverride: List<String> = actualNumbers,
+        ticketBudget: Int = 2
+    ): P6OosModelTrack {
+        val forecasts = mutableListOf<ForecastReceipt>()
+        val evaluations = mutableListOf<ForecastEvaluationReceipt>()
+        val evaluator = EvaluateForecastAgainstCanonicalDrawUseCase()
+
+        repeat(targetCount) { index ->
+            val date = scheduledDates[index]
+            val targetAt = date.atTime(18, 0).atZone(zone).toInstant()
+            val draw = actual(index, actualNumbersOverride)
+            val (firstHits, secondHits) = hitsForIndex(index)
+            val requestedHits = listOf(firstHits, secondHits) +
+                if (ticketBudget > 2) List(ticketBudget - 2) { 1 } else emptyList()
+            val candidates = requestedHits.mapIndexed { candidateIndex, hits ->
+                ForecastCandidate(
+                    rank = candidateIndex + 1,
+                    score = 1.0 - candidateIndex * 0.1,
+                    payload = LotteryResultPayload.NumberDraw(
+                        "MEGA_6_45",
+                        candidateNumbers(hits, candidateIndex + index * 3)
+                    )
+                )
+            }
+            val snapshotId = sha(snapshotNamespace + "-snapshot-" + index)
+            val fingerprint = sha(snapshotNamespace + "-history-" + index)
+            val forecast = ForecastReceiptCodec.create(
+                ForecastReceiptRequest(
+                    forecastRunId = trackId + "-forecast-" + (index + 1),
+                    forecastCreatedAt = targetAt.minusSeconds(3_600),
+                    productId = "MEGA_6_45",
+                    drawSlot = "EVENING",
+                    targetDrawDate = date,
+                    targetDrawId = draw.identity.drawId,
+                    targetDrawAt = targetAt,
+                    inputCutoffAt = trainingFreeze.minusSeconds(60),
+                    inputSnapshotId = snapshotId,
+                    historyFingerprint = fingerprint,
+                    featureArtifactId = null,
+                    featureSchemaId = null,
+                    predictorId = "audited-predictor",
+                    predictorVersion = "1.0.0",
+                    modelVersion = modelVersion,
+                    scorePolicyVersion = "score-v1",
+                    ticketBudget = ticketBudget,
+                    candidates = candidates
+                )
+            )
+            val scored = evaluator.execute(
+                forecast,
+                draw,
+                evaluationVersion,
+                Instant.parse("2027-02-01T12:00:00Z")
+            ) as ForecastEvaluationResult.SCORED
+            forecasts += forecast
+            evaluations += scored.receipt
+        }
+        return P6OosModelTrack(trackId, forecasts, evaluations)
+    }
+
+    private fun request(
+        champion: P6OosModelTrack = track("champion", "champion-v1") { 1 to 1 },
+        challengers: List<P6OosModelTrack> = listOf(
+            track("challenger-a", "challenger-a-v1") { index ->
+                if (index % 2 == 0) 2 to 3 else 3 to 4
+            }
+        )
+    ) = P6PairedOosComparisonRequest(
+        champion = champion,
+        challengers = challengers,
+        trainingFreezeAt = trainingFreeze,
+        oosStartAt = scheduledDates.first().atTime(18, 0).atZone(zone).toInstant(),
+        oosEndAt = scheduledDates.last().atTime(18, 0).atZone(zone).toInstant(),
+        evaluatedAt = Instant.parse("2027-02-01T12:00:00Z"),
+        evaluationVersion = evaluationVersion,
+        bootstrapIterations = 1_000,
+        deterministicSeed = 20261205L
+    )
+
+    @Test
+    fun pairsSameTargetsAndAppliesHolmAcrossPredeclaredChallengerFamily() {
+        val champion = track("champion", "champion-v1") { 1 to 1 }
+        val stronger = track("challenger-a", "challenger-a-v1") { index ->
+            if (index % 2 == 0) 2 to 3 else 3 to 4
+        }
+        val weaker = track("challenger-b", "challenger-b-v1") { index ->
+            if (index % 2 == 0) 0 to 1 else 1 to 0
+        }
+
+        val result = P6PairedChampionChallengerComparisonUseCase().execute(
+            request(champion, listOf(stronger, weaker))
+        )
+        assertTrue(result is P6PairedChampionChallengerResult.COMPLETED)
+        val report = (result as P6PairedChampionChallengerResult.COMPLETED).report
+
+        assertEquals("MEGA_6_45", report.productId)
+        assertEquals("EVENING", report.drawSlot)
+        assertEquals("audited-predictor", report.championPredictorId)
+        assertEquals("1.0.0", report.championPredictorVersion)
+        assertEquals("score-v1", report.scorePolicyVersion)
+        assertEquals(2, report.challengerCount)
+        assertEquals(2, report.familyWiseTestCount)
+        assertEquals("DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED", report.certificationStatus)
+
+        val strongResult = report.results.single { it.challengerTrackId == "challenger-a" }
+        val weakResult = report.results.single { it.challengerTrackId == "challenger-b" }
+        assertEquals(12, strongResult.drawCount)
+        assertEquals("audited-predictor", strongResult.challengerPredictorId)
+        assertEquals("1.0.0", strongResult.challengerPredictorVersion)
+        assertEquals(2, strongResult.ticketBudgetPerDraw)
+        assertTrue(strongResult.meanHitsDeltaPerTicket > 0.0)
+        assertTrue(weakResult.meanHitsDeltaPerTicket < 0.0)
+        assertEquals(12, strongResult.perDrawScores.size)
+        assertTrue(strongResult.diagnostics.dieboldMarianoTwoSidedPValue!! in 0.0..1.0)
+        assertTrue(strongResult.holmAdjustedPValue!! >= strongResult.diagnostics.dieboldMarianoTwoSidedPValue!!)
+        assertTrue(weakResult.holmAdjustedPValue!! >= weakResult.diagnostics.dieboldMarianoTwoSidedPValue!!)
+    }
+
+    @Test
+    fun missingTargetInEitherTrackRejectsWholeComparison() {
+        val champion = track("champion", "champion-v1") { 1 to 1 }
+        val incomplete = track(
+            "challenger-a",
+            "challenger-a-v1",
+            hitsForIndex = { 2 to 3 },
+            targetCount = scheduledDates.size - 1
+        )
+        val result = P6PairedChampionChallengerComparisonUseCase().execute(
+            request(champion, listOf(incomplete))
+        )
+        assertTrue(result is P6PairedChampionChallengerResult.REJECTED)
+    }
+
+    @Test
+    fun differentInputSnapshotForSameTargetRejectsComparison() {
+        val champion = track("champion", "champion-v1") { 1 to 1 }
+        val challenger = track(
+            "challenger-a",
+            "challenger-a-v1",
+            hitsForIndex = { 2 to 3 },
+            snapshotNamespace = "different"
+        )
+        val result = P6PairedChampionChallengerComparisonUseCase().execute(
+            request(champion, listOf(challenger))
+        )
+        assertTrue(result is P6PairedChampionChallengerResult.REJECTED)
+    }
+
+    @Test
+    fun differingVerifiedActualPayloadOrEvidenceRejectsComparison() {
+        val champion = track("champion", "champion-v1") { 1 to 1 }
+        val challenger = track(
+            "challenger-a",
+            "challenger-a-v1",
+            hitsForIndex = { 2 to 3 },
+            actualNumbersOverride = listOf("20", "21", "22", "23", "24", "25")
+        )
+        val result = P6PairedChampionChallengerComparisonUseCase().execute(
+            request(champion, listOf(challenger))
+        )
+        assertTrue(result is P6PairedChampionChallengerResult.REJECTED)
+    }
+
+    @Test
+    fun unequalTicketBudgetsRejectComparison() {
+        val champion = track("champion", "champion-v1") { 1 to 1 }
+        val challenger = track(
+            "challenger-a",
+            "challenger-a-v1",
+            hitsForIndex = { 2 to 3 },
+            ticketBudget = 3
+        )
+        val result = P6PairedChampionChallengerComparisonUseCase().execute(
+            request(champion, listOf(challenger))
+        )
+        assertTrue(result is P6PairedChampionChallengerResult.REJECTED)
+    }
+
+    @Test
+    fun repeatedTrackIdsAndChampionDuplicatedAsChallengerAreRejected() {
+        val champion = track("champion", "champion-v1") { 1 to 1 }
+        val challengerA = track("challenger-a", "challenger-a-v1") { 2 to 3 }
+        val duplicate = challengerA.copy(modelTrackId = "challenger-a")
+        val useCase = P6PairedChampionChallengerComparisonUseCase()
+
+        assertTrue(
+            useCase.execute(request(champion, listOf(challengerA, duplicate))) is
+                P6PairedChampionChallengerResult.REJECTED
+        )
+        assertTrue(
+            useCase.execute(request(champion, listOf(champion))) is
+                P6PairedChampionChallengerResult.REJECTED
+        )
+    }
+}
