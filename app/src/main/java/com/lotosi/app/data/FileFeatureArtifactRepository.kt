@@ -4,6 +4,7 @@ import com.lotosi.app.domain.FeatureArtifact
 import com.lotosi.app.domain.FeatureArtifactCodec
 import com.lotosi.app.domain.FeatureArtifactStore
 import com.lotosi.app.domain.FeatureArtifactWriteResult
+import com.lotosi.app.domain.FeatureDatasetCodec
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
