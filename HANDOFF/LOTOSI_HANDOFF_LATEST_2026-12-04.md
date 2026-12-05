@@ -2,9 +2,9 @@
 **Ngày cập nhật:** 05/12/2026 (Asia/Ho_Chi_Minh)  
 **Repository chuẩn:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`  
 **Nhánh duy nhất:** `main`  
-**HEAD đã kiểm định:** `c880015e488d69bf2ed5926948f3aba5c604587a`
+**HEAD mã nguồn đã kiểm định:** `c9e9924e8e215e78d5cfba05d2402b021d86efa5`
 
-> **Thứ tự ưu tiên trạng thái:** tài liệu này có các snapshot lịch sử. Addendum CURRENT VERIFIED STATE — 2026-12-05 / commit c880015 ở cuối file là trạng thái mới nhất và supersede mọi số liệu CI/HEAD cũ hơn.
+> **Thứ tự ưu tiên trạng thái:** tài liệu này có các snapshot lịch sử. Addendum CURRENT VERIFIED STATE — 2026-12-05 / commit c9e9924 ở cuối file là trạng thái mới nhất và supersede mọi số liệu CI/HEAD cũ hơn.
 
 
 ## 1. NGUYÊN TẮC KHÔNG ĐƯỢC THAY ĐỔI
@@ -443,3 +443,57 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 2. Run physical-device live discovery and Manual Refresh for one exact QUORUM_TRUE candidate.
 3. Export before/after canonical-history identity/count, source provenance and immutable evidence read-back; prove no duplicate, overwrite or unauthorized write.
 4. Keep all unresolved product/slot/source outcomes PENDING, UNAVAILABLE or INVALID according to evidence; do not mark them TRUE by inference.
+
+---
+
+# CURRENT VERIFIED STATE — 2026-12-05 · COMMIT c9e9924 (AUTHORITATIVE)
+
+## Canonical source and governance
+- Repository: kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN (Private).
+- Current application-source HEAD: c9e9924e8e215e78d5cfba05d2402b021d86efa5.
+- Canonical branch: main only. Branch protection remains disabled (main.protected=false); do not claim enforced required checks.
+- Tracked source inventory: 113 files; 71 Kotlin files (40 production, 27 unit-test sources, 4 Android instrumentation sources); 5 GitHub workflow files.
+- No extra branch or parallel source tree was created.
+
+## CI acceptance for exact commit c9e9924
+- Android CI run #47450322076: SUCCESS on exact HEAD.
+- Clean Source Guard run #47450322057: SUCCESS on exact HEAD.
+- Unit JUnit XML: 192/192 PASS across 27 suites; failures=0, errors=0, skipped=0.
+- Android Emulator API 35 instrumentation XML: 16/16 PASS; failures=0, errors=0, skipped=0.
+- Total: 208/208 PASS.
+- Instrumentation explicitly includes sameCanonicalResultWithFreshEvidenceIsIdempotentAndPreservesOriginalEvidenceLinks: fresh evidence hashes do not overwrite the first-admitted canonical evidence links; canonical draw identity/payload remains singular; fresh captures remain in the immutable evidence store.
+- Other passing instrumentation covers Manual Refresh admission, dissent/conflict, stale-evidence rejection, SQLite read/write, separate Lotto DAY_13/NIGHT_21, dashboard and 3D leading-zero preservation.
+
+## Exact CI artifact and APK
+- Artifact ID: 15901953014 (LOTOSI-Android-CI-Results).
+- Artifact ZIP: 2,552,074 bytes; 104 entries; ZIP CRC PASS; SHA-256 0b934b547cc19524499e57c41f4a587ecf9e87f26895508d5d2500410144d4b5.
+- Debug APK: 6,556,576 bytes; SHA-256 940d8dab9415d233aab10325443d261560cdbfe8df57b04848760df39d889ba7.
+- This is a Debug APK, not a signed production release.
+- APK must be matched cryptographically on the physical handset before associating handset observations with this commit.
+
+## Source fixes in c9e9924 (cumulative source history)
+- XSKT Lotto tables now bind to the correct product and nearest result-card/section heading; document title is not used to infer an unrelated Lotto table's slot.
+- XSKT empty-date-page detection checks for a result belonging to the exact requested product/date/slot; an unrelated result card on the same daily page no longer makes the requested product INVALID.
+- Canonical replay with the same draw identity, pool and normalized payload is idempotent when new captures produce different raw-evidence hashes. Existing canonical row and original evidence links remain unchanged; new raw captures and their reconciliation audit remain append-only.
+- A genuinely different payload or pool remains CONFLICT_REJECTED; no overwrite or silent replacement is allowed.
+- Coordinator reports an identical already-stored draw as ALREADY_CURRENT, including the replay-with-new-evidence path.
+- The earlier failing CI commit 72ba0c8 is superseded; its failed run was caused by the Lotto DOM fixture associating a Mega table with the Lotto section. The exact failure was corrected and the new CI run passed.
+
+## Physical-device evidence received 2026-12-05 — separate from CI
+- Owner supplied photographs of the real handset showing:
+  - Mega 6/45 / 2026-12-04: three sources CAPTURED, quorum 2/3; after tapping Manual Refresh the UI reports STORAGE_REJECTED with “An existing canonical draw identity differs; immutable history was not overwritten.”
+  - Power 6/55 / 2026-12-05: PENDING; XSKT INVALID because the parser requires exactly one matching product/date result card; Minh Chính and Minh Ngọc NOT_PUBLISHED.
+  - Lotto 5/35 / DAY_13 and NIGHT_21 / 2026-12-05: PENDING; XSKT INVALID because it requires exactly one matching Lotto table for requested date/slot; Minh Chính and Minh Ngọc NOT_PUBLISHED.
+  - Max 3D and Max 3D Pro are shown as not checked in the supplied screenshots.
+- These screenshots prove a physical-device Manual Refresh attempt and a safe rejection, not a successful canonical write. The rejection message explicitly says immutable history was not overwritten.
+- The screenshots do not identify installed APK SHA-256, device model or Android API level. Do not attribute this screen capture to c9e9924 until the installed APK hash is matched.
+- Exact canonical row identity, prior payload/pool/evidence links, audit record ID, and before/after SQLite counts are still required to determine why the Mega 6/45 identity conflicted.
+- AI Training, Neural Training and Promotion remain DISABLED.
+- Do not clear user data, rewrite history, lower quorum, substitute older draws, or enable training to bypass this gate.
+
+## Next controlled gate
+1. Install the exact c9e9924 Debug APK and record installed APK SHA-256, device model and Android API.
+2. Inspect/export the existing Mega 6/45 canonical key (product_id, draw_id, draw_at_epoch_ms, draw_slot), pool, normalized payload and original evidence hashes; also export the corresponding reconciliation audit.
+3. Reconcile the source draw identity/date/payload against that exact stored row without changing it. Only same identity + same pool + same normalized payload may be reported ALREADY_CURRENT; a true mismatch remains rejected pending review.
+4. Re-run Power 6/55 and both Lotto slots with the corrected parser and record raw response hashes/final URLs; unresolved source pages remain PENDING/INVALID/NOT_PUBLISHED as evidenced.
+5. Capture SQLite before/after counts and immutable-evidence read-back on the physical device. No AI training or promotion.

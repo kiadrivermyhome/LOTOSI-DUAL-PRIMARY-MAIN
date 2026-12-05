@@ -1,7 +1,7 @@
 # LOTOSI G1 — PHYSICAL ANDROID DEVICE ACCEPTANCE
 
-**Status:** PARTIALLY EXECUTED — owner supplied photographs confirming LOTOSI is installed, open and has run live discovery on a physical handset. Manual Refresh / canonical-history verification remains unproven.
-**Latest CI-tested APK:** code commit `c880015e488d69bf2ed5926948f3aba5c604587a`; Debug APK size 6,553,792 bytes; SHA-256 `46a96334e554ad4b47b74a77b102536e9fabf2d2ac1cd9e29b4fc94462087d40`. This APK has not yet been confirmed installed on the physical handset.
+**Status:** PARTIALLY EXECUTED — physical-device discovery and one Manual Refresh attempt are evidenced. Mega 6/45 refresh was safely rejected as STORAGE_REJECTED; successful canonical-history reconciliation remains unproven.
+**Latest CI-tested APK:** code commit `c9e9924e8e215e78d5cfba05d2402b021d86efa5`; Debug APK size 6,556,576 bytes; SHA-256 `940d8dab9415d233aab10325443d261560cdbfe8df57b04848760df39d889ba7`. This APK has not yet been confirmed installed on the physical handset.
 **Minimum platform:** Android 11 / API 30.
 **Repository:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`, branch `main`.
 
@@ -11,7 +11,7 @@
 - [ ] Record device manufacturer/model.
 - [ ] Record Android version and API level (must be API 30+).
 - [x] Owner identified the build shown in the earlier handset photographs as `be702c6` (historical handset evidence only; not evidence that the newer `c880015` APK is installed).
-- [ ] Cryptographically compare the installed APK SHA-256 with the current CI APK `46a96334e554ad4b47b74a77b102536e9fabf2d2ac1cd9e29b4fc94462087d40`; the earlier `be702c6` label and screenshots do not prove the new binary is installed.
+- [ ] Cryptographically compare the installed APK SHA-256 with the current CI APK `940d8dab9415d233aab10325443d261560cdbfe8df57b04848760df39d889ba7`; the photographed app build has not yet been proven to be `c9e9924`.
 - [ ] Confirm fresh install or record whether app data was retained. Do not clear production user data without approval.
 - [ ] Record local timezone is `Asia/Ho_Chi_Minh` and capture device date/time.
 
@@ -146,3 +146,46 @@ Current tested source commit: c880015e488d69bf2ed5926948f3aba5c604587a.
 - Keep Manual Refresh, SQLite before/after read-back, immutable-evidence read-back and negative-path handset checks open until new device evidence is supplied.
 - Do not clear user data. Do not enable AI Training/Promotion. Do not change algorithm, weights, training inputs, product schedule, source roster or the 2-of-3 quorum during this acceptance.
 
+---
+
+## ADDENDUM — CURRENT CI c9e9924 AND NEW PHYSICAL REFRESH ATTEMPT — 2026-12-05
+
+### CI result on exact source commit
+- Android CI #47450322076: SUCCESS on c9e9924e8e215e78d5cfba05d2402b021d86efa5.
+- Clean Source Guard #47450322057: SUCCESS on the same commit.
+- Unit tests: 192/192 PASS; failures=0, errors=0, skipped=0.
+- Android Emulator API 35 instrumentation: 16/16 PASS; failures=0, errors=0, skipped=0.
+- Total: 208/208 PASS.
+- Artifact ID 15901953014, 104 ZIP entries, 2,552,074 bytes; CRC PASS; SHA-256 0b934b547cc19524499e57c41f4a587ecf9e87f26895508d5d2500410144d4b5.
+- Exact c9e9924 Debug APK: 6,556,576 bytes; SHA-256 940d8dab9415d233aab10325443d261560cdbfe8df57b04848760df39d889ba7.
+- The API 35 tests include a same-result/new-evidence replay case; it passes while preserving first-admitted canonical evidence links. Emulator evidence is not physical-handset evidence.
+
+### New physical-device photographs
+The owner supplied four further screen photographs on 2026-12-05. The images show:
+
+| Product / slot | Checked date | Current observed state |
+|---|---|---|
+| Mega 6/45 / EVENING | 2026-12-04 | Three sources CAPTURED; quorum 2/3; Manual Refresh attempted and returned STORAGE_REJECTED |
+| Power 6/55 / EVENING | 2026-12-05 | PENDING; XSKT INVALID; Minh Chính and Minh Ngọc NOT_PUBLISHED |
+| Lotto 5/35 / DAY_13 | 2026-12-05 | PENDING; XSKT INVALID; Minh Chính and Minh Ngọc NOT_PUBLISHED |
+| Lotto 5/35 / NIGHT_21 | 2026-12-05 | PENDING; XSKT INVALID; Minh Chính and Minh Ngọc NOT_PUBLISHED |
+| Max 3D / EVENING | — | CHƯA KIỂM TRA in supplied image |
+| Max 3D Pro / EVENING | — | CHƯA KIỂM TRA in supplied image |
+
+For Mega 6/45 the app displayed: “An existing canonical draw identity differs; immutable history was not overwritten.” Treat this as a safe rejection, not a successful save. No row before/after export, canonical key, prior payload, pool, evidence links or reconciliation audit ID has yet been supplied. The exact reason for the identity conflict is therefore not yet established.
+
+The XSKT error messages shown on the handset are:
+- Daily product: XSKT must expose exactly one result card for the requested product and date.
+- Lotto: XSKT must expose exactly one Lotto table for the requested date and slot.
+
+The physical screenshot set does not display device model/API level or the installed APK SHA-256. Do not attribute this observed build to c9e9924 until binary identity is verified.
+
+### Remaining acceptance
+- [ ] Install c9e9924 and verify installed APK SHA-256.
+- [ ] Export the pre-existing Mega canonical identity, pool, normalized payload and source evidence references; correlate the corresponding reconciliation audit.
+- [ ] Determine why the requested Mega identity differs without modifying the immutable row.
+- [ ] Retest Power 6/55 and Lotto 5/35 DAY_13/NIGHT_21 on c9e9924, saving redacted URLs, raw response hashes and provider results.
+- [ ] Record physical SQLite before/after counts and immutable evidence read-back.
+- [ ] Keep AI Training, Neural Training and Promotion DISABLED.
+
+Do not clear user data, overwrite history, lower the 2-of-3 quorum, or use an older draw to satisfy a current scheduled query.
