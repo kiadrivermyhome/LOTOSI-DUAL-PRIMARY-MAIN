@@ -122,6 +122,14 @@ class MainActivity : ComponentActivity() {
             })
         }
 
+        product.verificationSummary?.let { summary ->
+            addView(TextView(context).apply {
+                text = summary.toDisplayText()
+                textSize = 12f
+                setPadding(0, 4, 0, 8)
+            })
+        }
+
         addView(Button(context).apply {
             text = if (product.isDiscovering) "Đang tìm..." else "Tìm kỳ quay mới nhất"
             isEnabled = !product.isDiscovering && !product.isRefreshing
