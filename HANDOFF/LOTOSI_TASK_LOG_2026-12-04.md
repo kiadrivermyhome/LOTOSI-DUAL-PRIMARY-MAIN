@@ -763,3 +763,16 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - APK `app-debug.apk`: 7,279,984 bytes; SHA-256 `2969406ace760229e1a78e3c06afd4bc999a2e5670a2d6bd959a0546047f2859`.
 - Acceptance: isolated G2/G3 SHADOW scoring cores + canonical CI = PASS. This does not accept complete production integration, ticket/portfolio policy, complete G3 prize-group output, P4 source ownership, training, checkpoint resume or Promotion. These remain disabled/not approved.
 - Detailed evidence and boundaries: `HANDOFF/LOTOSI_G2_G3_SHADOW_CI_ACCEPTANCE_2026-12-05.md`.
+
+
+---
+
+## TASK RECORD — G3-PROSPECTIVE-SPECIAL-SHADOW-PORT-2026-12-05
+- Baseline main HEAD: `0228eb978b3cf20b455abef9ad1ee21fee1793b6`.
+- Exact historic source file SHA-256: `ae7ba546220ef3c555529761110d60aff8b801827578669347a540e66c304e26`; archive SHA-256 `ce4e1feeaf59cab9dffd1df51585e0111d2e65761e140d5919c9b8cee6a301b4`.
+- Added pure `ThreeDigitProspectiveSpecialShadowEngine.kt` and `ThreeDigitProspectiveSpecialShadowEngineTest.kt`. Port uses only validated product-specific DatasetSnapshot and canonical `SPECIAL` key; preserves 100-draw minimum, overall/recent100/60-40 methods, chronological 70/30 development split, raw weight equation, normalization and tie-breaks.
+- New tests: four methods and golden ranks/weights, SPECIAL-only isolation, Max 3D vs Max 3D Pro separation, non-3D / insufficient-history rejection and future cutoff rejection.
+- Existing V3.2 pooled ranker remains separate; this port does not select tickets or create four-prize/20-token payloads. Position-feedback ledger and Monte Carlo control remain blocked pending their own typed product-scoped contracts.
+- Current change scope: 1 production Kotlin file + 1 unit-test Kotlin file; 0 existing production files modified.
+- Exact commit and canonical CI/artifact status: pending; no PASS claim until Android CI and Clean Source Guard for this exact commit complete.
+- Detailed formula/source audit: `HANDOFF/LOTOSI_G3_PROSPECTIVE_SPECIAL_SOURCE_AUDIT_2026-12-05.md`.

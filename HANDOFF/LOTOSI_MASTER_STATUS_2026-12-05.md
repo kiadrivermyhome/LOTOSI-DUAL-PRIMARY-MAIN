@@ -177,3 +177,15 @@ The isolated source-matched G2/G3 calculation cores are now **CI-ACCEPTED IN SHA
 - No production forecast caller, training, persisted learner state, checkpoint resume or Promotion is enabled. Existing algorithms/weights, canonical history, product schema/schedule, approved providers, 2-of-3 quorum and production pipeline remain unchanged.
 - G1 remains DONE by owner acceptance and is not reopened. One canonical repository/branch/source tree remains the rule.
 - Full details: `HANDOFF/LOTOSI_G2_G3_SHADOW_CI_ACCEPTANCE_2026-12-05.md`. This acceptance is limited to SHADOW core + CI, not complete product production readiness or P4 ownership closure.
+
+
+---
+
+## G3 prospective SPECIAL-prize SHADOW port — CI PENDING
+
+- Added a source-matched special-prize prospective ranker in SHADOW only, using validated product-specific DatasetSnapshot input.
+- Preserves the legacy 100-draw minimum, overall/recent100/60-40 rankings, chronological 70/30 development split, adaptive weight equation and numeric tie-breaks.
+- Keeps this SPECIAL-only prospective ranker separate from the all-prize pooled V3.2 learner. Max 3D and Max 3D Pro remain separately keyed by product, pool and snapshot.
+- No four-prize output, 20-code payload, ForecastReceipt, ticket-selection rule, production caller or persistence is invented or connected.
+- Position feedback and Monte Carlo control remain blocked pending typed, product-scoped data contracts. AI Training, neural resume and Promotion remain DISABLED.
+- Exact implementation CI and test artifact are pending. See `HANDOFF/LOTOSI_G3_PROSPECTIVE_SPECIAL_SOURCE_AUDIT_2026-12-05.md`.
