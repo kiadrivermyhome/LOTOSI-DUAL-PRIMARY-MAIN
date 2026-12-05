@@ -1,0 +1,496 @@
+package com.lotosi.app.domain
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.security.MessageDigest
+import java.time.Instant
+
+/** Stable, ordered feature-field identity. Actual feature semantics are supplied by a separately reviewed feature builder. */
+data class FeatureFieldDefinition(val fieldId: String)
+
+/** Immutable product/slot-specific schema. Fields are ordered model-input columns. */
+class FeatureSchemaDefinition internal constructor(
+    val schemaId: String,
+    val productId: String,
+    val poolId: String,
+    val drawSlot: String,
+    val schemaVersion: String,
+    fields: List<FeatureFieldDefinition>
+) {
+    val fields: List<FeatureFieldDefinition> = fields.toList()
+}
+
+/** Creates and verifies schema identities using canonical ordered-field encoding. */
+object FeatureSchemaCodec {
+    private const val MAGIC = 0x4C544653
+    private const val FORMAT_VERSION = 1
+    const val MAX_FEATURE_FIELDS = 4_096
+    private val SHA256 = Regex("[a-f0-9]{64}")
+    private val VERSION = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+    private val FIELD_ID = Regex("[A-Za-z][A-Za-z0-9_.-]{0,127}")
+
+    fun create(
+        productId: String,
+        poolId: String,
+        drawSlot: String,
+        schemaVersion: String,
+        fields: List<FeatureFieldDefinition>
+    ): FeatureSchemaDefinition {
+        validateMetadata(productId, poolId, drawSlot, schemaVersion, fields)?.let { error(it) }
+        val bytes = encodeDefinition(productId, poolId, drawSlot, schemaVersion, fields)
+        return FeatureSchemaDefinition(
+            schemaId = sha256(bytes),
+            productId = productId,
+            poolId = poolId,
+            drawSlot = drawSlot,
+            schemaVersion = schemaVersion,
+            fields = fields.toList()
+        )
+    }
+
+    fun validate(schema: FeatureSchemaDefinition): String? {
+        if (!schema.schemaId.matches(SHA256)) return "Feature schema ID is malformed."
+        validateMetadata(
+            schema.productId, schema.poolId, schema.drawSlot,
+            schema.schemaVersion, schema.fields
+        )?.let { return it }
+        val expected = sha256(
+            encodeDefinition(
+                schema.productId, schema.poolId, schema.drawSlot,
+                schema.schemaVersion, schema.fields
+            )
+        )
+        if (expected != schema.schemaId) return "Feature schema ID does not match its ordered definitions."
+        return null
+    }
+
+    private fun validateMetadata(
+        productId: String,
+        poolId: String,
+        drawSlot: String,
+        schemaVersion: String,
+        fields: List<FeatureFieldDefinition>
+    ): String? {
+        val product = LotteryProduct.entries.singleOrNull { it.productId == productId }
+            ?: return "Feature schema product is unknown or not implemented."
+        val expectedPool = LotteryDataPool.forProduct(productId)
+            ?: return "Feature schema product has no configured data pool."
+        if (poolId != expectedPool.poolId) return "Feature schema pool does not match its product."
+        if (product.drawSlots.none { it.slotId == drawSlot }) {
+            return "Feature schema draw slot is not configured for its product."
+        }
+        if (!schemaVersion.matches(VERSION)) return "Feature schema version is malformed."
+        if (fields.isEmpty() || fields.size > MAX_FEATURE_FIELDS) {
+            return "Feature schema must define between 1 and $MAX_FEATURE_FIELDS fields."
+        }
+        if (fields.any { !it.fieldId.matches(FIELD_ID) }) {
+            return "Feature schema contains an invalid field ID."
+        }
+        if (fields.map { it.fieldId }.distinct().size != fields.size) {
+            return "Feature schema contains duplicate field IDs."
+        }
+        return null
+    }
+
+    private fun encodeDefinition(
+        productId: String,
+        poolId: String,
+        drawSlot: String,
+        schemaVersion: String,
+        fields: List<FeatureFieldDefinition>
+    ): ByteArray = ByteArrayOutputStream().also { bytes ->
+        DataOutputStream(bytes).use { output ->
+            output.writeInt(MAGIC)
+            output.writeInt(FORMAT_VERSION)
+            output.writeUTF(productId)
+            output.writeUTF(poolId)
+            output.writeUTF(drawSlot)
+            output.writeUTF(schemaVersion)
+            output.writeInt(fields.size)
+            fields.forEach { output.writeUTF(it.fieldId) }
+        }
+    }.toByteArray()
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * One supervised sample: features are computed only from the listed source
+ * draws, no later than featureCutoffAt, and strictly before targetIdentity.
+ */
+class FeatureSample internal constructor(
+    val targetIdentity: DrawIdentity,
+    val featureCutoffAt: Instant,
+    sourceDraws: List<DrawIdentity>,
+    values: List<Double>
+) {
+    val sourceDraws: List<DrawIdentity> = sourceDraws.toList()
+    val values: List<Double> = values.toList()
+}
+
+/** Immutable, schema-bound feature data for one persisted Dataset Snapshot. */
+class FeatureDataset internal constructor(
+    val datasetId: String,
+    val schema: FeatureSchemaDefinition,
+    val sourceSnapshotId: String,
+    val sourceHistoryFingerprint: String,
+    val cutoffAt: Instant,
+    samples: List<FeatureSample>
+) {
+    val samples: List<FeatureSample> = samples.toList()
+}
+
+/**
+ * Canonical feature dataset contract. Version 1 supports finite Float64 values
+ * in fixed schema order; no feature names, calculations, weights or algorithms
+ * are invented here.
+ */
+object FeatureDatasetCodec {
+    private const val MAGIC = 0x4C544644
+    private const val FORMAT_VERSION = 1
+    const val MAX_SAMPLES = 100_000
+    const val MAX_SOURCE_DRAWS_PER_SAMPLE = 10_000
+    const val MAX_FEATURE_DATASET_BYTES = 16 * 1024 * 1024
+    private val SHA256 = Regex("[a-f0-9]{64}")
+
+    fun create(
+        snapshot: DatasetSnapshot,
+        schema: FeatureSchemaDefinition,
+        samples: List<FeatureSample>
+    ): FeatureDataset {
+        DatasetSnapshotCodec.validate(snapshot)?.let { error("Feature source snapshot is invalid: $it") }
+        FeatureSchemaCodec.validate(schema)?.let { error(it) }
+        val dataset = FeatureDataset(
+            datasetId = "",
+            schema = schema,
+            sourceSnapshotId = snapshot.snapshotId,
+            sourceHistoryFingerprint = snapshot.historyFingerprint,
+            cutoffAt = snapshot.cutoffAt,
+            samples = samples.map {
+                FeatureSample(it.targetIdentity, it.featureCutoffAt, it.sourceDraws, it.values)
+            }
+        )
+        validateAgainst(snapshot, dataset)?.let { error(it) }
+        val bytes = encodeContent(dataset)
+        require(bytes.size <= MAX_FEATURE_DATASET_BYTES) { "Feature dataset exceeds the storage limit." }
+        return FeatureDataset(
+            datasetId = sha256(bytes),
+            schema = schema,
+            sourceSnapshotId = snapshot.snapshotId,
+            sourceHistoryFingerprint = snapshot.historyFingerprint,
+            cutoffAt = snapshot.cutoffAt,
+            samples = dataset.samples
+        )
+    }
+
+    fun validateAgainst(snapshot: DatasetSnapshot, dataset: FeatureDataset): String? {
+        validateStructure(dataset)?.let { return it }
+        DatasetSnapshotCodec.validate(snapshot)?.let { return "Source snapshot is invalid: $it" }
+        if (dataset.sourceSnapshotId != snapshot.snapshotId ||
+            dataset.sourceHistoryFingerprint != snapshot.historyFingerprint ||
+            dataset.cutoffAt != snapshot.cutoffAt
+        ) return "Feature dataset lineage does not match the source snapshot."
+        if (dataset.schema.productId != snapshot.productId ||
+            dataset.schema.poolId != snapshot.poolId ||
+            dataset.schema.drawSlot != snapshot.drawSlot
+        ) return "Feature schema product, pool or slot does not match the source snapshot."
+
+        val snapshotIdentities = snapshot.draws.map { it.identity }.toSet()
+        for (sample in dataset.samples) {
+            if (sample.targetIdentity !in snapshotIdentities) {
+                return "Feature sample target draw is absent from its source snapshot."
+            }
+            if (sample.sourceDraws.any { it !in snapshotIdentities }) {
+                return "Feature sample references a source draw absent from its source snapshot."
+            }
+        }
+        return null
+    }
+
+    fun validateStructure(dataset: FeatureDataset): String? {
+        if (!dataset.datasetId.isEmpty() && !dataset.datasetId.matches(SHA256)) {
+            return "Feature dataset ID is malformed."
+        }
+        FeatureSchemaCodec.validate(dataset.schema)?.let { return it }
+        if (!dataset.sourceSnapshotId.matches(SHA256) ||
+            !dataset.sourceHistoryFingerprint.matches(SHA256)
+        ) return "Feature dataset snapshot or history fingerprint is malformed."
+        if (dataset.schema.productId.isBlank() || dataset.schema.poolId.isBlank() ||
+            dataset.schema.drawSlot.isBlank()
+        ) return "Feature dataset product, pool or slot metadata is missing."
+        if (dataset.cutoffAt.nano % 1_000_000 != 0) {
+            return "Feature dataset cutoff must use exact millisecond precision."
+        }
+        if (dataset.samples.isEmpty() || dataset.samples.size > MAX_SAMPLES) {
+            return "Feature dataset sample count is invalid."
+        }
+
+        val targetIdentities = dataset.samples.map { it.targetIdentity }
+        if (targetIdentities.distinct().size != targetIdentities.size) {
+            return "Feature dataset contains duplicate target draws."
+        }
+        if (dataset.samples != dataset.samples.sortedWith(
+                compareBy<FeatureSample> { it.targetIdentity.drawAt }
+                    .thenBy { it.targetIdentity.drawId }
+            )
+        ) return "Feature samples are not in canonical target chronology."
+
+        for (sample in dataset.samples) {
+            val target = sample.targetIdentity
+            if (target.productId != dataset.schema.productId ||
+                target.drawSlot != dataset.schema.drawSlot
+            ) return "Feature sample target product or slot differs from its schema."
+            if (target.drawAt.isAfter(dataset.cutoffAt)) {
+                return "Feature sample target is later than its source snapshot cutoff."
+            }
+            if (sample.featureCutoffAt.nano % 1_000_000 != 0 ||
+                sample.featureCutoffAt.isAfter(dataset.cutoffAt)
+            ) return "Feature sample cutoff is invalid or later than its source snapshot."
+            if (!sample.featureCutoffAt.isBefore(target.drawAt)) {
+                return "Feature sample cutoff is not strictly before its target draw; future leakage blocked."
+            }
+            if (sample.sourceDraws.isEmpty() ||
+                sample.sourceDraws.size > MAX_SOURCE_DRAWS_PER_SAMPLE
+            ) return "Feature sample source-draw lineage is missing or oversized."
+            if (sample.sourceDraws.distinct().size != sample.sourceDraws.size) {
+                return "Feature sample contains duplicate source-draw references."
+            }
+            if (sample.sourceDraws != sample.sourceDraws.sortedWith(
+                    compareBy<DrawIdentity> { it.drawAt }.thenBy { it.drawId }
+                )
+            ) return "Feature source draws are not in chronological order."
+            for (source in sample.sourceDraws) {
+                if (source.productId != dataset.schema.productId ||
+                    source.drawSlot != dataset.schema.drawSlot
+                ) return "Feature sample references a source draw from another product or slot."
+                if (source.drawAt.isAfter(sample.featureCutoffAt) ||
+                    !source.drawAt.isBefore(target.drawAt)
+                ) return "Feature sample uses a source draw after its input cutoff or target; future leakage blocked."
+            }
+            if (sample.sourceDraws.last().drawAt.isAfter(sample.featureCutoffAt)) {
+                return "Feature sample cutoff precedes its latest source draw."
+            }
+            if (sample.values.size != dataset.schema.fields.size) {
+                return "Feature sample value count does not match the ordered schema fields."
+            }
+            if (sample.values.any { !it.isFinite() }) {
+                return "Feature sample contains NaN or infinite numeric values."
+            }
+        }
+        return null
+    }
+
+    fun encode(dataset: FeatureDataset): ByteArray {
+        validateStructure(dataset)?.let { error(it) }
+        val bytes = encodeContent(dataset)
+        if (bytes.size > MAX_FEATURE_DATASET_BYTES) error("Feature dataset exceeds the storage limit.")
+        if (dataset.datasetId.isNotEmpty() && sha256(bytes) != dataset.datasetId) {
+            error("Feature dataset ID does not match its content.")
+        }
+        return bytes
+    }
+
+    fun decode(bytes: ByteArray): FeatureDataset {
+        require(bytes.isNotEmpty() && bytes.size <= MAX_FEATURE_DATASET_BYTES) {
+            "Feature dataset file size is invalid."
+        }
+        val decoded = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
+            require(input.readInt() == MAGIC) { "Feature dataset magic is invalid." }
+            require(input.readInt() == FORMAT_VERSION) { "Feature dataset format is unsupported." }
+            val storedSchemaId = input.readUTF()
+            val productId = input.readUTF()
+            val poolId = input.readUTF()
+            val drawSlot = input.readUTF()
+            val schemaVersion = input.readUTF()
+            val fieldCount = input.readInt()
+            require(fieldCount in 1..FeatureSchemaCodec.MAX_FEATURE_FIELDS) {
+                "Feature schema field count is invalid."
+            }
+            val fields = List(fieldCount) { FeatureFieldDefinition(input.readUTF()) }
+            val schema = FeatureSchemaCodec.create(productId, poolId, drawSlot, schemaVersion, fields)
+            require(schema.schemaId == storedSchemaId) { "Feature schema digest does not match its definition." }
+
+            val snapshotId = input.readUTF()
+            val historyFingerprint = input.readUTF()
+            val cutoffAt = Instant.ofEpochMilli(input.readLong())
+            val sampleCount = input.readInt()
+            require(sampleCount in 1..MAX_SAMPLES) { "Feature sample count is invalid." }
+            val samples = List(sampleCount) {
+                val target = readIdentity(input)
+                val featureCutoffAt = Instant.ofEpochMilli(input.readLong())
+                val sourceCount = input.readInt()
+                require(sourceCount in 1..MAX_SOURCE_DRAWS_PER_SAMPLE) {
+                    "Feature sample source-draw count is invalid."
+                }
+                val sources = List(sourceCount) { readIdentity(input) }
+                val valueCount = input.readInt()
+                require(valueCount == fieldCount) {
+                    "Feature sample value count does not match schema field count."
+                }
+                val values = List(valueCount) { Double.fromBits(input.readLong()) }
+                FeatureSample(target, featureCutoffAt, sources, values)
+            }
+            require(input.read() == -1) { "Trailing bytes in feature dataset." }
+            FeatureDataset(
+                datasetId = sha256(bytes),
+                schema = schema,
+                sourceSnapshotId = snapshotId,
+                sourceHistoryFingerprint = historyFingerprint,
+                cutoffAt = cutoffAt,
+                samples = samples
+            )
+        }
+        validateStructure(decoded)?.let { error(it) }
+        require(encodeContent(decoded).contentEquals(bytes)) {
+            "Feature dataset encoding is not canonical."
+        }
+        return decoded
+    }
+
+    private fun encodeContent(dataset: FeatureDataset): ByteArray =
+        ByteArrayOutputStream().also { bytes ->
+            DataOutputStream(bytes).use { output ->
+                output.writeInt(MAGIC)
+                output.writeInt(FORMAT_VERSION)
+                output.writeUTF(dataset.schema.schemaId)
+                output.writeUTF(dataset.schema.productId)
+                output.writeUTF(dataset.schema.poolId)
+                output.writeUTF(dataset.schema.drawSlot)
+                output.writeUTF(dataset.schema.schemaVersion)
+                output.writeInt(dataset.schema.fields.size)
+                dataset.schema.fields.forEach { output.writeUTF(it.fieldId) }
+                output.writeUTF(dataset.sourceSnapshotId)
+                output.writeUTF(dataset.sourceHistoryFingerprint)
+                output.writeLong(dataset.cutoffAt.toEpochMilli())
+                output.writeInt(dataset.samples.size)
+                dataset.samples.forEach { sample ->
+                    writeIdentity(output, sample.targetIdentity)
+                    output.writeLong(sample.featureCutoffAt.toEpochMilli())
+                    output.writeInt(sample.sourceDraws.size)
+                    sample.sourceDraws.forEach { writeIdentity(output, it) }
+                    output.writeInt(sample.values.size)
+                    sample.values.forEach { output.writeLong(java.lang.Double.doubleToLongBits(it)) }
+                }
+            }
+        }.toByteArray()
+
+    private fun writeIdentity(output: DataOutputStream, identity: DrawIdentity) {
+        output.writeUTF(identity.productId)
+        output.writeUTF(identity.drawId)
+        output.writeLong(identity.drawAt.toEpochMilli())
+        output.writeUTF(identity.drawSlot)
+    }
+
+    private fun readIdentity(input: DataInputStream) = DrawIdentity(
+        productId = input.readUTF(),
+        drawId = input.readUTF(),
+        drawAt = Instant.ofEpochMilli(input.readLong()),
+        drawSlot = input.readUTF()
+    )
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+}
+
+data class CreateValidatedFeatureArtifactRequest(
+    val sourceSnapshotId: String,
+    val schema: FeatureSchemaDefinition,
+    val samples: List<FeatureSample>
+)
+
+/** Persists only schema-bound feature datasets linked to an existing valid snapshot. */
+class CreateValidatedFeatureArtifactUseCase(
+    private val snapshotStore: DatasetSnapshotStore,
+    private val featureStore: FeatureArtifactStore
+) {
+    fun execute(request: CreateValidatedFeatureArtifactRequest): FeatureArtifactCreateResult {
+        val snapshot = snapshotStore.read(request.sourceSnapshotId)
+            ?: return FeatureArtifactCreateResult.REJECTED(
+                "Feature creation requires an existing readable dataset snapshot."
+            )
+        if (snapshot.snapshotId != request.sourceSnapshotId) {
+            return FeatureArtifactCreateResult.REJECTED("Feature source snapshot ID mismatch.")
+        }
+        val dataset = runCatching {
+            FeatureDatasetCodec.create(snapshot, request.schema, request.samples)
+        }.getOrElse { error ->
+            return FeatureArtifactCreateResult.REJECTED(
+                error.message ?: "Feature dataset contract validation failed."
+            )
+        }
+        val artifact = runCatching {
+            FeatureArtifactCodec.create(
+                snapshot = snapshot,
+                featureSchemaVersion = request.schema.schemaVersion,
+                payload = FeatureDatasetCodec.encode(dataset)
+            )
+        }.getOrElse { error ->
+            return FeatureArtifactCreateResult.REJECTED(
+                error.message ?: "Feature artifact encoding failed."
+            )
+        }
+        return when (val saved = featureStore.append(artifact)) {
+            FeatureArtifactWriteResult.INSERTED,
+            FeatureArtifactWriteResult.ALREADY_IDENTICAL ->
+                FeatureArtifactCreateResult.CREATED(artifact, saved)
+            is FeatureArtifactWriteResult.REJECTED ->
+                FeatureArtifactCreateResult.REJECTED(saved.reason)
+        }
+    }
+}
+
+data class ReadValidatedFeatureDatasetRequest(
+    val artifactId: String,
+    val expectedProductId: String,
+    val expectedSchemaId: String
+)
+
+sealed interface ReadValidatedFeatureDatasetResult {
+    data class VALID(val artifact: FeatureArtifact, val dataset: FeatureDataset) :
+        ReadValidatedFeatureDatasetResult()
+    data class REJECTED(val reason: String) : ReadValidatedFeatureDatasetResult()
+}
+
+/**
+ * Fail-closed input gate for future training integration. It validates artifact,
+ * snapshot, schema, sample lineage and per-target temporal boundaries; it does
+ * not invoke a trainer or claim that the feature values themselves are truthful.
+ */
+class ReadValidatedFeatureDatasetUseCase(
+    private val snapshotStore: DatasetSnapshotStore,
+    private val featureStore: FeatureArtifactStore
+) {
+    fun execute(request: ReadValidatedFeatureDatasetRequest): ReadValidatedFeatureDatasetResult {
+        val artifact = featureStore.read(request.artifactId)
+            ?: return rejected("Feature artifact is missing or failed integrity verification.")
+        if (artifact.artifactId != request.artifactId ||
+            FeatureArtifactCodec.validate(artifact) != null
+        ) return rejected("Feature artifact identity or digest validation failed.")
+        if (artifact.productId != request.expectedProductId) {
+            return rejected("Feature artifact belongs to another product.")
+        }
+        val snapshot = snapshotStore.read(artifact.sourceSnapshotId)
+            ?: return rejected("Feature source dataset snapshot is missing or corrupt.")
+        if (snapshot.productId != artifact.productId ||
+            snapshot.poolId != artifact.poolId ||
+            snapshot.drawSlot != artifact.drawSlot ||
+            snapshot.cutoffAt != artifact.cutoffAt ||
+            snapshot.historyFingerprint != artifact.sourceHistoryFingerprint
+        ) return rejected("Feature artifact metadata does not match its source snapshot.")
+        val dataset = runCatching { FeatureDatasetCodec.decode(artifact.payloadBytes()) }
+            .getOrElse { error -> return rejected(error.message ?: "Feature dataset decoding failed.") }
+        val validation = FeatureDatasetCodec.validateAgainst(snapshot, dataset)
+        if (validation != null) return rejected(validation)
+        if (dataset.schema.schemaId != request.expectedSchemaId ||
+            dataset.schema.schemaVersion != artifact.featureSchemaVersion
+        ) return rejected("Feature artifact schema does not match the expected model input contract.")
+        return ReadValidatedFeatureDatasetResult.VALID(artifact, dataset)
+    }
+
+    private fun rejected(reason: String) = ReadValidatedFeatureDatasetResult.REJECTED(reason)
+}

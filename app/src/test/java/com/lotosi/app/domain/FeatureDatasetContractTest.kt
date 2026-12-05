@@ -1,0 +1,286 @@
+package com.lotosi.app.domain
+
+import com.lotosi.app.data.FileFeatureArtifactRepository
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.security.MessageDigest
+import java.time.Instant
+
+class FeatureDatasetContractTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private val firstAt = Instant.parse("2026-12-01T11:00:00Z")
+    private val secondAt = Instant.parse("2026-12-02T11:00:00Z")
+    private val thirdAt = Instant.parse("2026-12-03T11:00:00Z")
+    private val sourceCutoff = Instant.parse("2026-12-04T11:00:00Z")
+
+    private fun sha256(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    private fun snapshot(): DatasetSnapshot = DatasetSnapshotCodec.create(
+        productId = "MEGA_6_45",
+        poolId = LotteryDataPool.MEGA_POOL.poolId,
+        drawSlot = "EVENING",
+        cutoffAt = sourceCutoff,
+        draws = listOf(
+            snapshotDraw("draw-001", firstAt, listOf("1", "2", "3", "4", "5", "6")),
+            snapshotDraw("draw-002", secondAt, listOf("7", "8", "9", "10", "11", "12")),
+            snapshotDraw("draw-003", thirdAt, listOf("13", "14", "15", "16", "17", "18"))
+        )
+    )
+
+    private fun snapshotDraw(
+        id: String,
+        at: Instant,
+        numbers: List<String>
+    ) = DatasetSnapshotDraw(
+        identity = DrawIdentity("MEGA_6_45", id, at, "EVENING"),
+        payload = LotteryResultPayload.NumberDraw("MEGA_6_45", numbers),
+        evidenceRecordIdsBySource = mapOf(
+            "XSKT_COM_VN" to sha256("XSKT:$id"),
+            "MINH_CHINH" to sha256("MINH_CHINH:$id")
+        )
+    )
+
+    private fun schema(
+        fields: List<String> = listOf("feature.alpha", "feature.beta"),
+        productId: String = "MEGA_6_45",
+        poolId: String = LotteryDataPool.MEGA_POOL.poolId,
+        slot: String = "EVENING",
+        version: String = "numeric-v1"
+    ) = FeatureSchemaCodec.create(
+        productId = productId,
+        poolId = poolId,
+        drawSlot = slot,
+        schemaVersion = version,
+        fields = fields.map(::FeatureFieldDefinition)
+    )
+
+    private fun samples(
+        inputValues: List<Double> = listOf(1.25, 2.5)
+    ) = listOf(
+        FeatureSample(
+            targetIdentity = DrawIdentity("MEGA_6_45", "draw-002", secondAt, "EVENING"),
+            featureCutoffAt = firstAt,
+            sourceDraws = listOf(DrawIdentity("MEGA_6_45", "draw-001", firstAt, "EVENING")),
+            values = inputValues
+        ),
+        FeatureSample(
+            targetIdentity = DrawIdentity("MEGA_6_45", "draw-003", thirdAt, "EVENING"),
+            featureCutoffAt = secondAt,
+            sourceDraws = listOf(
+                DrawIdentity("MEGA_6_45", "draw-001", firstAt, "EVENING"),
+                DrawIdentity("MEGA_6_45", "draw-002", secondAt, "EVENING")
+            ),
+            values = inputValues
+        )
+    )
+
+    @Test
+    fun schemaIdentityIncludesProductPoolSlotVersionAndOrderedFieldIds() {
+        val first = schema()
+        val reordered = schema(fields = listOf("feature.beta", "feature.alpha"))
+        val otherVersion = schema(version = "numeric-v2")
+        val otherSlot = schema(
+            productId = "LOTTO_5_35",
+            poolId = LotteryDataPool.LOTTO_POOL.poolId,
+            slot = "DAY_13"
+        )
+
+        assertNotEquals(first.schemaId, reordered.schemaId)
+        assertNotEquals(first.schemaId, otherVersion.schemaId)
+        assertNotEquals(first.schemaId, otherSlot.schemaId)
+        assertTrue(FeatureSchemaCodec.validate(first) == null)
+    }
+
+    @Test
+    fun rejectsUnknownProductWrongPoolSlotDuplicateOrInvalidFieldDefinitions() {
+        assertTrue(runCatching { schema(productId = "UNKNOWN") }.isFailure)
+        assertTrue(runCatching { schema(poolId = LotteryDataPool.POWER_POOL.poolId) }.isFailure)
+        assertTrue(runCatching {
+            schema(fields = listOf("feature.alpha", "feature.alpha"))
+        }.isFailure)
+        assertTrue(runCatching { schema(fields = listOf("bad field")) }.isFailure)
+        assertTrue(runCatching { schema(fields = emptyList()) }.isFailure)
+        assertTrue(runCatching { schema(version = "../v1") }.isFailure)
+    }
+
+    @Test
+    fun validatesCanonicalDatasetEncodingAndExactSnapshotLineage() {
+        val source = snapshot()
+        val dataset = FeatureDatasetCodec.create(source, schema(), samples())
+        val encoded = FeatureDatasetCodec.encode(dataset)
+        val decoded = FeatureDatasetCodec.decode(encoded)
+
+        assertEquals(dataset.datasetId, decoded.datasetId)
+        assertEquals(dataset.schema.schemaId, decoded.schema.schemaId)
+        assertEquals(source.snapshotId, decoded.sourceSnapshotId)
+        assertEquals(source.historyFingerprint, decoded.sourceHistoryFingerprint)
+        assertEquals(2, decoded.samples.size)
+        assertEquals(listOf("draw-002", "draw-003"),
+            decoded.samples.map { it.targetIdentity.drawId })
+        assertEquals(null, FeatureDatasetCodec.validateAgainst(source, decoded))
+    }
+
+    @Test
+    fun schemaFieldCountMustMatchEveryFiniteNumericVector() {
+        assertTrue(runCatching {
+            FeatureDatasetCodec.create(snapshot(), schema(), samples(inputValues = listOf(1.0)))
+        }.isFailure)
+        assertTrue(runCatching {
+            FeatureDatasetCodec.create(snapshot(), schema(), samples(inputValues = listOf(1.0, Double.NaN)))
+        }.isFailure)
+        assertTrue(runCatching {
+            FeatureDatasetCodec.create(snapshot(), schema(),
+                samples(inputValues = listOf(1.0, Double.POSITIVE_INFINITY)))
+        }.isFailure)
+    }
+
+    @Test
+    fun rejectsEmptySamplesAndDuplicateOrUnsortedTargets() {
+        val source = snapshot()
+        assertTrue(runCatching { FeatureDatasetCodec.create(source, schema(), emptyList()) }.isFailure)
+        val rows = samples()
+        assertTrue(runCatching {
+            FeatureDatasetCodec.create(source, schema(), listOf(rows.first(), rows.first()))
+        }.isFailure)
+        assertTrue(runCatching {
+            FeatureDatasetCodec.create(source, schema(), rows.reversed())
+        }.isFailure)
+    }
+
+    @Test
+    fun inputCutoffMustPrecedeTargetAndIncludeAllListedSourceDraws() {
+        val source = snapshot()
+        val targetTwo = DrawIdentity("MEGA_6_45", "draw-002", secondAt, "EVENING")
+        val first = DrawIdentity("MEGA_6_45", "draw-001", firstAt, "EVENING")
+        val third = DrawIdentity("MEGA_6_45", "draw-003", thirdAt, "EVENING")
+
+        val cutoffAtTarget = FeatureSample(targetTwo, secondAt, listOf(first), listOf(1.0, 2.0))
+        val cutoffAfterTarget = FeatureSample(targetTwo, thirdAt, listOf(first), listOf(1.0, 2.0))
+        val futureSource = FeatureSample(targetTwo, firstAt, listOf(third), listOf(1.0, 2.0))
+        val sourceAfterCutoff = FeatureSample(
+            targetTwo, firstAt.minusMillis(1), listOf(first), listOf(1.0, 2.0)
+        )
+
+        listOf(cutoffAtTarget, cutoffAfterTarget, futureSource, sourceAfterCutoff).forEach { sample ->
+            assertTrue(runCatching {
+                FeatureDatasetCodec.create(source, schema(), listOf(sample))
+            }.isFailure)
+        }
+    }
+
+    @Test
+    fun everyTargetAndSourceIdentityMustExistInTheExactSnapshot() {
+        val source = snapshot()
+        val absentTarget = FeatureSample(
+            DrawIdentity("MEGA_6_45", "not-in-snapshot", thirdAt, "EVENING"),
+            secondAt,
+            listOf(DrawIdentity("MEGA_6_45", "draw-001", firstAt, "EVENING")),
+            listOf(1.0, 2.0)
+        )
+        val absentSource = FeatureSample(
+            DrawIdentity("MEGA_6_45", "draw-002", secondAt, "EVENING"),
+            firstAt,
+            listOf(DrawIdentity("MEGA_6_45", "not-in-snapshot", firstAt, "EVENING")),
+            listOf(1.0, 2.0)
+        )
+
+        assertTrue(runCatching {
+            FeatureDatasetCodec.create(source, schema(), listOf(absentTarget))
+        }.isFailure)
+        assertTrue(runCatching {
+            FeatureDatasetCodec.create(source, schema(), listOf(absentSource))
+        }.isFailure)
+    }
+
+    @Test
+    fun crossProductOrCrossSlotLineageIsRejected() {
+        val source = snapshot()
+        val crossProduct = FeatureSample(
+            DrawIdentity("MEGA_6_45", "draw-002", secondAt, "EVENING"),
+            firstAt,
+            listOf(DrawIdentity("POWER_6_55", "power-001", firstAt, "EVENING")),
+            listOf(1.0, 2.0)
+        )
+        val crossSlot = FeatureSample(
+            DrawIdentity("MEGA_6_45", "draw-002", secondAt, "EVENING"),
+            firstAt,
+            listOf(DrawIdentity("MEGA_6_45", "draw-001", firstAt, "DAY_13")),
+            listOf(1.0, 2.0)
+        )
+        assertTrue(runCatching {
+            FeatureDatasetCodec.create(source, schema(), listOf(crossProduct))
+        }.isFailure)
+        assertTrue(runCatching {
+            FeatureDatasetCodec.create(source, schema(), listOf(crossSlot))
+        }.isFailure)
+    }
+
+    @Test
+    fun structuredFeatureArtifactPersistsAndPassesTheReadAdmissionGate() {
+        val source = snapshot()
+        val snapshotStore = MemorySnapshots(source)
+        val directory = temporaryFolder.newFolder("structured-feature-store")
+        val featureStore = FileFeatureArtifactRepository(directory)
+        val create = CreateValidatedFeatureArtifactUseCase(snapshotStore, featureStore)
+        val created = create.execute(
+            CreateValidatedFeatureArtifactRequest(source.snapshotId, schema(), samples())
+        )
+        assertTrue(created is FeatureArtifactCreateResult.CREATED)
+        val artifact = (created as FeatureArtifactCreateResult.CREATED).artifact
+
+        // Reopen storage to verify the feature artifact is durable and read-back validated.
+        val reopenedStore = FileFeatureArtifactRepository(directory)
+        val read = ReadValidatedFeatureDatasetUseCase(snapshotStore, reopenedStore)
+        val schemaId = FeatureDatasetCodec.decode(artifact.payloadBytes()).schema.schemaId
+        val accepted = read.execute(
+            ReadValidatedFeatureDatasetRequest(artifact.artifactId, "MEGA_6_45", schemaId)
+        )
+        assertTrue(accepted is ReadValidatedFeatureDatasetResult.VALID)
+        assertEquals(2, (accepted as ReadValidatedFeatureDatasetResult.VALID).dataset.samples.size)
+
+        val wrongProduct = read.execute(
+            ReadValidatedFeatureDatasetRequest(artifact.artifactId, "POWER_6_55", schemaId)
+        )
+        assertTrue(wrongProduct is ReadValidatedFeatureDatasetResult.REJECTED)
+
+        val wrongSchema = read.execute(
+            ReadValidatedFeatureDatasetRequest(artifact.artifactId, "MEGA_6_45", "f".repeat(64))
+        )
+        assertTrue(wrongSchema is ReadValidatedFeatureDatasetResult.REJECTED)
+    }
+
+    @Test
+    fun opaqueUnstructuredPayloadCannotPassTheTrainingInputGate() {
+        val source = snapshot()
+        val rawArtifact = FeatureArtifactCodec.create(
+            source, "numeric-v1", byteArrayOf(1, 2, 3, 4)
+        )
+        val featureStore = FileFeatureArtifactRepository(
+            temporaryFolder.newFolder("opaque-feature-store")
+        )
+        assertEquals(FeatureArtifactWriteResult.INSERTED, featureStore.append(rawArtifact))
+        val result = ReadValidatedFeatureDatasetUseCase(
+            MemorySnapshots(source), featureStore
+        ).execute(
+            ReadValidatedFeatureDatasetRequest(
+                rawArtifact.artifactId, source.productId, "a".repeat(64)
+            )
+        )
+        assertTrue(result is ReadValidatedFeatureDatasetResult.REJECTED)
+    }
+
+    private class MemorySnapshots(
+        private val snapshot: DatasetSnapshot
+    ) : DatasetSnapshotStore {
+        override fun save(value: DatasetSnapshot) = DatasetSnapshotWriteResult.INSERTED
+        override fun read(snapshotId: String) = snapshot.takeIf { it.snapshotId == snapshotId }
+    }
+}

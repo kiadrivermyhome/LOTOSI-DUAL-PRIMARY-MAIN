@@ -16,13 +16,14 @@ import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
 import com.lotosi.app.domain.AdmittedNeuralTrainingPipeline
 import com.lotosi.app.domain.BuildP9NeuralTrainingAuditReportUseCase
 import com.lotosi.app.domain.CreateDatasetSnapshotUseCase
-import com.lotosi.app.domain.CreateFeatureArtifactUseCase
+import com.lotosi.app.domain.CreateValidatedFeatureArtifactUseCase
 import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
 import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
 import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.LOTOSIGlobalSupervisor
 import com.lotosi.app.domain.LOTOSIArchitectureTopology
 import com.lotosi.app.domain.ReadCanonicalPoolHistoryUseCase
+import com.lotosi.app.domain.ReadValidatedFeatureDatasetUseCase
 
 class AppContainer(context: Context) {
     // Static architecture contract; it does not start prediction or training.
@@ -43,11 +44,15 @@ class AppContainer(context: Context) {
         immutableEvidenceRepository,
         datasetSnapshotRepository
     )
-    // Feature Store is a separate immutable artifact domain, not a trainer or a prediction engine.
+    // Feature Store is independently persisted; only schema-bound artifacts pass its read gate.
     val featureArtifactRepository = FileFeatureArtifactRepository(
         java.io.File(context.filesDir, "feature-store")
     )
-    val createFeatureArtifact = CreateFeatureArtifactUseCase(
+    val createValidatedFeatureArtifact = CreateValidatedFeatureArtifactUseCase(
+        datasetSnapshotRepository,
+        featureArtifactRepository
+    )
+    val readValidatedFeatureDataset = ReadValidatedFeatureDatasetUseCase(
         datasetSnapshotRepository,
         featureArtifactRepository
     )
