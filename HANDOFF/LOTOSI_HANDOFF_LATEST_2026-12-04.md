@@ -623,3 +623,44 @@ The currently installed c880015 APK is a Gradle Debug build, so its merged manif
 3. Verify existing canonical history and immutable evidence without clearing, rewriting or substituting records.
 4. Continue G1 physical-device live discovery/Manual Refresh acceptance for the five LOTOSI products and six draw slots under the current three-primary-source 2-of-3 policy.
 5. Keep training disabled until its separate gates and owner approval pass.
+
+
+---
+
+# PHYSICAL DEVICE SCREENSHOT EVIDENCE — 2026-12-05 (PARTIAL)
+
+## Owner-confirmed install/data context
+- Owner confirmed the old installation was removed and the new Debug APK was installed successfully after the signature conflict.
+- Owner clarified that the old installation contained only raw/unadmitted data and had not saved canonical history. No ADB backup was made. Therefore no old admitted canonical-history dataset was reported lost; the old raw in-app state was not migrated.
+- The new installation is running and presenting the LOTOSI dashboard. This is owner-provided physical-device evidence, but the screenshots do not show device model, Android API level, installed APK SHA-256, or a package-manager certificate read-back.
+
+## Visible physical-device outcomes in supplied screenshots
+- Power 6/55, inspected date 2026-12-03: UI displays `CẬP NHẬT: SAVED` and states exact-draw 2-of-3 quorum, raw evidence, schema and chronology passed; canonical history updated.
+- Mega 6/45, inspected date 2026-12-04: UI displays `CẬP NHẬT: SAVED` and the same successful canonical-history update detail.
+- Lotto 5/35 DAY_13, inspected date 2026-12-04: UI displays `QUORUM 2/3 — SẴN SÀNG XÁC MINH LẠI`; not shown as saved.
+- Lotto 5/35 NIGHT_21, inspected date 2026-12-04: UI displays `QUORUM 2/3 — SẴN SÀNG XÁC MINH LẠI`; not shown as saved.
+- Max 3D Pro, inspected date 2026-12-03: UI displays `QUORUM 2/3 — SẴN SÀNG XÁC MINH LẠI`; not shown as saved.
+- Max 3D, inspected date 2026-12-04: UI displays `QUORUM 2/3 — SẴN SÀNG XÁC MINH LẠI`; not shown as saved.
+- All displayed source status lines show XSKT_COM_VN, MINH_CHINH and MINH_NGOC_NET_VN as `CAPTURED` for the shown candidate cards. This status alone is not proof that all three normalized payloads agree; the coordinator applies the exact 2-of-3 verifier.
+
+## Source-code interpretation verified on canonical main
+- `MainActivity` renders `CẬP NHẬT: SAVED` from the last Manual Refresh status; it renders `QUORUM 2/3 — SẴN SÀNG XÁC MINH LẠI` from discovery status when no refresh result supersedes it.
+- `ManualRefreshCoordinator` returns `SAVED` only after it has validated the source identity, raw-evidence SHA-256, HTTP response, payload schema and normalized result; persisted the reconciliation audit; received `TRUE` from the 2-of-3 verifier; passed Training Admission checks; and received `INSERTED` from the canonical history writer.
+- A matching result already present is reported as `ALREADY_CURRENT`; a true storage mismatch is rejected without overwriting history.
+- Thus the supplied screenshots support a **partial physical Manual Refresh acceptance** for Power 6/55 and Mega 6/45. They are not a substitute for SQLite row/evidence read-back or exact installed-APK identification.
+
+## Current G1 status and remaining evidence
+- Physical install + dashboard display: **OBSERVED**.
+- Power 6/55 Manual Refresh: UI reports **SAVED**; physical database/evidence read-back **NOT YET VERIFIED**.
+- Mega 6/45 Manual Refresh: UI reports **SAVED**; physical database/evidence read-back **NOT YET VERIFIED**.
+- Lotto DAY_13, Lotto NIGHT_21, Max 3D and Max 3D Pro: discovery shows quorum-ready; Manual Refresh/save outcome remains **NOT YET SHOWN**.
+- Installed APK SHA-256/device/API identity: **NOT RECORDED**.
+- Physical-device G1: **PARTIAL — NOT COMPLETE**.
+- The lack of ADB backup from the removed installation is recorded. Owner confirms the old unadmitted raw data had not been saved to canonical history; do not invent a lost canonical-history count or claim it was restored.
+
+## Next controlled action
+1. On the currently installed app, run Manual Refresh for exactly one quorum-ready product/slot at a time, starting with Lotto 5/35 DAY_13. Wait for the final status and retain a screenshot.
+2. Accept only `SAVED` or `ALREADY_CURRENT` as successful history outcomes. `QUORUM 2/3` alone is not a save; PENDING, CONFLICT, INVALID or STORAGE_REJECTED must remain unaccepted and must not be bypassed.
+3. Repeat for Lotto NIGHT_21, Max 3D Pro and Max 3D, recording each product/date/slot independently.
+4. Before declaring G1 complete, capture installed APK SHA-256 + device/API details and export/read back canonical SQLite row identity/counts, immutable evidence IDs/hashes and reconciliation audit. Do not clear app data.
+5. Keep AI Training, Neural Training and Promotion **DISABLED**.
