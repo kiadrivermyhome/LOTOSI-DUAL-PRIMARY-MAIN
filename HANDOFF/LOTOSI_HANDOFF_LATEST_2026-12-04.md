@@ -664,3 +664,49 @@ The currently installed c880015 APK is a Gradle Debug build, so its merged manif
 3. Repeat for Lotto NIGHT_21, Max 3D Pro and Max 3D, recording each product/date/slot independently.
 4. Before declaring G1 complete, capture installed APK SHA-256 + device/API details and export/read back canonical SQLite row identity/counts, immutable evidence IDs/hashes and reconciliation audit. Do not clear app data.
 5. Keep AI Training, Neural Training and Promotion **DISABLED**.
+
+
+---
+
+# G1 CONTROLLED ACCEPTANCE PLAN — 2026-12-05 (MAIN)
+
+## Execution boundary
+- Work remains on the single canonical `main` branch. No additional branch, parallel baseline or second source tree is authorized.
+- Current physical-device evidence remains partial. GitHub CI PASS and UI screenshots do not prove physical SQLite/evidence read-back.
+- The old app installation was removed without ADB backup. Owner confirmed its data was raw/unadmitted only; do not claim canonical history was lost or restored.
+- Current installed LOTOSI app must not be uninstalled, cleared, downgraded or overwritten during this gate.
+
+## Exact six-slot acceptance ledger
+| Product | Slot | Latest screenshot inspection date | UI state | Acceptance |
+|---|---|---|---|---|
+| Power 6/55 | EVENING | 2026-12-03 | SAVED | UI-reported save; DB/evidence read-back pending |
+| Mega 6/45 | EVENING | 2026-12-04 | SAVED | UI-reported save; DB/evidence read-back pending |
+| Lotto 5/35 | DAY_13 | 2026-12-04 | QUORUM 2/3 ready | Manual Refresh result not shown |
+| Lotto 5/35 | NIGHT_21 | 2026-12-04 | QUORUM 2/3 ready | Manual Refresh result not shown |
+| Max 3D | EVENING | 2026-12-04 | QUORUM 2/3 ready | Manual Refresh result not shown |
+| Max 3D Pro | EVENING | 2026-12-03 | QUORUM 2/3 ready | Manual Refresh result not shown |
+
+## Mandatory per-slot procedure
+1. Run discovery for the exact product and slot; retain inspected date, draw ID/date/time and source outcomes.
+2. Proceed only when the candidate is bound to the exact product + draw identity + date/slot and the verifier reports the locked 2-of-3 quorum.
+3. Trigger Manual Refresh for that one slot only.
+4. Accept only `SAVED` or `ALREADY_CURRENT`. `QUORUM 2/3` is discovery readiness, not a database save.
+5. Preserve `PENDING`, `CONFLICT`, `INVALID`, `ADMISSION_REJECTED`, and `STORAGE_REJECTED` as non-success outcomes. Do not retry by weakening evidence, using a different date/slot, changing quorum, clearing history or replacing data.
+6. Capture a screenshot of the final status and keep the source/raw evidence hashes, final URLs, reconciliation audit ID and canonical record identity.
+7. Repeat independently for all six slots. Never merge Lotto DAY_13 and NIGHT_21.
+
+## Required device-level proof to close G1
+- Record handset model, Android API level, installed package version and installed APK SHA-256.
+- Read back SQLite canonical rows and report before/after counts plus exact product/draw ID/timestamp/slot/pool/payload.
+- Read back immutable source evidence records and verify their SHA-256 hashes against the reconciliation audit.
+- Confirm idempotent re-refresh does not create duplicate canonical rows or rewrite original evidence links.
+- Export backup of the currently installed app sandbox before any future package replacement; verify archive listing, SHA-256 and a second copy.
+- G1 closes only when each of the six slots has an evidenced final outcome and required SQLite/evidence read-back is complete. UI-only states are not sufficient.
+
+## Locked controls
+- Three primary providers remain XSKT.com.vn, Minh Chính and Xổ Số Minh Ngọc; `MINIMUM_PRIMARY_QUORUM = 2` stays immutable.
+- Scope remains five LOTOSI products and six slots. Android minimum remains API 30.
+- No prohibited legacy source, provider substitution, older-draw fallback, inferred result, history overwrite or future-data leakage.
+- Prediction algorithms, model weights, training inputs and production pipeline remain unchanged.
+- AI Training, Neural Training, checkpoint resume activation and Promotion remain **DISABLED**.
+- No GitHub code or workflow change is needed to perform the handset's pending Manual Refresh taps. Do not fabricate device results in CI.
