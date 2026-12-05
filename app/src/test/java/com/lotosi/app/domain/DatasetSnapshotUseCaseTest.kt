@@ -66,6 +66,7 @@ class DatasetSnapshotUseCaseTest {
         private val respectFilters: Boolean = true
     ) : CanonicalDrawHistoryReader {
         var requestedPoolId: String? = null
+        var requestedFromEpochMs: Long? = null
         var requestedToEpochMs: Long? = null
         var requestedDrawSlot: String? = null
 
@@ -76,6 +77,7 @@ class DatasetSnapshotUseCaseTest {
             drawSlot: String?
         ): List<CanonicalDrawHistoryRecord> {
             requestedPoolId = poolId
+            requestedFromEpochMs = fromEpochMs
             requestedToEpochMs = toEpochMs
             requestedDrawSlot = drawSlot
             return rows.filter { row ->
@@ -176,6 +178,12 @@ class DatasetSnapshotUseCaseTest {
         assertTrue(snapshot.draws.all { !it.identity.drawAt.isAfter(cutoff) })
         assertEquals(rows.first().evidenceSha256BySource, snapshot.draws.first().evidenceRecordIdsBySource)
         assertEquals(LotteryDataPool.POWER_POOL.poolId, reader.requestedPoolId)
+        assertEquals(
+            java.time.LocalDate.of(2017, 8, 1)
+                .atStartOfDay(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                .toInstant().toEpochMilli(),
+            reader.requestedFromEpochMs
+        )
         assertEquals(cutoff.toEpochMilli(), reader.requestedToEpochMs)
         assertEquals(snapshot, store.read(snapshot.snapshotId))
     }

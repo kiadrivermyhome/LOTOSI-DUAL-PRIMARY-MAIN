@@ -7,6 +7,7 @@ import java.io.DataOutputStream
 import com.lotosi.app.data.PrimarySource
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.ZoneId
 
 /**
  * One canonical, source-verified draw captured by a dataset snapshot.
@@ -378,9 +379,16 @@ class CreateDatasetSnapshotUseCase(
             return rejected("Requested draw slot is not configured for this product.")
         }
 
+        val archiveStartAt = product.firstDrawDate
+            .atStartOfDay(ZoneId.of("Asia/Ho_Chi_Minh"))
+            .toInstant()
+        if (request.cutoffAt.isBefore(archiveStartAt)) {
+            return rejected("Snapshot cutoff predates the product's first official draw date.")
+        }
         val queryResult = ReadCanonicalPoolHistoryUseCase(historyReader).execute(
             CanonicalPoolHistoryQuery(
                 poolId = pool.poolId,
+                fromEpochMs = archiveStartAt.toEpochMilli(),
                 toEpochMs = request.cutoffAt.toEpochMilli(),
                 drawSlot = drawSlot
             )

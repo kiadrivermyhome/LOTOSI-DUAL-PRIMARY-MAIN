@@ -65,6 +65,30 @@ class LotteryProductScheduleTest {
         assertEquals(30, slot.windowEnd.minute)
     }
 
+    @Test fun resultAvailabilityCutoffsAreIndependentFromDrawTimestamps() {
+        val eveningProducts = listOf(
+            LotteryProduct.POWER_6_55,
+            LotteryProduct.MAX_3D_PRO,
+            LotteryProduct.MEGA_6_45,
+            LotteryProduct.MAX_3D
+        )
+        eveningProducts.forEach { product ->
+            assertEquals(
+                "All non-Lotto evening products use the 18:30 result cutoff: ${product.productId}",
+                java.time.LocalTime.of(18, 30),
+                product.drawSlots.single().resultAvailableAt
+            )
+        }
+
+        val lotto = LotteryProduct.LOTTO_5_35
+        assertEquals(java.time.LocalTime.of(13, 0), lotto.drawSlots[0].windowStart)
+        assertEquals(java.time.LocalTime.of(13, 0), lotto.drawSlots[0].windowEnd)
+        assertEquals(java.time.LocalTime.of(13, 10), lotto.drawSlots[0].resultAvailableAt)
+        assertEquals(java.time.LocalTime.of(21, 0), lotto.drawSlots[1].windowStart)
+        assertEquals(java.time.LocalTime.of(21, 0), lotto.drawSlots[1].windowEnd)
+        assertEquals(java.time.LocalTime.of(21, 10), lotto.drawSlots[1].resultAvailableAt)
+    }
+
     @Test fun unscheduledProductDayOrSlotIsRejected() {
         assertFalse(LotteryProduct.POWER_6_55.isScheduled(DayOfWeek.MONDAY, "EVENING"))
         assertFalse(LotteryProduct.LOTTO_5_35.isScheduled(DayOfWeek.MONDAY, "EVENING"))

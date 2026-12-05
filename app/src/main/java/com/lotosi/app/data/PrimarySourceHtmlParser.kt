@@ -192,7 +192,7 @@ class PrimarySourceHtmlParser {
         }
 
         val observedLocalTime = retrievedAt.atZone(LOTOSI_ZONE).toLocalTime()
-        return if (observedLocalTime.isBefore(slot.windowStart)) {
+        return if (observedLocalTime.isBefore(slot.resultAvailableAt)) {
             SourceFetchResult.NotPublished
         } else {
             SourceFetchResult.Unavailable(
@@ -209,10 +209,11 @@ class PrimarySourceHtmlParser {
             return document.select("table.result").any { table ->
                 val meta = table.selectFirst(".kmt")?.text().orEmpty()
                 val context = candidateContext(table, document)
-                runCatching {
-                    drawDate(context) == query.localDate &&
-                        lottoSlot(meta + " " + context) == query.drawSlot
-                }.getOrDefault(false)
+                productFromText(context) == query.productId &&
+                    runCatching {
+                        drawDate(context) == query.localDate &&
+                            lottoSlot(meta + " " + context) == query.drawSlot
+                    }.getOrDefault(false)
             }
         }
         return document.select("div.box-ketqua").any { container ->
@@ -524,20 +525,19 @@ class PrimarySourceHtmlParser {
     }
 
     private fun candidateContext(table: Element, document: Document): String {
-        // Prefer the nearest result card: Desktop XSKT wraps each Lotto draw in
-        // a .box-ketqua whose h2 identifies product/date/session.
         val resultCard = table.parents().firstOrNull { it.hasClass("box-ketqua") }
         if (resultCard != null) {
             val heading = resultCard.selectFirst("h2")?.text().orEmpty()
             return heading + " " + resultCard.text()
         }
 
-        // Android XSKT renders the Lotto result under #center-content without
-        // .box-ketqua. Scope to the nearest ancestor that contains a Lotto
-        // heading and this table. Never append document.title(): it may name
-        // a different Lotto session while the table belongs to another product.
+        // Android pages may omit .box-ketqua. Bind a table only to the nearest
+        // section whose own heading identifies the Lotto product; do not append
+        // the global document title, which may describe another result slot.
         val lottoSection = table.parents().firstOrNull { ancestor ->
-            ancestor.select("h1, h2").any { productFromText(it.text()) == "LOTTO_5_35" }
+            ancestor.select("h1, h2").any {
+                productFromText(it.text()) == "LOTTO_5_35"
+            }
         }
         val heading = lottoSection?.select("h1, h2")
             ?.firstOrNull { productFromText(it.text()) == "LOTTO_5_35" }

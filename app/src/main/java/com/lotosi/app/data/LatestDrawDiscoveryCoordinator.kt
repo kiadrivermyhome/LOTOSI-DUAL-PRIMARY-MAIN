@@ -9,7 +9,9 @@ import com.lotosi.app.domain.LotteryProduct
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import java.time.Clock
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 
 data class LatestDrawDiscoveryRun(
@@ -43,7 +45,8 @@ class LatestDrawDiscoveryCoordinator(
     private val adapters: List<PrimarySourceDiscoveryAdapter>,
     private val discovery: DiscoverLatestDrawUseCase = DiscoverLatestDrawUseCase(),
     private val zoneId: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh"),
-    private val maxLookbackDays: Int = 14
+    private val maxLookbackDays: Int = 14,
+    private val clock: Clock = Clock.system(zoneId)
 ) {
     init {
         require(maxLookbackDays in 1..31)
@@ -51,12 +54,29 @@ class LatestDrawDiscoveryCoordinator(
 
     suspend fun discover(
         query: LatestDrawDiscoveryQuery,
-        fromDate: LocalDate = LocalDate.now(zoneId)
+        fromDate: LocalDate = LocalDate.now(clock.withZone(zoneId))
     ): LatestDrawDiscoveryRun {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: return noData(query, null, "Unknown LOTOSI product.", LatestDrawDiscoveryStatus.INVALID_QUERY)
         val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot }
             ?: return noData(query, null, "Draw slot is not configured for this product.", LatestDrawDiscoveryStatus.INVALID_QUERY)
+
+        val localNow = LocalDateTime.now(clock.withZone(zoneId))
+        val today = localNow.toLocalDate()
+        if (fromDate.isAfter(today)) {
+            return noData(
+                query, fromDate,
+                "Future draw dates cannot be queried before their scheduled result cutoff.",
+                LatestDrawDiscoveryStatus.INVALID_QUERY
+            )
+        }
+        val currentDateEligible = fromDate == today &&
+            !localNow.toLocalTime().isBefore(slot.resultAvailableAt)
+        val scanFromDate = if (fromDate == today && !currentDateEligible) {
+            today.minusDays(1)
+        } else {
+            fromDate
+        }
 
         val configuredSources = adapters.map { it.source }
         if (configuredSources.size < PrimarySource.MINIMUM_PRIMARY_QUORUM ||
@@ -74,7 +94,7 @@ class LatestDrawDiscoveryCoordinator(
 
         var lastOutcomes: Map<PrimarySource, String> = emptyMap()
         for (offset in 0 until maxLookbackDays) {
-            val date = fromDate.minusDays(offset.toLong())
+            val date = scanFromDate.minusDays(offset.toLong())
             if (date.dayOfWeek !in product.drawDays) continue
 
             val results = coroutineScope {
@@ -111,7 +131,18 @@ class LatestDrawDiscoveryCoordinator(
                 when (fetch) {
                     is SourceFetchResult.Found -> {
                         everySourceNotPublished = false
-                        if (HttpAgeHeaderValidator.inspect(fetch.capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                        val identity = fetch.capture.observation.identity
+                        val drawLocal = identity.drawAt.atZone(zoneId)
+                        val exactRequestedDraw = identity.productId == product.productId &&
+                            identity.drawSlot == slot.slotId &&
+                            drawLocal.toLocalDate() == date &&
+                            !drawLocal.toLocalTime().isBefore(slot.windowStart) &&
+                            !drawLocal.toLocalTime().isAfter(slot.windowEnd)
+                        if (!exactRequestedDraw) {
+                            hasUncertainResponse = true
+                            outcomes[source] =
+                                "INVALID: provider returned a different product, date, slot or scheduled draw time"
+                        } else if (HttpAgeHeaderValidator.inspect(fetch.capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
                             hasUncertainResponse = true
                             outcomes[source] = "INVALID: malformed Age response metadata; cache freshness is uncertain"
                         } else {
@@ -154,6 +185,16 @@ class LatestDrawDiscoveryCoordinator(
                     report = null,
                     sourceOutcomes = outcomes,
                     reason = "The newest scheduled date has an unavailable or invalid provider response. Older draws were not substituted."
+                )
+            }
+            if (date == today && currentDateEligible) {
+                return LatestDrawDiscoveryRun(
+                    query = query,
+                    status = LatestDrawDiscoveryStatus.PENDING,
+                    inspectedDate = date,
+                    report = null,
+                    sourceOutcomes = outcomes,
+                    reason = "The current draw has passed its result-availability cutoff, but all providers still report NOT_PUBLISHED. Older draws were not substituted."
                 )
             }
             // Only three explicit NOT_PUBLISHED responses permit looking back.

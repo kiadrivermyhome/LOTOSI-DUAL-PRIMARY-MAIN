@@ -63,8 +63,18 @@ enum class LotteryProduct(
         35,
         DayOfWeek.entries.toSet(),
         listOf(
-            DrawSlot("DAY_13", LocalTime.of(13, 0), LocalTime.of(13, 0)),
-            DrawSlot("NIGHT_21", LocalTime.of(21, 0), LocalTime.of(21, 0))
+            DrawSlot(
+                "DAY_13",
+                LocalTime.of(13, 0),
+                LocalTime.of(13, 0),
+                resultAvailableAt = LocalTime.of(13, 10)
+            ),
+            DrawSlot(
+                "NIGHT_21",
+                LocalTime.of(21, 0),
+                LocalTime.of(21, 0),
+                resultAvailableAt = LocalTime.of(21, 10)
+            )
         )
     );
 
@@ -84,10 +94,15 @@ enum class LotteryProduct(
 data class DrawSlot(
     val slotId: String,
     val windowStart: LocalTime,
-    val windowEnd: LocalTime
+    val windowEnd: LocalTime,
+    /** Earliest local time when this draw may be queried as the current result. */
+    val resultAvailableAt: LocalTime = windowEnd
 ) {
     init {
         require(slotId.isNotBlank())
         require(!windowEnd.isBefore(windowStart))
+        require(!resultAvailableAt.isBefore(windowStart)) {
+            "Result availability cannot precede the scheduled draw time."
+        }
     }
 }
