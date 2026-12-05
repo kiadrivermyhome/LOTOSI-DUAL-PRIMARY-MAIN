@@ -29,7 +29,8 @@ class MainActivity : ComponentActivity() {
                 app.container.latestDrawDiscoveryCoordinator,
                 app.container.manualRefreshCoordinator,
                 app.container.canonicalDrawHistoryRepository,
-                app.container.immutableEvidenceRepository
+                app.container.immutableEvidenceRepository,
+                app.container.drawSyncCheckpointStore
             )
         )[DashboardViewModel::class.java]
 
