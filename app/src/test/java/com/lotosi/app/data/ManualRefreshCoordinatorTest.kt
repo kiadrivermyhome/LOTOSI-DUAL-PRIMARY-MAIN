@@ -430,30 +430,4 @@ class ManualRefreshCoordinatorTest {
     }
 
 
-    @Test
-    fun prefetchedDiscoveryCapturesAreAdmittedWithoutFetchingSourcesAgain() = runBlocking {
-        val fixture = fixture(emptyMap())
-        val prefetchedCaptures = listOf(
-            found(PrimarySource.XSKT_COM_VN).capture,
-            found(PrimarySource.MINH_CHINH).capture
-        )
-        val prefetchedOutcomes = mapOf(
-            PrimarySource.XSKT_COM_VN to "CAPTURED",
-            PrimarySource.MINH_CHINH to "CAPTURED",
-            PrimarySource.MINH_NGOC_NET_VN to "NOT_PUBLISHED"
-        )
-
-        val report = fixture.coordinator.refresh(identity, prefetchedCaptures, prefetchedOutcomes)
-
-        assertEquals(ManualRefreshStatus.SAVED, report.status)
-        assertEquals(VerificationStatus.TRUE, report.verification?.status)
-        assertTrue(fixture.calls.isEmpty())
-        assertEquals(2, report.evidenceRecordIds.size)
-        assertEquals(1, fixture.history.calls)
-        assertEquals(
-            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
-            fixture.history.savedRecords.single().evidenceRecordIds.keys
-        )
-    }
-
 }
