@@ -3,7 +3,7 @@
 **Tài liệu roadmap chuẩn:** `HANDOFF/LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.md`  
 **Repository:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN` (Private)  
 **Canonical branch:** `main` duy nhất  
-**HEAD mã ứng dụng tại thời điểm cập nhật:** `25d0bd23c40cdc6afd5f790b1614552d2c971d00`  
+**HEAD mã ứng dụng tại thời điểm cập nhật:** `9e5dd22722db67c5dc8e8d89c6c279d93338bd04`  
 **Nguyên tắc:** Mọi trạng thái phải bám theo commit/CI thực tế; các phần cũ bên dưới được giữ làm lịch sử và chỉ bị thay thế khi addendum này nói rõ.
 
 > Đây là phần điều hành mới nhất và được ưu tiên khi có mâu thuẫn với các ghi chú lịch sử bên dưới. Các handoff tải lên ngày 03/12 là tài liệu lịch sử; không dùng chúng để suy ra cấu hình nguồn/lịch quay hiện hành.
@@ -53,18 +53,18 @@ Nguồn chính sách bắt buộc: [SOURCE_POLICY.md](../SOURCE_POLICY.md). Nh�
 - Artifact `LOTOSI-Android-CI-Results`: ID `15918600965`, **2,655,087 bytes**, chưa hết hạn.
 - **Kết luận: P1.1 PASS / ACCEPTED.**
 
-### B.3 P1.2 — đang xác minh
+### B.3 P1.2 — sửa lỗi CI; đang chạy xác minh lại
 
-- Commit ứng dụng: `25d0bd23c40cdc6afd5f790b1614552d2c971d00`.
-- Thay đổi sáu tệp: bốn Kotlin production và hai Kotlin test; 80 additions / 10 deletions.
-- Đưa một `java.time.Clock` có thể inject từ AppContainer → MainActivity → ViewModelFactory → DashboardViewModel.
-- Mỗi phiên chụp một instant và tái sử dụng instant ấy cho planner và retry checkpoint; timestamp bắt đầu/kết thúc cũng đọc từ Clock.
-- Giữ nguyên thuật toán `SyncDatePlanner.plan(query, records, now)`, lịch sản phẩm, lookback 31 ngày, ngày gap, NOT_PUBLISHED, cooldown 60 phút và khóa checkpoint.
-- Thêm ba unit tests: trước ngưỡng 18:30; đúng ngưỡng 18:30; planner/checkpoint dùng cùng instant. Lifecycle instrumentation dùng Clock cố định.
-- Clean Source Guard [47485700924](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47485700924): **SUCCESS** trên đúng commit P1.2.
-- Android CI [47485700908](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47485700908): **IN PROGRESS** tại API 35 SQLite instrumentation trong lần kiểm tra gần nhất; compile, unit tests và Debug APK đã PASS; upload chưa hoàn tất.
-- **Lưu ý cần xử lý:** `DashboardViewModelLifecycleInstrumentationTest.kt` gọi `assertFalse` nhưng import hiện tại chưa có `org.junit.Assert.assertFalse`. Chưa sửa trong lúc workflow đang chạy. Sau khi workflow kết thúc phải kiểm tra kết luận chính thức; nếu API 35 instrumentation thất bại do lỗi import này, sửa đúng import, không thay đổi logic, rồi chạy lại full CI + Source Guard.
-- **Kết luận: P1.2 NOT ACCEPTED cho đến khi Android CI exact commit/fix hoàn tất SUCCESS và artifact được upload.**
+- Commit P1.2 Clock injection: `25d0bd23c40cdc6afd5f790b1614552d2c971d00`.
+- Lần Android CI đầu [47485700908](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47485700908): **FAILURE** ở `:app:compileDebugAndroidTestKotlin`; log xác nhận `Unresolved reference 'assertFalse'` trong `DashboardViewModelLifecycleInstrumentationTest.kt:102`.
+- Các bước của lần đầu đã PASS: Android API 30+, Kotlin main compile, unit tests, Debug APK và signing certificate. AndroidTest compile/instrumentation chưa chạy được do lỗi import.
+- Artifact báo cáo của lần đầu: ID `15917868336`, 2,528,760 bytes; artifact tồn tại nhưng không được coi là build/test acceptance.
+- Sửa tối thiểu trực tiếp trên `main`: commit `9e5dd22722db67c5dc8e8d89c6c279d93338bd04`, thêm duy nhất `import org.junit.Assert.assertFalse` vào một file instrumentation; 1 insertion, không đổi logic.
+- Clean Source Guard [47486236990](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47486236990): **SUCCESS** trên commit fix `9e5dd227...`.
+- Android CI [47486236960](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47486236960): **IN PROGRESS** trên đúng commit fix trong lần cập nhật này; Gradle setup mới bắt đầu, chưa có kết quả compile/unit/APK/API35/artifact.
+- Clock injection giữ nguyên: một Clock từ AppContainer → MainActivity → Factory → ViewModel; một instant/phiên dùng lại cho planner + checkpoint; schedule, planner algorithm, 31-day lookback, cooldown 60 phút và NOT_PUBLISHED không đổi.
+- Các test mới P1.2 vẫn gồm ba unit tests ranh giới 18:30/cùng instant và lifecycle instrumentation với Clock cố định.
+- **Kết luận: P1.2 NOT ACCEPTED** đến khi run `47486236960` PASS toàn bộ, gồm AndroidTest instrumentation API 35 và artifact upload.
 
 ### B.4 Kỷ luật CI
 
@@ -284,11 +284,10 @@ Mỗi phase:
 
 ## H. Công việc kế tiếp ngay tại thời điểm cập nhật
 
-1. Theo dõi Android CI run `47485700908` trên commit P1.2. Nếu instrumentation FAIL, sửa import `assertFalse` duy nhất trong lifecycle test sau khi run kết thúc; không thay logic.
-2. Chạy lại Source Guard và toàn bộ Android CI trên commit sửa lỗi; xác nhận artifact.
-3. Mark P1.2 PASS chỉ sau full exact-commit success.
-4. Bắt đầu P1.3 coordinator extraction; khảo sát call graph/write path, đưa orchestration ra khỏi ViewModel nhưng giữ nguyên behavior và các checkpoint.
-5. Giữ các phase sau blocked đúng dependency; không bật training/promotion.
+1. Theo dõi Android CI run `47486236960` trên commit sửa lỗi `9e5dd227...`; kiểm tra API 35 instrumentation, tổng kết run và artifact.
+2. Nếu run PASS: ghi artifact ID/size và chấp nhận P1.2. Nếu FAIL: đọc log cụ thể, chỉ sửa nguyên nhân đã xác minh rồi chạy lại.
+3. Chỉ sau P1.2 accepted mới bắt đầu P1.3 coordinator extraction; trước khi sửa phải hoàn thiện call graph/write-path inventory, rồi chuyển orchestration mà không đổi behavior/checkpoint.
+4. Giữ các phase sau blocked đúng dependency; không bật training/promotion.
 
 ---
 
