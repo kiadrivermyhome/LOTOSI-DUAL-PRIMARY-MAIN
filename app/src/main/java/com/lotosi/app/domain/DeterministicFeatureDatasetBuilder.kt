@@ -1,0 +1,270 @@
+package com.lotosi.app.domain
+
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+/**
+ * A formula implementation is injected by an independently reviewed adapter.
+ * Formula identity must exactly match the approved semantic catalog entry.
+ *
+ * Implementations must be pure and deterministic: no clock, random source,
+ * network, mutable global state, or access to draws outside the supplied context.
+ */
+interface FeatureValueCalculator {
+    val formulaId: String
+    val formulaVersion: String
+
+    /** Null means the current target sample is rejected by its missing-value policy. */
+    fun calculate(
+        definition: FeatureSemanticDefinition,
+        context: FeatureCalculationContext
+    ): Double?
+}
+
+data class FeatureFormulaIdentity(
+    val formulaId: String,
+    val formulaVersion: String
+)
+
+/**
+ * Read-only, field-specific input window. Payload collections are defensively
+ * copied so a calculator cannot mutate the source snapshot or another field's input.
+ */
+class FeatureCalculationContext internal constructor(
+    val targetIdentity: DrawIdentity,
+    val featureCutoffAt: Instant,
+    inputDraws: List<DatasetSnapshotDraw>,
+    val calendarZone: ZoneId
+) {
+    val inputDraws: List<DatasetSnapshotDraw> = inputDraws.map(::copyDraw)
+
+    private fun copyDraw(draw: DatasetSnapshotDraw): DatasetSnapshotDraw {
+        val payload = when (val value = draw.payload) {
+            is LotteryResultPayload.NumberDraw -> value.copy(mainNumbers = value.mainNumbers.toList())
+            is LotteryResultPayload.ThreeDigitDraw -> value.copy(
+                prizeGroups = value.prizeGroups.toSortedMap().mapValues { (_, values) -> values.toList() }
+            )
+        }
+        return draw.copy(
+            payload = payload,
+            evidenceRecordIdsBySource = draw.evidenceRecordIdsBySource.toSortedMap()
+        )
+    }
+}
+
+data class FeatureDatasetBuildSkip(
+    val targetIdentity: DrawIdentity,
+    val reason: String
+)
+
+sealed interface FeatureDatasetBuildResult {
+    data class BUILT(
+        val dataset: FeatureDataset,
+        val skippedTargets: List<FeatureDatasetBuildSkip>
+    ) : FeatureDatasetBuildResult
+
+    data class REJECTED(val reason: String) : FeatureDatasetBuildResult
+}
+
+/**
+ * Deterministic feature dataset builder.
+ *
+ * The builder has no embedded production formula. It requires:
+ *  - an immutable, integrity-valid DatasetSnapshot;
+ *  - a matching semantic catalog with approval evidence for every field;
+ *  - an injected calculator for every formulaId + formulaVersion pair.
+ *
+ * It only passes pre-target, cutoff-bounded field windows to calculators. A null
+ * value rejects that target sample; invalid numeric/range outputs reject the
+ * complete build. This class never persists artifacts or starts training.
+ */
+class DeterministicFeatureDatasetBuilder(
+    private val calendarZone: ZoneId
+) {
+    fun build(
+        snapshot: DatasetSnapshot,
+        schema: FeatureSchemaDefinition,
+        catalog: FeatureSemanticCatalog,
+        calculators: List<FeatureValueCalculator>
+    ): FeatureDatasetBuildResult {
+        DatasetSnapshotCodec.validate(snapshot)?.let {
+            return FeatureDatasetBuildResult.REJECTED("Source snapshot is invalid: $it")
+        }
+        FeatureSchemaCodec.validate(schema)?.let {
+            return FeatureDatasetBuildResult.REJECTED("Feature schema is invalid: $it")
+        }
+        if (schema.productId != snapshot.productId ||
+            schema.poolId != snapshot.poolId ||
+            schema.drawSlot != snapshot.drawSlot
+        ) {
+            return FeatureDatasetBuildResult.REJECTED(
+                "Feature schema product, pool or slot does not match the source snapshot."
+            )
+        }
+        val catalogError = FeatureSemanticCatalogCodec.validate(schema, catalog)
+        if (catalogError != null) {
+            return FeatureDatasetBuildResult.REJECTED("Semantic catalog is invalid: $catalogError")
+        }
+        if (!FeatureSemanticCatalogCodec.isApprovedForBuild(schema, catalog)) {
+            return FeatureDatasetBuildResult.REJECTED(
+                "Feature semantic catalog is not fully approved; production build blocked."
+            )
+        }
+
+        val calculatorMap = linkedMapOf<FeatureFormulaIdentity, FeatureValueCalculator>()
+        for (calculator in calculators) {
+            if (calculator.formulaId.isBlank() || calculator.formulaVersion.isBlank()) {
+                return FeatureDatasetBuildResult.REJECTED("Calculator formula identity is missing.")
+            }
+            val key = FeatureFormulaIdentity(calculator.formulaId, calculator.formulaVersion)
+            if (calculatorMap.put(key, calculator) != null) {
+                return FeatureDatasetBuildResult.REJECTED(
+                    "Duplicate calculator registration for ${key.formulaId}@${key.formulaVersion}."
+                )
+            }
+        }
+
+        for (definition in catalog.definitions) {
+            val key = FeatureFormulaIdentity(definition.formulaId, definition.formulaVersion)
+            if (key !in calculatorMap) {
+                return FeatureDatasetBuildResult.REJECTED(
+                    "No calculator is registered for ${key.formulaId}@${key.formulaVersion}."
+                )
+            }
+        }
+
+        val samples = mutableListOf<FeatureSample>()
+        val skipped = mutableListOf<FeatureDatasetBuildSkip>()
+        val orderedDraws = snapshot.draws
+
+        for (targetDraw in orderedDraws) {
+            val fieldValues = ArrayList<Double>(catalog.definitions.size)
+            val lineage = linkedMapOf<DrawIdentity, DatasetSnapshotDraw>()
+            var sampleSkipReason: String? = null
+
+            for (definition in catalog.definitions) {
+                val fieldInputs = selectInputs(
+                    orderedDraws = orderedDraws,
+                    target = targetDraw,
+                    lookback = definition.lookback
+                )
+                if (fieldInputs.isEmpty()) {
+                    sampleSkipReason =
+                        "Insufficient pre-target draws for field ${definition.fieldId} lookback."
+                    break
+                }
+
+                fieldInputs.forEach { input -> lineage[input.identity] = input }
+                val fieldCutoff = fieldInputs.last().identity.drawAt
+                val context = FeatureCalculationContext(
+                    targetIdentity = targetDraw.identity,
+                    featureCutoffAt = fieldCutoff,
+                    inputDraws = fieldInputs,
+                    calendarZone = calendarZone
+                )
+                val key = FeatureFormulaIdentity(definition.formulaId, definition.formulaVersion)
+                val value = try {
+                    calculatorMap.getValue(key).calculate(definition, context)
+                } catch (error: Exception) {
+                    return FeatureDatasetBuildResult.REJECTED(
+                        "Calculator failed for ${definition.fieldId}: ${error.message ?: error.javaClass.simpleName}"
+                    )
+                }
+
+                if (value == null) {
+                    sampleSkipReason = "Missing value for field ${definition.fieldId}; sample rejected."
+                    break
+                }
+                if (!value.isFinite()) {
+                    return FeatureDatasetBuildResult.REJECTED(
+                        "Calculator returned NaN or infinity for field ${definition.fieldId}."
+                    )
+                }
+                if (definition.minimumInclusive?.let { value < it } == true ||
+                    definition.maximumInclusive?.let { value > it } == true
+                ) {
+                    return FeatureDatasetBuildResult.REJECTED(
+                        "Calculator output is outside the approved range for field ${definition.fieldId}."
+                    )
+                }
+                fieldValues += value
+            }
+
+            if (sampleSkipReason != null) {
+                skipped += FeatureDatasetBuildSkip(targetDraw.identity, sampleSkipReason)
+                continue
+            }
+
+            val sourceDraws = lineage.values.sortedWith(
+                compareBy<DatasetSnapshotDraw> { it.identity.drawAt }
+                    .thenBy { it.identity.drawId }
+                    .thenBy { it.identity.drawSlot }
+            )
+            if (sourceDraws.isEmpty()) {
+                skipped += FeatureDatasetBuildSkip(
+                    targetDraw.identity,
+                    "No source draws remain after applying the semantic lookback windows."
+                )
+                continue
+            }
+            val sampleCutoff = sourceDraws.last().identity.drawAt
+            if (!sampleCutoff.isBefore(targetDraw.identity.drawAt) ||
+                sampleCutoff.isAfter(snapshot.cutoffAt)
+            ) {
+                return FeatureDatasetBuildResult.REJECTED(
+                    "Feature sample cutoff violates the pre-target or snapshot cutoff boundary."
+                )
+            }
+            samples += FeatureSample(
+                targetIdentity = targetDraw.identity,
+                featureCutoffAt = sampleCutoff,
+                sourceDraws = sourceDraws.map { it.identity },
+                values = fieldValues
+            )
+        }
+
+        if (samples.isEmpty()) {
+            return FeatureDatasetBuildResult.REJECTED(
+                "No target draw has a complete feature window; no Feature Dataset was created."
+            )
+        }
+
+        val dataset = try {
+            FeatureDatasetCodec.create(snapshot, schema, samples)
+        } catch (error: Exception) {
+            return FeatureDatasetBuildResult.REJECTED(
+                "Built Feature Dataset failed canonical validation: ${error.message ?: error.javaClass.simpleName}"
+            )
+        }
+        return FeatureDatasetBuildResult.BUILT(dataset, skipped.toList())
+    }
+
+    private fun selectInputs(
+        orderedDraws: List<DatasetSnapshotDraw>,
+        target: DatasetSnapshotDraw,
+        lookback: FeatureLookbackWindow
+    ): List<DatasetSnapshotDraw> {
+        val previous = orderedDraws.filter {
+            it.identity.drawAt.isBefore(target.identity.drawAt)
+        }
+        // Snapshot validation guarantees chronological ordering and no future draw
+        // beyond snapshot.cutoffAt. Keep all selection tied to this exact snapshot.
+        return when (lookback) {
+            is FeatureLookbackWindow.DrawCount -> {
+                if (previous.size < lookback.count) emptyList()
+                else previous.takeLast(lookback.count)
+            }
+            is FeatureLookbackWindow.CalendarDuration -> {
+                val targetZoned = target.identity.drawAt.atZone(calendarZone)
+                val lowerBound = when (lookback.unit) {
+                    FeatureLookbackDurationUnit.HOURS -> targetZoned.minusHours(lookback.amount)
+                    FeatureLookbackDurationUnit.DAYS -> targetZoned.minusDays(lookback.amount)
+                    FeatureLookbackDurationUnit.WEEKS -> targetZoned.minusWeeks(lookback.amount)
+                    FeatureLookbackDurationUnit.MONTHS -> targetZoned.minusMonths(lookback.amount)
+                }.toInstant()
+                previous.filter { !it.identity.drawAt.isBefore(lowerBound) }
+            }
+        }
+    }
+}
