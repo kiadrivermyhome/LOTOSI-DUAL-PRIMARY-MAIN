@@ -92,7 +92,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
         }
 
         assertTrue(result.isFailure)
-        assertTrue(requireNotNull(result.exceptionOrNull()).message.orEmpty().contains("not empty"))
+        assertTrue(requireNotNull(result.exceptionOrNull()).message.orEmpty().contains("không trống"))
         assertEquals(1, repository.storageStats().recordCount)
         assertFalse(fixtureDirectory.exists() && File(fixtureDirectory, "marker.txt").exists())
     }
