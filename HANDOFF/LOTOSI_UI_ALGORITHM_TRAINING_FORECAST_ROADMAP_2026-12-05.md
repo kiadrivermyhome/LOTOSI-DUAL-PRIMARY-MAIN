@@ -190,3 +190,38 @@ This addendum supersedes any earlier status in this roadmap where it conflicts w
 2. Until source arrives, do not invent feature formulas or forecast weights. Keep semantic Feature Builder, production predictor, OOS evaluator, real trainer and checkpoint resume **NOT IMPLEMENTED / DISABLED**.
 3. After algorithm provenance and formula approval, define per-product feature semantics and build deterministic, independently tested feature generation; then construct rolling-origin backtest/OOS.
 4. Keep production promotion disabled until all statistical and OOS gates pass.
+
+
+---
+
+# CORRECTION — PAIRWISE A/B/C + SPECIAL SIX MATCH — 2026-12-05
+
+## Confirmed business definition
+The comparison basis is **stored, verified historical draw results compared against other stored results in the same product data pool**. It is not prediction output and is not an arbitrary forecast-number set.
+
+For each unordered pair of stored draw results within the same product pool, compare the set of main numbers (order/position ignored) and count the intersection:
+- **A:** exactly 3 common main numbers.
+- **B:** exactly 4 common main numbers.
+- **C:** exactly 5 common main numbers.
+- **SPECIAL — 6/6:** exactly 6 common main numbers; this separate category exists only for **Mega 6/45** and **Power 6/55**.
+- Lotto 5/35 has five main numbers, so an exact 5/5 match remains **C**; it has no 6/6 category.
+- The special/bonus field is excluded from these overlap counts. It stays independently stored and must not be silently merged into main-number matching.
+- Categories are mutually exclusive: one pair can appear in only one of A, B, C or SPECIAL. Pairs with fewer than three common main numbers do not enter these groups.
+- Pair identity must preserve both source draw identities. The same unordered pair must not be counted twice as A–B and B–A.
+
+## Existing implementation gap identified at current code commit
+- The current `AbcOverlapGroup`/ `NumberOverlapClassifier` classifies exact 3/4/5 intersections when two main-number lists are supplied.
+- `ReadCanonicalPoolHistoryUseCase` currently accepts `referenceMainNumbers`; it does not require that the reference list be loaded from another canonical stored draw. Therefore it does not yet guarantee a complete stored-result-to-stored-result pool scan.
+- There is no distinct SPECIAL 6/6 category/query/UI counter in the inspected domain contract. Six matches currently do not enter A/B/C, but are not yet exposed in a separate persisted-history view.
+- The next implementation must use verified canonical rows from one exact product pool, compare unordered draw pairs, retain both draw IDs/dates/slots and matching-number set, expose the SPECIAL category only for Mega 6/45 and Power 6/55, and test that Lotto 5/35 5/5 remains C.
+- Do not include bonus/special numbers in overlap matching unless the owner separately changes this rule in writing.
+
+## Validation required before UI acceptance
+1. Pairwise unit tests for 3, 4, 5 and 6 common main numbers.
+2. Prove no A/B/C overlap with SPECIAL and no duplicate reverse pair.
+3. Prove comparisons never cross product pools; preserve Lotto DAY_13/NIGHT_21 identities.
+4. Prove Mega/Power SPECIAL 6/6 is present, while Lotto has no 6/6 group.
+5. Verify only canonical rows whose source verification and evidence integrity pass are counted.
+6. Verify counts from the UI equal a reproducible recomputation from canonical history.
+
+**Status:** business rule confirmed; current A/B/C exact classifier exists for a supplied reference list; full pairwise pool scan and separate SPECIAL 6/6 reporting remain TODO. No predictor, model weights, training data or production training state is changed.
