@@ -15,7 +15,6 @@ import com.lotosi.app.presentation.DashboardUiState
 import com.lotosi.app.presentation.DashboardViewModel
 import com.lotosi.app.presentation.DashboardViewModelFactory
 import com.lotosi.app.presentation.ProductRowUiState
-import com.lotosi.app.domain.LatestDrawDiscoveryStatus
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -62,15 +61,56 @@ class MainActivity : ComponentActivity() {
             setPadding(0, 12, 0, 20)
         })
 
+        content.addView(createUpdateAllSection(state.updateAll, viewModel))
         content.addView(createArchiveSection(state.archive, viewModel))
 
         state.products.forEach { product ->
-            content.addView(createProductRow(product, viewModel))
+            content.addView(createProductRow(product))
         }
 
         return ScrollView(this).apply {
             addView(content)
         }
+    }
+
+    private fun createUpdateAllSection(
+        update: com.lotosi.app.presentation.UpdateAllGamesUiState,
+        viewModel: DashboardViewModel
+    ): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, 8, 0, 20)
+        addView(Button(context).apply {
+            text = if (update.isRunning) {
+                "ĐANG CẬP NHẬT ${update.completedSlots}/${update.totalSlots} PHIÊN..."
+            } else {
+                "CẬP NHẬT TẤT CẢ TRÒ CHƠI"
+            }
+            isEnabled = !update.isRunning
+            textSize = 17f
+            setOnClickListener { viewModel.updateAllGames() }
+        }, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        addView(TextView(context).apply {
+            text = buildString {
+                append(update.summary)
+                update.currentSlotLabel?.let { append("\nĐANG XỬ LÝ: $it") }
+                update.startedAt?.let { append("\nBẮT ĐẦU: $it") }
+                update.completedAt?.let { append("\nKẾT THÚC: $it") }
+            }
+            textSize = 13f
+            setPadding(0, 8, 0, 8)
+        })
+        addView(TextView(context).apply {
+            text = "Một lần nhấn xử lý 5 trò chơi và 6 phiên. Mỗi kỳ được tự lưu sau khi xác minh đúng mã kỳ, ngày quay và đủ quorum 2/3. Kỳ chưa công bố, thiếu nguồn hoặc mâu thuẫn sẽ không bị ghi vào lịch sử."
+            textSize = 12f
+            setPadding(0, 0, 0, 8)
+        })
+        addView(TextView(context).apply {
+            text = "────────────────────────"
+            textSize = 12f
+        })
     }
 
     private fun createArchiveSection(
@@ -179,12 +219,16 @@ class MainActivity : ComponentActivity() {
         "ADMISSION_REJECTED" -> "KHÔNG LƯU · KIỂM ĐỊNH TỪ CHỐI"
         "INVALID_CAPTURE", "INVALID_SOURCE_SET" -> "KHÔNG LƯU · DỮ LIỆU/NGUỒN KHÔNG HỢP LỆ"
         "REFRESHING" -> "ĐANG XÁC MINH VÀ GHI LỊCH SỬ"
+        "DISCOVERING" -> "ĐANG TÌM KỲ QUAY"
+        "NO_DATA" -> "CHƯA CÓ KỲ ĐỦ ĐIỀU KIỆN"
+        "AMBIGUOUS" -> "MÃ KỲ CHƯA RÕ · KHÔNG LƯU"
+        "INVALID_QUERY" -> "YÊU CẦU KHÔNG HỢP LỆ · KHÔNG LƯU"
+        "FAILED" -> "LỖI · KHÔNG XÁC NHẬN ĐƯỢC"
         else -> "CẬP NHẬT: $status"
     }
 
     private fun createProductRow(
-        product: ProductRowUiState,
-        viewModel: DashboardViewModel
+        product: ProductRowUiState
     ): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(0, 16, 0, 20)
@@ -199,12 +243,10 @@ class MainActivity : ComponentActivity() {
         })
 
         val statusText = when {
-            product.isDiscovering -> "ĐANG TÌM KỲ MỚI NHẤT"
-            product.isRefreshing -> "ĐANG XÁC MINH LẠI TRƯỚC KHI GHI"
+            product.isDiscovering -> "ĐANG TÌM MÃ KỲ QUAY"
+            product.isRefreshing -> "ĐANG XÁC MINH VÀ TỰ LƯU"
             product.lastRefreshStatus != null -> refreshStatusLabel(product.lastRefreshStatus)
-            product.discoveryStatus == LatestDrawDiscoveryStatus.QUORUM_TRUE -> "QUORUM 2/3 — SẴN SÀNG XÁC MINH LẠI"
-            product.discoveryStatus != null -> product.discoveryStatus.name
-            else -> "CHƯA KIỂM TRA"
+            else -> "CHƯA CẬP NHẬT"
         }
         addView(TextView(context).apply {
             text = statusText
@@ -244,30 +286,6 @@ class MainActivity : ComponentActivity() {
                 setPadding(0, 4, 0, 8)
             })
         }
-
-        addView(Button(context).apply {
-            text = if (product.isDiscovering) "Đang tìm..." else "Tìm kỳ quay mới nhất"
-            isEnabled = !product.isDiscovering && !product.isRefreshing
-            setOnClickListener { viewModel.discover(product.productId, product.slotId) }
-        }, ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
-
-        val saveEligible = product.refreshCandidate != null &&
-            product.discoveryStatus == LatestDrawDiscoveryStatus.QUORUM_TRUE
-        addView(Button(context).apply {
-            text = when {
-                product.isRefreshing -> "ĐANG XÁC MINH VÀ LƯU..."
-                saveEligible -> "LƯU VÀO KHO LỊCH SỬ · XÁC MINH 2/3"
-                else -> "LƯU ĐANG KHÓA · CẦN XÁC MINH 2/3"
-            }
-            isEnabled = saveEligible && !product.isRefreshing && !product.isDiscovering
-            setOnClickListener { viewModel.refresh(product.productId, product.slotId) }
-        }, ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
 
         addView(TextView(context).apply {
             text = "────────────────────────"
