@@ -236,11 +236,23 @@ class DeterministicFeatureDatasetBuilderTest {
         val result = builder.build(source, schema(), semanticCatalog, calculators())
         assertTrue(result is FeatureDatasetBuildResult.BUILT)
         val dataset = (result as FeatureDatasetBuildResult.BUILT).dataset
-        assertEquals("draw-003", dataset.samples.first().targetIdentity.drawId)
+        // draw-002 is valid with draw-001 inside its two-calendar-day window.
+        assertEquals("draw-002", dataset.samples.first().targetIdentity.drawId)
         assertEquals(
-            listOf("draw-001", "draw-002"),
+            listOf("draw-001"),
             dataset.samples.first().sourceDraws.map { it.drawId }
         )
+
+        // For draw-003, draw-001 is exactly the inclusive lower boundary
+        // (two local calendar days earlier in Asia/Ho_Chi_Minh).
+        val boundarySample = dataset.samples.single {
+            it.targetIdentity.drawId == "draw-003"
+        }
+        assertEquals(
+            listOf("draw-001", "draw-002"),
+            boundarySample.sourceDraws.map { it.drawId }
+        )
+        assertEquals(secondAt, boundarySample.featureCutoffAt)
     }
 
     @Test
