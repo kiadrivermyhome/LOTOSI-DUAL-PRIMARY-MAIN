@@ -4,6 +4,7 @@ import com.lotosi.app.domain.FeatureDefinitionApproval
 import com.lotosi.app.domain.FeatureFieldDefinition
 import com.lotosi.app.domain.FeatureLookbackWindow
 import com.lotosi.app.domain.FeatureSemanticCatalogCodec
+import com.lotosi.app.domain.FeatureSemanticCatalogWriteResult
 import com.lotosi.app.domain.FeatureSemanticDefinition
 import com.lotosi.app.domain.FeatureSemanticSourcePolicy
 import com.lotosi.app.domain.FeatureSemanticValueType
