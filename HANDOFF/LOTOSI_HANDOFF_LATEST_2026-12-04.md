@@ -497,3 +497,46 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 3. Reconcile the source draw identity/date/payload against that exact stored row without changing it. Only same identity + same pool + same normalized payload may be reported ALREADY_CURRENT; a true mismatch remains rejected pending review.
 4. Re-run Power 6/55 and both Lotto slots with the corrected parser and record raw response hashes/final URLs; unresolved source pages remain PENDING/INVALID/NOT_PUBLISHED as evidenced.
 5. Capture SQLite before/after counts and immutable-evidence read-back on the physical device. No AI training or promotion.
+
+
+---
+
+# CURRENT VERIFIED STATE — 2026-12-05 · COMMIT 561e473 (AUTHORITATIVE)
+
+## Canonical repository and governance
+- Repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN` (Private).
+- Canonical branch: `main` only; current HEAD: `561e47334b490685f7b475059ccfa6edfa7789a7`.
+- Branch inventory: exactly one branch, `main`.
+- `main.protected=false`. Required checks, force-push restriction and branch-deletion protection are **NOT ACTIVE**. The connected GitHub capability in this session is read-only for branch-protection administration; repository owner must enable the Ruleset/Branch Protection in GitHub Settings if supported.
+- Tracked files: 121; Kotlin files: 78 total = 44 production, 30 unit-test sources, 4 Android instrumentation sources.
+
+## Exact CI acceptance for commit 561e473
+- Android CI run [#47466425790](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47466425790): **SUCCESS** on exact SHA `561e47334b490685f7b475059ccfa6edfa7789a7`.
+- Clean Source Guard run [#47466425630](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47466425630): **SUCCESS** on the same SHA.
+- Android CI steps passed: approved-provider raw-capture discovery/download, SHA-256-verified DOM fixture extraction, binary-safe fixture/admission-path scan, Android API 30+ gate, Kotlin compile, unit tests, Debug APK build, and SQLite Android Emulator API 35 instrumentation.
+- JUnit XML from artifact 15909991512: **244/244 Unit Tests PASS** across 31 suites; **16/16 Android Emulator API 35 Instrumentation PASS**; failures=0, errors=0, skipped=0.
+- Artifact ID: `15909991512`; ZIP 2,583,027 bytes; 110 entries; CRC PASS; SHA-256 `716ed9037329f43706ce3bc2dffb7bb5a453867fd34c6329c6d1fc25766db005`.
+- Exact Debug APK: `LOTOSI-debug-561e473.apk`; 6,643,536 bytes; SHA-256 `47683ad3069dd650d0e9f4b0369869df64d2b61a2c50e324e00de5267a8430a1`.
+- This is a Debug APK, not a signed production release.
+
+## Feature-to-training lineage update
+- New training attempts require Feature Artifact ID and Feature Schema ID in `NeuralTrainingCommand`.
+- Training Admission reads the Feature Artifact through `ReadValidatedFeatureDatasetUseCase`; it checks exact product/schema, source snapshot/history fingerprint and presence of the exact admitted draw target before executor invocation.
+- The executor receives only the validated `FeatureDataset`.
+- New Receipt v4 and Checkpoint v2 persist Feature Artifact/Schema IDs; older Receipt v1–v3 and Checkpoint v1 remain readable without rewriting historical files.
+- P9 verifies Feature Store lineage for new records and reports historical records as lacking feature lineage instead of claiming feature verification.
+- Production executor remains a disabled stub. AI Training, checkpoint resume activation and Promotion remain **DISABLED**. No prediction algorithm, model weights, canonical history or training input was changed.
+
+## G1 physical-device gate — still open
+- The uploaded handset photos are not cryptographically matched to commit 561e473; some screens identify an older owner-reported build label. Do not attribute those observations to the current APK.
+- The 2026-12-05 raw-capture bundle contains exact XSKT Lotto 13:00 and 21:00 response pages for 05/12, retrieved at 2026-12-04 17:17 UTC (00:17 local). Each exact page contains its product/session/date heading and the provider's explicit no-result message. Current parser logic classifies a valid exact empty page as `NOT_PUBLISHED` before that slot's configured publication window, and as `UNAVAILABLE` at/after the window; the corresponding unit test passed in the CI above. This is distinct from the older screenshot showing `INVALID: XSKT must expose exactly one Lotto table`.
+- A prior handset screenshot shows Mega 6/45 Manual Refresh rejected with `STORAGE_REJECTED` because an existing canonical draw identity differs. The database row, existing payload/pool/evidence references and its reconciliation audit have not been exported in this session; the conflict cause is therefore **NOT YET DETERMINED**. The fail-closed behavior is preserved: do not overwrite or clear app data.
+- Required physical acceptance must use the exact APK above and record: device model, Android API, installed APK SHA-256, source statuses/raw hashes/final URLs, Manual Refresh outcome, exact canonical row (product/draw ID/timestamp/slot/pool/payload/evidence references), audit record, and before/after history counts. Emulator PASS is not physical-device PASS.
+
+## Next controlled steps
+1. Install `LOTOSI-debug-561e473.apk` on an Android 11+ handset as an in-place update; do not clear application data. Verify the installed APK SHA-256 against the value above.
+2. Re-run discovery for the five products and six slots. In particular, check whether Lotto DAY_13 and NIGHT_21 now show evidence-based `NOT_PUBLISHED` before their publication windows rather than the older invalid-table message.
+3. Do not tap Manual Refresh on the already-conflicting Mega candidate until the existing canonical row and audit have been exported and compared against the three source observations. If the exact identity and payload match, it may be reported as already current; a genuine mismatch remains rejected for review.
+4. Keep AI Training and Promotion disabled. Do not clear app data, overwrite history, infer a result from a schedule, substitute an older draw, or weaken the 2-of-3 quorum.
+5. Repository owner action remains outstanding: enable main branch protection/required checks if the private repository plan and permissions allow it.
+
