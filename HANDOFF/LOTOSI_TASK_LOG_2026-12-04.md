@@ -749,3 +749,17 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - Explicit remaining boundary: saved-forecast positional feedback, Monte Carlo random-control audit, 3D prospective special-prize algorithm, P5 candidate-to-ticket/portfolio policy and Forecast Receipt integration are not included. No four-prize prediction is fabricated from Top-10 scores. No training, checkpoint resume or promotion is activated.
 - Exact commit, CI, test counts and APK digest: pending canonical commit and its GitHub workflows.
 
+
+
+---
+
+## TASK RECORD — G2-G3-SHADOW-CI-ACCEPTANCE-2026-12-05
+- Baseline main HEAD: `8548589eb8b9528e5208608bafb8f20954b17dff`.
+- Implementation scope: two isolated production SHADOW engines and two unit-test classes; 2 production Kotlin files, 2 unit-test Kotlin files, 0 instrumentation files. No existing production file, algorithm weights, provider, quorum, product schema/schedule, training input, canonical history or production pipeline changed.
+- Android CI [#47544218649](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47544218649): SUCCESS on exact commit `8548589eb8b9528e5208608bafb8f20954b17dff`. API 30+ gate, Kotlin compile, unit tests, APK build, stable debug signing certificate and API 35 SQLite instrumentation all passed.
+- Canonical test artifact confirms 327/327 Unit Tests PASS across 50 XML suites and 23/23 Android API 35 instrumentation tests PASS; 350/350 total, failures=0, errors=0, skipped=0. New G2/G3 golden tests: 4/4 + 5/5 PASS.
+- Clean Source Guard [#47544218662](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47544218662): SUCCESS on the same exact commit.
+- Artifact ID `15943620296`, 2,876,486 bytes, 162 ZIP entries, CRC PASS. Independently verified SHA-256 `7ad08b60b000810155aae51abe3de13be8cfa49e550db2b1ce731f9e8f925bed`, exact match to GitHub artifact digest.
+- APK `app-debug.apk`: 7,279,984 bytes; SHA-256 `2969406ace760229e1a78e3c06afd4bc999a2e5670a2d6bd959a0546047f2859`.
+- Acceptance: isolated G2/G3 SHADOW scoring cores + canonical CI = PASS. This does not accept complete production integration, ticket/portfolio policy, complete G3 prize-group output, P4 source ownership, training, checkpoint resume or Promotion. These remain disabled/not approved.
+- Detailed evidence and boundaries: `HANDOFF/LOTOSI_G2_G3_SHADOW_CI_ACCEPTANCE_2026-12-05.md`.

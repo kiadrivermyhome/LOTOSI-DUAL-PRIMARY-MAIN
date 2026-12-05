@@ -161,3 +161,19 @@ G2 = six-number predictor SHADOW for Mega 6/45 and Power 6/55. G3 = 3D predictor
 - Nine golden/boundary unit tests are added. Local calculation harness passed 9/9; canonical Gradle CI for the implementation commit is the acceptance gate.
 - The engines do not select six-number tickets, assemble 20-token 3D prize-group predictions, append Forecast Receipts, persist weights, change production forecasts, train neural models or promote a candidate. Those actions remain disabled/not connected.
 - Detailed source attribution and boundaries: HANDOFF/LOTOSI_G2_G3_SHADOW_SOURCE_PORT_AUDIT_2026-12-05.md.
+
+
+---
+
+## G2/G3 SHADOW CI ACCEPTANCE — 2026-12-05
+
+The isolated source-matched G2/G3 calculation cores are now **CI-ACCEPTED IN SHADOW ONLY** on canonical main commit `8548589eb8b9528e5208608bafb8f20954b17dff`.
+
+- Android CI [#47544218649](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47544218649): SUCCESS. API 30+ gate, Kotlin compile, unit suite, Debug APK/signature, and Android API 35 SQLite instrumentation passed.
+- Test evidence: 327 Unit Tests + 23 API 35 instrumentation = **350/350 PASS**, zero failures/errors/skips. G2 golden tests 4/4 and G3 golden tests 5/5 pass.
+- Clean Source Guard [#47544218662](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47544218662): SUCCESS on the same commit.
+- Artifact `15943620296`: 162 ZIP entries, CRC PASS, SHA-256 `7ad08b60b000810155aae51abe3de13be8cfa49e550db2b1ce731f9e8f925bed`; APK 7,279,984 bytes, SHA-256 `2969406ace760229e1a78e3c06afd4bc999a2e5670a2d6bd959a0546047f2859`.
+- G2 remains per-number shadow scores only; no approved ticket/combination policy. G3 remains Top-10 shadow ranking only; no invented four-prize or 20-token payload. Positional feedback, Monte Carlo control, prospective special-prize scoring and P5 candidate/receipt integration remain pending separate source/contract review.
+- No production forecast caller, training, persisted learner state, checkpoint resume or Promotion is enabled. Existing algorithms/weights, canonical history, product schema/schedule, approved providers, 2-of-3 quorum and production pipeline remain unchanged.
+- G1 remains DONE by owner acceptance and is not reopened. One canonical repository/branch/source tree remains the rule.
+- Full details: `HANDOFF/LOTOSI_G2_G3_SHADOW_CI_ACCEPTANCE_2026-12-05.md`. This acceptance is limited to SHADOW core + CI, not complete product production readiness or P4 ownership closure.
