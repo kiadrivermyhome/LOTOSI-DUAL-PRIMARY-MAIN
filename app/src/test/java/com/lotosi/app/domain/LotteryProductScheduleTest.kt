@@ -93,4 +93,24 @@ class LotteryProductScheduleTest {
         assertFalse(LotteryProduct.POWER_6_55.isScheduled(DayOfWeek.MONDAY, "EVENING"))
         assertFalse(LotteryProduct.LOTTO_5_35.isScheduled(DayOfWeek.MONDAY, "EVENING"))
     }
+
+    @Test fun catalogExpandsToExactlySixUniqueProductSlotTasksInStableOrder() {
+        val tasks = LotteryProduct.entries.flatMap { product ->
+            product.drawSlots.map { slot -> product.productId to slot.slotId }
+        }
+
+        assertEquals(
+            listOf(
+                "POWER_6_55" to "EVENING",
+                "MAX_3D_PRO" to "EVENING",
+                "MEGA_6_45" to "EVENING",
+                "MAX_3D" to "EVENING",
+                "LOTTO_5_35" to "DAY_13",
+                "LOTTO_5_35" to "NIGHT_21"
+            ),
+            tasks
+        )
+        assertEquals(6, tasks.distinct().size)
+    }
+
 }
