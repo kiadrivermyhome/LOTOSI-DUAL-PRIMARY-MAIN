@@ -394,6 +394,11 @@ class LatestDrawDiscoveryCoordinatorTest {
 
         assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
         assertEquals(latest, result.refreshCandidate)
+        assertEquals(2, result.captures.size)
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
+            result.captures.map { it.observation.source }.toSet()
+        )
         assertEquals("UNAVAILABLE: adapter not configured", result.sourceOutcomes[PrimarySource.MINH_NGOC_NET_VN])
         assertEquals(
             setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
