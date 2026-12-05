@@ -34,8 +34,8 @@ data class LotteryPoolAbcSubset(
     val group: AbcOverlapGroup
 )
 
-/** Child classifications are cumulative thresholds, not mutually exclusive bins. */
-enum class AbcOverlapGroup(val minimumMatchingNumbers: Int) {
+/** A/B/C are exact and mutually exclusive main-number match counts: 3, 4, and 5. */
+enum class AbcOverlapGroup(val exactMatchingNumbers: Int) {
     A(3),
     B(4),
     C(5);
@@ -44,7 +44,7 @@ enum class AbcOverlapGroup(val minimumMatchingNumbers: Int) {
         fun classify(matchingNumberCount: Int): Set<AbcOverlapGroup> {
             require(matchingNumberCount >= 0) { "Matching number count cannot be negative." }
             return entries.filterTo(linkedSetOf()) {
-                matchingNumberCount >= it.minimumMatchingNumbers
+                matchingNumberCount == it.exactMatchingNumbers
             }
         }
     }

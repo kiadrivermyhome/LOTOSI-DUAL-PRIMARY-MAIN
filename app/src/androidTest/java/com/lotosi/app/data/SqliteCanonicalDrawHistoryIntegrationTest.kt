@@ -313,9 +313,9 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
             ) as CanonicalPoolHistoryQueryResult.Success)
                 .records.map { it.identity.drawId }.toSet()
 
-        assertEquals(setOf("power-three", "power-four", "power-five", "power-six"), ids(AbcOverlapGroup.A))
-        assertEquals(setOf("power-four", "power-five", "power-six"), ids(AbcOverlapGroup.B))
-        assertEquals(setOf("power-five", "power-six"), ids(AbcOverlapGroup.C))
+        assertEquals(setOf("power-three"), ids(AbcOverlapGroup.A))
+        assertEquals(setOf("power-four"), ids(AbcOverlapGroup.B))
+        assertEquals(setOf("power-five"), ids(AbcOverlapGroup.C))
         assertEquals(5, repository.readPoolHistory(LotteryDataPool.POWER_POOL.poolId).size)
         assertTrue(repository.readPoolHistory(LotteryDataPool.MEGA_POOL.poolId).isEmpty())
     }

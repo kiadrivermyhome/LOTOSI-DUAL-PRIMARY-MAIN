@@ -22,18 +22,12 @@ class LotteryDataPoolTest {
         assertNull(LotteryDataPool.forProduct("UNKNOWN_PRODUCT"))
     }
 
-    @Test fun abcThresholdsAreCumulative() {
+    @Test fun abcGroupsAreExactMatchCountsAndDoNotOverlap() {
         assertEquals(emptySet<AbcOverlapGroup>(), AbcOverlapGroup.classify(2))
         assertEquals(setOf(AbcOverlapGroup.A), AbcOverlapGroup.classify(3))
-        assertEquals(setOf(AbcOverlapGroup.A, AbcOverlapGroup.B), AbcOverlapGroup.classify(4))
-        assertEquals(
-            setOf(AbcOverlapGroup.A, AbcOverlapGroup.B, AbcOverlapGroup.C),
-            AbcOverlapGroup.classify(5)
-        )
-        assertEquals(
-            setOf(AbcOverlapGroup.A, AbcOverlapGroup.B, AbcOverlapGroup.C),
-            AbcOverlapGroup.classify(6)
-        )
+        assertEquals(setOf(AbcOverlapGroup.B), AbcOverlapGroup.classify(4))
+        assertEquals(setOf(AbcOverlapGroup.C), AbcOverlapGroup.classify(5))
+        assertEquals(emptySet<AbcOverlapGroup>(), AbcOverlapGroup.classify(6))
     }
 
     @Test fun overlapIgnoresNumberPosition() {
@@ -44,10 +38,7 @@ class LotteryDataPoolTest {
 
         assertEquals(5, result.matchingCount)
         assertEquals(setOf("03", "12", "18", "25", "31"), result.matchingNumbers)
-        assertEquals(
-            setOf(AbcOverlapGroup.A, AbcOverlapGroup.B, AbcOverlapGroup.C),
-            result.groups
-        )
+        assertEquals(setOf(AbcOverlapGroup.C), result.groups)
     }
 
     @Test fun duplicateInputIsRejectedRatherThanInflatingOverlap() {

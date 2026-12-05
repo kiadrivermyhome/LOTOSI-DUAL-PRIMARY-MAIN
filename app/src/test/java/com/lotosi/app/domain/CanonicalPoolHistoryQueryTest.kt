@@ -58,7 +58,7 @@ class CanonicalPoolHistoryQueryTest {
         return (result as CanonicalPoolHistoryQueryResult.Success).records
     }
 
-    @Test fun contractDefinesFiveLogicalPoolsAndNineCumulativeAbcViews() {
+    @Test fun contractDefinesFiveLogicalPoolsAndNineExactAbcViews() {
         assertEquals(5, LotteryDataPool.entries.size)
         val subsets = LotteryDataPool.entries.flatMap { it.abcSubsets() }
         assertEquals(9, subsets.size)
@@ -78,7 +78,7 @@ class CanonicalPoolHistoryQueryTest {
         )
     }
 
-    @Test fun abcGroupsAreCumulativeQueriesOverOneCanonicalPool() {
+    @Test fun abcGroupsAreExactQueriesOverOneCanonicalPool() {
         val rows = listOf(
             powerRow("three", listOf("1", "2", "3", "40", "41", "42")),
             powerRow("four", listOf("1", "2", "3", "4", "40", "41")),
@@ -104,9 +104,9 @@ class CanonicalPoolHistoryQueryTest {
             abcGroup = AbcOverlapGroup.C
         )))
 
-        assertEquals(setOf("three", "four", "five", "six"), groupA.map { it.identity.drawId }.toSet())
-        assertEquals(setOf("four", "five", "six"), groupB.map { it.identity.drawId }.toSet())
-        assertEquals(setOf("five", "six"), groupC.map { it.identity.drawId }.toSet())
+        assertEquals(setOf("three"), groupA.map { it.identity.drawId }.toSet())
+        assertEquals(setOf("four"), groupB.map { it.identity.drawId }.toSet())
+        assertEquals(setOf("five"), groupC.map { it.identity.drawId }.toSet())
         assertTrue(groupA.none { it.identity.drawId == "bonus-only" })
     }
 
@@ -182,8 +182,8 @@ class CanonicalPoolHistoryQueryTest {
             abcGroup = AbcOverlapGroup.C
         )))
 
-        assertEquals(setOf("lotto-three", "lotto-four", "lotto-five"), groupA.map { it.identity.drawId }.toSet())
-        assertEquals(setOf("lotto-four", "lotto-five"), groupB.map { it.identity.drawId }.toSet())
+        assertEquals(setOf("lotto-three"), groupA.map { it.identity.drawId }.toSet())
+        assertEquals(setOf("lotto-four"), groupB.map { it.identity.drawId }.toSet())
         assertEquals(setOf("lotto-five"), groupC.map { it.identity.drawId }.toSet())
     }
 

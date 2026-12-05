@@ -37,7 +37,7 @@ sealed interface CanonicalPoolHistoryQueryResult {
 
 /**
  * Reads a logical pool from canonical history and optionally returns one
- * cumulative ABC overlap view. ABC classification never includes special or
+ * exact-match A/B/C overlap view. Classification never includes special or
  * bonus numbers and never persists duplicate child-pool records.
  */
 class ReadCanonicalPoolHistoryUseCase(
