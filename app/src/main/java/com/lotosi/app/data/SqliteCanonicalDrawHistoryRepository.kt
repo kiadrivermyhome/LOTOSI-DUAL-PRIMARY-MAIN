@@ -23,7 +23,8 @@ data class CanonicalDrawHistoryEntry(
     val poolId: String,
     val payload: LotteryResultPayload,
     val verificationStatus: String,
-    val evidenceSha256BySource: Map<String, String>
+    val evidenceSha256BySource: Map<String, String>,
+    val savedAtEpochMs: Long? = null
 )
 
 enum class CanonicalDrawWriteResult {
@@ -32,6 +33,18 @@ enum class CanonicalDrawWriteResult {
     ALREADY_CURRENT_EVIDENCE_REFRESHED,
     CONFLICT_REJECTED
 }
+
+data class CanonicalHistoryStorageStats(
+    val recordCount: Int,
+    val recordsByProduct: Map<String, Int>,
+    val oldestDrawAtEpochMs: Long?,
+    val newestDrawAtEpochMs: Long?,
+    val lastSavedAtEpochMs: Long?,
+    val evidenceReferenceCount: Int,
+    val auditAttemptCount: Int,
+    val lastAuditAtIso: String?,
+    val databaseBytes: Long
+)
 
 /**
  * Write boundary for the single canonical draw history. Production uses the
@@ -56,6 +69,8 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
     CanonicalDrawHistoryWriter,
     SourceReconciliationAuditStore {
 
+    private val databaseFile = context.applicationContext.getDatabasePath(DATABASE_NAME)
+
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.setForeignKeyConstraintsEnabled(true)
@@ -73,6 +88,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 payload_kind TEXT NOT NULL,
                 payload_data TEXT NOT NULL,
                 verification_status TEXT NOT NULL CHECK (verification_status = 'TRUE'),
+                saved_at_epoch_ms INTEGER,
                 PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
             )
             """.trimIndent()
@@ -106,6 +122,10 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
         // Migrations are additive: preserve the canonical history and immutable evidence.
         if (oldVersion < 1) error("Unsupported canonical history migration path.")
         if (oldVersion < 2) createReconciliationAuditTables(db)
+        if (oldVersion < 3) {
+            // Legacy rows keep NULL: their original save time was never recorded.
+            db.execSQL("ALTER TABLE canonical_draws ADD COLUMN saved_at_epoch_ms INTEGER")
+        }
     }
 
     private fun createReconciliationAuditTables(db: SQLiteDatabase) {
@@ -205,6 +225,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 put("payload_kind", payloadKind)
                 put("payload_data", payloadData)
                 put("verification_status", "TRUE")
+                put("saved_at_epoch_ms", System.currentTimeMillis())
             }
             check(db.insertOrThrow("canonical_draws", null, values) != -1L)
 
@@ -254,7 +275,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
         return readableDatabase.rawQuery(
             """
             SELECT product_id, draw_id, draw_at_epoch_ms, draw_slot,
-                   pool_id, payload_kind, payload_data, verification_status
+                   pool_id, payload_kind, payload_data, verification_status, saved_at_epoch_ms
             FROM canonical_draws
             $where
             ORDER BY draw_at_epoch_ms ASC, product_id ASC, draw_id ASC, draw_slot ASC
@@ -282,7 +303,8 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                             poolId = poolId,
                             payload = payload,
                             verificationStatus = verificationStatus,
-                            evidenceSha256BySource = evidence
+                            evidenceSha256BySource = evidence,
+                            savedAtEpochMs = if (cursor.isNull(8)) null else cursor.getLong(8)
                         )
                     ) {
                         CanonicalDrawHistoryIntegrity.Valid -> Unit
@@ -304,6 +326,56 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
         }
     }
 
+
+    /** Returns a read-only inventory of the canonical store and its audit links. */
+    fun storageStats(): CanonicalHistoryStorageStats {
+        val db = readableDatabase
+        val aggregate = db.rawQuery(
+            "SELECT COUNT(*), MIN(draw_at_epoch_ms), MAX(draw_at_epoch_ms), MAX(saved_at_epoch_ms) FROM canonical_draws",
+            null
+        ).use { cursor ->
+            check(cursor.moveToFirst()) { "Canonical history statistics query returned no row." }
+            listOf(
+                cursor.getInt(0),
+                if (cursor.isNull(1)) null else cursor.getLong(1),
+                if (cursor.isNull(2)) null else cursor.getLong(2),
+                if (cursor.isNull(3)) null else cursor.getLong(3)
+            )
+        }
+        val countsByProduct = buildMap {
+            db.rawQuery(
+                "SELECT product_id, COUNT(*) FROM canonical_draws GROUP BY product_id ORDER BY product_id",
+                null
+            ).use { cursor ->
+                while (cursor.moveToNext()) put(cursor.getString(0), cursor.getInt(1))
+            }
+        }
+        val evidenceCount = db.rawQuery("SELECT COUNT(*) FROM canonical_draw_evidence", null)
+            .use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+        val audit = db.rawQuery(
+            "SELECT COUNT(*), MAX(evaluated_at_iso) FROM source_reconciliation_audits",
+            null
+        ).use { cursor ->
+            check(cursor.moveToFirst()) { "Reconciliation statistics query returned no row." }
+            cursor.getInt(0) to if (cursor.isNull(1)) null else cursor.getString(1)
+        }
+        val databaseBytes = listOf(
+            databaseFile,
+            File(databaseFile.path + "-wal"),
+            File(databaseFile.path + "-shm")
+        ).sumOf { file -> if (file.isFile) file.length() else 0L }
+        return CanonicalHistoryStorageStats(
+            recordCount = aggregate[0] as Int,
+            recordsByProduct = countsByProduct,
+            oldestDrawAtEpochMs = aggregate[1] as Long?,
+            newestDrawAtEpochMs = aggregate[2] as Long?,
+            lastSavedAtEpochMs = aggregate[3] as Long?,
+            evidenceReferenceCount = evidenceCount,
+            auditAttemptCount = audit.first,
+            lastAuditAtIso = audit.second,
+            databaseBytes = databaseBytes
+        )
+    }
 
     /**
      * Persists a complete reconciliation attempt, including dissenting and
@@ -571,6 +643,6 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "lotosi-canonical-history.db"
-        private const val DATABASE_VERSION = 2
+        private const val DATABASE_VERSION = 3
     }
 }
