@@ -23,7 +23,7 @@ class DashboardVerificationSummaryTest {
 
         assertEquals(
             "KẾT QUẢ ĐỐI CHIẾU: TRUE\n" +
-                "NGUỒN KHỚP: Minh Chính, XSKT.com.vn\n" +
+                "NGUỒN KHỚP: XSKT.com.vn, Minh Chính\n" +
                 "NGUỒN BẤT ĐỒNG: Xổ Số Minh Ngọc",
             summary.toDisplayText()
         )
@@ -68,7 +68,7 @@ class DashboardVerificationSummaryTest {
 
         assertEquals(
             "KẾT QUẢ ĐỐI CHIẾU: TRUE\n" +
-                "NGUỒN KHỚP: Minh Chính, Xổ Số Minh Ngọc, XSKT.com.vn",
+                "NGUỒN KHỚP: XSKT.com.vn, Minh Chính, Xổ Số Minh Ngọc",
             summary.toDisplayText()
         )
     }
