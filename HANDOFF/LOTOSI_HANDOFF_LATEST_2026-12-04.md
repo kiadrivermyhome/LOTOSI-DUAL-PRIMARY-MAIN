@@ -794,3 +794,55 @@ The currently installed c880015 APK is a Gradle Debug build, so its merged manif
 3. Check that a newly admitted row displays its actual saved date/time and that an identical re-refresh reports already-current without duplicate history.
 4. Keep physical G1 acceptance separate from emulator CI. Do not clear app data, overwrite canonical rows or enable AI training.
 
+
+
+
+---
+
+# ONE-BUTTON ALL-GAMES UPDATE — 2026-12-05
+
+## Canonical source
+- Application commit: `19ee44a7148e5de6c50fc16d14667faa944fb32b`, committed directly to the only branch, `main`.
+- Repository inventory: 160 tree entries, 123 blobs, 79 Kotlin files = 44 production, 31 unit-test, 4 Android instrumentation files.
+- No new branch, alternate source tree or parallel baseline was created.
+
+## User workflow
+- Dashboard has one operational action: **CẬP NHẬT TẤT CẢ TRÒ CHƠI**.
+- Per-product discovery and save buttons were removed from the dashboard and the obsolete single-slot ViewModel entry points were removed.
+- One tap processes all five products / six configured draw sessions sequentially:
+  1. Find the newest published draw for the exact product and session.
+  2. Retain the provider's actual draw ID, draw date/time and slot.
+  3. If the discovery frontier has an exact 2-of-3 candidate, re-fetch the same identity through Manual Refresh.
+  4. Run the existing raw-evidence SHA-256, HTTP/schema, exact-identity, chronology, source-quorum and Training Admission checks.
+  5. Automatically write only after admission succeeds; existing identical rows are reported as already current and are not duplicated.
+- A pending, conflicting, ambiguous, unavailable, invalid or unpublished draw is not written. The batch continues with the other sessions rather than stopping after one failed session.
+- The global progress area reports completed sessions, current product/session, start/finish time and counts for new saves, already-current rows, pending verification, not-yet-published draws, conflicts and failures.
+- Each product/session row displays the actual inspected draw date and draw ID, source outcomes, verification summary and final save outcome.
+- The archive screen remains available for reviewing saved rows and checking SQLite/evidence inventory. Its read/inspect controls are not additional game-update actions.
+
+## Exact daily identity and Lotto 5/35
+- A canonical record remains identified by `product_id + draw_id + draw_at_epoch_ms + draw_slot`; each accepted draw is stored as its own row.
+- Lotto 5/35 continues to have two separate daily slots: `DAY_13` and `NIGHT_21`.
+- Both Lotto sessions are processed independently on a date. Their official draw IDs must be distinct; the database must not combine the two results or substitute one slot's ID for the other.
+- Added Android SQLite instrumentation assertions that DAY_13 and NIGHT_21 can be stored on the same local calendar date with different draw IDs and remain independently readable.
+- Important scope: this one-tap action refreshes the newest eligible published draw for every configured product/session. It is not a bulk import of every historical draw date. The canonical store retains multiple days and draws without overwriting earlier identities.
+
+## CI status on exact source commit
+- Clean Source Guard [#47474617248](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47474617248): **SUCCESS** on `19ee44a7148e5de6c50fc16d14667faa944fb32b`.
+- Android CI [#47474617257](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47474617257): **PENDING** when this addendum was written. Do not claim compile, unit, APK or Android API 35 instrumentation PASS until this exact run completes.
+- A prior Android CI run on an intermediate app commit was cancelled by the subsequent source update. It does not validate the current HEAD.
+
+## Locked boundaries
+- Five products, six draw slots, three active primary sources and quorum `2/3` are unchanged.
+- No change to prediction algorithms, weights, training inputs, canonical result payload meaning or schedules.
+- AI Training, Neural Training, checkpoint resume activation and Promotion remain **DISABLED**.
+- Physical handset installation and one-tap acceptance remain **NOT YET VERIFIED**. The currently installed APK does not acquire this new interface until the exact CI-approved APK is installed.
+
+## Acceptance after CI
+1. Inspect final unit and Android API 35 instrumentation totals on the exact CI run and identify the generated APK SHA-256.
+2. Install that exact APK on Android 11+.
+3. Tap the one global update button once. Verify all six sessions receive separate statuses, draw dates and actual draw codes.
+4. For Lotto 5/35, verify DAY_13 and NIGHT_21 show different draw IDs for the same date and are separately visible in the archive.
+5. Verify each accepted draw is either newly saved or already current; a quorum-only candidate is never counted as saved.
+6. Confirm SQLite row counts and evidence/audit read-back before accepting physical-device completion.
+
