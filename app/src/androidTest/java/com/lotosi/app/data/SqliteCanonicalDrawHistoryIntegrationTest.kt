@@ -275,6 +275,12 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(day))
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(night))
+        assertEquals(
+            day.identity.drawAt.atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate(),
+            night.identity.drawAt.atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate()
+        )
+        assertTrue("Two daily Lotto draws must have different official draw codes.", day.identity.drawId != night.identity.drawId)
+        assertTrue("Two daily Lotto draws must retain separate session identities.", day.identity != night.identity)
         assertEquals(1, repository.readHistory("LOTTO_5_35", drawSlot = "DAY_13").size)
         assertEquals(1, repository.readHistory("LOTTO_5_35", drawSlot = "NIGHT_21").size)
 
