@@ -8,7 +8,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lotosi.app.MainActivity
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,9 +61,9 @@ class DashboardLaunchInstrumentationTest {
             assertTrue("Archive inventory refresh control must be visible.",
                 "KIỂM TRA LẠI KHO ĐÃ LƯU" in visibleTexts)
 
-            // The explicit save action must remain hidden until exact 2-of-3 discovery.
-            assertFalse("Save control must not appear before quorum discovery.",
-                "LƯU VÀO KHO LỊCH SỬ · XÁC MINH 2/3" in visibleTexts)
+            // The save control is always visible but remains locked without exact 2-of-3 discovery.
+            assertTrue("Save control must be visible before discovery.",
+                "LƯU ĐANG KHÓA · CẦN XÁC MINH 2/3" in visibleTexts)
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
             instrumentation.waitForIdleSync()
