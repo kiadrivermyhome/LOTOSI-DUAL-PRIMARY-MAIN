@@ -486,6 +486,115 @@ class PrimarySourceHtmlParserTest {
     }
 
     @Test
+    fun xsktLottoAndroidNoResultDomIsRecognizedPerExactSlotAndPublicationWindow() {
+        // Excerpts from the verified 2026-12-05 Android HTTP captures:
+        // DAY_13 SHA-256 e36e60de3e5b2aeb239fd3b48f7a613e1ad3a39bcd602a27d602eedb3556f534
+        // NIGHT_21 SHA-256 0aa880350868defd77c224f6f51f8d4fb57b7394ed198e493da7bede14ab9282
+        // Both pages use "Không có kết quả nào được tìm thấy!", not the
+        // desktop wording formerly required by the parser.
+        val date = java.time.LocalDate.of(2026, 12, 5)
+        val urls = mapOf(
+            "DAY_13" to "https://xskt.com.vn/xslotto-13h/ngay-5-12-2026",
+            "NIGHT_21" to "https://xskt.com.vn/xslotto-21h/ngay-5-12-2026"
+        )
+        val html = mapOf(
+            "DAY_13" to """
+                <html><head>
+                  <title>Kết quả xổ số Lotto 5/35 13h ngày 5/12/2026- XSL13 5/12</title>
+                </head><body>
+                  <section id="center-content">
+                    <div class="box-kq-toanquoc">
+                      <h1>XỔ SỐ LOTTO 5/35 13H NGÀY 5/12/2026</h1>
+                    </div>
+                    <a id="lotto-5/35-13h-xsl13"></a>
+                    <h2><a href="/xslotto-13h">Xổ số Lotto 5/35 13h</a>
+                      <a href="/xslotto-13h/ngay-5-12-2026">XS Lotto Vietlott 13h ngày 5-12-2026</a>
+                    </h2>
+                    Không có kết quả nào được tìm thấy!
+                    <br/><br/>Click vào <a href="#calendar">đây</a> để xem kết quả xổ số vào ngày khác
+                  </section>
+                </body></html>
+            """.trimIndent(),
+            "NIGHT_21" to """
+                <html><head>
+                  <title>Kết quả xổ số Lotto 5/35 21h ngày 5/12/2026- XSL21 5/12</title>
+                </head><body>
+                  <section id="center-content">
+                    <div class="box-kq-toanquoc">
+                      <h1>XỔ SỐ LOTTO 5/35 21H NGÀY 5/12/2026</h1>
+                    </div>
+                    <a id="lotto-5/35-21h-xsl21"></a>
+                    <h2><a href="/xslotto-21h">Xổ số Lotto 5/35 21h</a>
+                      <a href="/xslotto-21h/ngay-5-12-2026">XS Lotto Vietlott 21h ngày 5-12-2026</a>
+                    </h2>
+                    Không có kết quả nào được tìm thấy!
+                    <br/><br/>Click vào <a href="#calendar">đây</a> để xem kết quả xổ số vào ngày khác
+                  </section>
+                </body></html>
+            """.trimIndent()
+        )
+        val capturedAt = Instant.parse("2026-12-04T17:17:00Z") // 2026-12-05 00:17 local
+
+        listOf("DAY_13", "NIGHT_21").forEach { slot ->
+            val url = urls.getValue(slot)
+            val result = parser.parseDiscovery(
+                PrimarySource.XSKT_COM_VN,
+                PrimarySourceDiscoveryQuery("LOTTO_5_35", date, slot),
+                url,
+                html.getValue(slot).toByteArray(Charsets.UTF_8),
+                capturedAt,
+                requestedUrl = url
+            )
+            assertEquals(
+                "$slot exact Android no-result page should be NOT_PUBLISHED before its own slot",
+                SourceFetchResult.NotPublished,
+                result
+            )
+        }
+
+        val dayUrl = urls.getValue("DAY_13")
+        val afterDayWindow = parser.parseDiscovery(
+            PrimarySource.XSKT_COM_VN,
+            PrimarySourceDiscoveryQuery("LOTTO_5_35", date, "DAY_13"),
+            dayUrl,
+            html.getValue("DAY_13").toByteArray(Charsets.UTF_8),
+            Instant.parse("2026-12-05T06:30:00Z"), // 13:30 local
+            requestedUrl = dayUrl
+        )
+        assertTrue(
+            "An empty result after 13:00 must remain unavailable, not silently unpublished",
+            afterDayWindow is SourceFetchResult.Unavailable
+        )
+    }
+
+    @Test
+    fun xsktLottoAndroidGenericNoResultWithoutExactSlotHeadingRemainsInvalid() {
+        val date = java.time.LocalDate.of(2026, 12, 5)
+        val url = "https://xskt.com.vn/xslotto-13h/ngay-5-12-2026"
+        val html = """
+            <html><head>
+              <title>Kết quả xổ số Lotto 5/35 13h ngày 5/12/2026</title>
+            </head><body>
+              <section id="center-content">
+                <div class="box-kq-toanquoc"><h1>XỔ SỐ LOTTO 5/35 21H NGÀY 5/12/2026</h1></div>
+                <a id="lotto-5/35-21h-xsl21"></a>
+                <h2>Xổ số Lotto 5/35 21h ngày 5-12-2026</h2>
+                Không có kết quả nào được tìm thấy!
+              </section>
+            </body></html>
+        """.trimIndent()
+        val result = parser.parseDiscovery(
+            PrimarySource.XSKT_COM_VN,
+            PrimarySourceDiscoveryQuery("LOTTO_5_35", date, "DAY_13"),
+            url,
+            html.toByteArray(Charsets.UTF_8),
+            Instant.parse("2026-12-04T17:17:00Z"),
+            requestedUrl = url
+        )
+        assertTrue("Wrong page slot must remain INVALID: $result", result is SourceFetchResult.Invalid)
+    }
+
+    @Test
     fun xsktEmptyDailyPageWithWrongDateUrlRemainsInvalid() {
         val query = PrimarySourceDiscoveryQuery(
             "POWER_6_55", java.time.LocalDate.of(2026, 12, 5), "EVENING"
