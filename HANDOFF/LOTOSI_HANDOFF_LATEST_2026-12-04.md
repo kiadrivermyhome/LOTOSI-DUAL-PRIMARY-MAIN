@@ -942,3 +942,15 @@ Use the correction in [LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.
 - No prediction algorithm, weights, training data or enablement changed.
 - This supersedes any earlier wording that described A/B/C as comparisons to a candidate/forecast group or left the six-match category unspecified.
 - Current branch at time of this correction: `main`; inspected source code commit: `8a5678f38dc51df6de3e5a87eea73d478d97571a`; latest documentation HEAD before this update: `d5bf6adef00609fda9cc1806a3fc10a612e54ed2`.
+
+
+---
+
+# FORECAST SELF-SCORING REQUIREMENT — 2026-12-05
+
+- New contract: [LOTOSI_FORECAST_EVALUATION_CONTRACT_2026-12-05.md](LOTOSI_FORECAST_EVALUATION_CONTRACT_2026-12-05.md).
+- Forecast must be frozen before the exact next product/slot draw, then automatically scored against that verified canonical result.
+- The scorecard must show main-number hit count/rate, separate bonus metrics, 3D exact/prize-group metrics, and fair hypergeometric/uniform baseline comparison. Multiple-ticket aggregation is fixed before the result; no cherry-picking.
+- Forecast evaluation is a separate subsystem from historical stored-result A/B/C/SPECIAL comparison. It must not use the A/B/C labels.
+- Evaluation requires exact target identity and verified 2-of-3 canonical actual result; pending/conflict remains unscored. Store immutable Forecast Receipt and Evaluation Receipt; provide rolling-origin/OOS and leakage tests.
+- This is a documented requirement only. Production forecast engine/evaluator/UI remain NOT IMPLEMENTED. No algorithm, weights, training data or model activation changed; Training and Promotion remain DISABLED.
