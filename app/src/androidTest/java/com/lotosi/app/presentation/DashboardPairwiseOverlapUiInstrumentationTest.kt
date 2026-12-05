@@ -1,5 +1,6 @@
 package com.lotosi.app.presentation
 
+import android.app.Instrumentation
 import android.content.Intent
 import android.os.SystemClock
 import android.view.View
@@ -98,7 +99,7 @@ class DashboardPairwiseOverlapUiInstrumentationTest {
     }
 
     private fun awaitUi(
-        instrumentation: androidx.test.platform.app.Instrumentation,
+        instrumentation: Instrumentation,
         timeoutMs: Long,
         condition: () -> Boolean
     ) {
