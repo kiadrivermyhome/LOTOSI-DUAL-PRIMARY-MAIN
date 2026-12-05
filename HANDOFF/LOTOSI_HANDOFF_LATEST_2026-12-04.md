@@ -710,3 +710,34 @@ The currently installed c880015 APK is a Gradle Debug build, so its merged manif
 - Prediction algorithms, model weights, training inputs and production pipeline remain unchanged.
 - AI Training, Neural Training, checkpoint resume activation and Promotion remain **DISABLED**.
 - No GitHub code or workflow change is needed to perform the handset's pending Manual Refresh taps. Do not fabricate device results in CI.
+
+
+---
+
+# DASHBOARD SOURCE-QUORUM TRANSPARENCY — 2026-12-05
+
+## User-visible verification breakdown
+- Dashboard now displays the actual `VerificationDecision` behind each product/slot row:
+  - verification status (`TRUE`, `PENDING`, or `CONFLICT`);
+  - exact agreeing primary sources;
+  - dissenting primary sources;
+  - unusable primary sources.
+- Source labels are rendered in the configured primary-source order: XSKT.com.vn, Minh Chính, Xổ Số Minh Ngọc.
+- The summary is populated after both latest-draw discovery and explicit Manual Refresh. It does not itself write canonical history.
+- `QUORUM 2/3` remains only a discovery candidate. Manual Refresh still re-fetches the exact draw and repeats raw SHA-256, schema, exact-identity, chronology, evidence, admission and transactional SQLite checks before `SAVED`.
+- No change to `TwoOfThreeVerifier`, `MINIMUM_PRIMARY_QUORUM=2`, primary-provider roster, product schedules, canonical schema, prediction algorithms, AI weights, training inputs or training enablement.
+- Added `DashboardVerificationSummaryTest.kt` with three tests: matching pair + third-source dissent, pending + unusable source, and all three sources agreeing.
+
+## Exact GitHub validation for the UI change
+- App-source commit: `24400ecce15b55828444069e99b9fb7f3b15bdb1` (directly on the single `main` branch).
+- Clean Source Guard run [47471987822](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47471987822): **SUCCESS** on exact commit `24400ecce15b55828444069e99b9fb7f3b15bdb1`.
+- Android CI run [47471987861](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47471987861): **IN PROGRESS** when this addendum was written. Android API 30+ platform gate completed successfully; Kotlin compilation, unit tests, APK build/signature and emulator instrumentation had not yet returned results. Do not infer PASS from earlier commits.
+- Source tree inventory at app-source commit: 160 tree entries, 123 blobs; 79 Kotlin files = 44 production, 31 unit-test sources, 4 Android instrumentation sources.
+- Physical-device acceptance remains separate: the updated APK must be installed and its displayed agreeing/dissenting-source breakdown observed on the handset. Do not attribute screenshots from an earlier APK to this UI change until its exact APK SHA-256 is matched.
+
+## Next gate
+1. Record the final conclusion and test totals from Android CI run `47471987861` against its exact head SHA.
+2. Install the APK produced by that run on the Android 11+ handset only after any needed backup is verified.
+3. For each product/slot, compare the displayed agreeing/dissenting sources with the final Manual Refresh result and accept only `SAVED` or `ALREADY_CURRENT`.
+4. Read back canonical SQLite rows, evidence hashes and reconciliation audit before closing physical G1.
+5. Keep AI Training, Neural Training and Promotion **DISABLED**.
