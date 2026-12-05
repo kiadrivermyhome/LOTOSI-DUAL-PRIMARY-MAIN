@@ -37,9 +37,26 @@ The new `FreezeForecastReceiptUseCase`:
 
 Missing/corrupt snapshot, fingerprint/cutoff mismatch, future-data leakage or invalid feature lineage must reject before receipt persistence.
 
-## P4 blocker
+## P4 / ALG-01 source intake — BLOCKED / NOT ACCEPTED
 
-The supplied 2026-12-03 ZIP handoffs contain Markdown only, not the original predictor source or provenance. No formula, ensemble, ranking, candidate scoring or weights are inferred from screenshots or outputs.
+The canonical `main` tree at audit HEAD `51d4c3a07d1fba5dff2b1bbcbe47a2aa6e7dfa9a` still contains no source-backed production predictor or forecast generator. Forecast Receipt, Freeze Gate, exact-draw Evaluation, rolling OOS and paired Champion–Challenger classes are admission/evaluation infrastructure; they do not generate candidates or reconstruct a historical predictor.
+
+### Source candidates audited
+
+1. The two available 2026-12-03 handoff ZIPs were inspected directly. `LOTOSI_CHAT_HANDOFF_ARCHIVE_2026-12-03.zip` contains exactly one Markdown file (`LOTOSI_CHAT_HANDOFF_IMMUTABLE_3_SOURCE_2_OF_3_2026-12-03.md`, 16,096 bytes). `LOTOSI_GITHUB_AUDIT_HANDOFF_2026-12-03_IPHONE.zip` contains exactly one Markdown file (`LOTOSI_GITHUB_AUDIT_HANDOFF_2026-12-03.md`, 6,232 bytes). Neither contains Kotlin/source code.
+2. `LOTOSI_MAIN_UPLOAD_PACKAGE_2026-12-03.zip` is expressly classified as a confirmation/reference attachment by `SOURCE_POLICY.md`; it is not an accepted application source tree and must not be extracted, built, repackaged or merged.
+3. The Library contains `lottoforecast-v0.1.21.zip`, matching the public release asset in `nlkcodenew/lottoforecast-release`. Release `v0.1.21` was published at `2026-10-26T05:07:10Z`. The public `manifest.json` declares the release asset as 7,152,539 bytes with SHA-256 `3aae24f3e33abee35646b1888d28b85d31725baaa97ef1314e87b8b9895bae69`; its file manifest lists `bin/lottoforecast` as a 5,324,568-byte executable, not Kotlin source. The repository README says this is a TrimUI Brick Pro / AArch64 Stock OS runtime release, requires a server for prediction, and that source code is managed in a separate private repository. This release ZIP is therefore not a source archive and is not eligible for LOTOSI Android integration. The published checksum is recorded as manifest evidence; the ZIP bytes were not independently re-hashed in this workspace.
+4. The current GitHub connection exposes no repositories under owner `nlkcodenew`; the separate private source repository described by the release README is not readable through this connection. Its existence is not disproved; its source and provenance are simply unavailable for this audit.
+
+References: [release v0.1.21](https://github.com/nlkcodenew/lottoforecast-release/releases/tag/v0.1.21), [README](https://github.com/nlkcodenew/lottoforecast-release/blob/main/README.md), [manifest](https://github.com/nlkcodenew/lottoforecast-release/blob/main/manifest.json), and [canonical SOURCE_POLICY](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/blob/main/SOURCE_POLICY.md).
+
+### P4 disposition and required intake
+
+P4 remains **BLOCKED / NOT RUN for source-code analysis**. No formula, ensemble, ranking, scoring rule, model weight or server-side model behavior is inferred from release binaries, filenames, screenshots or output history. No binary is reverse-engineered or imported.
+
+To resume P4, provide either (a) the exact private source-repository URL plus commit SHA/tag and grant this GitHub connection read access, or (b) a source-only archive with SHA-256 containing the actual predictor implementation, license/ownership evidence, build/dependency manifests, original tests/fixtures and versioned references to any remote Worker/model/config used for inference. After intake, perform source inventory, provenance/license review, dependency audit, prohibited-source scan, deterministic build/parity and data-lineage/no-future-leakage review. Only isolated, source-independent modules that pass those checks may be ported to canonical `main`.
+
+No app code, algorithm, weights, training inputs, canonical history or production pipeline were changed by this audit.
 
 ## P7 blocker
 
@@ -62,7 +79,7 @@ A phase is PASS only when its exact commit passes applicable Android 11+, Kotlin
 
 - P5 Forecast Freeze Gate commit `12c381c455eb48cd56b70dcdffcf22e11f0b6297`: Android CI run `47531599069` **SUCCESS**, including Android 11+ verification, Kotlin compile, Unit Tests, Debug APK, signature verification and SQLite integration on API 35. Source Guard run `47531599057` **SUCCESS**.
 - P6 statistical OOS diagnostics commit `2b70e30919436f86440c9d40a37c0e58350f9e75`: Android CI run `47532522326` **SUCCESS** (including API 35 SQLite instrumentation and artifact upload); Source Guard `47532522369` **SUCCESS**.
-- P6 remains descriptive only. Paired Champion/Challenger comparison and Holm correction are the next implementation candidate; immutable aggregate selection reporting, calibration, meaningful-effect thresholds, confirmatory holdout, approval and promotion gates remain incomplete.
+- P6 paired Champion–Challenger implementation at main HEAD `51d4c3a07d1fba5dff2b1bbcbe47a2aa6e7dfa9a`: Android CI run `47534589069` **SUCCESS** and Clean Source Guard run `47534589094` **SUCCESS** on the exact commit. Android 11+ verification, Kotlin compile, Unit Tests, Debug APK, signing verification, API 35 SQLite instrumentation and report upload all passed. The result remains `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`; immutable aggregate OOS-report journaling, calibration, meaningful-effect threshold, untouched confirmatory holdout, approval and rollback remain incomplete.
 
 
 ## P6 statistical diagnostics change set
@@ -71,13 +88,13 @@ The rolling numeric OOS summary now derives one observation per target draw (mea
 
 Fewer than 10 OOS draws produce `INSUFFICIENT_SAMPLE` with no confidence interval or inferential p-values. 3D products do not receive numeric hit-count diagnostics. Results remain `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`.
 
-This change set is not yet CI-accepted. Paired Champion–Challenger DM comparison, wiring Holm correction into a multiple-Challenger family, calibration, immutable aggregate OOS-report journal and promotion gates remain outstanding.
+The rolling diagnostics baseline is CI-accepted at `2b70e30919436f86440c9d40a37c0e58350f9e75`; paired Champion–Challenger comparison and family-wise Holm correction are CI-accepted at `51d4c3a07d1fba5dff2b1bbcbe47a2aa6e7dfa9a`. The remaining gates are the immutable aggregate OOS-report journal, calibration, meaningful-effect threshold, untouched confirmatory holdout, approval and rollback. The result remains descriptive only.
 
 
-## P6 paired Champion–Challenger candidate — awaiting CI
+## P6 paired Champion–Challenger comparison — infrastructure PASS; promotion NOT certified
 
 The new comparator candidate pairs one Champion with a predeclared Challenger family by exact product + slot + draw ID + draw instant. It requires matching target sets, ticket budgets, input snapshot/fingerprint/cutoff, same verified actual payload/evidence and same evaluation version. It reproduces individual ticket metrics and the hypergeometric baseline from the frozen forecast and actual payload before comparing average hits per ticket by target draw.
 
 Paired differential is Challenger minus Champion and is analyzed at draw level with the Moving Block Bootstrap, Newey–West HAC DM-style diagnostic and Holm–Bonferroni family adjustment. Under 10 paired draws, inferential fields are withheld. Result stays \`DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED\`; no Champion write, model selection persistence, training or promotion is performed.
 
-This candidate has not yet been committed/CI-accepted. Only the previous P6 diagnostics commit \`2b70e30919436f86440c9d40a37c0e58350f9e75\` is currently verified PASS.
+The paired comparator is committed on canonical `main` at `51d4c3a07d1fba5dff2b1bbcbe47a2aa6e7dfa9a`; Android CI `47534589069` and Clean Source Guard `47534589094` both passed on that exact HEAD. The comparator remains `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`; it does not persist a Champion, train, change weights or authorize promotion.
