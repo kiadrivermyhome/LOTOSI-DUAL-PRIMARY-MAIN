@@ -12,7 +12,9 @@ enum class P9NeuralAuditStatus {
     SNAPSHOT_MISSING_OR_INVALID,
     INVALID_RECEIPT_RECORD,
     INVALID_CHECKPOINT_RECORD,
-    ORPHAN_CHECKPOINT
+    ORPHAN_CHECKPOINT,
+    LEGACY_FEATURE_LINEAGE_UNAVAILABLE,
+    FEATURE_ARTIFACT_MISSING_OR_INVALID
 }
 
 data class P9NeuralAuditEntry(
@@ -20,7 +22,9 @@ data class P9NeuralAuditEntry(
     val receiptStorageKey: String?,
     val checkpointId: String?,
     val status: P9NeuralAuditStatus,
-    val detail: String
+    val detail: String,
+    val featureArtifactId: String? = null,
+    val featureSchemaId: String? = null
 )
 
 data class P9NeuralTrainingAuditReport(
@@ -40,7 +44,8 @@ data class P9NeuralTrainingAuditReport(
             it.status !in setOf(
                 P9NeuralAuditStatus.VERIFIED_SUCCESS,
                 P9NeuralAuditStatus.VERIFIED_RESUMABLE_CHECKPOINT,
-                P9NeuralAuditStatus.FAILED_WITHOUT_CHECKPOINT
+                P9NeuralAuditStatus.FAILED_WITHOUT_CHECKPOINT,
+                P9NeuralAuditStatus.LEGACY_FEATURE_LINEAGE_UNAVAILABLE
             )
         }
 
@@ -55,7 +60,8 @@ data class P9NeuralTrainingAuditReport(
 class BuildP9NeuralTrainingAuditReportUseCase(
     private val receiptStore: TrainingReceiptStore,
     private val checkpointStore: NeuralCheckpointStore,
-    private val snapshotStore: DatasetSnapshotStore
+    private val snapshotStore: DatasetSnapshotStore,
+    private val featureDatasetReader: ReadValidatedFeatureDatasetUseCase? = null
 ) {
     fun execute(generatedAt: Instant = Instant.now()): P9NeuralTrainingAuditReport {
         val receiptRecords = receiptStore.readAll()
@@ -98,7 +104,9 @@ class BuildP9NeuralTrainingAuditReportUseCase(
                 receiptStorageKey = null,
                 checkpointId = receipt.checkpointId,
                 status = P9NeuralAuditStatus.CHECKPOINT_MISSING_OR_INVALID,
-                detail = ""
+                detail = "",
+                featureArtifactId = receipt.featureArtifactId,
+                featureSchemaId = receipt.featureSchemaId
             )
             val snapshot = snapshotStore.read(receipt.datasetSnapshotId)
             val snapshotProblem = snapshot == null ||
@@ -112,6 +120,38 @@ class BuildP9NeuralTrainingAuditReportUseCase(
                     detail = "Receipt snapshot is missing, corrupt, or mismatched by product/fingerprint."
                 )
                 return@forEach
+            }
+
+            val featureArtifactId = receipt.featureArtifactId
+            val featureSchemaId = receipt.featureSchemaId
+            if (featureArtifactId != null && featureSchemaId != null) {
+                val featureReader = featureDatasetReader
+                if (featureReader == null) {
+                    entries += base.copy(
+                        status = P9NeuralAuditStatus.FEATURE_ARTIFACT_MISSING_OR_INVALID,
+                        detail = "Feature artifact audit is unavailable because the P9 feature reader is not configured."
+                    )
+                    return@forEach
+                }
+                val featureResult = featureReader.execute(
+                    ReadValidatedFeatureDatasetRequest(
+                        artifactId = featureArtifactId,
+                        expectedProductId = receipt.productId,
+                        expectedSchemaId = featureSchemaId
+                    )
+                )
+                if (featureResult !is ReadValidatedFeatureDatasetResult.VALID ||
+                    featureResult.artifact.sourceSnapshotId != receipt.datasetSnapshotId ||
+                    featureResult.artifact.sourceHistoryFingerprint != receipt.historyFingerprint
+                ) {
+                    val reason = (featureResult as? ReadValidatedFeatureDatasetResult.REJECTED)?.reason
+                        ?: "Feature artifact snapshot lineage does not match the receipt."
+                    entries += base.copy(
+                        status = P9NeuralAuditStatus.FEATURE_ARTIFACT_MISSING_OR_INVALID,
+                        detail = reason
+                    )
+                    return@forEach
+                }
             }
 
             val checkpointId = receipt.checkpointId
@@ -155,6 +195,8 @@ class BuildP9NeuralTrainingAuditReportUseCase(
                     checkpoint.datasetSnapshotId == receipt.datasetSnapshotId &&
                     checkpoint.historyFingerprint == receipt.historyFingerprint &&
                     checkpoint.modelVersion == receipt.modelVersion &&
+                    checkpoint.featureArtifactId == receipt.featureArtifactId &&
+                    checkpoint.featureSchemaId == receipt.featureSchemaId &&
                     !checkpoint.createdAt.isBefore(receipt.startedAt) &&
                     !checkpoint.createdAt.isAfter(receipt.completedAt)
             if (!lineageMatches) {
@@ -166,12 +208,18 @@ class BuildP9NeuralTrainingAuditReportUseCase(
             }
 
             entries += base.copy(
-                status = if (receipt.status == TrainingReceiptStatus.SUCCEEDED) {
-                    P9NeuralAuditStatus.VERIFIED_SUCCESS
-                } else {
-                    P9NeuralAuditStatus.VERIFIED_RESUMABLE_CHECKPOINT
+                status = when {
+                    receipt.featureArtifactId == null || receipt.featureSchemaId == null ->
+                        P9NeuralAuditStatus.LEGACY_FEATURE_LINEAGE_UNAVAILABLE
+                    receipt.status == TrainingReceiptStatus.SUCCEEDED ->
+                        P9NeuralAuditStatus.VERIFIED_SUCCESS
+                    else -> P9NeuralAuditStatus.VERIFIED_RESUMABLE_CHECKPOINT
                 },
-                detail = "Receipt, checkpoint payload digest, run identity and immutable dataset snapshot verified."
+                detail = if (receipt.featureArtifactId == null || receipt.featureSchemaId == null) {
+                    "Legacy receipt/checkpoint core lineage verified; Feature Store IDs were not captured by this historical format."
+                } else {
+                    "Receipt, checkpoint payload digest, run identity, feature artifact/schema and immutable dataset snapshot verified."
+                }
             )
         }
 

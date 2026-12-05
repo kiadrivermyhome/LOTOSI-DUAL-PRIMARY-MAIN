@@ -69,7 +69,10 @@ class FileNeuralCheckpointRepository(private val directory: File) : NeuralCheckp
             val bytes = file.readBytes()
             DataInputStream(ByteArrayInputStream(bytes)).use { input ->
                 require(input.readInt() == MAGIC) { "Checkpoint magic is invalid." }
-                require(input.readInt() == VERSION) { "Checkpoint format version is unsupported." }
+                val version = input.readInt()
+                require(version in VERSION_LEGACY..VERSION_WITH_FEATURE_LINEAGE) {
+                    "Checkpoint format version is unsupported."
+                }
                 val storedId = input.readUTF()
                 require(storedId == checkpointId) { "Checkpoint filename and embedded ID differ." }
                 val runId = input.readUTF()
@@ -85,6 +88,9 @@ class FileNeuralCheckpointRepository(private val directory: File) : NeuralCheckp
                 require(payloadSize in 1..MAX_PAYLOAD_BYTES) { "Checkpoint payload size is invalid." }
                 val payload = ByteArray(payloadSize)
                 input.readFully(payload)
+                val hasFeatureLineage = version >= VERSION_WITH_FEATURE_LINEAGE && input.readBoolean()
+                val featureArtifactId = if (hasFeatureLineage) input.readUTF() else null
+                val featureSchemaId = if (hasFeatureLineage) input.readUTF() else null
                 require(input.read() == -1) { "Trailing bytes in checkpoint." }
                 val checkpoint = NeuralCheckpoint(
                     checkpointId = storedId,
@@ -97,7 +103,9 @@ class FileNeuralCheckpointRepository(private val directory: File) : NeuralCheckp
                     trainingStep = trainingStep,
                     createdAt = createdAt,
                     payloadSha256 = payloadSha256,
-                    payload = payload
+                    payload = payload,
+                    featureArtifactId = featureArtifactId,
+                    featureSchemaId = featureSchemaId
                 )
                 require(encode(checkpoint).contentEquals(bytes)) { "Checkpoint encoding is not canonical." }
                 checkpoint
@@ -128,7 +136,12 @@ class FileNeuralCheckpointRepository(private val directory: File) : NeuralCheckp
         ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use { out ->
                 out.writeInt(MAGIC)
-                out.writeInt(VERSION)
+                val version = if (value.featureArtifactId != null) {
+                    VERSION_WITH_FEATURE_LINEAGE
+                } else {
+                    VERSION_LEGACY
+                }
+                out.writeInt(version)
                 out.writeUTF(value.checkpointId)
                 out.writeUTF(value.runId)
                 out.writeUTF(value.productId)
@@ -142,6 +155,13 @@ class FileNeuralCheckpointRepository(private val directory: File) : NeuralCheckp
                 out.writeUTF(value.payloadSha256)
                 out.writeInt(value.payload.size)
                 out.write(value.payload)
+                if (version >= VERSION_WITH_FEATURE_LINEAGE) {
+                    out.writeBoolean(value.featureArtifactId != null)
+                    if (value.featureArtifactId != null && value.featureSchemaId != null) {
+                        out.writeUTF(value.featureArtifactId)
+                        out.writeUTF(value.featureSchemaId)
+                    }
+                }
             }
         }.toByteArray()
 
@@ -154,6 +174,8 @@ class FileNeuralCheckpointRepository(private val directory: File) : NeuralCheckp
             a.datasetSnapshotId == b.datasetSnapshotId &&
             a.historyFingerprint == b.historyFingerprint &&
             a.modelVersion == b.modelVersion &&
+            a.featureArtifactId == b.featureArtifactId &&
+            a.featureSchemaId == b.featureSchemaId &&
             a.epoch == b.epoch &&
             a.trainingStep == b.trainingStep &&
             a.createdAt == b.createdAt &&
@@ -162,7 +184,8 @@ class FileNeuralCheckpointRepository(private val directory: File) : NeuralCheckp
 
     private companion object {
         const val MAGIC = 0x4C544350
-        const val VERSION = 1
+        const val VERSION_LEGACY = 1
+        const val VERSION_WITH_FEATURE_LINEAGE = 2
         const val MAX_PAYLOAD_BYTES = 64 * 1024 * 1024
         const val MAX_FILE_BYTES = MAX_PAYLOAD_BYTES + 16 * 1024L
         const val MIN_FILE_BYTES = 100

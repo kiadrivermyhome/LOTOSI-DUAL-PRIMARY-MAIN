@@ -14,7 +14,9 @@ data class TrainingReceipt(
     val startedAt: Instant,
     val completedAt: Instant,
     val detail: String,
-    val checkpointId: String? = null
+    val checkpointId: String? = null,
+    val featureArtifactId: String? = null,
+    val featureSchemaId: String? = null
 ) {
     init {
         require(runId.isNotBlank() && productId.isNotBlank())
@@ -24,6 +26,9 @@ data class TrainingReceipt(
         require(!completedAt.isBefore(startedAt))
         require(detail.length <= 16_384)
         require(checkpointId == null || checkpointId.matches(Regex("[a-f0-9]{64}")))
+        require((featureArtifactId == null) == (featureSchemaId == null))
+        require(featureArtifactId == null || featureArtifactId.matches(Regex("[a-f0-9]{64}")))
+        require(featureSchemaId == null || featureSchemaId.matches(Regex("[a-f0-9]{64}")))
     }
 }
 

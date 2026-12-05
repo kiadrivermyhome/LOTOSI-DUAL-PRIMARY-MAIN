@@ -1,6 +1,7 @@
 package com.lotosi.app.domain
 
 import com.lotosi.app.data.FileImmutableEvidenceRepository
+import com.lotosi.app.data.FileFeatureArtifactRepository
 import com.lotosi.app.data.FileNeuralCheckpointRepository
 import com.lotosi.app.data.FileTrainingReceiptRepository
 import com.lotosi.app.data.PrimarySource
@@ -32,8 +33,13 @@ class AdmittedNeuralTrainingPipelineTest {
 
     private class RecordingExecutor : NeuralTrainingExecutor {
         var calls = 0
-        override fun execute(command: NeuralTrainingCommand): NeuralTrainingExecutionResult {
+        var receivedFeatureDataset: FeatureDataset? = null
+        override fun execute(
+            command: NeuralTrainingCommand,
+            featureDataset: FeatureDataset
+        ): NeuralTrainingExecutionResult {
             calls++
+            receivedFeatureDataset = featureDataset
             return NeuralTrainingExecutionResult(
                 command.runId, true, "accepted by test executor",
                 NeuralCheckpointCandidate(
@@ -50,19 +56,60 @@ class AdmittedNeuralTrainingPipelineTest {
         evidenceRecordIds: Map<PrimarySource, String>,
         drawIdentity: DrawIdentity = identity,
         drawPayload: LotteryResultPayload = payload
-    ): DatasetSnapshot = DatasetSnapshotCodec.create(
-        productId = "MEGA_6_45",
-        poolId = "MEGA_POOL",
-        drawSlot = drawIdentity.drawSlot,
-        cutoffAt = Instant.parse("2026-12-03T00:00:00Z"),
-        draws = listOf(
-            DatasetSnapshotDraw(
-                drawIdentity,
-                drawPayload,
-                evidenceRecordIds.mapKeys { it.key.name }
+    ): DatasetSnapshot {
+        val evidenceReferences = evidenceRecordIds.mapKeys { it.key.name }
+        val priorEvidenceReferences = evidenceRecordIds.map { (source, id) ->
+            source.name to MessageDigest.getInstance("SHA-256")
+                .digest(("prior:" + id).toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }.toMap()
+        val priorIdentity = drawIdentity.copy(
+            drawId = drawIdentity.drawId + "-prior",
+            drawAt = drawIdentity.drawAt.minusSeconds(86_400)
+        )
+        val priorPayload = LotteryResultPayload.NumberDraw(
+            "MEGA_6_45", listOf("7", "8", "9", "10", "11", "12")
+        )
+        return DatasetSnapshotCodec.create(
+            productId = "MEGA_6_45",
+            poolId = "MEGA_POOL",
+            drawSlot = drawIdentity.drawSlot,
+            cutoffAt = Instant.parse("2026-12-03T00:00:00Z"),
+            draws = listOf(
+                DatasetSnapshotDraw(priorIdentity, priorPayload, priorEvidenceReferences),
+                DatasetSnapshotDraw(drawIdentity, drawPayload, evidenceReferences)
             )
         )
+    }
+
+    private fun featureSchema() = FeatureSchemaCodec.create(
+        productId = "MEGA_6_45",
+        poolId = "MEGA_POOL",
+        drawSlot = "EVENING",
+        schemaVersion = "neural-input-v1",
+        fields = listOf(FeatureFieldDefinition("feature.test"))
     )
+
+    private fun featureArtifact(snapshot: DatasetSnapshot): Pair<FeatureArtifact, FeatureSchemaDefinition> {
+        val schema = featureSchema()
+        val source = snapshot.draws.first().identity
+        val target = snapshot.draws.last().identity
+        val dataset = FeatureDatasetCodec.create(
+            snapshot,
+            schema,
+            listOf(
+                FeatureSample(
+                    targetIdentity = target,
+                    featureCutoffAt = source.drawAt,
+                    sourceDraws = listOf(source),
+                    values = listOf(1.0)
+                )
+            )
+        )
+        return FeatureArtifactCodec.create(
+            snapshot, schema.schemaVersion, FeatureDatasetCodec.encode(dataset)
+        ) to schema
+    }
 
     private fun configured(
         store: FileImmutableEvidenceRepository
@@ -88,27 +135,44 @@ class AdmittedNeuralTrainingPipelineTest {
     }
 
     private fun command(
-        snapshotId: String,
+        snapshot: DatasetSnapshot,
         productId: String = "MEGA_6_45",
-        runId: String = "run-001"
-    ) = NeuralTrainingCommand(runId, productId, snapshotId, "model-v1")
+        runId: String = "run-001",
+        snapshotId: String = snapshot.snapshotId,
+        featureSchemaId: String = featureArtifact(snapshot).second.schemaId
+    ): NeuralTrainingCommand {
+        val artifact = featureArtifact(snapshot).first
+        return NeuralTrainingCommand(
+            runId, productId, snapshotId, "model-v1", artifact.artifactId, featureSchemaId
+        )
+    }
 
     private fun pipeline(
         evidence: FileImmutableEvidenceRepository,
         snapshot: DatasetSnapshot,
         executor: NeuralTrainingExecutor,
         receipts: FileTrainingReceiptRepository,
-        checkpoints: FileNeuralCheckpointRepository = FileNeuralCheckpointRepository(temporaryFolder.newFolder())
-    ) = AdmittedNeuralTrainingPipeline(
-        EvaluateStoredTrainingAdmissionUseCase(evidence),
-        object : DatasetSnapshotStore {
+        checkpoints: FileNeuralCheckpointRepository = FileNeuralCheckpointRepository(temporaryFolder.newFolder()),
+        persistFeatureArtifact: Boolean = true
+    ): AdmittedNeuralTrainingPipeline {
+        val snapshotStore = object : DatasetSnapshotStore {
             override fun save(value: DatasetSnapshot) = DatasetSnapshotWriteResult.ALREADY_IDENTICAL
             override fun read(snapshotId: String) = snapshot.takeIf { it.snapshotId == snapshotId }
-        },
-        checkpoints,
-        receipts,
-        executor
-    )
+        }
+        val featureStore = FileFeatureArtifactRepository(temporaryFolder.newFolder())
+        val artifact = featureArtifact(snapshot).first
+        if (persistFeatureArtifact) {
+            assertEquals(FeatureArtifactWriteResult.INSERTED, featureStore.append(artifact))
+        }
+        return AdmittedNeuralTrainingPipeline(
+            EvaluateStoredTrainingAdmissionUseCase(evidence),
+            snapshotStore,
+            checkpoints,
+            receipts,
+            executor,
+            ReadValidatedFeatureDatasetUseCase(snapshotStore, featureStore)
+        )
+    }
 
     @Test fun eligibleAdmissionWritesReceiptLinkedToExactSnapshot() {
         val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
@@ -118,7 +182,7 @@ class AdmittedNeuralTrainingPipelineTest {
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
         val checkpoints = FileNeuralCheckpointRepository(temporaryFolder.newFolder())
 
-        val result = pipeline(evidence, snap, executor, receipts, checkpoints).run(command(snap.snapshotId), request)
+        val result = pipeline(evidence, snap, executor, receipts, checkpoints).run(command(snap), request)
 
         assertTrue("Pipeline did not execute: ${(result as? NeuralTrainingPipelineResult.Blocked)?.admission?.reason ?: result}", result is NeuralTrainingPipelineResult.Executed)
         val receipt = (result as NeuralTrainingPipelineResult.Executed).receipt
@@ -130,8 +194,44 @@ class AdmittedNeuralTrainingPipelineTest {
         assertEquals(receipt.runId, checkpoint?.runId)
         assertEquals(receipt.datasetSnapshotId, checkpoint?.datasetSnapshotId)
         assertEquals(receipt.historyFingerprint, checkpoint?.historyFingerprint)
+        assertEquals(receipt.featureArtifactId, checkpoint?.featureArtifactId)
+        assertEquals(receipt.featureSchemaId, checkpoint?.featureSchemaId)
+        assertNotNull(executor.receivedFeatureDataset)
+        assertEquals(receipt.featureSchemaId, executor.receivedFeatureDataset?.schema?.schemaId)
         assertEquals(1, executor.calls)
         assertEquals(receipt, receipts.read("run-001"))
+    }
+
+    @Test fun missingFeatureArtifactBlocksBeforeTrainerInvocation() {
+        val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
+        val request = configured(evidence)
+        val snap = snapshot(request.evidenceRecordIds)
+        val executor = RecordingExecutor()
+        val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
+
+        val result = pipeline(
+            evidence, snap, executor, receipts, persistFeatureArtifact = false
+        ).run(command(snap), request)
+
+        assertTrue(result is NeuralTrainingPipelineResult.Blocked)
+        assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("Feature artifact"))
+        assertEquals(0, executor.calls)
+        assertNull(receipts.read("run-001"))
+    }
+
+    @Test fun wrongFeatureSchemaBlocksBeforeTrainerInvocation() {
+        val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
+        val request = configured(evidence)
+        val snap = snapshot(request.evidenceRecordIds)
+        val executor = RecordingExecutor()
+        val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
+
+        val result = pipeline(evidence, snap, executor, receipts)
+            .run(command(snap, featureSchemaId = "f".repeat(64)), request)
+
+        assertTrue(result is NeuralTrainingPipelineResult.Blocked)
+        assertEquals(0, executor.calls)
+        assertNull(receipts.read("run-001"))
     }
 
     @Test fun missingStoredEvidenceBlocksBeforeTrainerInvocation() {
@@ -143,7 +243,7 @@ class AdmittedNeuralTrainingPipelineTest {
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
 
         val result = pipeline(missingEvidenceStore, snap, executor, receipts)
-            .run(command(snap.snapshotId), request)
+            .run(command(snap), request)
 
         assertTrue(result is NeuralTrainingPipelineResult.Blocked)
         assertEquals(0, executor.calls)
@@ -158,7 +258,7 @@ class AdmittedNeuralTrainingPipelineTest {
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
 
         val result = pipeline(evidence, snap, executor, receipts)
-            .run(command(snap.snapshotId, productId = "POWER_6_55"), request)
+            .run(command(snap, productId = "POWER_6_55"), request)
 
         assertTrue(result is NeuralTrainingPipelineResult.Blocked)
         assertEquals(0, executor.calls)
@@ -171,7 +271,7 @@ class AdmittedNeuralTrainingPipelineTest {
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
         val snap = snapshot(request.evidenceRecordIds)
         val missing = pipeline(evidence, snap, executor, receipts)
-            .run(command("0".repeat(64)), request)
+            .run(command(snap, snapshotId = "0".repeat(64)), request)
 
         assertTrue(missing is NeuralTrainingPipelineResult.Blocked)
         assertEquals(0, executor.calls)
@@ -185,9 +285,9 @@ class AdmittedNeuralTrainingPipelineTest {
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
         val pipeline = pipeline(evidence, snap, executor, receipts)
 
-        val first = pipeline.run(command(snap.snapshotId), request)
+        val first = pipeline.run(command(snap), request)
         assertTrue("First run did not execute: ${(first as? NeuralTrainingPipelineResult.Blocked)?.admission?.reason ?: first}", first is NeuralTrainingPipelineResult.Executed)
-        val replay = pipeline.run(command(snap.snapshotId), request)
+        val replay = pipeline.run(command(snap), request)
 
         assertTrue(replay is NeuralTrainingPipelineResult.Blocked)
         assertEquals(1, executor.calls)
@@ -207,7 +307,7 @@ class AdmittedNeuralTrainingPipelineTest {
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
 
         val result = pipeline(evidence, staleSnapshot, executor, receipts)
-            .run(command(snapshotId = staleSnapshot.snapshotId), request)
+            .run(command(staleSnapshot), request)
 
         assertTrue(result is NeuralTrainingPipelineResult.Blocked)
         assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("exact admitted draw identity"))
@@ -235,7 +335,7 @@ class AdmittedNeuralTrainingPipelineTest {
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
 
         val result = pipeline(evidence, wrongEvidenceSnapshot, executor, receipts)
-            .run(command(snapshotId = wrongEvidenceSnapshot.snapshotId), request)
+            .run(command(wrongEvidenceSnapshot), request)
 
         assertTrue(result is NeuralTrainingPipelineResult.Blocked)
         assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("immutable evidence references"))
@@ -257,7 +357,7 @@ class AdmittedNeuralTrainingPipelineTest {
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
 
         val result = pipeline(evidence, wrongSnapshot, executor, receipts)
-            .run(command(snapshotId = wrongSnapshot.snapshotId), request)
+            .run(command(wrongSnapshot), request)
 
         assertTrue(result is NeuralTrainingPipelineResult.Blocked)
         assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("snapshot payload"))
@@ -269,15 +369,17 @@ class AdmittedNeuralTrainingPipelineTest {
         val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
         val request = configured(evidence)
         val executor = object : NeuralTrainingExecutor {
-            override fun execute(command: NeuralTrainingCommand) =
-                NeuralTrainingExecutionResult(command.runId, true, "claimed success without state")
+            override fun execute(
+                command: NeuralTrainingCommand,
+                featureDataset: FeatureDataset
+            ) = NeuralTrainingExecutionResult(command.runId, true, "claimed success without state")
         }
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
         val checkpoints = FileNeuralCheckpointRepository(temporaryFolder.newFolder())
 
         val snap = snapshot(request.evidenceRecordIds)
         val result = pipeline(evidence, snap, executor, receipts, checkpoints)
-            .run(command(snap.snapshotId), request)
+            .run(command(snap), request)
 
         assertTrue(result is NeuralTrainingPipelineResult.ReceiptRejected)
         assertNull(receipts.read("run-001"))
@@ -289,13 +391,15 @@ class AdmittedNeuralTrainingPipelineTest {
         val request = configured(evidence)
         val snap = snapshot(request.evidenceRecordIds)
         val wrongIdExecutor = object : NeuralTrainingExecutor {
-            override fun execute(command: NeuralTrainingCommand) =
-                NeuralTrainingExecutionResult("wrong-run", true, "unexpected")
+            override fun execute(
+                command: NeuralTrainingCommand,
+                featureDataset: FeatureDataset
+            ) = NeuralTrainingExecutionResult("wrong-run", true, "unexpected")
         }
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
 
         try {
-            pipeline(evidence, snap, wrongIdExecutor, receipts).run(command(snap.snapshotId), request)
+            pipeline(evidence, snap, wrongIdExecutor, receipts).run(command(snap), request)
             fail("Expected mismatched run ID to be rejected.")
         } catch (_: IllegalArgumentException) {
             // Expected fail-closed behavior.

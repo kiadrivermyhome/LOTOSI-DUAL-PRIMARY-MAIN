@@ -38,7 +38,9 @@ data class NeuralCheckpoint(
     val trainingStep: Long,
     val createdAt: Instant,
     val payloadSha256: String,
-    val payload: ByteArray
+    val payload: ByteArray,
+    val featureArtifactId: String? = null,
+    val featureSchemaId: String? = null
 ) {
     init {
         require(runId.isNotBlank() && productId.isNotBlank() && modelVersion.isNotBlank())
@@ -46,12 +48,16 @@ data class NeuralCheckpoint(
         require(historyFingerprint.matches(SHA256_PATTERN))
         require(payloadSha256.matches(SHA256_PATTERN))
         require(checkpointId.matches(SHA256_PATTERN))
+        require((featureArtifactId == null) == (featureSchemaId == null))
+        require(featureArtifactId == null || featureArtifactId.matches(SHA256_PATTERN))
+        require(featureSchemaId == null || featureSchemaId.matches(SHA256_PATTERN))
         require(epoch >= 0L && trainingStep >= 0L)
         require(payload.isNotEmpty() && payload.size <= NeuralCheckpointCandidate.MAX_PAYLOAD_BYTES)
         require(sha256(payload) == payloadSha256) { "Neural checkpoint payload digest is invalid." }
         require(sha256(identityBytes(
             runId, productId, datasetSnapshotId, historyFingerprint, modelVersion,
-            epoch, trainingStep, createdAt, payloadSha256, payload.size
+            epoch, trainingStep, createdAt, payloadSha256, payload.size,
+            featureArtifactId, featureSchemaId
         ) + payload) == checkpointId) { "Neural checkpoint identity digest is invalid." }
     }
 
@@ -64,13 +70,15 @@ data class NeuralCheckpoint(
             datasetSnapshotId: String,
             historyFingerprint: String,
             modelVersion: String,
-            candidate: NeuralCheckpointCandidate
+            candidate: NeuralCheckpointCandidate,
+            featureArtifactId: String? = null,
+            featureSchemaId: String? = null
         ): NeuralCheckpoint {
             val payloadDigest = sha256(candidate.payload)
             val id = sha256(identityBytes(
                 runId, productId, datasetSnapshotId, historyFingerprint, modelVersion,
                 candidate.epoch, candidate.trainingStep, candidate.createdAt,
-                payloadDigest, candidate.payload.size
+                payloadDigest, candidate.payload.size, featureArtifactId, featureSchemaId
             ) + candidate.payload)
             return NeuralCheckpoint(
                 checkpointId = id,
@@ -83,7 +91,9 @@ data class NeuralCheckpoint(
                 trainingStep = candidate.trainingStep,
                 createdAt = candidate.createdAt,
                 payloadSha256 = payloadDigest,
-                payload = candidate.payload.copyOf()
+                payload = candidate.payload.copyOf(),
+                featureArtifactId = featureArtifactId,
+                featureSchemaId = featureSchemaId
             )
         }
 
@@ -97,7 +107,9 @@ data class NeuralCheckpoint(
             trainingStep: Long,
             createdAt: Instant,
             payloadSha256: String,
-            payloadSize: Int
+            payloadSize: Int,
+            featureArtifactId: String? = null,
+            featureSchemaId: String? = null
         ): ByteArray = ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use { out ->
                 out.writeUTF(runId)
@@ -111,6 +123,11 @@ data class NeuralCheckpoint(
                 out.writeInt(createdAt.nano)
                 out.writeUTF(payloadSha256)
                 out.writeInt(payloadSize)
+                if (featureArtifactId != null && featureSchemaId != null) {
+                    out.writeInt(0x46544C31) // Feature-lineage identity marker v1.
+                    out.writeUTF(featureArtifactId)
+                    out.writeUTF(featureSchemaId)
+                }
             }
         }.toByteArray()
 

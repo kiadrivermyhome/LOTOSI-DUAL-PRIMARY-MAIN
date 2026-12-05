@@ -18,7 +18,9 @@ class FileTrainingReceiptRepositoryTest {
     private fun receipt(
         runId: String = "run-nanos",
         detail: String = "nanosecond precision",
-        checkpointId: String? = null
+        checkpointId: String? = null,
+        featureArtifactId: String? = null,
+        featureSchemaId: String? = null
     ) = TrainingReceipt(
         runId = runId,
         productId = "MEGA_6_45",
@@ -29,7 +31,9 @@ class FileTrainingReceiptRepositoryTest {
         startedAt = Instant.parse("2026-12-04T06:48:14.123456789Z"),
         completedAt = Instant.parse("2026-12-04T06:48:14.987654321Z"),
         detail = detail,
-        checkpointId = checkpointId
+        checkpointId = checkpointId,
+        featureArtifactId = featureArtifactId,
+        featureSchemaId = featureSchemaId
     )
 
     @Test fun persistsAndReadsExactNanosecondTimestamps() {
@@ -62,6 +66,20 @@ class FileTrainingReceiptRepositoryTest {
         val records = repository.readAll()
         assertEquals(1, records.size)
         assertEquals(expected, (records.single() as TrainingReceiptReadResult.Valid).receipt)
+    }
+
+    @Test fun v4ReceiptPersistsFeatureArtifactAndSchemaLineage() {
+        val repository = FileTrainingReceiptRepository(temporaryFolder.newFolder())
+        val expected = receipt(
+            featureArtifactId = "c".repeat(64),
+            featureSchemaId = "d".repeat(64)
+        )
+
+        assertEquals(TrainingReceiptWriteResult.INSERTED, repository.append(expected))
+        assertEquals(expected, repository.read(expected.runId))
+        val stored = repository.readAll().single() as TrainingReceiptReadResult.Valid
+        assertEquals(expected.featureArtifactId, stored.receipt.featureArtifactId)
+        assertEquals(expected.featureSchemaId, stored.receipt.featureSchemaId)
     }
 
     @Test fun corruptReceiptIsNotSilentlyOmittedFromAuditInventory() {

@@ -16,7 +16,10 @@ import java.time.Instant
 class FileNeuralCheckpointRepositoryTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
 
-    private fun checkpoint() = NeuralCheckpoint.create(
+    private fun checkpoint(
+        featureArtifactId: String? = null,
+        featureSchemaId: String? = null
+    ) = NeuralCheckpoint.create(
         runId = "run-checkpoint-1",
         productId = "MEGA_6_45",
         datasetSnapshotId = "a".repeat(64),
@@ -27,7 +30,9 @@ class FileNeuralCheckpointRepositoryTest {
             epoch = 7,
             trainingStep = 420,
             createdAt = Instant.parse("2026-12-04T08:01:02.123456789Z")
-        )
+        ),
+        featureArtifactId = featureArtifactId,
+        featureSchemaId = featureSchemaId
     )
 
     @Test fun persistsExactPayloadAndLineageAndIsIdempotent() {
@@ -49,6 +54,22 @@ class FileNeuralCheckpointRepositoryTest {
         assertEquals(expected.trainingStep, restored?.trainingStep)
         assertEquals(expected.createdAt, restored?.createdAt)
         assertTrue(expected.payload.contentEquals(requireNotNull(restored).payload))
+    }
+
+    @Test fun v2CheckpointPersistsFeatureArtifactAndSchemaLineage() {
+        val repository = FileNeuralCheckpointRepository(temporaryFolder.newFolder())
+        val expected = checkpoint(
+            featureArtifactId = "a".repeat(64),
+            featureSchemaId = "b".repeat(64)
+        )
+
+        assertEquals(NeuralCheckpointWriteResult.INSERTED, repository.append(expected))
+        val restored = repository.read(expected.checkpointId)
+        assertNotNull(restored)
+        assertEquals(expected.checkpointId, restored?.checkpointId)
+        assertEquals(expected.featureArtifactId, restored?.featureArtifactId)
+        assertEquals(expected.featureSchemaId, restored?.featureSchemaId)
+        assertEquals(NeuralCheckpointWriteResult.ALREADY_IDENTICAL, repository.append(expected))
     }
 
     @Test fun corruptPayloadIsRejectedAndSurfacedByReadAll() {

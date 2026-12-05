@@ -19,7 +19,10 @@ import java.time.Instant
 /** Append-only receipt journal keyed by a one-way run-ID filename. */
 class FileTrainingReceiptRepository(private val directory: File) : TrainingReceiptStore {
     override fun append(receipt: TrainingReceipt): TrainingReceiptWriteResult {
-        val bytes = encode(receipt, VERSION_WITH_CHECKPOINT)
+        val bytes = encode(
+            receipt,
+            if (receipt.featureArtifactId != null) VERSION_WITH_FEATURE_LINEAGE else VERSION_WITH_CHECKPOINT
+        )
         if (!directory.exists() && !directory.mkdirs()) {
             return TrainingReceiptWriteResult.REJECTED("Cannot create training receipt directory.")
         }
@@ -85,20 +88,35 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
             DataInputStream(ByteArrayInputStream(bytes)).use { input ->
                 require(input.readInt() == MAGIC)
                 val version = input.readInt()
-                require(version in VERSION_MILLIS..VERSION_WITH_CHECKPOINT)
+                require(version in VERSION_MILLIS..VERSION_WITH_FEATURE_LINEAGE)
+                val runId = input.readUTF()
+                val productId = input.readUTF()
+                val datasetSnapshotId = input.readUTF()
+                val historyFingerprint = input.readUTF()
+                val modelVersion = input.readUTF()
+                val status = TrainingReceiptStatus.valueOf(input.readUTF())
+                val startedAt = readInstant(input, version)
+                val completedAt = readInstant(input, version)
+                val detail = input.readUTF()
+                val checkpointId = if (version >= VERSION_WITH_CHECKPOINT && input.readBoolean()) {
+                    input.readUTF()
+                } else null
+                val hasFeatureLineage = version >= VERSION_WITH_FEATURE_LINEAGE && input.readBoolean()
+                val featureArtifactId = if (hasFeatureLineage) input.readUTF() else null
+                val featureSchemaId = if (hasFeatureLineage) input.readUTF() else null
                 val receipt = TrainingReceipt(
-                    runId = input.readUTF(),
-                    productId = input.readUTF(),
-                    datasetSnapshotId = input.readUTF(),
-                    historyFingerprint = input.readUTF(),
-                    modelVersion = input.readUTF(),
-                    status = TrainingReceiptStatus.valueOf(input.readUTF()),
-                    startedAt = readInstant(input, version),
-                    completedAt = readInstant(input, version),
-                    detail = input.readUTF(),
-                    checkpointId = if (version >= VERSION_WITH_CHECKPOINT && input.readBoolean()) {
-                        input.readUTF()
-                    } else null
+                    runId = runId,
+                    productId = productId,
+                    datasetSnapshotId = datasetSnapshotId,
+                    historyFingerprint = historyFingerprint,
+                    modelVersion = modelVersion,
+                    status = status,
+                    startedAt = startedAt,
+                    completedAt = completedAt,
+                    detail = detail,
+                    checkpointId = checkpointId,
+                    featureArtifactId = featureArtifactId,
+                    featureSchemaId = featureSchemaId
                 )
                 require(input.read() == -1)
                 require(file.name == fileFor(receipt.runId).name) {
@@ -128,6 +146,13 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
                     out.writeBoolean(receipt.checkpointId != null)
                     receipt.checkpointId?.let(out::writeUTF)
                 }
+                if (version >= VERSION_WITH_FEATURE_LINEAGE) {
+                    out.writeBoolean(receipt.featureArtifactId != null)
+                    if (receipt.featureArtifactId != null && receipt.featureSchemaId != null) {
+                        out.writeUTF(receipt.featureArtifactId)
+                        out.writeUTF(receipt.featureSchemaId)
+                    }
+                }
             }
         }.toByteArray()
 
@@ -156,6 +181,7 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
         const val VERSION_MILLIS = 1
         const val VERSION_NANOS = 2
         const val VERSION_WITH_CHECKPOINT = 3
+        const val VERSION_WITH_FEATURE_LINEAGE = 4
         const val MAX_BYTES = 32 * 1024
         const val RECEIPT_SUFFIX = ".receipt"
     }

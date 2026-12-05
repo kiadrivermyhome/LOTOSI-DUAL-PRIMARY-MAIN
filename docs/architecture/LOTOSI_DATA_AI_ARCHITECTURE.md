@@ -111,8 +111,8 @@ No feature calculations are included in this phase. The actual feature definitio
 4. Route the verified record to its one logical product pool. Do not duplicate canonical history for A/B/C.
 5. Create the immutable Dataset Snapshot with the exact product, slot, cutoff, evidence references and history fingerprint.
 6. Build schema-bound feature samples whose declared source-draw lineage precedes each target draw; validate and persist the feature artifact.
-7. A future training integration must read through `ReadValidatedFeatureDatasetUseCase`, confirm the model's expected product and schema ID, and separately pass existing Training Admission.
-8. Persist checkpoint first, verify read-back and lineage, then persist the Training Receipt. The `Pipeline Run ID` must remain traceable to the receipt, dataset snapshot and checkpoint.
+7. The admitted pipeline reads through `ReadValidatedFeatureDatasetUseCase`, confirms the expected product/schema, exact snapshot/history lineage and target-draw presence, then passes the validated `FeatureDataset` to the executor only after existing Training Admission succeeds.
+8. A new `NeuralTrainingCommand` requires Feature Artifact ID and Feature Schema ID. Persist those IDs in Checkpoint and Receipt; P9 re-reads the artifact and cross-checks both IDs against the checkpoint. Persist checkpoint first, verify read-back and lineage, then persist the Training Receipt. The `Pipeline Run ID` remains traceable to the receipt, dataset snapshot, feature artifact/schema and checkpoint.
 9. Validation reads immutable snapshots, receipts and checkpoints. Backtest/OOS must be time-ordered and prevent future-data leakage.
 10. Only a separately validated promotion decision can make a model version eligible for production use.
 
@@ -138,8 +138,10 @@ A `TRUE` source quorum is necessary but is not by itself sufficient for training
 - Product pool routing and cumulative A/B/C overlap classification.
 - Immutable, content-addressed dataset snapshots with product/slot/cutoff/history-fingerprint validation.
 - Immutable checkpoint and training-receipt repositories.
-- Admission checks and read-only P9 receipt/checkpoint/snapshot audit.
+- Admission checks and read-only P9 receipt/checkpoint/snapshot audit, including Feature Artifact/Schema lineage for new runs.
 - Feature Store persistence with content-addressed, immutable artifacts.
+- Fail-closed Feature Dataset admission before executor invocation; validated data is passed through the executor interface.
+- Versioned Receipt v4 and Checkpoint v2 persistence for feature lineage, while retaining read compatibility with existing Receipt v1–v3 and Checkpoint v1 records.
 - Product-specific ordered Feature Schema v1, Float64 vector validation, per-target source-draw lineage checks, and a fail-closed read gate.
 
 ### Incomplete and explicitly not active
@@ -147,7 +149,7 @@ A `TRUE` source quorum is necessary but is not by itself sufficient for training
 - Approved lottery feature calculations and a reviewed feature builder. Schema fields are contracts only; no feature formulas are supplied.
 - Model Registry and product-specific model lifecycle.
 - Production neural trainer: the current executor is a disabled stub and returns `completed=false`.
-- Feature input has not yet been connected to the trainer.
+- No production neural trainer is connected. The executor interface receives validated Feature Dataset input, but the currently wired production executor remains a disabled stub and returns `completed=false`.
 - Verified checkpoint resume end-to-end.
 - Complete per-model Backtest/OOS evaluation persistence and promotion gate.
 - Live ingestion/parser validation for every active provider, product and slot.
@@ -164,8 +166,11 @@ Do not report autonomous prediction, production neural training, checkpoint resu
 - Implemented: ordered, product-specific Feature Schema v1 with stable schema IDs.
 - Implemented: sample target identities, source-draw lists, temporal cutoffs and finite numeric-vector checks.
 - Implemented: fail-closed read gate for artifact digest, snapshot, product, slot, schema and declared source lineage.
+- Implemented: Training Admission now requires a readable validated feature artifact whose snapshot/history fingerprint matches the admitted snapshot and whose samples include the exact admitted draw target.
+- Implemented: executor input receives the validated Feature Dataset; Feature Artifact/Schema IDs flow into new Checkpoints and Training Receipts and are reconciled by P9.
+- Implemented: backward-compatible persistence versions (Receipt v4; Checkpoint v2); historical Receipt v1–v3 and Checkpoint v1 records remain readable and are reported as lacking Feature Store lineage rather than falsely verified.
 - Pending: approved feature calculations, feature-builder provenance and independent golden/parity validation.
-- The validated feature input is not yet connected to the neural trainer. No prediction algorithm or model behavior changed.
+- The actual production trainer remains disabled; no algorithm, weights or training execution was activated.
 
 ### Phase C — Model Registry and training isolation
 - Define stable model IDs and artifact ownership from the approved product catalog.

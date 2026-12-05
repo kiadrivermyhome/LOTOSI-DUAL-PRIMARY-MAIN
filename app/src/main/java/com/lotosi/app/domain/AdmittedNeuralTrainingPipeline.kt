@@ -10,13 +10,17 @@ data class NeuralTrainingCommand(
     val runId: String,
     val productId: String,
     val datasetSnapshotId: String,
-    val modelVersion: String
+    val modelVersion: String,
+    val featureArtifactId: String,
+    val featureSchemaId: String
 ) {
     init {
         require(runId.isNotBlank())
         require(productId.isNotBlank())
         require(datasetSnapshotId.isNotBlank())
         require(modelVersion.isNotBlank())
+        require(featureArtifactId.matches(Regex("[a-f0-9]{64}")))
+        require(featureSchemaId.matches(Regex("[a-f0-9]{64}")))
     }
 }
 
@@ -32,8 +36,11 @@ data class NeuralTrainingExecutionResult(
 )
 
 interface NeuralTrainingExecutor {
-    /** Adapter to the existing model trainer; implementation owns training behavior. */
-    fun execute(command: NeuralTrainingCommand): NeuralTrainingExecutionResult
+    /** Adapter receives the validated, snapshot-bound feature dataset; training behavior remains external. */
+    fun execute(
+        command: NeuralTrainingCommand,
+        featureDataset: FeatureDataset
+    ): NeuralTrainingExecutionResult
 }
 
 sealed class NeuralTrainingPipelineResult {
@@ -55,7 +62,8 @@ class AdmittedNeuralTrainingPipeline(
     private val snapshotStore: DatasetSnapshotStore,
     private val checkpointStore: NeuralCheckpointStore,
     private val receiptStore: TrainingReceiptStore,
-    private val executor: NeuralTrainingExecutor
+    private val executor: NeuralTrainingExecutor,
+    private val featureDatasetReader: ReadValidatedFeatureDatasetUseCase
 ) {
     fun run(
         command: NeuralTrainingCommand,
@@ -99,9 +107,34 @@ class AdmittedNeuralTrainingPipeline(
         val decision = admission.execute(admissionRequest)
         if (!decision.eligible) return NeuralTrainingPipelineResult.Blocked(decision)
 
+        val featureRead = featureDatasetReader.execute(
+            ReadValidatedFeatureDatasetRequest(
+                artifactId = command.featureArtifactId,
+                expectedProductId = command.productId,
+                expectedSchemaId = command.featureSchemaId
+            )
+        )
+        if (featureRead !is ReadValidatedFeatureDatasetResult.VALID) {
+            val reason = (featureRead as? ReadValidatedFeatureDatasetResult.REJECTED)?.reason
+                ?: "Feature dataset validation failed."
+            return blocked("Training blocked: $reason")
+        }
+        val featureArtifact = featureRead.artifact
+        val featureDataset = featureRead.dataset
+        if (featureArtifact.sourceSnapshotId != snapshot.snapshotId ||
+            featureArtifact.sourceHistoryFingerprint != snapshot.historyFingerprint ||
+            featureDataset.sourceSnapshotId != snapshot.snapshotId ||
+            featureDataset.sourceHistoryFingerprint != snapshot.historyFingerprint
+        ) {
+            return blocked("Training blocked: feature artifact lineage does not match the admitted dataset snapshot.")
+        }
+        if (featureDataset.samples.none { it.targetIdentity == admissionRequest.expectedIdentity }) {
+            return blocked("Training blocked: feature dataset does not contain the exact admitted draw target.")
+        }
+
         val startedAt = Instant.now()
         val execution = try {
-            executor.execute(command)
+            executor.execute(command, featureDataset)
         } catch (error: Exception) {
             return NeuralTrainingPipelineResult.ReceiptRejected(
                 "Trainer threw before producing an execution result; no receipt was written: " +
@@ -133,7 +166,9 @@ class AdmittedNeuralTrainingPipeline(
                     datasetSnapshotId = snapshot.snapshotId,
                     historyFingerprint = snapshot.historyFingerprint,
                     modelVersion = command.modelVersion,
-                    candidate = it
+                    candidate = it,
+                    featureArtifactId = command.featureArtifactId,
+                    featureSchemaId = command.featureSchemaId
                 )
             }.getOrElse { error ->
                 return NeuralTrainingPipelineResult.ReceiptRejected(
@@ -161,6 +196,8 @@ class AdmittedNeuralTrainingPipeline(
                 persisted.runId != command.runId ||
                 persisted.datasetSnapshotId != snapshot.snapshotId ||
                 persisted.historyFingerprint != snapshot.historyFingerprint ||
+                persisted.featureArtifactId != command.featureArtifactId ||
+                persisted.featureSchemaId != command.featureSchemaId ||
                 persisted.payloadSha256 != checkpoint.payloadSha256 ||
                 !persisted.payload.contentEquals(checkpoint.payload)
             ) {
@@ -180,7 +217,9 @@ class AdmittedNeuralTrainingPipeline(
             startedAt = startedAt,
             completedAt = completedAt,
             detail = execution.detail.take(16_384),
-            checkpointId = checkpoint?.checkpointId
+            checkpointId = checkpoint?.checkpointId,
+            featureArtifactId = command.featureArtifactId,
+            featureSchemaId = command.featureSchemaId
         )
         return when (val saved = receiptStore.append(receipt)) {
             TrainingReceiptWriteResult.INSERTED,

@@ -66,7 +66,8 @@ class AppContainer(context: Context) {
     val p9NeuralTrainingAuditReport = BuildP9NeuralTrainingAuditReportUseCase(
         receiptStore = trainingReceiptRepository,
         checkpointStore = neuralCheckpointRepository,
-        snapshotStore = datasetSnapshotRepository
+        snapshotStore = datasetSnapshotRepository,
+        featureDatasetReader = readValidatedFeatureDataset
     )
     // Deliberately disabled until a separately audited production trainer is connected.
     val admittedNeuralTrainingPipeline = AdmittedNeuralTrainingPipeline(
@@ -75,11 +76,14 @@ class AppContainer(context: Context) {
         checkpointStore = neuralCheckpointRepository,
         receiptStore = trainingReceiptRepository,
         executor = object : com.lotosi.app.domain.NeuralTrainingExecutor {
-            override fun execute(command: com.lotosi.app.domain.NeuralTrainingCommand) =
-                com.lotosi.app.domain.NeuralTrainingExecutionResult(
-                    command.runId, false, "No production trainer is wired; execution remains disabled."
-                )
-        }
+            override fun execute(
+                command: com.lotosi.app.domain.NeuralTrainingCommand,
+                featureDataset: com.lotosi.app.domain.FeatureDataset
+            ) = com.lotosi.app.domain.NeuralTrainingExecutionResult(
+                command.runId, false, "No production trainer is wired; execution remains disabled."
+            )
+        },
+        featureDatasetReader = readValidatedFeatureDataset
     )
     val evaluateStoredTrainingAdmission = EvaluateStoredTrainingAdmissionUseCase(
         immutableEvidenceRepository
