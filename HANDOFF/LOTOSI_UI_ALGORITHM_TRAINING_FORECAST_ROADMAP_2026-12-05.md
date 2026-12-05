@@ -1,3 +1,52 @@
+# LATEST ACCEPTANCE — FAIL-CLOSED RAW EVIDENCE TEST PASS / D5 PREFLIGHT AUDIT — 2026-12-05
+
+**Current code commit:** `ab526720c236608d6e29efaecb00f5a9080e7031` on the single canonical branch `main`.
+
+## Exact CI acceptance
+- Android CI [#47497180717](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47497180717): **SUCCESS** on exact commit `ab526720c236608d6e29efaecb00f5a9080e7031`.
+- Source Guard [#47497180684](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47497180684): **SUCCESS** on the same exact commit.
+- XML report from artifact #15923391706: **258 unit tests + 19 Android API 35 instrumentation tests = 277/277 PASS**; failures=0, errors=0, skipped=0.
+- New regression test `evidenceStorageFailureExcludesSourceAndBlocksCanonicalHistoryAdmission`: PASS. When immutable evidence append fails for the two matching sources, both are excluded from quorum, the run remains PENDING, no evidence ID is admitted, audit records no evidence reference and canonical history writer receives zero calls.
+- Existing ManualRefresh negative tests also cover conflict, one-source pending, dissent, missing adapter, malformed Age, chronology/admission rejection, audit persistence failure, wrong draw identity and canonical storage conflict.
+- Artifact `LOTOSI-Android-CI-Results`, ID **15923391706**, size **2,672,476 bytes**, SHA-256 `8e8473c1d0f098f3802c928860dbe3ff5eca78987e272b970ba220d90d1fcc10` (matches GitHub artifact digest).
+- APK in artifact: **6,844,888 bytes**, SHA-256 `ad34b6f9d46650be950542386910e08bdbe07523ed2f82eac5a470fa3a2f98ca`. It is byte-identical to the previously released backup-export APK; this commit changes only test source.
+
+## G1 status
+- Physical backup export and full ZIP/manifest/per-file SHA-256/SQLite/evidence-reference verification: **PASS** (owner file `LOTOSI_BACKUP_20261205_145552.zip`; details are the preceding top-level backup record).
+- Automated fail-closed negative-path coverage on this code commit: **PASS**.
+- Physical handset is confirmed Samsung Galaxy A12, Android 13 / API 33. The owner-supplied backup manifest reports app version 1.0.1 / versionCode 2, matching the CI APK metadata.
+- **G1 remains PARTIAL only for exact installed APK binary identity.** The backup ZIP manifest does not contain the installed APK SHA-256. Do not infer exact binary identity from version metadata alone.
+- Windows/ADB identity check:
+  1. Enable USB debugging, connect the Galaxy A12 to the Windows PC and approve the computer.
+  2. Run `adb devices`, then `adb shell pm path com.lotosi.app`.
+  3. Copy the returned path after `package:` (normally the `base.apk` path), then run `adb pull "<returned-path>" LOTOSI-installed.apk`.
+  4. Run `certutil -hashfile LOTOSI-installed.apk SHA256`.
+  5. Compare the result to `ad34b6f9d46650be950542386910e08bdbe07523ed2f82eac5a470fa3a2f98ca`.
+  If it differs, preserve the pulled APK and investigate before claiming device-build identity; do not uninstall or clear app data.
+- Physical invalid-provider and injected evidence-store failure cannot be induced safely on the live user's data store without a dedicated test harness. Those negative conditions are currently proved by isolated unit tests and emulator instrumentation, not by destructive handset experiments.
+
+## D5 preflight source audit — no production code changed
+The source tree was inspected before any D5 implementation. Current state:
+- **Already present:** canonical `DatasetSnapshot` codec and `CreateDatasetSnapshotUseCase`; product/pool/slot-bound, chronologically ordered snapshot; verified canonical rows and raw evidence are re-read and the exact 2-of-3 quorum is independently recomputed.
+- **Already present:** append-only content-addressed `FileDatasetSnapshotRepository` and `FileFeatureArtifactRepository`, each with atomic write/read-back integrity validation.
+- **Already present:** `FeatureSchemaCodec`, `FeatureDatasetCodec`, schema-bound `FeatureArtifact`, `CreateValidatedFeatureArtifactUseCase` and fail-closed `ReadValidatedFeatureDatasetUseCase`.
+- **Temporal gate already present:** target must exist in the source snapshot; feature cutoff is strictly before target draw; every source draw is at/before feature cutoff and before target; sample values must be finite; product, pool and slot must match.
+- **Semantic gap confirmed:** `FeatureFieldDefinition` currently contains only `fieldId`; there is no catalog contract yet for business name, mathematical definition/formula, feature version, unit, value type, source, lookback, cutoff policy and null handling. There is also no production deterministic Feature Builder that independently recomputes feature values. The validator currently validates lineage/shape/time, not truthfulness of calculations.
+- **Feature Store contents in the owner backup:** no snapshot or feature artifact file existed at export time; no existing feature data is to be assumed.
+- **Prospective / Backtest / OOS:** no production app source implementation appeared in the current application tree; the roadmap identifies their read/write-path and validator work as not complete.
+- `AppContainer` wires storage and validation use cases but does not connect a feature calculator or active trainer. Neural production training, checkpoint resume and model promotion remain **DISABLED**.
+
+## D5 implementation entry conditions
+1. Close G1 exact APK identity by comparing the pulled installed binary SHA-256, or record the mismatch and replace it with an explicitly tested install.
+2. Define and review the Feature Catalog semantics before adding any feature formula. Do not infer semantics from field IDs or old forecasts.
+3. Implement a deterministic builder only against approved catalog entries; the same snapshot + schema version must yield identical ordered values and fingerprint.
+4. Add independent recomputation, missing/invalid/out-of-range, product/slot separation, 3D leading-zero, cutoff/no-future-leakage and corruption/migration tests.
+5. Then audit prospective/backtest/OOS schema and read/write paths before adding new repositories or any prediction algorithm.
+
+No predictor algorithm, AI weights, historical/training data, schedule, provider roster, quorum or production pipeline changed. No new branch was created.
+
+---
+
 # PHYSICAL BACKUP EXPORT — VERIFIED FROM OWNER DEVICE — 2026-12-05
 
 **Status:** BACKUP EXPORT PASS / ARCHIVE CONTENT AND DATABASE INTEGRITY VERIFIED. G1 overall remains PARTIALLY ACCEPTED; the remaining negative-path and installed-binary identity checks are not inferred from this ZIP.
