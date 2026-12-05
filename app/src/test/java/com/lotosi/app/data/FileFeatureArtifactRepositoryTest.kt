@@ -53,6 +53,22 @@ class FileFeatureArtifactRepositoryTest {
                     "XSKT_COM_VN" to "a".repeat(64),
                     "MINH_CHINH" to "b".repeat(64)
                 )
+            ),
+            DatasetSnapshotDraw(
+                identity = DrawIdentity(
+                    "MEGA_6_45",
+                    "mega-feature-002",
+                    Instant.parse("2026-12-03T11:00:00Z"),
+                    "EVENING"
+                ),
+                payload = LotteryResultPayload.NumberDraw(
+                    "MEGA_6_45",
+                    listOf("5", "16", "27", "32", "38", "44")
+                ),
+                evidenceRecordIdsBySource = mapOf(
+                    "XSKT_COM_VN" to "c".repeat(64),
+                    "MINH_CHINH" to "d".repeat(64)
+                )
             )
         )
     )
@@ -60,8 +76,35 @@ class FileFeatureArtifactRepositoryTest {
     private fun artifact(
         snapshot: DatasetSnapshot = sourceSnapshot(),
         schema: String = "baseline-v1",
-        payload: ByteArray = byteArrayOf(1, 2, 3, 4)
-    ) = FeatureArtifactCodec.create(snapshot, schema, payload)
+        payload: ByteArray? = null
+    ): com.lotosi.app.domain.FeatureArtifact {
+        val source = snapshot.draws.first()
+        val target = snapshot.draws.last()
+        val featureSchema = com.lotosi.app.domain.FeatureSchemaCodec.create(
+            productId = snapshot.productId,
+            poolId = snapshot.poolId,
+            drawSlot = snapshot.drawSlot,
+            schemaVersion = schema,
+            fields = listOf(
+                com.lotosi.app.domain.FeatureFieldDefinition("feature.alpha"),
+                com.lotosi.app.domain.FeatureFieldDefinition("feature.beta")
+            )
+        )
+        val dataset = com.lotosi.app.domain.FeatureDatasetCodec.create(
+            snapshot,
+            featureSchema,
+            listOf(
+                com.lotosi.app.domain.FeatureSample(
+                    target.identity,
+                    source.identity.drawAt,
+                    listOf(source.identity),
+                    listOf(1.0, 2.0)
+                )
+            )
+        )
+        val canonicalPayload = payload ?: com.lotosi.app.domain.FeatureDatasetCodec.encode(dataset)
+        return FeatureArtifactCodec.create(snapshot, schema, canonicalPayload)
+    }
 
     @Test
     fun contentAddressBindsSourceSnapshotHistoryProductSlotSchemaAndPayload() {
@@ -126,31 +169,20 @@ class FileFeatureArtifactRepositoryTest {
     }
 
     @Test
-    fun createUseCaseRequiresPersistedValidSnapshotAndBindsFeatureToIt() {
+    fun legacyOpaquePayloadWriterIsDisabledAndCannotCreateAnUnvalidatedArtifact() {
         val source = sourceSnapshot()
-        var storedSnapshot: DatasetSnapshot? = source
         val snapshotStore = object : DatasetSnapshotStore {
             override fun save(snapshot: DatasetSnapshot) = DatasetSnapshotWriteResult.INSERTED
-            override fun read(snapshotId: String) = storedSnapshot?.takeIf { it.snapshotId == snapshotId }
+            override fun read(snapshotId: String) = source.takeIf { it.snapshotId == snapshotId }
         }
         val featureStore = InMemoryFeatureStore()
         val useCase = CreateFeatureArtifactUseCase(snapshotStore, featureStore)
 
-        val created = useCase.execute(
+        val result = useCase.execute(
             CreateFeatureArtifactRequest(source.snapshotId, "baseline-v1", byteArrayOf(7, 8, 9))
         )
-        assertTrue(created is FeatureArtifactCreateResult.CREATED)
-        val artifact = (created as FeatureArtifactCreateResult.CREATED).artifact
-        assertEquals(source.snapshotId, artifact.sourceSnapshotId)
-        assertEquals(source.historyFingerprint, artifact.sourceHistoryFingerprint)
-        assertEquals(artifact, featureStore.read(artifact.artifactId))
-
-        storedSnapshot = null
-        assertTrue(
-            useCase.execute(
-                CreateFeatureArtifactRequest(source.snapshotId, "baseline-v1", byteArrayOf(1))
-            ) is FeatureArtifactCreateResult.REJECTED
-        )
+        assertTrue(result is FeatureArtifactCreateResult.REJECTED)
+        assertTrue(featureStore.listArtifactIds().isEmpty())
     }
 
     @Test

@@ -8,15 +8,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
-import com.lotosi.app.data.LOTOSIBackupCoordinator
-import com.lotosi.app.data.LOTOSIBackupRestoreCoordinator
 import com.lotosi.app.presentation.DashboardScreenRenderer
 import com.lotosi.app.presentation.DashboardUiEvent
 import com.lotosi.app.presentation.DashboardViewModel
 import com.lotosi.app.presentation.DashboardViewModelFactory
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -52,7 +48,9 @@ class MainActivity : ComponentActivity() {
                 app.container.getDashboardArchiveOverview,
                 app.container.clock,
                 app.container.readCanonicalPairwiseOverlapHistory,
-                app.container.p9NeuralTrainingAuditReport
+                app.container.p9NeuralTrainingAuditReport,
+                app.container.backupCoordinator,
+                app.container.backupRestoreCoordinator
             )
         )[DashboardViewModel::class.java]
 
@@ -90,8 +88,9 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        val historyRepository = (application as LOTOSIApplication)
-            .container.canonicalDrawHistoryRepository
+        val viewModel = requireNotNull(dashboardViewModel) {
+            "LOTOSI dashboard ViewModel is not available."
+        }
         lifecycleScope.launch {
             Toast.makeText(
                 this@MainActivity,
@@ -99,13 +98,9 @@ class MainActivity : ComponentActivity() {
                 Toast.LENGTH_SHORT
             ).show()
             val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    LOTOSIBackupRestoreCoordinator(this@MainActivity, historyRepository)
-                        .restoreFrom(source)
-                }
+                viewModel.restoreBackup(source)
             }
             result.onSuccess { summary ->
-                dashboardViewModel?.onEvent(DashboardUiEvent.RefreshArchive)
                 val message = "Khôi phục thành công · " + summary.recordCount +
                     " bản ghi · " + summary.evidenceReferenceCount + " liên kết Evidence"
                 Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
@@ -126,8 +121,9 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        val historyRepository = (application as LOTOSIApplication)
-            .container.canonicalDrawHistoryRepository
+        val viewModel = requireNotNull(dashboardViewModel) {
+            "LOTOSI dashboard ViewModel is not available."
+        }
         lifecycleScope.launch {
             Toast.makeText(
                 this@MainActivity,
@@ -135,10 +131,7 @@ class MainActivity : ComponentActivity() {
                 Toast.LENGTH_SHORT
             ).show()
             val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    LOTOSIBackupCoordinator(this@MainActivity, historyRepository)
-                        .exportTo(destination)
-                }
+                viewModel.exportBackup(destination)
             }
             result.onSuccess { summary ->
                 Toast.makeText(

@@ -3,6 +3,9 @@ package com.lotosi.app
 import android.content.Context
 import com.lotosi.app.data.FileDatasetSnapshotRepository
 import com.lotosi.app.data.FileFeatureArtifactRepository
+import com.lotosi.app.data.FileFeatureSemanticCatalogRepository
+import com.lotosi.app.data.LOTOSIBackupCoordinator
+import com.lotosi.app.data.LOTOSIBackupRestoreCoordinator
 import com.lotosi.app.data.FileImmutableEvidenceRepository
 import com.lotosi.app.data.SharedPreferencesDrawSyncCheckpointStore
 import com.lotosi.app.data.FileNeuralCheckpointRepository
@@ -17,6 +20,9 @@ import com.lotosi.app.data.PrimarySourceHtmlParser
 import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
 import com.lotosi.app.domain.AdmittedNeuralTrainingPipeline
 import com.lotosi.app.domain.BuildP9NeuralTrainingAuditReportUseCase
+import com.lotosi.app.domain.BuildPersistFeatureDatasetUseCase
+import com.lotosi.app.domain.CreateSnapshotAndBuildFeatureDatasetUseCase
+import com.lotosi.app.domain.DeterministicFeatureDatasetBuilder
 import com.lotosi.app.domain.CreateDatasetSnapshotUseCase
 import com.lotosi.app.domain.CreateValidatedFeatureArtifactUseCase
 import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
@@ -29,6 +35,7 @@ import com.lotosi.app.domain.ReadCanonicalPoolHistoryUseCase
 import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
 import com.lotosi.app.domain.ReadValidatedFeatureDatasetUseCase
 import java.time.Clock
+import java.time.ZoneId
 
 class AppContainer(context: Context) {
     // One injectable wall-time source for sync planning and dashboard timestamps.
@@ -42,6 +49,8 @@ class AppContainer(context: Context) {
         java.io.File(context.filesDir, "immutable-source-evidence")
     )
     val canonicalDrawHistoryRepository = SqliteCanonicalDrawHistoryRepository(context)
+    val backupCoordinator = LOTOSIBackupCoordinator(context.applicationContext, canonicalDrawHistoryRepository)
+    val backupRestoreCoordinator = LOTOSIBackupRestoreCoordinator(context.applicationContext, canonicalDrawHistoryRepository)
     val getDashboardArchiveOverview = GetDashboardArchiveOverviewUseCase(
         historyReader = canonicalDrawHistoryRepository,
         evidenceReader = immutableEvidenceRepository,
@@ -57,7 +66,12 @@ class AppContainer(context: Context) {
     val createDatasetSnapshot = CreateDatasetSnapshotUseCase(
         canonicalDrawHistoryRepository,
         immutableEvidenceRepository,
-        datasetSnapshotRepository
+        datasetSnapshotRepository,
+        readCanonicalPoolHistory
+    )
+    // Semantic catalogs are persisted independently from generated feature vectors.
+    val featureSemanticCatalogRepository = FileFeatureSemanticCatalogRepository(
+        java.io.File(context.filesDir, "feature-catalog")
     )
     // Feature Store is independently persisted; only schema-bound artifacts pass its read gate.
     val featureArtifactRepository = FileFeatureArtifactRepository(
@@ -70,6 +84,21 @@ class AppContainer(context: Context) {
     val readValidatedFeatureDataset = ReadValidatedFeatureDatasetUseCase(
         datasetSnapshotRepository,
         featureArtifactRepository
+    )
+    val deterministicFeatureDatasetBuilder = DeterministicFeatureDatasetBuilder(
+        ZoneId.of("Asia/Ho_Chi_Minh")
+    )
+    // This workflow is connected but remains fail-closed until reviewed catalog
+    // entries and calculators are explicitly supplied for the requested schema.
+    val buildPersistFeatureDataset = BuildPersistFeatureDatasetUseCase(
+        datasetSnapshotRepository,
+        deterministicFeatureDatasetBuilder,
+        createValidatedFeatureArtifact,
+        readValidatedFeatureDataset
+    )
+    val createSnapshotAndBuildFeatureDataset = CreateSnapshotAndBuildFeatureDatasetUseCase(
+        createDatasetSnapshot,
+        buildPersistFeatureDataset
     )
     val neuralCheckpointRepository = FileNeuralCheckpointRepository(
         java.io.File(context.filesDir, "neural-checkpoints")

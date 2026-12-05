@@ -1,6 +1,8 @@
 package com.lotosi.app.domain
 
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.security.MessageDigest
 import java.time.Instant
@@ -94,6 +96,9 @@ object FeatureSemanticCatalogCodec {
     private val FIELD_ID = Regex("[A-Za-z][A-Za-z0-9_.-]{0,127}")
     private val TOKEN = Regex("[A-Za-z][A-Za-z0-9._-]{0,63}")
     private const val MAX_DEFINITIONS = FeatureSchemaCodec.MAX_FEATURE_FIELDS
+    private const val CATALOG_MAGIC = 0x4C544643
+    private const val CATALOG_FORMAT_VERSION = 1
+    const val MAX_CATALOG_BYTES = 8 * 1024 * 1024
 
     fun create(
         schema: FeatureSchemaDefinition,
@@ -122,6 +127,101 @@ object FeatureSemanticCatalogCodec {
         }
         return null
     }
+
+    /** Canonical, integrity-checked bytes for durable catalog storage. */
+    fun encode(schema: FeatureSchemaDefinition, catalog: FeatureSemanticCatalog): ByteArray {
+        validate(schema, catalog)?.let { error(it) }
+        return encodeContent(catalog.catalogVersion, catalog.schemaId, catalog.definitions)
+    }
+
+    /** Decodes only the exact schema-bound, canonical catalog encoding. */
+    fun decode(schema: FeatureSchemaDefinition, bytes: ByteArray): FeatureSemanticCatalog {
+        require(bytes.isNotEmpty() && bytes.size <= MAX_CATALOG_BYTES) {
+            "Feature semantic catalog file size is invalid."
+        }
+        val catalog = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
+            require(input.readInt() == CATALOG_MAGIC) {
+                "Feature semantic catalog magic is invalid."
+            }
+            require(input.readInt() == CATALOG_FORMAT_VERSION) {
+                "Feature semantic catalog format is unsupported."
+            }
+            val catalogVersion = input.readUTF()
+            val schemaId = input.readUTF()
+            require(schemaId == schema.schemaId) {
+                "Feature semantic catalog is bound to a different schema."
+            }
+            val count = input.readInt()
+            require(count in 1..MAX_DEFINITIONS) {
+                "Feature semantic definition count is invalid."
+            }
+            val definitions = List(count) {
+                val fieldId = input.readUTF()
+                val displayName = input.readUTF()
+                val description = input.readUTF()
+                val formulaId = input.readUTF()
+                val formulaVersion = input.readUTF()
+                val formulaExpression = input.readUTF()
+                val valueType = FeatureSemanticValueType.valueOf(input.readUTF())
+                val unit = input.readUTF()
+                val sourcePolicy = FeatureSemanticSourcePolicy.valueOf(input.readUTF())
+                val lookback = when (input.readUnsignedByte()) {
+                    1 -> FeatureLookbackWindow.DrawCount(input.readInt())
+                    2 -> FeatureLookbackWindow.CalendarDuration(
+                        input.readLong(),
+                        FeatureLookbackDurationUnit.valueOf(input.readUTF())
+                    )
+                    else -> error("Feature semantic lookback encoding is invalid.")
+                }
+                val cutoffPolicy = FeatureCutoffPolicy.valueOf(input.readUTF())
+                val missingPolicy = FeatureMissingValuePolicy.valueOf(input.readUTF())
+                val minimum = readOptionalDouble(input)
+                val maximum = readOptionalDouble(input)
+                val approvalStatus = FeatureDefinitionApproval.valueOf(input.readUTF())
+                val approvalReference = readOptionalString(input)
+                val approvedBy = readOptionalString(input)
+                val approvedAt = if (input.readBoolean()) {
+                    Instant.ofEpochMilli(input.readLong())
+                } else {
+                    null
+                }
+                FeatureSemanticDefinition(
+                    fieldId = fieldId,
+                    displayName = displayName,
+                    description = description,
+                    formulaId = formulaId,
+                    formulaVersion = formulaVersion,
+                    formulaExpression = formulaExpression,
+                    valueType = valueType,
+                    unit = unit,
+                    sourcePolicy = sourcePolicy,
+                    lookback = lookback,
+                    cutoffPolicy = cutoffPolicy,
+                    missingValuePolicy = missingPolicy,
+                    minimumInclusive = minimum,
+                    maximumInclusive = maximum,
+                    approvalStatus = approvalStatus,
+                    approvalReference = approvalReference,
+                    approvedBy = approvedBy,
+                    approvedAt = approvedAt
+                )
+            }
+            require(input.read() == -1) {
+                "Trailing bytes in feature semantic catalog."
+            }
+            create(schema, catalogVersion, definitions)
+        }
+        require(encode(schema, catalog).contentEquals(bytes)) {
+            "Feature semantic catalog encoding is not canonical."
+        }
+        return catalog
+    }
+
+    private fun readOptionalDouble(input: DataInputStream): Double? =
+        if (input.readBoolean()) Double.fromBits(input.readLong()) else null
+
+    private fun readOptionalString(input: DataInputStream): String? =
+        if (input.readBoolean()) input.readUTF() else null
 
     /**
      * Only a complete, integrity-valid catalog with approval evidence on every
@@ -267,4 +367,24 @@ object FeatureSemanticCatalogCodec {
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it) }
+}
+
+/** Persistence boundary for immutable, schema-bound feature semantic catalogs. */
+interface FeatureSemanticCatalogStore {
+    fun append(
+        schema: FeatureSchemaDefinition,
+        catalog: FeatureSemanticCatalog
+    ): FeatureSemanticCatalogWriteResult
+
+    fun read(
+        schema: FeatureSchemaDefinition,
+        catalogId: String
+    ): FeatureSemanticCatalog?
+    fun listCatalogIds(): List<String>
+}
+
+sealed interface FeatureSemanticCatalogWriteResult {
+    data object INSERTED : FeatureSemanticCatalogWriteResult
+    data object ALREADY_IDENTICAL : FeatureSemanticCatalogWriteResult
+    data class REJECTED(val reason: String) : FeatureSemanticCatalogWriteResult
 }

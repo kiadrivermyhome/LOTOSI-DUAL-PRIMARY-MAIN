@@ -27,6 +27,27 @@ class FileFeatureArtifactRepository(
                 it.message ?: "Feature artifact encoding failed."
             )
         }
+        val dataset = runCatching {
+            FeatureDatasetCodec.decode(artifact.payloadBytes())
+        }.getOrElse { error ->
+            return FeatureArtifactWriteResult.REJECTED(
+                "Feature artifact payload is not a canonical FeatureDataset: " +
+                    (error.message ?: error.javaClass.simpleName)
+            )
+        }
+        if (dataset.sourceSnapshotId != artifact.sourceSnapshotId ||
+            dataset.sourceHistoryFingerprint != artifact.sourceHistoryFingerprint ||
+            dataset.schema.productId != artifact.productId ||
+            dataset.schema.poolId != artifact.poolId ||
+            dataset.schema.drawSlot != artifact.drawSlot ||
+            dataset.schema.schemaVersion != artifact.featureSchemaVersion ||
+            dataset.cutoffAt != artifact.cutoffAt
+        ) {
+            return FeatureArtifactWriteResult.REJECTED(
+                "Feature artifact metadata does not match its embedded schema-bound dataset."
+            )
+        }
+
         val destination = fileFor(artifact.artifactId)
         if (destination.exists()) {
             val existing = read(artifact.artifactId)

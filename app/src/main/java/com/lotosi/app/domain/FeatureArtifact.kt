@@ -251,39 +251,23 @@ object FeatureArtifactCodec {
             .joinToString("") { "%02x".format(it) }
 }
 
-/** Creates an immutable feature artifact only from a persisted valid snapshot. */
+/**
+ * Legacy untyped payload writer retained only for source compatibility.
+ *
+ * It is deliberately disabled: arbitrary payload bytes cannot establish a
+ * FeatureDataset schema/lineage contract and the validated reader rejects them.
+ * Production writes must use CreateValidatedFeatureArtifactUseCase.
+ */
+@Deprecated("Use CreateValidatedFeatureArtifactUseCase; opaque feature payload writes are disabled.")
 class CreateFeatureArtifactUseCase(
-    private val snapshotStore: DatasetSnapshotStore,
-    private val featureStore: FeatureArtifactStore
+    @Suppress("UNUSED_PARAMETER") private val snapshotStore: DatasetSnapshotStore,
+    @Suppress("UNUSED_PARAMETER") private val featureStore: FeatureArtifactStore
 ) {
-    fun execute(request: CreateFeatureArtifactRequest): FeatureArtifactCreateResult {
-        val snapshot = snapshotStore.read(request.sourceSnapshotId)
-            ?: return rejected("Feature creation requires an existing readable dataset snapshot.")
-        if (snapshot.snapshotId != request.sourceSnapshotId ||
-            DatasetSnapshotCodec.validate(snapshot) != null
-        ) {
-            return rejected("Feature source snapshot identity or integrity validation failed.")
-        }
-        val artifact = runCatching {
-            FeatureArtifactCodec.create(
-                snapshot = snapshot,
-                featureSchemaVersion = request.featureSchemaVersion,
-                payload = request.payload
-            )
-        }.getOrElse { error ->
-            return rejected(error.message ?: "Feature artifact validation failed.")
-        }
-        return when (val saved = featureStore.append(artifact)) {
-            FeatureArtifactWriteResult.INSERTED,
-            FeatureArtifactWriteResult.ALREADY_IDENTICAL ->
-                FeatureArtifactCreateResult.CREATED(artifact, saved)
-            is FeatureArtifactWriteResult.REJECTED -> rejected(saved.reason)
-        }
-    }
-
-    private fun rejected(reason: String) = FeatureArtifactCreateResult.REJECTED(reason)
+    fun execute(@Suppress("UNUSED_PARAMETER") request: CreateFeatureArtifactRequest): FeatureArtifactCreateResult =
+        FeatureArtifactCreateResult.REJECTED(
+            "Legacy untyped feature writer is disabled; use the schema-bound validated feature writer."
+        )
 }
-
 data class CreateFeatureArtifactRequest(
     val sourceSnapshotId: String,
     val featureSchemaVersion: String,

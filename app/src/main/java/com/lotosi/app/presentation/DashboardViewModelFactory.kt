@@ -3,6 +3,8 @@ package com.lotosi.app.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.lotosi.app.data.UpdateAllGamesRunner
+import com.lotosi.app.data.LOTOSIBackupCoordinator
+import com.lotosi.app.data.LOTOSIBackupRestoreCoordinator
 import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
 import com.lotosi.app.domain.BuildP9NeuralTrainingAuditReportUseCase
 import com.lotosi.app.domain.GetProductCatalogUseCase
@@ -15,7 +17,9 @@ class DashboardViewModelFactory(
     private val getDashboardArchiveOverview: GetDashboardArchiveOverviewUseCase,
     private val clock: Clock = Clock.systemUTC(),
     private val readCanonicalPairwiseOverlapHistory: ReadCanonicalPairwiseOverlapHistoryUseCase? = null,
-    private val buildP9NeuralTrainingAuditReport: BuildP9NeuralTrainingAuditReportUseCase? = null
+    private val buildP9NeuralTrainingAuditReport: BuildP9NeuralTrainingAuditReportUseCase? = null,
+    private val backupCoordinator: LOTOSIBackupCoordinator? = null,
+    private val backupRestoreCoordinator: LOTOSIBackupRestoreCoordinator? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -28,7 +32,9 @@ class DashboardViewModelFactory(
             getDashboardArchiveOverview,
             clock,
             readCanonicalPairwiseOverlapHistory,
-            buildP9NeuralTrainingAuditReport
+            buildP9NeuralTrainingAuditReport,
+            backupCoordinator,
+            backupRestoreCoordinator
         ) as T
     }
 }

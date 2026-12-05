@@ -365,7 +365,9 @@ object DatasetSnapshotCodec {
 class CreateDatasetSnapshotUseCase(
     private val historyReader: CanonicalDrawHistoryReader,
     private val evidenceStore: SourceEvidenceStore,
-    private val snapshotStore: DatasetSnapshotStore
+    private val snapshotStore: DatasetSnapshotStore,
+    private val poolHistoryReader: ReadCanonicalPoolHistoryUseCase =
+        ReadCanonicalPoolHistoryUseCase(historyReader)
 ) {
     fun execute(request: CreateDatasetSnapshotRequest): DatasetSnapshotCreateResult {
         val product = LotteryProduct.entries.singleOrNull { it.productId == request.productId }
@@ -385,7 +387,7 @@ class CreateDatasetSnapshotUseCase(
         if (request.cutoffAt.isBefore(archiveStartAt)) {
             return rejected("Snapshot cutoff predates the product's first official draw date.")
         }
-        val queryResult = ReadCanonicalPoolHistoryUseCase(historyReader).execute(
+        val queryResult = poolHistoryReader.execute(
             CanonicalPoolHistoryQuery(
                 poolId = pool.poolId,
                 fromEpochMs = archiveStartAt.toEpochMilli(),

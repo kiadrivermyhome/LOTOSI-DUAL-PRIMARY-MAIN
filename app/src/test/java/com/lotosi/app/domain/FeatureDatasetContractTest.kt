@@ -258,7 +258,7 @@ class FeatureDatasetContractTest {
     }
 
     @Test
-    fun opaqueUnstructuredPayloadCannotPassTheTrainingInputGate() {
+    fun fileRepositoryRejectsOpaqueUnstructuredFeaturePayloadsAtWriteBoundary() {
         val source = snapshot()
         val rawArtifact = FeatureArtifactCodec.create(
             source, "numeric-v1", byteArrayOf(1, 2, 3, 4)
@@ -266,7 +266,8 @@ class FeatureDatasetContractTest {
         val featureStore = FileFeatureArtifactRepository(
             temporaryFolder.newFolder("opaque-feature-store")
         )
-        assertEquals(FeatureArtifactWriteResult.INSERTED, featureStore.append(rawArtifact))
+        assertTrue(featureStore.append(rawArtifact) is FeatureArtifactWriteResult.REJECTED)
+        assertTrue(featureStore.listArtifactIds().isEmpty())
         val result = ReadValidatedFeatureDatasetUseCase(
             MemorySnapshots(source), featureStore
         ).execute(

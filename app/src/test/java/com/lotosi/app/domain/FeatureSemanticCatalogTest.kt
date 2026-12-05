@@ -73,6 +73,26 @@ class FeatureSemanticCatalogTest {
     )
 
     @Test
+    fun catalogEncodingRoundTripsAndRejectsTamperedBytes() {
+        val catalog = FeatureSemanticCatalogCodec.create(schema, "catalog-v1", definitions())
+        val encoded = FeatureSemanticCatalogCodec.encode(schema, catalog)
+        val decoded = FeatureSemanticCatalogCodec.decode(schema, encoded)
+
+        assertEquals(catalog.catalogId, decoded.catalogId)
+        assertEquals(catalog.schemaId, decoded.schemaId)
+        assertEquals(catalog.catalogVersion, decoded.catalogVersion)
+        assertEquals(catalog.definitions, decoded.definitions)
+        assertEquals(null, FeatureSemanticCatalogCodec.validate(schema, decoded))
+
+        val tampered = encoded.copyOf().apply {
+            this[this.lastIndex] = (this.last().toInt() xor 1).toByte()
+        }
+        assertTrue(runCatching {
+            FeatureSemanticCatalogCodec.decode(schema, tampered)
+        }.isFailure)
+    }
+
+    @Test
     fun catalogIsBoundToExactSchemaAndOrderedFieldIdentities() {
         val catalog = FeatureSemanticCatalogCodec.create(schema, "catalog-v1", definitions())
         assertNull(FeatureSemanticCatalogCodec.validate(schema, catalog))

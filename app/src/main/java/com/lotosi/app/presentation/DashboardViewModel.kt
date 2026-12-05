@@ -1,6 +1,11 @@
 package com.lotosi.app.presentation
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
+import com.lotosi.app.data.LOTOSIBackupCoordinator
+import com.lotosi.app.data.LOTOSIBackupRestoreCoordinator
+import com.lotosi.app.data.LOTOSIBackupArchiveSummary
+import com.lotosi.app.data.LOTOSIBackupRestoreSummary
 import androidx.lifecycle.viewModelScope
 import com.lotosi.app.data.UpdateAllGamesEvent
 import com.lotosi.app.data.UpdateAllGamesRunResult
@@ -28,7 +33,9 @@ class DashboardViewModel(
     private val getDashboardArchiveOverview: GetDashboardArchiveOverviewUseCase,
     clock: Clock = Clock.systemUTC(),
     private val readCanonicalPairwiseOverlapHistory: ReadCanonicalPairwiseOverlapHistoryUseCase? = null,
-    private val buildP9NeuralTrainingAuditReport: BuildP9NeuralTrainingAuditReportUseCase? = null
+    private val buildP9NeuralTrainingAuditReport: BuildP9NeuralTrainingAuditReportUseCase? = null,
+    private val backupCoordinator: LOTOSIBackupCoordinator? = null,
+    private val backupRestoreCoordinator: LOTOSIBackupRestoreCoordinator? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -36,6 +43,23 @@ class DashboardViewModel(
 
     init {
         onEvent(DashboardUiEvent.RefreshArchive)
+    }
+
+    /** Android Activity owns only document selection; backup I/O stays below the UI boundary. */
+    suspend fun exportBackup(destination: Uri): LOTOSIBackupArchiveSummary =
+        withContext(Dispatchers.IO) {
+            requireNotNull(backupCoordinator) { "LOTOSI backup is not configured." }
+                .exportTo(destination)
+        }
+
+    /** Restores through the fail-closed coordinator, then refreshes canonical archive state. */
+    suspend fun restoreBackup(source: Uri): LOTOSIBackupRestoreSummary {
+        val restored = withContext(Dispatchers.IO) {
+            requireNotNull(backupRestoreCoordinator) { "LOTOSI restore is not configured." }
+                .restoreFrom(source)
+        }
+        onEvent(DashboardUiEvent.RefreshArchive)
+        return restored
     }
 
     /** Single UI entry point: the ViewModel observes state and dispatches explicit UI events. */
