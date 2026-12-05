@@ -199,6 +199,7 @@ class DashboardViewModel(
             var alreadyCurrent = 0
             var pending = 0
             var conflicts = 0
+            var noData = 0
             var failed = 0
             var completed = 0
 
@@ -291,6 +292,7 @@ class DashboardViewModel(
                         when (discovery.status) {
                             LatestDrawDiscoveryStatus.PENDING -> pending++
                             LatestDrawDiscoveryStatus.CONFLICT -> conflicts++
+                            LatestDrawDiscoveryStatus.NO_DATA -> noData++
                             else -> failed++
                         }
                     }
@@ -313,7 +315,7 @@ class DashboardViewModel(
                 _uiState.value = _uiState.value.copy(
                     updateAll = _uiState.value.updateAll.copy(
                         completedSlots = completed,
-                        summary = "ĐÃ XỬ LÝ $completed/${tasks.size} · LƯU MỚI $saved · ĐÃ CÓ $alreadyCurrent · CHỜ $pending · MÂU THUẪN $conflicts · LỖI $failed"
+                        summary = "ĐÃ XỬ LÝ $completed/${tasks.size} · LƯU MỚI $saved · ĐÃ CÓ $alreadyCurrent · CHỜ $pending · CHƯA CÓ KỲ $noData · MÂU THUẪN $conflicts · LỖI $failed"
                     )
                 )
             }
@@ -325,7 +327,7 @@ class DashboardViewModel(
                     completedSlots = completed,
                     currentSlotLabel = null,
                     completedAt = finishedAt,
-                    summary = "HOÀN TẤT ${completed}/${tasks.size} PHIÊN · LƯU MỚI $saved · ĐÃ CÓ $alreadyCurrent · CHỜ XÁC MINH $pending · MÂU THUẪN $conflicts · LỖI $failed"
+                    summary = "HOÀN TẤT ${completed}/${tasks.size} PHIÊN · LƯU MỚI $saved · ĐÃ CÓ $alreadyCurrent · CHỜ XÁC MINH $pending · CHƯA CÓ KỲ $noData · MÂU THUẪN $conflicts · LỖI $failed"
                 )
             )
             refreshArchive()
