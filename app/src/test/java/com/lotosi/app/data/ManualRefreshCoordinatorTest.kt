@@ -233,6 +233,33 @@ class ManualRefreshCoordinatorTest {
     }
 
     @Test
+    fun preFetchedDiscoveryEvidenceIsAdmittedWithoutProviderRefetch() = runBlocking {
+        val fixture = fixture(
+            mapOf(
+                PrimarySource.XSKT_COM_VN to SourceFetchResult.NotPublished,
+                PrimarySource.MINH_CHINH to SourceFetchResult.NotPublished,
+                PrimarySource.MINH_NGOC_NET_VN to SourceFetchResult.NotPublished
+            )
+        )
+        val preFetched = listOf(
+            (found(PrimarySource.XSKT_COM_VN) as SourceFetchResult.Found).capture,
+            (found(PrimarySource.MINH_CHINH) as SourceFetchResult.Found).capture
+        )
+        val report = fixture.coordinator.refresh(
+            identity,
+            preFetched,
+            mapOf(PrimarySource.MINH_NGOC_NET_VN to "NOT_PUBLISHED")
+        )
+
+        assertEquals(ManualRefreshStatus.SAVED, report.status)
+        assertEquals(VerificationStatus.TRUE, report.verification?.status)
+        assertEquals(0, fixture.calls.values.sum())
+        assertEquals(1, fixture.history.calls)
+        assertEquals(2, report.evidenceRecordIds.size)
+        assertEquals("NOT_PUBLISHED", report.sourceOutcomes[PrimarySource.MINH_NGOC_NET_VN])
+    }
+
+    @Test
     fun invalidAdapterSetIsRejectedBeforeAnyProviderFetch() {
         val fixture = fixture(
             emptyMap(),
