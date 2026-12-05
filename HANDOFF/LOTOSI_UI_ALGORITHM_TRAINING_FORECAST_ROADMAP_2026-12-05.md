@@ -225,3 +225,21 @@ For each unordered pair of stored draw results within the same product pool, com
 6. Verify counts from the UI equal a reproducible recomputation from canonical history.
 
 **Status:** business rule confirmed; current A/B/C exact classifier exists for a supplied reference list; full pairwise pool scan and separate SPECIAL 6/6 reporting remain TODO. No predictor, model weights, training data or production training state is changed.
+
+
+---
+
+# FORECAST EVALUATION — NEXT-DRAW SELF-SCORING — 2026-12-05
+
+The complete acceptance contract is [LOTOSI_FORECAST_EVALUATION_CONTRACT_2026-12-05.md](LOTOSI_FORECAST_EVALUATION_CONTRACT_2026-12-05.md).
+
+The Forecast section must have its **own independent evaluation path**, separate from historical A/B/C/SPECIAL pool-overlap analytics:
+- Freeze an immutable forecast receipt before the next target draw, bound to exact product + draw slot + target date, input snapshot/fingerprint, predictor/model version, ranked candidate(s), cutoff and forecast timestamp.
+- Only evaluate after the exact next draw passes the current 2-of-3 evidence/canonical-history gate. Pending/conflict/unverified data stays unscored.
+- Score every issued candidate against that actual draw: main-number hits and hit rate; keep bonus/special metrics separate; preserve 3D tokens as three-character strings and score prize groups separately.
+- Compare performance against a fair uniform/hypergeometric baseline using the same product, target set, ticket budget and time window. For multiple candidates, lock the aggregation/top-N rule before the result is known; no post-draw cherry-picking.
+- Save an immutable evaluation receipt and a separate UI: target/result, matched numbers, score, baseline delta, cumulative performance and outstanding evaluations.
+- Run rolling-origin/walk-forward backtests and OOS with strict time cutoffs and no future leakage.
+- “Self-score” means deterministic evaluation only. It does not retrain, tune weights or change the production predictor.
+
+**Status:** contract/documentation added; production forecast engine, Forecast Receipt, evaluator, evaluation receipt, baseline comparator, rolling OOS and UI are not implemented. Training/checkpoint-resume/Promotion remain DISABLED.
