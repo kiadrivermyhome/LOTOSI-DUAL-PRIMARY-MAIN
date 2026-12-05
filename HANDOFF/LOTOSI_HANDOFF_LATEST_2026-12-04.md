@@ -925,3 +925,20 @@ The currently installed c880015 APK is a Gradle Debug build, so its merged manif
 - Code commit `8a5678f38dc51df6de3e5a87eea73d478d97571a`: exact A/B/C result groups and regression/instrumentation expectations.
 - Source Guard #47478413174: SUCCESS on `8a5678f...`.
 - Android CI #47478413234: launched on `8a5678f...`; final conclusion and test totals are pending until the workflow finishes.
+
+
+---
+
+# BUSINESS RULE CORRECTION — STORED-RESULT OVERLAP GROUPS — 2026-12-05
+
+Use the correction in [LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.md](LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.md) as the current authority:
+- A = exactly 3 common main numbers between two stored verified results in the same product pool.
+- B = exactly 4 common main numbers.
+- C = exactly 5 common main numbers.
+- SPECIAL = exactly 6 common main numbers, only for Mega 6/45 and Power 6/55.
+- Lotto 5/35 exact 5/5 stays in C; no 6/6 category exists for it.
+- Compare main-number sets only; exclude separate bonus/special fields. One unordered pair is counted once and retains both draw identities.
+- Existing exact A/B/C classification handles a supplied reference list, but does not yet enforce canonical-reference identity or enumerate all stored-result pairs. Separate SPECIAL 6/6 query/UI reporting is also not yet implemented. These remain implementation tasks, not completed features.
+- No prediction algorithm, weights, training data or enablement changed.
+- This supersedes any earlier wording that described A/B/C as comparisons to a candidate/forecast group or left the six-match category unspecified.
+- Current branch at time of this correction: `main`; inspected source code commit: `8a5678f38dc51df6de3e5a87eea73d478d97571a`; latest documentation HEAD before this update: `d5bf6adef00609fda9cc1806a3fc10a612e54ed2`.
