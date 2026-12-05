@@ -28,6 +28,7 @@ import com.lotosi.app.domain.DeterministicFeatureDatasetBuilder
 import com.lotosi.app.domain.ForecastReceiptStore
 import com.lotosi.app.domain.ForecastEvaluationStore
 import com.lotosi.app.domain.EvaluateForecastAgainstCanonicalDrawUseCase
+import com.lotosi.app.domain.RollingForecastOosEvaluationUseCase
 import com.lotosi.app.domain.CreateDatasetSnapshotUseCase
 import com.lotosi.app.domain.CreateValidatedFeatureArtifactUseCase
 import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
@@ -64,6 +65,10 @@ class AppContainer(context: Context) {
         java.io.File(context.filesDir, "forecast-evaluations")
     )
     val evaluateForecastAgainstCanonicalDraw = EvaluateForecastAgainstCanonicalDrawUseCase()
+    val rollingForecastOosEvaluation = RollingForecastOosEvaluationUseCase(
+        evaluateForecastAgainstCanonicalDraw,
+        forecastEvaluationRepository
+    )
     val getDashboardArchiveOverview = GetDashboardArchiveOverviewUseCase(
         historyReader = canonicalDrawHistoryRepository,
         evidenceReader = immutableEvidenceRepository,

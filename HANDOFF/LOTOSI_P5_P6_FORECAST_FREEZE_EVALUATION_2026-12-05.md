@@ -43,7 +43,9 @@ For three-digit products, it preserves three-character tokens and reports exact 
 
 \`ForecastEvaluationCodec\` produces a content-addressed evaluation receipt linked to the forecast receipt digest, actual draw identity, exact source evidence digests, evaluation version, ticket-level scores and applicable baseline. \`FileForecastEvaluationRepository\` is append-only, atomic and read-back verified.
 
-**Not claimed:** this does not yet certify a rolling-origin OOS campaign, calibration, multiple-comparison corrections, champion/challenger or production predictor accuracy. It only supplies deterministic exact-target scoring and an analytical main-number null distribution. Those gates need a real P4 predictor, frozen forecast history and a predeclared evaluation plan.
+A rolling OOS batch use case is also wired. It requires a single product/slot/model/predictor/policy track, identical exact ticket budget, all target instants inside a declared OOS window, input cutoffs no later than a model freeze, and exactly one canonical actual for every target. It resolves every actual and evaluates the full batch before appending the first evaluation receipt. Missing actuals, mixed model versions or mixed budgets reject the batch.
+
+The resulting OOS summary is explicitly `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`. It reports average main hits, hit rate and mean hypergeometric expectation (or 3D prize-group token counts). It is not a statistical acceptance gate: confidence intervals, multiplicity correction, paired model testing, calibration and Champion/Challenger promotion remain unimplemented/blocked. It only supplies deterministic exact-target scoring, rolling descriptive aggregation and an analytical main-number null distribution.
 
 ## P4 and P7 dependency gates
 
