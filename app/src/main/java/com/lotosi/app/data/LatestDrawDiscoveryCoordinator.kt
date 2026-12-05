@@ -20,7 +20,9 @@ data class LatestDrawDiscoveryRun(
     val inspectedDate: LocalDate?,
     val report: LatestDrawDiscoveryReport?,
     val sourceOutcomes: Map<PrimarySource, String>,
-    val reason: String
+    val reason: String,
+    /** Raw captures are passed into admission so discovery is not downloaded twice. */
+    val captures: List<PrimarySourceCapture> = emptyList()
 ) {
     /** A candidate can be refreshed only after exact 2-of-3 on the newest observed draw. */
     val refreshCandidate: DrawIdentity?
@@ -173,7 +175,8 @@ class LatestDrawDiscoveryCoordinator(
                     inspectedDate = date,
                     report = report,
                     sourceOutcomes = outcomes,
-                    reason = report.reason
+                    reason = report.reason,
+                    captures = captures.toList()
                 )
             }
 
