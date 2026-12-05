@@ -243,3 +243,21 @@ The Forecast section must have its **own independent evaluation path**, separate
 - “Self-score” means deterministic evaluation only. It does not retrain, tune weights or change the production predictor.
 
 **Status:** contract/documentation added; production forecast engine, Forecast Receipt, evaluator, evaluation receipt, baseline comparator, rolling OOS and UI are not implemented. Training/checkpoint-resume/Promotion remain DISABLED.
+
+
+---
+
+# CLOSED-LOOP FORECAST LEARNING — 2026-12-05
+
+The user requires LOTOSI to diagnose forecast hits/misses after each verified target result, learn from accumulated evidence and retain the best qualified method for the next cycle. Detailed contract: [LOTOSI_FORECAST_FEEDBACK_LEARNING_AND_CHAMPION_SELECTION_2026-12-05.md](LOTOSI_FORECAST_FEEDBACK_LEARNING_AND_CHAMPION_SELECTION_2026-12-05.md).
+
+Required flow:
+- Freeze each forecast before its target draw; verify exact next-draw actual result via existing 2-of-3 canonical gate.
+- Score every locked candidate; retain matched numbers, false positives, missed actuals, rank, hit rate and baseline delta in immutable receipts.
+- Produce a per-draw diagnosis and multi-draw aggregation for frequency, density, heavy/light, gap/recency and other semantically versioned pre-draw features. Diagnostics must not claim causal explanations from a single result.
+- Compare Champion and Challenger methods on the same rolling-origin targets and fixed ticket budgets; use exact per-product probability baselines, untouched OOS, confidence/uncertainty and multiple-testing control.
+- Store one Champion per independent product/slot track, including code/model/version, features, parameters/weights, input snapshot/fingerprint, validation evidence, approval and rollback pointer. Use that Champion for subsequent forecasts until a Challenger passes all predeclared gates.
+- If no method passes, report BASELINE ONLY / NO QUALIFIED CHAMPION. Never promote based on one high-scoring draw or choose a candidate post hoc.
+- A/B/C/SPECIAL history overlap remains a separate historical analytics subsystem.
+
+**Implementation status:** fully specified in the new contract, not yet implemented. Production predictor, semantic feature builder, forecast receipt/evaluator, training runtime and Champion registry are still not complete. AI Training, checkpoint resume activation and Promotion remain DISABLED.
