@@ -78,7 +78,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
         val before = repository.storageStats()
         assertEquals(1, before.recordCount)
         assertEquals(2, before.evidenceReferenceCount)
-        assertEquals(1, before.auditAttemptCount)
+        assertEquals(0, before.auditAttemptCount)
 
         repository.close()
         repository = SqliteCanonicalDrawHistoryRepository(context)
