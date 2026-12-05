@@ -1,0 +1,143 @@
+package com.lotosi.app.presentation
+
+import android.content.Intent
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.TextView
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.lotosi.app.MainActivity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Exercises the real Archive -> button -> ViewModel -> read-only pairwise
+ * history query -> rendered-state path. The test uses the isolated CI app
+ * database and does not write canonical history or trigger provider requests.
+ */
+@RunWith(AndroidJUnit4::class)
+class DashboardPairwiseOverlapUiInstrumentationTest {
+
+    @Test
+    fun archiveActionRunsPairwiseAnalysisAndRendersAllApplicableGroups() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val intent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
+        val activity = instrumentation.startActivitySync(intent) as MainActivity
+
+        try {
+            instrumentation.waitForIdleSync()
+            val content = activity.findViewById<ViewGroup>(android.R.id.content)
+
+            instrumentation.runOnMainSync {
+                val archiveTab = findTextView(content, "KHO DỮ LIỆU")
+                assertNotNull("Archive navigation item is missing.", archiveTab)
+                archiveTab!!.performClick()
+            }
+
+            awaitUi(instrumentation, 10_000) {
+                collectText(content).contains("THỐNG KÊ CẶP KẾT QUẢ A/B/C")
+            }
+
+            var visibleTexts = collectText(content)
+            assertTrue("Analysis must be user-triggered, not automatic.",
+                visibleTexts.any { it.contains("Chưa chạy phân tích.") })
+            assertFalse("A/B/C results must not be fabricated before the user taps.",
+                visibleTexts.any { it.startsWith("A · đúng 3 số:") })
+
+            instrumentation.runOnMainSync {
+                val analyzeButton = findButton(content, "PHÂN TÍCH LỊCH SỬ A/B/C")
+                assertNotNull("Pairwise analysis button is missing.", analyzeButton)
+                analyzeButton!!.performClick()
+            }
+
+            awaitUi(instrumentation, 20_000) {
+                val texts = collectText(content)
+                texts.any { it.startsWith("Tổng cặp thuộc các nhóm:") } &&
+                    texts.any { it == "Power 6/55" } &&
+                    texts.any { it == "Mega 6/45" } &&
+                    texts.any { it == "Lotto 5/35" } &&
+                    texts.any { it == "PHÂN TÍCH LỊCH SỬ A/B/C" }
+            }
+
+            visibleTexts = collectText(content)
+            assertTrue("A exact-match group must render.",
+                visibleTexts.any { it.startsWith("A · đúng 3 số:") })
+            assertTrue("B exact-match group must render.",
+                visibleTexts.any { it.contains("B · đúng 4 số:") })
+            assertTrue("C exact-match group must render.",
+                visibleTexts.any { it == "C · đúng 5 số: 0 cặp" } ||
+                    visibleTexts.any { it.startsWith("C · đúng 5 số:") })
+            assertEquals(
+                "SPECIAL 6/6 is displayed for Mega and Power only.",
+                2,
+                visibleTexts.count { it.startsWith("SPECIAL · đúng 6/6 số:") }
+            )
+            assertTrue(
+                "The two Lotto sessions must be described as one comparison pool while retaining identities.",
+                visibleTexts.any {
+                    it.contains("LOTTO 5/35 dùng chung bể cho hai phiên 13h và 21h")
+                }
+            )
+            assertFalse(
+                "Analysis must finish and re-enable the action.",
+                visibleTexts.contains("ĐANG PHÂN TÍCH...")
+            )
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+            instrumentation.waitForIdleSync()
+        }
+    }
+
+    private fun awaitUi(
+        instrumentation: androidx.test.platform.app.Instrumentation,
+        timeoutMs: Long,
+        condition: () -> Boolean
+    ) {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            instrumentation.waitForIdleSync()
+            if (condition()) return
+            SystemClock.sleep(75)
+        }
+        throw AssertionError("Timed out waiting for the expected LOTOSI UI state.")
+    }
+
+    private fun collectText(view: View, output: MutableList<String> = mutableListOf()): List<String> {
+        if (view is TextView) output += view.text.toString()
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                collectText(view.getChildAt(index), output)
+            }
+        }
+        return output
+    }
+
+    private fun findTextView(view: View, value: String): TextView? {
+        if (view is TextView && view.text.toString().contains(value)) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findTextView(view.getChildAt(index), value)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun findButton(view: View, value: String): Button? {
+        if (view is Button && view.text.toString() == value) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findButton(view.getChildAt(index), value)?.let { return it }
+            }
+        }
+        return null
+    }
+}
