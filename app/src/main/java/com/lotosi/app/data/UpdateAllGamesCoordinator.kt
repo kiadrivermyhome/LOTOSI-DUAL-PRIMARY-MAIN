@@ -101,6 +101,10 @@ sealed interface UpdateAllGamesEvent {
  * UI formatting, prediction logic, training activation or promotion behavior.
  * One Mutex prevents overlapping runs across recreated ViewModels.
  */
+interface UpdateAllGamesRunner {
+    suspend fun run(onEvent: suspend (UpdateAllGamesEvent) -> Unit = {}): UpdateAllGamesRunResult
+}
+
 class UpdateAllGamesCoordinator(
     private val getProductCatalog: GetProductCatalogUseCase,
     private val historyReader: ProductSlotCanonicalHistoryReader,
@@ -110,10 +114,10 @@ class UpdateAllGamesCoordinator(
     private val clock: Clock = Clock.systemUTC(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val syncDatePlanner: SyncDatePlanner = SyncDatePlanner(drawSyncCheckpoints)
-) {
+) : UpdateAllGamesRunner {
     private val runMutex = Mutex()
 
-    suspend fun run(onEvent: suspend (UpdateAllGamesEvent) -> Unit = {}): UpdateAllGamesRunResult {
+    override suspend fun run(onEvent: suspend (UpdateAllGamesEvent) -> Unit): UpdateAllGamesRunResult {
         if (!runMutex.tryLock()) {
             onEvent(UpdateAllGamesEvent.AlreadyRunning)
             return UpdateAllGamesRunResult.AlreadyRunning

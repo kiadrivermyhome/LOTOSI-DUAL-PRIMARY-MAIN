@@ -13,6 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import com.lotosi.app.presentation.ArchiveOverviewUiState
 import com.lotosi.app.presentation.DashboardUiState
 import com.lotosi.app.presentation.DashboardViewModel
+import com.lotosi.app.presentation.DashboardUiEvent
 import com.lotosi.app.presentation.DashboardViewModelFactory
 import com.lotosi.app.presentation.ProductRowUiState
 import kotlinx.coroutines.launch
@@ -27,8 +28,6 @@ class MainActivity : ComponentActivity() {
             DashboardViewModelFactory(
                 app.container.getProductCatalog,
                 app.container.updateAllGamesCoordinator,
-                app.container.canonicalDrawHistoryRepository,
-                app.container.immutableEvidenceRepository,
                 app.container.getDashboardArchiveOverview,
                 app.container.clock
             )
@@ -88,7 +87,7 @@ class MainActivity : ComponentActivity() {
             }
             isEnabled = !update.isRunning
             textSize = 17f
-            setOnClickListener { viewModel.updateAllGames() }
+            setOnClickListener { viewModel.onEvent(DashboardUiEvent.UpdateAllGames) }
         }, ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
@@ -164,7 +163,7 @@ class MainActivity : ComponentActivity() {
         addView(Button(context).apply {
             text = "KIỂM TRA LẠI KHO ĐÃ LƯU"
             isEnabled = !archive.isLoading
-            setOnClickListener { viewModel.refreshArchive() }
+            setOnClickListener { viewModel.onEvent(DashboardUiEvent.RefreshArchive) }
         }, ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT

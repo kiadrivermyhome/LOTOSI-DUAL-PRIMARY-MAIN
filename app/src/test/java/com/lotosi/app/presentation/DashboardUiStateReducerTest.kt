@@ -1,0 +1,178 @@
+package com.lotosi.app.presentation
+
+import com.lotosi.app.data.UpdateAllGamesCounts
+import com.lotosi.app.data.UpdateAllGamesDisposition
+import com.lotosi.app.data.UpdateAllGamesEvent
+import com.lotosi.app.data.UpdateAllGamesRunSummary
+import com.lotosi.app.data.UpdateAllGamesSessionOutcome
+import com.lotosi.app.data.UpdateAllGamesTask
+import com.lotosi.app.domain.DashboardArchiveOverview
+import com.lotosi.app.domain.DashboardArchiveProductCount
+import com.lotosi.app.domain.DashboardArchiveRecord
+import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.GetProductCatalogUseCase
+import com.lotosi.app.domain.LotteryResultPayload
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+
+class DashboardUiStateReducerTest {
+    private val now = Instant.parse("2026-12-05T12:00:00Z")
+    private val reducer = DashboardUiStateReducer(
+        products = GetProductCatalogUseCase()(),
+        clock = Clock.fixed(now, ZoneOffset.UTC)
+    )
+
+    @Test
+    fun initialStateContainsExactlyFiveProductsAndSixStableSessionRows() {
+        val rows = reducer.initialState().products
+
+        assertEquals(
+            listOf(
+                "POWER_6_55::EVENING",
+                "MAX_3D_PRO::EVENING",
+                "MEGA_6_45::EVENING",
+                "MAX_3D::EVENING",
+                "LOTTO_5_35::DAY_13",
+                "LOTTO_5_35::NIGHT_21"
+            ),
+            rows.map { it.rowId }
+        )
+    }
+
+    @Test
+    fun archiveMappingPreservesLegacyUnknownTimestampAndStoredPayload() {
+        val identity = DrawIdentity(
+            productId = "POWER_6_55",
+            drawId = "archive-fixture-1",
+            drawAt = Instant.parse("2026-12-04T12:00:00Z"),
+            drawSlot = "EVENING"
+        )
+        val overview = DashboardArchiveOverview(
+            totalRecords = 1,
+            productCounts = listOf(DashboardArchiveProductCount("POWER_6_55", "Power 6/55", 1)),
+            oldestDrawAtEpochMs = identity.drawAt.toEpochMilli(),
+            newestDrawAtEpochMs = identity.drawAt.toEpochMilli(),
+            latestSavedAtEpochMs = null,
+            evidenceRecordCount = 2,
+            canonicalEvidenceReferenceCount = 2,
+            evidenceStorageBytes = 2048,
+            databaseBytes = 1024,
+            totalStorageBytes = 3072,
+            auditAttemptCount = 1,
+            latestAuditAtIso = now.toString(),
+            recentRecords = listOf(
+                DashboardArchiveRecord(
+                    identity = identity,
+                    payload = LotteryResultPayload.NumberDraw(
+                        productId = "POWER_6_55",
+                        mainNumbers = listOf("2", "11", "19", "27", "38", "54"),
+                        specialNumber = "55"
+                    ),
+                    savedAtEpochMs = null,
+                    evidenceCount = 2
+                )
+            )
+        )
+
+        val archive = reducer.archiveLoaded(reducer.initialState(), overview).archive
+
+        assertEquals(1, archive.totalRecords)
+        assertEquals("Power 6/55: 1", archive.productCounts.single())
+        assertEquals("Chưa ghi nhận — dữ liệu cũ không có thời điểm lưu", archive.latestSavedAt)
+        assertEquals("Không rõ — bản ghi cũ chưa có dấu thời gian lưu", archive.recentRecords.single().savedAt)
+        assertEquals("2 - 11 - 19 - 27 - 38 - 54 | Bonus: 55", archive.recentRecords.single().result)
+        assertEquals(2, archive.recentRecords.single().evidenceCount)
+        assertEquals("2.0 KB", archive.evidenceStorageSize)
+    }
+
+    @Test
+    fun updateEventsMapProgressOnlyToTheMatchingSessionAndCompleteRun() {
+        val tasks = reducer.initialState().products.map {
+            UpdateAllGamesTask(it.productId, it.name, it.slotId)
+        }
+        val task = tasks.first()
+        var state = reducer.initialState()
+
+        state = reducer.reduceUpdateEvent(
+            state,
+            UpdateAllGamesEvent.RunStarted(tasks, now)
+        )
+        assertTrue(state.updateAll.isRunning)
+        assertEquals(6, state.updateAll.totalSlots)
+
+        state = reducer.reduceUpdateEvent(
+            state,
+            UpdateAllGamesEvent.SessionStarted(task, index = 1, total = 6)
+        )
+        assertTrue(state.products.first().isDiscovering)
+        assertEquals("PLANNING", state.products.first().lastRefreshStatus)
+        assertEquals("ĐANG XỬ LÝ 1/6: Power 6/55 · EVENING", state.updateAll.summary)
+
+        state = reducer.reduceUpdateEvent(
+            state,
+            UpdateAllGamesEvent.SessionCompleted(
+                task = task,
+                outcome = UpdateAllGamesSessionOutcome(
+                    disposition = UpdateAllGamesDisposition.FAILED,
+                    errorMessage = "fixture failure"
+                ),
+                completedTasks = 1,
+                totalTasks = 6,
+                counts = UpdateAllGamesCounts(failed = 1)
+            )
+        )
+        assertEquals(1, state.updateAll.completedSlots)
+        assertEquals("FAILED_RETRY_COOLDOWN", state.products.first().lastRefreshStatus)
+
+        state = reducer.reduceUpdateEvent(
+            state,
+            UpdateAllGamesEvent.RunCompleted(
+                UpdateAllGamesRunSummary(
+                    tasks = tasks,
+                    completedTasks = 6,
+                    counts = UpdateAllGamesCounts(saved = 2, pending = 1, noData = 3),
+                    startedAt = now,
+                    finishedAt = now.plusSeconds(90)
+                )
+            )
+        )
+        assertFalse(state.updateAll.isRunning)
+        assertEquals(6, state.updateAll.completedSlots)
+        assertTrue(state.updateAll.summary.startsWith("HOÀN TẤT 6/6 PHIÊN"))
+        assertTrue(state.updateAll.completedAt != null)
+    }
+
+    @Test
+    fun rejectedAndAlreadyRunningEventsStopTheUiWithoutChangingSessionOrder() {
+        val initial = reducer.updateAllStarted(reducer.initialState())
+        val busy = reducer.reduceUpdateEvent(initial, UpdateAllGamesEvent.AlreadyRunning)
+
+        assertFalse(busy.updateAll.isRunning)
+        assertTrue(busy.updateAll.summary.contains("TỪ CHỐI CHẠY TRÙNG"))
+
+        val rejected = reducer.reduceUpdateEvent(
+            initial,
+            UpdateAllGamesEvent.Rejected("fixture rejected")
+        )
+        assertFalse(rejected.updateAll.isRunning)
+        assertEquals("fixture rejected", rejected.updateAll.summary)
+        assertEquals(initial.products.map { it.rowId }, rejected.products.map { it.rowId })
+    }
+
+    @Test
+    fun archiveErrorClearsLoadingAndReportsTheReadFailure() {
+        val loading = reducer.archiveLoading(reducer.initialState())
+        val failed = reducer.archiveFailed(loading, IllegalStateException("fixture read failure"))
+
+        assertFalse(failed.archive.isLoading)
+        assertEquals(
+            "Không đọc được kho lưu trữ: fixture read failure",
+            failed.archive.error
+        )
+    }
+}

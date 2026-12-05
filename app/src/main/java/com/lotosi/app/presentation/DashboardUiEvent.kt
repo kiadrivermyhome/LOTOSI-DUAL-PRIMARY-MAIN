@@ -1,0 +1,7 @@
+package com.lotosi.app.presentation
+
+/** UI intents accepted by the dashboard ViewModel. */
+sealed interface DashboardUiEvent {
+    data object RefreshArchive : DashboardUiEvent
+    data object UpdateAllGames : DashboardUiEvent
+}

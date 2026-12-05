@@ -19,6 +19,7 @@ import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
 import com.lotosi.app.domain.GetProductCatalogUseCase
+import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
 import kotlinx.coroutines.awaitCancellation
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -180,11 +181,16 @@ class DashboardViewModelLifecycleInstrumentationTest {
             drawSyncCheckpoints = checkpoints,
             clock = clock
         )
+        val productCatalog = GetProductCatalogUseCase()
+        val archiveOverview = GetDashboardArchiveOverviewUseCase(
+            historyReader = history,
+            evidenceReader = evidence,
+            getProductCatalog = productCatalog
+        )
         return DashboardViewModel(
-            getProductCatalog = GetProductCatalogUseCase(),
-            updateAllGamesCoordinator = updateCoordinator,
-            canonicalHistory = history,
-            immutableEvidence = evidence,
+            getProductCatalog = productCatalog,
+            updateAllGamesRunner = updateCoordinator,
+            getDashboardArchiveOverview = archiveOverview,
             clock = clock
         )
     }

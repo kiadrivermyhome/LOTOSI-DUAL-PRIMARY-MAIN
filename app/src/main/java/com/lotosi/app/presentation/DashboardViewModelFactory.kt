@@ -2,20 +2,15 @@ package com.lotosi.app.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
-import com.lotosi.app.data.FileImmutableEvidenceRepository
-import com.lotosi.app.data.UpdateAllGamesCoordinator
+import com.lotosi.app.data.UpdateAllGamesRunner
 import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
 import com.lotosi.app.domain.GetProductCatalogUseCase
 import java.time.Clock
 
 class DashboardViewModelFactory(
     private val getProductCatalog: GetProductCatalogUseCase,
-    private val updateAllGamesCoordinator: UpdateAllGamesCoordinator,
-    private val canonicalHistory: SqliteCanonicalDrawHistoryRepository,
-    private val immutableEvidence: FileImmutableEvidenceRepository,
-    private val getDashboardArchiveOverview: GetDashboardArchiveOverviewUseCase =
-        GetDashboardArchiveOverviewUseCase(canonicalHistory, immutableEvidence, getProductCatalog),
+    private val updateAllGamesRunner: UpdateAllGamesRunner,
+    private val getDashboardArchiveOverview: GetDashboardArchiveOverviewUseCase,
     private val clock: Clock = Clock.systemUTC()
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
@@ -25,9 +20,7 @@ class DashboardViewModelFactory(
         }
         return DashboardViewModel(
             getProductCatalog,
-            updateAllGamesCoordinator,
-            canonicalHistory,
-            immutableEvidence,
+            updateAllGamesRunner,
             getDashboardArchiveOverview,
             clock
         ) as T

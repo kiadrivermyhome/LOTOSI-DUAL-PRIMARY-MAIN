@@ -19,6 +19,7 @@ import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
 import com.lotosi.app.domain.GetProductCatalogUseCase
+import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceObservation
 import kotlinx.coroutines.flow.first
@@ -101,11 +102,16 @@ class DashboardArchiveRefreshInstrumentationTest {
             manualRefresh = manualRefresh,
             drawSyncCheckpoints = InMemoryDrawSyncCheckpointStore()
         )
+        val productCatalog = GetProductCatalogUseCase()
+        val archiveOverview = GetDashboardArchiveOverviewUseCase(
+            historyReader = history,
+            evidenceReader = evidence,
+            getProductCatalog = productCatalog
+        )
         val viewModel = DashboardViewModel(
-            getProductCatalog = GetProductCatalogUseCase(),
-            updateAllGamesCoordinator = updateCoordinator,
-            canonicalHistory = history,
-            immutableEvidence = evidence
+            getProductCatalog = productCatalog,
+            updateAllGamesRunner = updateCoordinator,
+            getDashboardArchiveOverview = archiveOverview
         )
 
         instrumentation.runOnMainSync {
@@ -117,7 +123,7 @@ class DashboardArchiveRefreshInstrumentationTest {
             viewModel.uiState.first { !it.archive.isLoading }
         }
 
-        instrumentation.runOnMainSync { viewModel.updateAllGames() }
+        instrumentation.runOnMainSync { viewModel.onEvent(DashboardUiEvent.UpdateAllGames) }
 
         val finalState = withTimeout(45_000) {
             viewModel.uiState.first { state ->
