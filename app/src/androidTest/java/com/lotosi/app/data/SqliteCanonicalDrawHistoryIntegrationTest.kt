@@ -1,5 +1,6 @@
 package com.lotosi.app.data
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lotosi.app.domain.AbcOverlapGroup
@@ -429,6 +430,44 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
             (repository.readPoolHistory(LotteryDataPool.THREED_SHARED_POOL.poolId).single()
                 .payload as LotteryResultPayload.ThreeDigitDraw).prizeGroups["FIRST"]
         )
+    }
+
+    @Test
+    fun sqliteBackupSnapshotContainsCommittedCanonicalRowsEvidenceLinksAndPassesIntegrityCheck() {
+        val record = numberRecord(
+            "backup-snapshot-power-001",
+            listOf("2", "8", "13", "21", "34", "55")
+        )
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
+
+        val snapshot = File(context.cacheDir, "canonical-history-backup-${System.nanoTime()}.db")
+        try {
+            repository.createBackupSnapshot(snapshot)
+            assertTrue(snapshot.isFile && snapshot.length() > 0L)
+
+            SQLiteDatabase.openDatabase(
+                snapshot.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READONLY
+            ).use { backupDb ->
+                backupDb.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("ok", cursor.getString(0))
+                }
+                backupDb.rawQuery("SELECT COUNT(*) FROM canonical_draws", null).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(1, cursor.getInt(0))
+                }
+                backupDb.rawQuery("SELECT COUNT(*) FROM canonical_draw_evidence", null).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(2, cursor.getInt(0))
+                }
+            }
+
+            assertEquals(1, repository.readHistory(productId = "POWER_6_55").size)
+        } finally {
+            snapshot.delete()
+        }
     }
 
     @Test

@@ -675,6 +675,56 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
         }
     }
 
+    /**
+     * Creates a transactionally consistent SQLite backup using SQLite's online
+     * backup mechanism. VACUUM INTO materializes committed WAL content and leaves
+     * the live canonical database untouched.
+     */
+    fun createBackupSnapshot(destination: File) {
+        require(!destination.exists()) { "Backup database destination already exists." }
+        destination.parentFile?.let { parent ->
+            check(parent.isDirectory || parent.mkdirs()) {
+                "Cannot create backup database directory."
+            }
+        }
+
+        val sourceDatabase = writableDatabase
+        sourceDatabase.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { cursor ->
+            check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                "SQLite is busy; retry the backup after the current write completes."
+            }
+        }
+        val escapedPath = destination.absolutePath.replace("'", "''")
+        sourceDatabase.execSQL("VACUUM INTO '$escapedPath'")
+
+        check(destination.isFile && destination.length() > 0L) {
+            "SQLite backup snapshot was not created."
+        }
+        SQLiteDatabase.openDatabase(
+            destination.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        ).use { snapshot ->
+            snapshot.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getString(0) == "ok") {
+                    "SQLite backup failed integrity_check."
+                }
+            }
+            snapshot.rawQuery(
+                "SELECT COUNT(*) FROM canonical_draws",
+                null
+            ).use { cursor ->
+                check(cursor.moveToFirst()) { "SQLite backup is missing canonical history." }
+            }
+            snapshot.rawQuery(
+                "SELECT COUNT(*) FROM source_reconciliation_audits",
+                null
+            ).use { cursor ->
+                check(cursor.moveToFirst()) { "SQLite backup is missing reconciliation audits." }
+            }
+        }
+    }
+
     companion object {
         private const val DATABASE_NAME = "lotosi-canonical-history.db"
         private const val DATABASE_VERSION = 3

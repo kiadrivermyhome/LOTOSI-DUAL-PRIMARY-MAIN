@@ -1,17 +1,32 @@
 package com.lotosi.app
 
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import com.lotosi.app.data.LOTOSIBackupCoordinator
 import com.lotosi.app.presentation.DashboardScreenRenderer
 import com.lotosi.app.presentation.DashboardUiEvent
 import com.lotosi.app.presentation.DashboardViewModel
 import com.lotosi.app.presentation.DashboardViewModelFactory
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private val createBackupDocument = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        handleBackupDestination(uri)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -33,12 +48,57 @@ class MainActivity : ComponentActivity() {
         val screen = DashboardScreenRenderer(
             context = this,
             onUpdateAll = { viewModel.onEvent(DashboardUiEvent.UpdateAllGames) },
-            onRefreshArchive = { viewModel.onEvent(DashboardUiEvent.RefreshArchive) }
+            onRefreshArchive = { viewModel.onEvent(DashboardUiEvent.RefreshArchive) },
+            onCreateBackup = { requestBackupDestination() }
         )
         setContentView(screen.root)
 
         lifecycleScope.launch {
             viewModel.uiState.collect(screen::render)
+        }
+    }
+
+    private fun requestBackupDestination() {
+        val timestamp = LocalDateTime.now().format(
+            DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.ROOT)
+        )
+        createBackupDocument.launch("LOTOSI_BACKUP_$timestamp.zip")
+    }
+
+    private fun handleBackupDestination(destination: Uri?) {
+        if (destination == null) {
+            Toast.makeText(this, "Đã hủy tạo bản sao lưu.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val historyRepository = (application as LOTOSIApplication)
+            .container.canonicalDrawHistoryRepository
+        lifecycleScope.launch {
+            Toast.makeText(
+                this@MainActivity,
+                "Đang tạo bản sao lưu LOTOSI...",
+                Toast.LENGTH_SHORT
+            ).show()
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    LOTOSIBackupCoordinator(this@MainActivity, historyRepository)
+                        .exportTo(destination)
+                }
+            }
+            result.onSuccess { summary ->
+                Toast.makeText(
+                    this@MainActivity,
+                    "Đã sao lưu ${summary.fileCount} tệp · ${summary.archiveBytes / 1024} KB",
+                    Toast.LENGTH_LONG
+                ).show()
+            }.onFailure { error ->
+                val detail = error.message?.take(120) ?: "Không rõ nguyên nhân"
+                Toast.makeText(
+                    this@MainActivity,
+                    "Sao lưu thất bại: $detail",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 }

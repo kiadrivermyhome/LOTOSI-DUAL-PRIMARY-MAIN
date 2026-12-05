@@ -22,7 +22,8 @@ import android.widget.TextView
 internal class DashboardScreenRenderer(
     private val context: Context,
     private val onUpdateAll: () -> Unit,
-    private val onRefreshArchive: () -> Unit
+    private val onRefreshArchive: () -> Unit,
+    private val onCreateBackup: () -> Unit
 ) {
     private enum class Destination { HOME, ARCHIVE }
 
@@ -498,6 +499,35 @@ internal class DashboardScreenRenderer(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(14) }
+        )
+
+        val backupButton = Button(context).apply {
+            text = "SAO LƯU DỮ LIỆU VÀO ĐIỆN THOẠI"
+            isAllCaps = false
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(primaryTextColor)
+            background = roundedDrawable(sapphireColor, cyanColor, 14)
+            minHeight = dp(52)
+            setOnClickListener { onCreateBackup() }
+        }
+        summaryCard.addView(
+            backupButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        )
+        summaryCard.addView(
+            styledText(
+                "Bản sao lưu gồm SQLite, Raw Evidence, Audit, snapshot, Feature Store, checkpoint và training receipt. Chọn thư mục Download hoặc nơi lưu trên điện thoại.",
+                10f,
+                secondaryTextColor
+            ),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(7) }
         )
         summaryCard.addView(
             styledText(
