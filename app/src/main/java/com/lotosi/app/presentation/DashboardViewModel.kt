@@ -20,7 +20,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 class DashboardViewModel(
-    getProductCatalog: GetProductCatalogUseCase,
+    private val getProductCatalog: GetProductCatalogUseCase,
     private val latestDrawDiscovery: LatestDrawDiscoveryCoordinator,
     private val manualRefresh: ManualRefreshCoordinator,
     private val canonicalHistory: SqliteCanonicalDrawHistoryRepository,
