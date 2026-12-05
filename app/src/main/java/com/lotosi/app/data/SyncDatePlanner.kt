@@ -1,4 +1,4 @@
-package com.lotosi.app.presentation
+package com.lotosi.app.data
 
 import com.lotosi.app.data.CanonicalDrawHistoryEntry
 import com.lotosi.app.data.DrawSyncCheckpointStore
@@ -15,14 +15,14 @@ import java.time.ZoneId
  * This class intentionally does not fetch providers or mutate canonical history.
  * The caller supplies the same instant used to persist the attempt checkpoint.
  */
-internal data class SyncDatePlan(
+data class SyncDatePlan(
     val date: LocalDate?,
     val status: String,
     val reason: String,
     val inspectedDate: LocalDate? = null
 )
 
-internal class SyncDatePlanner(
+class SyncDatePlanner(
     private val drawSyncCheckpoints: DrawSyncCheckpointStore,
     private val zoneId: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
 ) {

@@ -12,6 +12,8 @@ import com.lotosi.app.data.PrimarySourceCapture
 import com.lotosi.app.data.PrimarySourceDiscoveryAdapter
 import com.lotosi.app.data.PrimarySourceDiscoveryQuery
 import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
+import com.lotosi.app.data.InMemoryDrawSyncCheckpointStore
+import com.lotosi.app.data.UpdateAllGamesCoordinator
 import com.lotosi.app.data.SourceFetchResult
 import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
 import com.lotosi.app.domain.DrawIdentity
@@ -92,10 +94,16 @@ class DashboardArchiveRefreshInstrumentationTest {
             reconciliationAuditStore = history,
             clock = { admissionClock.get() }
         )
-        val viewModel = DashboardViewModel(
+        val updateCoordinator = UpdateAllGamesCoordinator(
             getProductCatalog = GetProductCatalogUseCase(),
+            historyReader = history,
             latestDrawDiscovery = discovery,
             manualRefresh = manualRefresh,
+            drawSyncCheckpoints = InMemoryDrawSyncCheckpointStore()
+        )
+        val viewModel = DashboardViewModel(
+            getProductCatalog = GetProductCatalogUseCase(),
+            updateAllGamesCoordinator = updateCoordinator,
             canonicalHistory = history,
             immutableEvidence = evidence
         )

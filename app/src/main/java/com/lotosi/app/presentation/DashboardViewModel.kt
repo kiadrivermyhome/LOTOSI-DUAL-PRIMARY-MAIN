@@ -3,15 +3,12 @@ package com.lotosi.app.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lotosi.app.data.FileImmutableEvidenceRepository
-import com.lotosi.app.data.DrawSyncCheckpointStore
-import com.lotosi.app.data.InMemoryDrawSyncCheckpointStore
-import com.lotosi.app.data.LatestDrawDiscoveryCoordinator
-import com.lotosi.app.data.ManualRefreshCoordinator
-import com.lotosi.app.data.PrimarySource
+import com.lotosi.app.data.UpdateAllGamesCoordinator
+import com.lotosi.app.data.UpdateAllGamesEvent
+import com.lotosi.app.data.UpdateAllGamesRunResult
 import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
 import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
-import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,17 +22,14 @@ import java.time.format.DateTimeFormatter
 
 class DashboardViewModel(
     private val getProductCatalog: GetProductCatalogUseCase,
-    private val latestDrawDiscovery: LatestDrawDiscoveryCoordinator,
-    private val manualRefresh: ManualRefreshCoordinator,
+    private val updateAllGamesCoordinator: UpdateAllGamesCoordinator,
     private val canonicalHistory: SqliteCanonicalDrawHistoryRepository,
     private val immutableEvidence: FileImmutableEvidenceRepository,
-    private val drawSyncCheckpoints: DrawSyncCheckpointStore = InMemoryDrawSyncCheckpointStore(),
     private val getDashboardArchiveOverview: GetDashboardArchiveOverviewUseCase =
         GetDashboardArchiveOverviewUseCase(canonicalHistory, immutableEvidence, getProductCatalog),
     private val clock: Clock = Clock.systemUTC()
 ) : ViewModel() {
     private val zoneId = ZoneId.of("Asia/Ho_Chi_Minh")
-    private val syncDatePlanner = SyncDatePlanner(drawSyncCheckpoints, zoneId)
     private val _uiState = MutableStateFlow(
         DashboardUiState(
             products = getProductCatalog().flatMap { product ->
@@ -144,36 +138,17 @@ class DashboardViewModel(
                 }.take(320)
         }
 
-    /**
-     * One user action checks only known gaps and the next eligible draw for each
-     * product/session. Completed dates are skipped; retries are throttled and the
-     * exact raw discovery captures are reused by the existing 2-of-3 admission gate.
-     */
+    /** Starts the app-scoped six-session update. The coordinator owns all orchestration. */
     fun updateAllGames() {
         if (_uiState.value.updateAll.isRunning) return
-        val tasks = _uiState.value.products
-            .map { it.productId to it.slotId }
-            .distinct()
-        if (tasks.size != 6) {
-            _uiState.value = _uiState.value.copy(
-                updateAll = UpdateAllGamesUiState(
-                    isRunning = false,
-                    totalSlots = tasks.size,
-                    summary = "TỪ CHỐI: danh mục phải có đúng 6 phiên quay độc lập."
-                )
-            )
-            return
-        }
-
-        val startedAt = formatEpochMillis(clock.instant().toEpochMilli())
         _uiState.value = _uiState.value.copy(
             updateAll = UpdateAllGamesUiState(
                 isRunning = true,
-                totalSlots = tasks.size,
+                totalSlots = 6,
                 completedSlots = 0,
                 currentSlotLabel = null,
-                startedAt = startedAt,
-                summary = "BẮT ĐẦU ĐỒNG BỘ TĂNG DẦN 5 TRÒ CHƠI / 6 PHIÊN..."
+                startedAt = null,
+                summary = "ĐANG KHỞI ĐỘNG ĐỒNG BỘ 5 TRÒ CHƠI / 6 PHIÊN..."
             ),
             products = _uiState.value.products.map { product ->
                 product.copy(
@@ -192,30 +167,60 @@ class DashboardViewModel(
         )
 
         viewModelScope.launch {
-            var saved = 0
-            var alreadyCurrent = 0
-            var pending = 0
-            var conflicts = 0
-            var noData = 0
-            var failed = 0
-            var completed = 0
+            try {
+                when (val result = updateAllGamesCoordinator.run(::applyUpdateAllGamesEvent)) {
+                    is UpdateAllGamesRunResult.Completed -> Unit
+                    UpdateAllGamesRunResult.AlreadyRunning -> applyUpdateAllGamesEvent(
+                        UpdateAllGamesEvent.AlreadyRunning
+                    )
+                    is UpdateAllGamesRunResult.Rejected -> applyUpdateAllGamesEvent(
+                        UpdateAllGamesEvent.Rejected(result.reason)
+                    )
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    updateAll = _uiState.value.updateAll.copy(
+                        isRunning = false,
+                        currentSlotLabel = null,
+                        summary = "ĐỒNG BỘ DỪNG AN TOÀN: ${error.message ?: error.javaClass.simpleName}"
+                    )
+                )
+            }
+        }
+    }
 
-            tasks.forEach { (productId, drawSlot) ->
-                val rowId = "$productId::$drawSlot"
-                val label = row(rowId)?.let { "${it.name} · $drawSlot" }
-                    ?: "$productId · $drawSlot"
+    private fun applyUpdateAllGamesEvent(event: UpdateAllGamesEvent) {
+        when (event) {
+            is UpdateAllGamesEvent.RunStarted -> {
+                _uiState.value = _uiState.value.copy(
+                    updateAll = _uiState.value.updateAll.copy(
+                        isRunning = true,
+                        totalSlots = event.tasks.size,
+                        completedSlots = 0,
+                        currentSlotLabel = null,
+                        startedAt = formatEpochMillis(event.startedAt.toEpochMilli()),
+                        completedAt = null,
+                        summary = "BẮT ĐẦU ĐỒNG BỘ TĂNG DẦN 5 TRÒ CHƠI / 6 PHIÊN..."
+                    )
+                )
+            }
+            is UpdateAllGamesEvent.SessionStarted -> {
+                val label = "${event.task.displayName} · ${event.task.drawSlot}"
                 _uiState.value = _uiState.value.copy(
                     updateAll = _uiState.value.updateAll.copy(
                         currentSlotLabel = label,
-                        summary = "ĐANG XỬ LÝ ${completed + 1}/${tasks.size}: $label"
+                        summary = "ĐANG XỬ LÝ ${event.index}/${event.total}: $label"
                     )
                 )
-                updateRow(rowId) {
+                updateRow(event.task.rowId) {
                     it.copy(
                         isDiscovering = true,
                         isRefreshing = false,
                         discoveryStatus = null,
                         inspectedDate = null,
+                        inspectedDrawId = null,
                         reason = "Đang kiểm tra kỳ mới hoặc khoảng dữ liệu còn thiếu.",
                         sourceOutcomes = emptyMap(),
                         verificationSummary = null,
@@ -223,164 +228,130 @@ class DashboardViewModel(
                         lastRefreshStatus = "PLANNING"
                     )
                 }
-
-                val query = LatestDrawDiscoveryQuery(productId, drawSlot)
-                // Capture once so planning and the durable attempt checkpoint share
-                // the exact same instant, including at schedule-boundary transitions.
-                val now = clock.instant()
-                val nowEpochMs = now.toEpochMilli()
-                try {
-                    val records = withContext(Dispatchers.IO) {
-                        canonicalHistory.readHistory(productId = productId, drawSlot = drawSlot)
-                    }
-                    val plan = syncDatePlanner.plan(query, records, now)
-                    val checkDate = plan.date
-                    if (checkDate == null) {
-                        updateRow(rowId) {
-                            it.copy(
-                                isDiscovering = false,
-                                isRefreshing = false,
-                                inspectedDate = plan.inspectedDate?.toString(),
-                                reason = plan.reason,
-                                refreshCandidate = null,
-                                lastRefreshStatus = plan.status
-                            )
-                        }
-                        if (plan.status == "COOLDOWN") pending++ else alreadyCurrent++
-                    } else {
-                        // Persist before the request so rapid repeated taps cannot
-                        // start duplicate scans for the same product/session/date.
-                        drawSyncCheckpoints.markAttempt(query, checkDate, nowEpochMs)
-                        updateRow(rowId) {
-                            it.copy(
-                                isDiscovering = true,
-                                inspectedDate = checkDate.toString(),
-                                reason = "Chỉ kiểm tra ngày $checkDate; không quét lại các ngày đã có dữ liệu.",
-                                lastRefreshStatus = "DISCOVERING"
-                            )
-                        }
-
-                        val discovery = latestDrawDiscovery.discover(query, checkDate, now)
-                        val candidate = discovery.refreshCandidate
-                        if (candidate != null) {
-                            updateRow(rowId) {
-                                it.copy(
-                                    isDiscovering = false,
-                                    isRefreshing = true,
-                                    discoveryStatus = discovery.status,
-                                    inspectedDate = discovery.inspectedDate?.toString(),
-                                    inspectedDrawId = candidate.drawId,
-                                    reason = "Đã tìm thấy kỳ ${candidate.drawId}; dùng lại bằng chứng vừa tải để xác minh và lưu, không tải nguồn lần hai.",
-                                    sourceOutcomes = discovery.sourceOutcomes.mapKeys { entry -> entry.key.name },
-                                    verificationSummary = discovery.report?.verification?.let { VerificationSummary.from(it) },
-                                    refreshCandidate = candidate,
-                                    lastRefreshStatus = "VERIFYING"
-                                )
-                            }
-                            val report = manualRefresh.refresh(
-                                candidate,
-                                discovery.captures,
-                                discovery.sourceOutcomes
-                            )
-                            updateRow(rowId) {
-                                it.copy(
-                                    isDiscovering = false,
-                                    isRefreshing = false,
-                                    discoveryStatus = discovery.status,
-                                    inspectedDate = discovery.inspectedDate?.toString(),
-                                    reason = report.detail,
-                                    sourceOutcomes = report.sourceOutcomes.mapKeys { entry -> entry.key.name },
-                                    verificationSummary = report.verification?.let { VerificationSummary.from(it) },
-                                    refreshCandidate = null,
-                                    lastRefreshStatus = report.status.name
-                                )
-                            }
-                            when (report.status) {
-                                com.lotosi.app.data.ManualRefreshStatus.SAVED -> {
-                                    drawSyncCheckpoints.clear(query, checkDate)
-                                    saved++
-                                }
-                                com.lotosi.app.data.ManualRefreshStatus.ALREADY_CURRENT -> {
-                                    drawSyncCheckpoints.clear(query, checkDate)
-                                    alreadyCurrent++
-                                }
-                                com.lotosi.app.data.ManualRefreshStatus.PENDING -> pending++
-                                com.lotosi.app.data.ManualRefreshStatus.CONFLICT -> conflicts++
-                                else -> failed++
-                            }
-                        } else {
-                            val allPrimarySourcesConfirmedNoDraw =
-                                PrimarySource.ACTIVE_PRIMARY_SOURCES.all { source ->
-                                    discovery.sourceOutcomes[source] == "NOT_PUBLISHED"
-                                }
-                            if (discovery.status == LatestDrawDiscoveryStatus.NO_DATA &&
-                                allPrimarySourcesConfirmedNoDraw
-                            ) {
-                                drawSyncCheckpoints.markConfirmedNotPublished(query, checkDate)
-                            }
-                            updateRow(rowId) {
-                                it.copy(
-                                    isDiscovering = false,
-                                    isRefreshing = false,
-                                    discoveryStatus = discovery.status,
-                                    inspectedDate = discovery.inspectedDate?.toString() ?: checkDate.toString(),
-                                    inspectedDrawId = discovery.report?.candidateIdentities?.singleOrNull()?.drawId,
-                                    reason = discovery.reason,
-                                    sourceOutcomes = discovery.sourceOutcomes.mapKeys { entry -> entry.key.name },
-                                    verificationSummary = discovery.report?.verification?.let { VerificationSummary.from(it) },
-                                    refreshCandidate = null,
-                                    lastRefreshStatus = when (discovery.status) {
-                                        LatestDrawDiscoveryStatus.PENDING -> "PENDING_RETRY_COOLDOWN"
-                                        LatestDrawDiscoveryStatus.CONFLICT -> "CONFLICT"
-                                        else -> discovery.status.name
-                                    }
-                                )
-                            }
-                            when (discovery.status) {
-                                LatestDrawDiscoveryStatus.PENDING -> pending++
-                                LatestDrawDiscoveryStatus.CONFLICT -> conflicts++
-                                LatestDrawDiscoveryStatus.NO_DATA -> noData++
-                                else -> failed++
-                            }
-                        }
-                    }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    // The attempt checkpoint remains in place; a retry is deferred
-                    // by the checkpoint store instead of hammering provider endpoints.
-                    updateRow(rowId) {
-                        it.copy(
+            }
+            is UpdateAllGamesEvent.PlanResolved -> {
+                updateRow(event.task.rowId) { current ->
+                    val date = event.plan.date
+                    if (date == null) {
+                        current.copy(
                             isDiscovering = false,
                             isRefreshing = false,
-                            reason = "Cập nhật phiên này thất bại an toàn: ${error.message ?: error.javaClass.simpleName}",
+                            inspectedDate = event.plan.inspectedDate?.toString(),
+                            reason = event.plan.reason,
                             refreshCandidate = null,
-                            lastRefreshStatus = "FAILED_RETRY_COOLDOWN"
+                            lastRefreshStatus = event.plan.status
+                        )
+                    } else {
+                        current.copy(
+                            isDiscovering = true,
+                            isRefreshing = false,
+                            inspectedDate = date.toString(),
+                            reason = "Chỉ kiểm tra ngày $date; không quét lại các ngày đã có dữ liệu.",
+                            lastRefreshStatus = "DISCOVERING"
                         )
                     }
-                    failed++
                 }
-
-                completed++
+            }
+            is UpdateAllGamesEvent.VerificationStarted -> {
+                val discovery = event.discovery
+                val candidate = discovery.refreshCandidate
+                updateRow(event.task.rowId) {
+                    it.copy(
+                        isDiscovering = false,
+                        isRefreshing = true,
+                        discoveryStatus = discovery.status,
+                        inspectedDate = discovery.inspectedDate?.toString(),
+                        inspectedDrawId = candidate?.drawId,
+                        reason = "Đã tìm thấy kỳ ${candidate?.drawId}; dùng lại bằng chứng vừa tải để xác minh và lưu, không tải nguồn lần hai.",
+                        sourceOutcomes = discovery.sourceOutcomes.mapKeys { item -> item.key.name },
+                        verificationSummary = discovery.report?.verification?.let { VerificationSummary.from(it) },
+                        refreshCandidate = candidate,
+                        lastRefreshStatus = "VERIFYING"
+                    )
+                }
+            }
+            is UpdateAllGamesEvent.SessionCompleted -> {
+                val outcome = event.outcome
+                val discovery = outcome.discovery
+                val report = outcome.refreshReport
+                val plan = outcome.plan
+                val status = when {
+                    outcome.errorMessage != null -> "FAILED_RETRY_COOLDOWN"
+                    report != null -> report.status.name
+                    discovery != null -> when (discovery.status) {
+                        LatestDrawDiscoveryStatus.PENDING -> "PENDING_RETRY_COOLDOWN"
+                        LatestDrawDiscoveryStatus.CONFLICT -> "CONFLICT"
+                        else -> discovery.status.name
+                    }
+                    else -> plan?.status ?: "FAILED_RETRY_COOLDOWN"
+                }
+                updateRow(event.task.rowId) {
+                    it.copy(
+                        isDiscovering = false,
+                        isRefreshing = false,
+                        discoveryStatus = discovery?.status,
+                        inspectedDate = discovery?.inspectedDate?.toString()
+                            ?: plan?.date?.toString()
+                            ?: plan?.inspectedDate?.toString(),
+                        inspectedDrawId = report?.identity?.drawId
+                            ?: discovery?.report?.candidateIdentities?.singleOrNull()?.drawId,
+                        reason = report?.detail
+                            ?: outcome.errorMessage
+                            ?: discovery?.reason
+                            ?: plan?.reason,
+                        sourceOutcomes = (report?.sourceOutcomes ?: discovery?.sourceOutcomes.orEmpty())
+                            .mapKeys { item -> item.key.name },
+                        verificationSummary = report?.verification?.let { VerificationSummary.from(it) }
+                            ?: discovery?.report?.verification?.let { VerificationSummary.from(it) },
+                        refreshCandidate = null,
+                        lastRefreshStatus = status
+                    )
+                }
                 _uiState.value = _uiState.value.copy(
                     updateAll = _uiState.value.updateAll.copy(
-                        completedSlots = completed,
-                        summary = "ĐÃ XỬ LÝ $completed/${tasks.size} · LƯU MỚI $saved · ĐÃ ĐỦ $alreadyCurrent · CHỜ $pending · CHƯA CÓ KỲ $noData · MÂU THUẪN $conflicts · LỖI $failed"
+                        completedSlots = event.completedTasks,
+                        summary = "ĐÃ XỬ LÝ ${event.completedTasks}/${event.totalTasks} · " +
+                            "LƯU MỚI ${event.counts.saved} · ĐÃ ĐỦ ${event.counts.alreadyCurrent} · " +
+                            "CHỜ ${event.counts.pending} · CHƯA CÓ KỲ ${event.counts.noData} · " +
+                            "MÂU THUẪN ${event.counts.conflicts} · LỖI ${event.counts.failed}"
                     )
                 )
             }
-
-            val finishedAt = formatEpochMillis(clock.instant().toEpochMilli())
-            _uiState.value = _uiState.value.copy(
-                updateAll = _uiState.value.updateAll.copy(
-                    isRunning = false,
-                    completedSlots = completed,
-                    currentSlotLabel = null,
-                    completedAt = finishedAt,
-                    summary = "HOÀN TẤT ${completed}/${tasks.size} PHIÊN · LƯU MỚI $saved · ĐÃ ĐỦ $alreadyCurrent · CHỜ XÁC MINH $pending · CHƯA CÓ KỲ $noData · MÂU THUẪN $conflicts · LỖI $failed"
+            is UpdateAllGamesEvent.RunCompleted -> {
+                val summary = event.summary
+                val counts = summary.counts
+                _uiState.value = _uiState.value.copy(
+                    updateAll = _uiState.value.updateAll.copy(
+                        isRunning = false,
+                        completedSlots = summary.completedTasks,
+                        currentSlotLabel = null,
+                        completedAt = formatEpochMillis(summary.finishedAt.toEpochMilli()),
+                        summary = "HOÀN TẤT ${summary.completedTasks}/${summary.tasks.size} PHIÊN · " +
+                            "LƯU MỚI ${counts.saved} · ĐÃ ĐỦ ${counts.alreadyCurrent} · " +
+                            "CHỜ XÁC MINH ${counts.pending} · CHƯA CÓ KỲ ${counts.noData} · " +
+                            "MÂU THUẪN ${counts.conflicts} · LỖI ${counts.failed}"
+                    )
                 )
-            )
-            refreshArchive()
+                refreshArchive()
+            }
+            UpdateAllGamesEvent.AlreadyRunning -> {
+                _uiState.value = _uiState.value.copy(
+                    updateAll = _uiState.value.updateAll.copy(
+                        isRunning = false,
+                        currentSlotLabel = null,
+                        summary = "ĐANG CÓ MỘT PHIÊN ĐỒNG BỘ KHÁC · TỪ CHỐI CHẠY TRÙNG."
+                    )
+                )
+            }
+            is UpdateAllGamesEvent.Rejected -> {
+                _uiState.value = _uiState.value.copy(
+                    updateAll = _uiState.value.updateAll.copy(
+                        isRunning = false,
+                        currentSlotLabel = null,
+                        summary = event.reason
+                    )
+                )
+            }
         }
     }
 

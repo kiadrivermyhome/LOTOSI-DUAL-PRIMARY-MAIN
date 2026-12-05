@@ -49,7 +49,7 @@ class ManualRefreshCoordinator(
     private val historyRepository: CanonicalDrawHistoryWriter,
     private val reconciliationAuditStore: SourceReconciliationAuditStore,
     private val clock: () -> Instant = Instant::now
-) {
+) : ManualRefreshRunner {
     private val adapters = adapters.toList()
 
     suspend fun refresh(identity: DrawIdentity): ManualRefreshReport =
@@ -60,7 +60,7 @@ class ManualRefreshCoordinator(
      * responses avoids a second round of identical provider requests while all
      * digest, schema, identity, quorum, evidence and admission gates still run.
      */
-    suspend fun refresh(
+    override suspend fun refresh(
         identity: DrawIdentity,
         preFetchedCaptures: List<PrimarySourceCapture>,
         preFetchedOutcomes: Map<PrimarySource, String>

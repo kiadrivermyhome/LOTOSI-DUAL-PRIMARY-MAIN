@@ -10,6 +10,7 @@ import com.lotosi.app.data.FileTrainingReceiptRepository
 import com.lotosi.app.data.ApprovedPrimarySourceHttpClient
 import com.lotosi.app.data.HttpPrimarySourceAdapter
 import com.lotosi.app.data.ManualRefreshCoordinator
+import com.lotosi.app.data.UpdateAllGamesCoordinator
 import com.lotosi.app.data.LatestDrawDiscoveryCoordinator
 import com.lotosi.app.data.PrimarySource
 import com.lotosi.app.data.PrimarySourceHtmlParser
@@ -122,6 +123,15 @@ class AppContainer(context: Context) {
     val latestDrawDiscoveryCoordinator = LatestDrawDiscoveryCoordinator(
         primarySourceAdapters,
         maxLookbackDays = 1,
+        clock = clock
+    )
+    // One app-scoped updater serializes all six sessions across ViewModel recreation.
+    val updateAllGamesCoordinator = UpdateAllGamesCoordinator(
+        getProductCatalog = getProductCatalog,
+        historyReader = canonicalDrawHistoryRepository,
+        latestDrawDiscovery = latestDrawDiscoveryCoordinator,
+        manualRefresh = manualRefreshCoordinator,
+        drawSyncCheckpoints = drawSyncCheckpointStore,
         clock = clock
     )
 }

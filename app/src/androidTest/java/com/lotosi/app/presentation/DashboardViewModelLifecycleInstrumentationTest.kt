@@ -13,6 +13,8 @@ import com.lotosi.app.data.PrimarySourceDiscoveryQuery
 import com.lotosi.app.data.SourceFetchResult
 import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
 import com.lotosi.app.data.InMemoryDrawSyncCheckpointStore
+import com.lotosi.app.data.SyncDatePlanner
+import com.lotosi.app.data.UpdateAllGamesCoordinator
 import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
@@ -170,13 +172,19 @@ class DashboardViewModelLifecycleInstrumentationTest {
             adapters = adapters,
             maxLookbackDays = 1
         )
-        return DashboardViewModel(
+        val updateCoordinator = UpdateAllGamesCoordinator(
             getProductCatalog = GetProductCatalogUseCase(),
+            historyReader = history,
             latestDrawDiscovery = discovery,
             manualRefresh = manualRefresh,
+            drawSyncCheckpoints = checkpoints,
+            clock = clock
+        )
+        return DashboardViewModel(
+            getProductCatalog = GetProductCatalogUseCase(),
+            updateAllGamesCoordinator = updateCoordinator,
             canonicalHistory = history,
             immutableEvidence = evidence,
-            drawSyncCheckpoints = checkpoints,
             clock = clock
         )
     }

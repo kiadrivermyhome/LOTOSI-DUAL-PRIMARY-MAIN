@@ -69,7 +69,8 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
     CanonicalDrawHistoryReader,
     com.lotosi.app.domain.DashboardArchiveHistoryReader,
     CanonicalDrawHistoryWriter,
-    SourceReconciliationAuditStore {
+    SourceReconciliationAuditStore,
+    ProductSlotCanonicalHistoryReader {
 
     private val databaseFile = context.applicationContext.getDatabasePath(DATABASE_NAME)
 
@@ -254,6 +255,12 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
      * drawSlot is exact so separate daily slots (for example 13:00 and 21:00)
      * cannot be accidentally combined when a caller requests one slot.
      */
+    override fun readSessionHistory(
+        productId: String,
+        drawSlot: String
+    ): List<CanonicalDrawHistoryEntry> =
+        readHistory(productId = productId, drawSlot = drawSlot)
+
     fun readHistory(
         productId: String? = null,
         fromEpochMs: Long? = null,

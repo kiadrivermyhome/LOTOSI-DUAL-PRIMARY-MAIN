@@ -50,15 +50,23 @@ class LatestDrawDiscoveryCoordinator(
     private val zoneId: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh"),
     private val maxLookbackDays: Int = 14,
     private val clock: Clock = Clock.system(zoneId)
-) {
+) : LatestDrawDiscoveryRunner {
     init {
         require(maxLookbackDays in 1..31)
     }
 
+    suspend fun discover(query: LatestDrawDiscoveryQuery): LatestDrawDiscoveryRun =
+        discover(query, LocalDate.now(clock.withZone(zoneId)), clock.instant())
+
     suspend fun discover(
         query: LatestDrawDiscoveryQuery,
-        fromDate: LocalDate = LocalDate.now(clock.withZone(zoneId)),
-        now: Instant = clock.instant()
+        fromDate: LocalDate
+    ): LatestDrawDiscoveryRun = discover(query, fromDate, clock.instant())
+
+    override suspend fun discover(
+        query: LatestDrawDiscoveryQuery,
+        fromDate: LocalDate,
+        now: Instant
     ): LatestDrawDiscoveryRun {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: return noData(query, null, "Unknown LOTOSI product.", LatestDrawDiscoveryStatus.INVALID_QUERY)

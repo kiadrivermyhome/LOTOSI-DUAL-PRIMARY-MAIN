@@ -26,11 +26,9 @@ class MainActivity : ComponentActivity() {
             this,
             DashboardViewModelFactory(
                 app.container.getProductCatalog,
-                app.container.latestDrawDiscoveryCoordinator,
-                app.container.manualRefreshCoordinator,
+                app.container.updateAllGamesCoordinator,
                 app.container.canonicalDrawHistoryRepository,
                 app.container.immutableEvidenceRepository,
-                app.container.drawSyncCheckpointStore,
                 app.container.getDashboardArchiveOverview,
                 app.container.clock
             )
