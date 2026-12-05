@@ -154,9 +154,9 @@ class DashboardViewModel(
         }
 
     /**
-     * One user action processes every configured product/session in catalog order.
-     * Each latest draw is discovered independently, then re-fetched and persisted
-     * only through the existing exact-identity 2-of-3 Manual Refresh admission gate.
+     * One user action checks only known gaps and the next eligible draw for each
+     * product/session. Completed dates are skipped; retries are throttled and the
+     * exact raw discovery captures are reused by the existing 2-of-3 admission gate.
      */
     fun updateAllGames() {
         if (_uiState.value.updateAll.isRunning) return
