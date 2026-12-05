@@ -846,3 +846,34 @@ The currently installed c880015 APK is a Gradle Debug build, so its merged manif
 5. Verify each accepted draw is either newly saved or already current; a quorum-only candidate is never counted as saved.
 6. Confirm SQLite row counts and evidence/audit read-back before accepting physical-device completion.
 
+
+
+---
+
+# INCREMENTAL DATA SYNC / ANTI-REPEAT SCAN POLICY — 2026-12-05
+
+## Required behavior
+- A single dashboard action still updates all five products / six sessions, but the fetch plan is incremental rather than a repeated multi-day crawl.
+- Read the canonical SQLite archive first. If the newest eligible draw is already stored and there are no known missing scheduled dates inside the stored coverage range, do not contact any provider for that product/session.
+- If the archive contains a scheduled-date gap inside its known coverage range, inspect the oldest unresolved gap first. After the gap is admitted and stored, the next update advances to the next missing date.
+- For an empty product/session archive, inspect only its newest eligible scheduled date. Do not infer a historical start range and do not launch a full historical backfill.
+- After the newest stored date, only the next scheduled date is inspected per update. Older stored rows are never re-scanned merely because the global update button is pressed.
+- Production discovery is restricted to the exact date selected by the incremental planner (maxLookbackDays = 1).
+- A date that every active primary source explicitly reports as NOT_PUBLISHED is checkpointed and not queried again. A pending/unavailable/ambiguous/conflicting attempt is retried only after the 60-minute cooldown.
+- Checkpoints are persisted in app-private SharedPreferences and keyed independently by product, draw slot and local date. Canonical SQLite remains the source of truth for whether a draw was saved.
+- Discovery raw captures are passed directly into Manual Refresh. The second identical three-source download has been removed; the same digest, payload/schema, exact identity, 2-of-3 quorum, immutable evidence, chronology and Training Admission checks still run before a canonical write.
+- Lotto 5/35 DAY_13 and NIGHT_21 use independent checkpoint keys and independent date/draw identities.
+
+## Changed implementation
+- DrawSyncCheckpointStore.kt: durable SharedPreferences checkpoint implementation plus in-memory test implementation.
+- LatestDrawDiscoveryCoordinator.kt: exposes the exact raw captures obtained by discovery for reuse.
+- ManualRefreshCoordinator.kt: accepts already-captured raw evidence without re-fetching provider pages.
+- DashboardViewModel.kt: reads stored product/slot history, chooses a known gap or the next eligible scheduled date, skips complete dates and enforces retry cooldown.
+- AppContainer.kt, DashboardViewModelFactory.kt, MainActivity.kt: wire persistent checkpoints and exact-date production discovery.
+- Unit tests cover cooldown expiry, confirmed-not-published suppression, independent product/slot/date keys, capture retention and admission without a second provider fetch.
+
+## Source and CI
+- Latest application source commit: 553b4fbe8bb620be595f284f3891105703fe7ef4.
+- Clean Source Guard #47475304700: SUCCESS on the application source commit.
+- Android CI #47475304690: was IN PROGRESS at handoff preparation. Kotlin compile, unit tests, APK, signing and API 35 instrumentation must be checked on this exact run before marking this change accepted.
+- No source roster, quorum, draw schedule, canonical schema meaning, algorithm, weights or training input was changed. AI Training/Promotion remain DISABLED.
