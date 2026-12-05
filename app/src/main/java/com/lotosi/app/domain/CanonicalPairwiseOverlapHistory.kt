@@ -27,9 +27,6 @@ data class CanonicalDrawPairOverlap(
         require(firstIdentity.productId == secondIdentity.productId) {
             "A canonical draw pair cannot cross products."
         }
-        require(firstIdentity.drawSlot == secondIdentity.drawSlot) {
-            "A canonical draw pair cannot cross draw slots."
-        }
         require(firstIdentity != secondIdentity) {
             "A canonical draw cannot be paired with itself."
         }
@@ -41,8 +38,7 @@ data class CanonicalDrawPairOverlap(
 data class CanonicalPairwiseOverlapQuery(
     val poolId: String,
     val fromEpochMs: Long? = null,
-    val toEpochMs: Long? = null,
-    val drawSlot: String? = null
+    val toEpochMs: Long? = null
 )
 
 sealed interface CanonicalPairwiseOverlapQueryResult {
@@ -58,9 +54,10 @@ sealed interface CanonicalPairwiseOverlapQueryResult {
  * Scans all unordered pairs in one canonical product pool.
  *
  * Only TRUE rows with valid payload, active-source SHA references and correct
- * product/pool/slot identity are accepted. The use case is read-only: it never
- * creates child-pool rows or writes history. Lotto DAY_13 and NIGHT_21 are
- * deliberately isolated even when the query spans both slots.
+ * product/pool/configured-slot identity are accepted. The use case is read-only:
+ * it never creates child-pool rows or writes history. LOTTO_5_35 DAY_13 and
+ * NIGHT_21 share LOTTO_POOL and are compared together; each slot remains in the
+ * retained draw identity as provenance, not as a comparison boundary.
  */
 class ReadCanonicalPairwiseOverlapHistoryUseCase(
     private val historyReader: CanonicalDrawHistoryReader
@@ -81,17 +78,11 @@ class ReadCanonicalPairwiseOverlapHistoryUseCase(
         ) {
             return rejected("History range start must not be after its end.")
         }
-        if (query.drawSlot != null &&
-            (query.drawSlot.isBlank() || product.drawSlots.none { it.slotId == query.drawSlot })
-        ) {
-            return rejected("Requested draw slot is not configured for this product.")
-        }
-
         val rows = historyReader.readPoolHistory(
             poolId = pool.poolId,
             fromEpochMs = query.fromEpochMs,
             toEpochMs = query.toEpochMs,
-            drawSlot = query.drawSlot
+            drawSlot = null
         )
 
         val allowedSlots = product.drawSlots.mapTo(mutableSetOf()) { it.slotId }
@@ -104,7 +95,6 @@ class ReadCanonicalPairwiseOverlapHistoryUseCase(
                     row.identity.drawSlot !in allowedSlots ||
                     (query.fromEpochMs != null && drawAt < query.fromEpochMs) ||
                     (query.toEpochMs != null && drawAt > query.toEpochMs) ||
-                    (query.drawSlot != null && row.identity.drawSlot != query.drawSlot) ||
                     CanonicalDrawHistoryIntegrityValidator.validate(
                         identity = row.identity,
                         poolId = row.poolId,
@@ -134,8 +124,6 @@ class ReadCanonicalPairwiseOverlapHistoryUseCase(
                 ?: return rejected("Pairwise overlap pool contains a non-number result.")
             for (secondIndex in firstIndex + 1 until orderedRows.size) {
                 val second = orderedRows[secondIndex]
-                // Important for LOTTO_5_35: never compare DAY_13 with NIGHT_21.
-                if (first.identity.drawSlot != second.identity.drawSlot) continue
                 val secondDraw = second.payload as? LotteryResultPayload.NumberDraw
                     ?: return rejected("Pairwise overlap pool contains a non-number result.")
 

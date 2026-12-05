@@ -16,16 +16,20 @@ class CanonicalPairwiseOverlapHistoryTest {
         private val rows: List<CanonicalDrawHistoryRecord>,
         private val ignorePoolFilter: Boolean = false
     ) : CanonicalDrawHistoryReader {
+        var requestedSlot: String? = "NOT_CALLED"
         override fun readPoolHistory(
             poolId: String,
             fromEpochMs: Long?,
             toEpochMs: Long?,
             drawSlot: String?
-        ): List<CanonicalDrawHistoryRecord> = rows.filter { row ->
+        ): List<CanonicalDrawHistoryRecord> {
+            requestedSlot = drawSlot
+            return rows.filter { row ->
             (ignorePoolFilter || row.poolId == poolId) &&
                 (fromEpochMs == null || row.identity.drawAt.toEpochMilli() >= fromEpochMs) &&
                 (toEpochMs == null || row.identity.drawAt.toEpochMilli() <= toEpochMs) &&
                 (drawSlot == null || row.identity.drawSlot == drawSlot)
+            }
         }
     }
 
@@ -146,18 +150,31 @@ class CanonicalPairwiseOverlapHistoryTest {
         assertEquals(0, result.countsByCategory[CanonicalPairOverlapCategory.SPECIAL_SIX])
     }
 
-    @Test fun lottoDayAndNightSlotsAreNeverComparedEvenWithoutSlotFilter() {
+    @Test fun lottoDayAndNightSlotsAreComparedInsideTheSamePool() {
         val main = listOf("1", "2", "3", "4", "5")
         val rows = listOf(
-            numberRow("LOTTO_5_35", LotteryDataPool.LOTTO_POOL.poolId, "day-1", main, "6", "DAY_13"),
             numberRow(
-                "LOTTO_5_35", LotteryDataPool.LOTTO_POOL.poolId, "night-1", main, "7", "NIGHT_21",
-                at = "2026-12-01T14:00:00Z"
+                "LOTTO_5_35", LotteryDataPool.LOTTO_POOL.poolId, "day-1",
+                main, "6", "DAY_13", "2026-12-01T06:00:00Z"
+            ),
+            numberRow(
+                "LOTTO_5_35", LotteryDataPool.LOTTO_POOL.poolId, "night-1",
+                main, "7", "NIGHT_21", "2026-12-01T14:00:00Z"
             )
         )
-        val result = success(rows, LotteryDataPool.LOTTO_POOL)
-        assertTrue(result.pairs.isEmpty())
-        assertTrue(result.countsByCategory.values.all { it == 0 })
+        val reader = FakeHistoryReader(rows)
+        val result = ReadCanonicalPairwiseOverlapHistoryUseCase(reader).execute(
+            CanonicalPairwiseOverlapQuery(LotteryDataPool.LOTTO_POOL.poolId)
+        )
+        assertTrue("Expected successful pool scan but got $result", result is CanonicalPairwiseOverlapQueryResult.Success)
+        val success = result as CanonicalPairwiseOverlapQueryResult.Success
+        assertEquals(1, success.pairs.size)
+        val pair = success.pairs.single()
+        assertEquals(CanonicalPairOverlapCategory.C, pair.category)
+        assertEquals(5, pair.matchingNumberCount)
+        assertEquals("DAY_13", pair.firstIdentity.drawSlot)
+        assertEquals("NIGHT_21", pair.secondIdentity.drawSlot)
+        assertEquals(null, reader.requestedSlot)
     }
 
     @Test fun everyUnorderedPairAppearsOnlyOnceAndPairOrderIsDeterministic() {
@@ -230,12 +247,6 @@ class CanonicalPairwiseOverlapHistoryTest {
                 LotteryDataPool.POWER_POOL.poolId,
                 fromEpochMs = 20,
                 toEpochMs = 10
-            )) is CanonicalPairwiseOverlapQueryResult.Rejected
-        )
-        assertTrue(
-            useCase.execute(CanonicalPairwiseOverlapQuery(
-                LotteryDataPool.LOTTO_POOL.poolId,
-                drawSlot = "EVENING"
             )) is CanonicalPairwiseOverlapQueryResult.Rejected
         )
     }
