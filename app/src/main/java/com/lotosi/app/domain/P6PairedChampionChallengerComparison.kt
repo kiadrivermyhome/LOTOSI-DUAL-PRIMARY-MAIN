@@ -186,7 +186,7 @@ class P6PairedChampionChallengerComparisonUseCase {
             val diagnostics = P6OosStatisticalDiagnosticsCalculator.calculate(
                 perDrawBaselineDeltas = deltas,
                 deterministicSeed = request.deterministicSeed xor
-                    challenger.modelTrackId.hashCode().toLong(),
+                    challenger.trackId.hashCode().toLong(),
                 bootstrapIterations = request.bootstrapIterations
             )
             P6PairedChallengerResult(
