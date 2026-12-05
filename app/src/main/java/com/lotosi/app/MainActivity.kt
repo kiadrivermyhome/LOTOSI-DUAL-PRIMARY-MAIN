@@ -256,7 +256,13 @@ class MainActivity : ComponentActivity() {
 
         product.inspectedDate?.let { date ->
             addView(TextView(context).apply {
-                text = "Ngày đã kiểm tra: $date"
+                text = "NGÀY KỲ QUAY: $date"
+                textSize = 12f
+            })
+        }
+        product.inspectedDrawId?.let { drawId ->
+            addView(TextView(context).apply {
+                text = "MÃ KỲ: $drawId"
                 textSize = 12f
             })
         }
