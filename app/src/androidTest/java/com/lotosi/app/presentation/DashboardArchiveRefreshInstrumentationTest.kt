@@ -1,0 +1,222 @@
+package com.lotosi.app.presentation
+
+import androidx.lifecycle.ViewModelStore
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.lotosi.app.data.FileImmutableEvidenceRepository
+import com.lotosi.app.data.LatestDrawDiscoveryCoordinator
+import com.lotosi.app.data.ManualRefreshCoordinator
+import com.lotosi.app.data.PrimarySource
+import com.lotosi.app.data.PrimarySourceAdapter
+import com.lotosi.app.data.PrimarySourceCapture
+import com.lotosi.app.data.PrimarySourceDiscoveryAdapter
+import com.lotosi.app.data.PrimarySourceDiscoveryQuery
+import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
+import com.lotosi.app.data.SourceFetchResult
+import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
+import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
+import com.lotosi.app.domain.GetProductCatalogUseCase
+import com.lotosi.app.domain.LotteryResultPayload
+import com.lotosi.app.domain.SourceObservation
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Exercises the complete dashboard update -> exact 2-of-3 admission -> SQLite
+ * persistence -> final archive refresh path with local adapters only.
+ * No live provider HTTP, prediction, neural training or production database is used.
+ */
+@RunWith(AndroidJUnit4::class)
+class DashboardArchiveRefreshInstrumentationTest {
+    private val instrumentation
+        get() = InstrumentationRegistry.getInstrumentation()
+
+    private val context
+        get() = instrumentation.targetContext
+
+    private lateinit var history: SqliteCanonicalDrawHistoryRepository
+    private lateinit var evidenceDirectory: File
+    private lateinit var evidence: FileImmutableEvidenceRepository
+    private lateinit var store: ViewModelStore
+
+    @Before
+    fun setUp() {
+        context.deleteDatabase(DATABASE_NAME)
+        history = SqliteCanonicalDrawHistoryRepository(context)
+        evidenceDirectory = File(context.cacheDir, "dashboard-archive-refresh-${System.nanoTime()}")
+        evidence = FileImmutableEvidenceRepository(evidenceDirectory)
+        store = ViewModelStore()
+    }
+
+    @After
+    fun tearDown() {
+        instrumentation.runOnMainSync { store.clear() }
+        history.close()
+        context.deleteDatabase(DATABASE_NAME)
+        evidenceDirectory.deleteRecursively()
+    }
+
+    @Test
+    fun successfulTwoOfThreeUpdateIsVisibleInFinalArchiveRefresh() = runBlocking {
+        val admissionClock = AtomicReference(Instant.EPOCH)
+        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+            ArchiveFixtureAdapter(source, evidenceClock = admissionClock)
+        }
+        val discovery = LatestDrawDiscoveryCoordinator(
+            adapters = adapters,
+            maxLookbackDays = 1
+        )
+        val manualRefresh = ManualRefreshCoordinator(
+            adapters = adapters,
+            evidenceStore = evidence,
+            createVerifiedPoolRecord = CreateVerifiedPoolRecordUseCase(
+                EvaluateStoredTrainingAdmissionUseCase(evidence)
+            ),
+            historyRepository = history,
+            reconciliationAuditStore = history,
+            clock = { admissionClock.get() }
+        )
+        val viewModel = DashboardViewModel(
+            getProductCatalog = GetProductCatalogUseCase(),
+            latestDrawDiscovery = discovery,
+            manualRefresh = manualRefresh,
+            canonicalHistory = history,
+            immutableEvidence = evidence
+        )
+
+        instrumentation.runOnMainSync {
+            store.put(VIEW_MODEL_KEY, viewModel)
+        }
+
+        // Do not start the sync until the initial empty archive read has settled.
+        withTimeout(15_000) {
+            viewModel.uiState.first { !it.archive.isLoading }
+        }
+
+        instrumentation.runOnMainSync { viewModel.updateAllGames() }
+
+        val finalState = withTimeout(45_000) {
+            viewModel.uiState.first { state ->
+                !state.updateAll.isRunning &&
+                    !state.archive.isLoading &&
+                    state.archive.totalRecords == 1
+            }
+        }
+
+        val archiveRow = finalState.archive.recentRecords.single()
+        assertEquals("POWER_6_55", archiveRow.productId)
+        assertEquals("EVENING", archiveRow.drawSlot)
+        assertEquals("dashboard-archive-power", archiveRow.drawId)
+        assertEquals("2 - 11 - 19 - 27 - 38 - 54 | Bonus: 55", archiveRow.result)
+        assertEquals(2, archiveRow.evidenceCount)
+        assertTrue(
+            "The canonical row must expose its actual save timestamp.",
+            archiveRow.savedAt.isNotBlank() &&
+                !archiveRow.savedAt.contains("Không rõ")
+        )
+
+        assertEquals(1, finalState.archive.totalRecords)
+        assertTrue("Power 6/55 archive count must be one.", "Power 6/55: 1" in finalState.archive.productCounts)
+        assertEquals(2, finalState.archive.evidenceRecordCount)
+        assertEquals(1, finalState.archive.auditAttemptCount)
+        assertEquals(6, finalState.updateAll.completedSlots)
+        assertTrue(finalState.updateAll.summary.contains("LƯU MỚI 1"))
+
+        // All three sources were queried during discovery, but the exact two raw
+        // captures were reused by ManualRefreshCoordinator without a second fetch.
+        assertEquals(18, adapters.sumOf { it.discoveryCalls.get() })
+        assertEquals(0, adapters.sumOf { it.manualFetchCalls.get() })
+        assertEquals(2, evidence.storageStats().recordCount)
+        assertEquals(1, history.storageStats().recordCount)
+    }
+
+    private class ArchiveFixtureAdapter(
+        override val source: PrimarySource,
+        private val evidenceClock: AtomicReference<Instant>
+    ) : PrimarySourceDiscoveryAdapter, PrimarySourceAdapter {
+        val discoveryCalls = AtomicInteger()
+        val manualFetchCalls = AtomicInteger()
+
+        override suspend fun discover(query: PrimarySourceDiscoveryQuery): SourceFetchResult {
+            discoveryCalls.incrementAndGet()
+            if (query.productId != "POWER_6_55" ||
+                source == PrimarySource.MINH_NGOC_NET_VN
+            ) {
+                return SourceFetchResult.NotPublished
+            }
+
+            val identity = DrawIdentity(
+                productId = query.productId,
+                drawId = "dashboard-archive-power",
+                drawAt = LocalDateTime.of(query.localDate, LocalTime.of(18, 15))
+                    .atZone(ZoneId.of("Asia/Ho_Chi_Minh"))
+                    .toInstant(),
+                drawSlot = query.drawSlot
+            )
+            evidenceClock.set(identity.drawAt.plusSeconds(600))
+            val payload = LotteryResultPayload.NumberDraw(
+                productId = "POWER_6_55",
+                mainNumbers = listOf("2", "11", "19", "27", "38", "54"),
+                specialNumber = "55"
+            )
+            val normalized = "2,11,19,27,38,54|S:55"
+            val raw = "LOTOSI_DASHBOARD_ARCHIVE|${source.name}|${identity.drawId}|$normalized"
+                .toByteArray(Charsets.UTF_8)
+            val url = sourceUrl(source) + "/fixture/${identity.drawId}"
+            val capture = PrimarySourceCapture(
+                observation = SourceObservation(
+                    source = source,
+                    identity = identity,
+                    normalizedResult = normalized,
+                    retrievedAt = identity.drawAt.plusSeconds(60),
+                    parserVersion = "dashboard-archive-instrumentation-v1",
+                    sha256 = sha256(raw)
+                ),
+                sourceUrl = url,
+                rawEvidence = raw,
+                payload = payload,
+                requestedUrl = url,
+                httpStatusCode = 200,
+                responseHeaders = emptyMap()
+            )
+            return SourceFetchResult.Found(capture)
+        }
+
+        override suspend fun fetch(identity: DrawIdentity): SourceFetchResult {
+            manualFetchCalls.incrementAndGet()
+            return SourceFetchResult.NotPublished
+        }
+
+        private fun sourceUrl(source: PrimarySource): String = when (source) {
+            PrimarySource.XSKT_COM_VN -> "https://xskt.com.vn"
+            PrimarySource.MINH_CHINH -> "https://minhchinh.com"
+            PrimarySource.MINH_NGOC_NET_VN -> "https://xosominhngoc.net.vn"
+            else -> error("Only active LOTOSI sources may appear in this fixture.")
+        }
+
+        private fun sha256(bytes: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+    }
+
+    private companion object {
+        const val DATABASE_NAME = "lotosi-canonical-history.db"
+        const val VIEW_MODEL_KEY = "dashboard-archive-refresh"
+    }
+}
