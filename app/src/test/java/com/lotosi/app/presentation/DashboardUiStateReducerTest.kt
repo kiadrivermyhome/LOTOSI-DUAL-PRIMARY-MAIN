@@ -12,6 +12,9 @@ import com.lotosi.app.domain.DashboardArchiveRecord
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.LotteryResultPayload
+import com.lotosi.app.domain.P9NeuralAuditEntry
+import com.lotosi.app.domain.P9NeuralAuditStatus
+import com.lotosi.app.domain.P9NeuralTrainingAuditReport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -195,6 +198,41 @@ class DashboardUiStateReducerTest {
         val failed = reducer.pairwiseFailed(loading, IllegalStateException("fixture failure"))
         assertFalse(failed.pairwiseOverlap.isLoading)
         assertEquals("Không phân tích được lịch sử: fixture failure", failed.pairwiseOverlap.error)
+    }
+
+    @Test
+    fun neuralAuditMapsReadOnlyReceiptAndCheckpointIntegritySummary() {
+        val loading = reducer.neuralAuditLoading(reducer.initialState())
+        assertTrue(loading.neuralAudit.isLoading)
+        assertFalse(loading.neuralAudit.hasRun)
+
+        val report = P9NeuralTrainingAuditReport(
+            generatedAt = now,
+            receiptRecordsRead = 2,
+            checkpointRecordsRead = 1,
+            entries = listOf(
+                P9NeuralAuditEntry(
+                    runId = "run-p9-fixture",
+                    receiptStorageKey = null,
+                    checkpointId = "a".repeat(64),
+                    status = P9NeuralAuditStatus.VERIFIED_SUCCESS,
+                    detail = "Receipt and checkpoint lineage verified."
+                )
+            )
+        )
+        val loaded = reducer.neuralAuditLoaded(loading, report)
+        assertFalse(loaded.neuralAudit.isLoading)
+        assertTrue(loaded.neuralAudit.hasRun)
+        assertEquals(2, loaded.neuralAudit.receiptRecordsRead)
+        assertEquals(1, loaded.neuralAudit.checkpointRecordsRead)
+        assertEquals(1, loaded.neuralAudit.verifiedCheckpointCount)
+        assertEquals(0, loaded.neuralAudit.problemCount)
+        assertEquals("run-p9-fixture", loaded.neuralAudit.entries.single().runId)
+        assertEquals("VERIFIED_SUCCESS", loaded.neuralAudit.entries.single().status)
+
+        val failed = reducer.neuralAuditFailed(loading, IllegalStateException("fixture read error"))
+        assertFalse(failed.neuralAudit.isLoading)
+        assertEquals("Không kiểm toán được P9: fixture read error", failed.neuralAudit.error)
     }
 
     @Test

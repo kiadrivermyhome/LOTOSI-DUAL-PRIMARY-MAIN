@@ -5,6 +5,7 @@ import com.lotosi.app.domain.DashboardArchiveOverview
 import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
 import com.lotosi.app.domain.LotteryResultPayload
+import com.lotosi.app.domain.P9NeuralTrainingAuditReport
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -137,6 +138,41 @@ internal class DashboardUiStateReducer(
             pairwiseOverlap = state.pairwiseOverlap.copy(
                 isLoading = false,
                 error = "Không phân tích được lịch sử: " + (error.message ?: error.javaClass.simpleName)
+            )
+        )
+
+    fun neuralAuditLoading(state: DashboardUiState): DashboardUiState =
+        state.copy(neuralAudit = state.neuralAudit.copy(isLoading = true, error = null))
+
+    fun neuralAuditLoaded(
+        state: DashboardUiState,
+        report: P9NeuralTrainingAuditReport
+    ): DashboardUiState = state.copy(
+        neuralAudit = NeuralAuditUiState(
+            isLoading = false,
+            hasRun = true,
+            generatedAt = formatEpochMillis(report.generatedAt.toEpochMilli()),
+            receiptRecordsRead = report.receiptRecordsRead,
+            checkpointRecordsRead = report.checkpointRecordsRead,
+            verifiedCheckpointCount = report.verifiedCheckpointCount,
+            problemCount = report.problemCount,
+            entries = report.entries.map { entry ->
+                NeuralAuditEntryUiState(
+                    runId = entry.runId,
+                    checkpointId = entry.checkpointId,
+                    status = entry.status.name,
+                    detail = entry.detail
+                )
+            }
+        )
+    )
+
+    fun neuralAuditFailed(state: DashboardUiState, error: Throwable): DashboardUiState =
+        state.copy(
+            neuralAudit = state.neuralAudit.copy(
+                isLoading = false,
+                error = "Không kiểm toán được P9: " +
+                    (error.message ?: error.javaClass.simpleName)
             )
         )
 

@@ -1,6 +1,7 @@
 package com.lotosi.app.presentation
 
 import android.content.Intent
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -70,6 +71,35 @@ class DashboardLaunchInstrumentationTest {
             assertTrue("Archive overview must be available.", "TỔNG QUAN LƯU TRỮ" in visibleTexts)
             assertTrue("Archive refresh must remain connected.", "KIỂM TRA LẠI KHO ĐÃ LƯU" in visibleTexts)
             assertTrue("Archive history section must be visible.", "LỊCH SỬ KỲ QUAY" in visibleTexts)
+            assertTrue(
+                "P9 audit action must be exposed in the archive.",
+                "KIỂM TRA RECEIPT / CHECKPOINT (P9)" in visibleTexts
+            )
+
+            instrumentation.runOnMainSync {
+                val auditButton = findTextView(content, "KIỂM TRA RECEIPT / CHECKPOINT (P9)")
+                assertNotNull("P9 audit button is missing.", auditButton)
+                auditButton!!.performClick()
+            }
+
+            val p9Deadline = System.currentTimeMillis() + 5_000
+            do {
+                SystemClock.sleep(50)
+                visibleTexts = mutableListOf()
+                content = activity.findViewById<ViewGroup>(android.R.id.content)
+                instrumentation.runOnMainSync { collectText(content, visibleTexts) }
+            } while (
+                "KẾT QUẢ P9 · CHỈ ĐỌC" !in visibleTexts &&
+                System.currentTimeMillis() < p9Deadline
+            )
+            assertTrue(
+                "P9 audit button must call the registered read-only use case and render its report.",
+                "KẾT QUẢ P9 · CHỈ ĐỌC" in visibleTexts
+            )
+            assertTrue(
+                "P9 screen must explicitly state that it does not start training.",
+                visibleTexts.any { it.contains("không khởi động Training") }
+            )
 
             instrumentation.runOnMainSync {
                 val homeTab = findTextView(content, "TRANG CHỦ")

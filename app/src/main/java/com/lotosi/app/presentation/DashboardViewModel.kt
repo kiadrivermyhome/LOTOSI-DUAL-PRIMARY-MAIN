@@ -7,6 +7,7 @@ import com.lotosi.app.data.UpdateAllGamesRunResult
 import com.lotosi.app.data.UpdateAllGamesRunner
 import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
 import com.lotosi.app.domain.GetProductCatalogUseCase
+import com.lotosi.app.domain.BuildP9NeuralTrainingAuditReportUseCase
 import com.lotosi.app.domain.LotteryDataPool
 import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.CanonicalPairOverlapCategory
@@ -26,7 +27,8 @@ class DashboardViewModel(
     private val updateAllGamesRunner: UpdateAllGamesRunner,
     private val getDashboardArchiveOverview: GetDashboardArchiveOverviewUseCase,
     clock: Clock = Clock.systemUTC(),
-    private val readCanonicalPairwiseOverlapHistory: ReadCanonicalPairwiseOverlapHistoryUseCase? = null
+    private val readCanonicalPairwiseOverlapHistory: ReadCanonicalPairwiseOverlapHistoryUseCase? = null,
+    private val buildP9NeuralTrainingAuditReport: BuildP9NeuralTrainingAuditReportUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -42,6 +44,7 @@ class DashboardViewModel(
             DashboardUiEvent.RefreshArchive -> refreshArchive()
             DashboardUiEvent.UpdateAllGames -> updateAllGames()
             DashboardUiEvent.AnalyzePairwiseOverlap -> analyzePairwiseOverlap()
+            DashboardUiEvent.AuditNeuralTraining -> auditNeuralTraining()
         }
     }
 
@@ -108,6 +111,30 @@ class DashboardViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 _uiState.value = stateReducer.pairwiseFailed(_uiState.value, error)
+            }
+        }
+    }
+
+    private fun auditNeuralTraining() {
+        if (_uiState.value.neuralAudit.isLoading) return
+        val useCase = buildP9NeuralTrainingAuditReport
+        if (useCase == null) {
+            _uiState.value = stateReducer.neuralAuditFailed(
+                _uiState.value,
+                IllegalStateException("P9 neural audit is not configured.")
+            )
+            return
+        }
+
+        _uiState.value = stateReducer.neuralAuditLoading(_uiState.value)
+        viewModelScope.launch {
+            try {
+                val report = withContext(Dispatchers.IO) { useCase.execute() }
+                _uiState.value = stateReducer.neuralAuditLoaded(_uiState.value, report)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.value = stateReducer.neuralAuditFailed(_uiState.value, error)
             }
         }
     }

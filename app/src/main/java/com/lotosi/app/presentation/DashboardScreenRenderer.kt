@@ -24,7 +24,8 @@ internal class DashboardScreenRenderer(
     private val onUpdateAll: () -> Unit,
     private val onRefreshArchive: () -> Unit,
     private val onCreateBackup: () -> Unit,
-    private val onAnalyzePairwiseOverlap: () -> Unit
+    private val onAnalyzePairwiseOverlap: () -> Unit,
+    private val onAuditNeuralTraining: () -> Unit
 ) {
     private enum class Destination { HOME, ARCHIVE }
 
@@ -126,7 +127,11 @@ internal class DashboardScreenRenderer(
         content.removeAllViews()
         when (destination) {
             Destination.HOME -> renderHome(current)
-            Destination.ARCHIVE -> renderArchive(current.archive, current.pairwiseOverlap)
+            Destination.ARCHIVE -> renderArchive(
+                current.archive,
+                current.pairwiseOverlap,
+                current.neuralAudit
+            )
         }
         updateNavigationAppearance()
         content.post {
@@ -423,7 +428,8 @@ internal class DashboardScreenRenderer(
 
     private fun renderArchive(
         archive: ArchiveOverviewUiState,
-        pairwiseOverlap: PairwiseOverlapUiState
+        pairwiseOverlap: PairwiseOverlapUiState,
+        neuralAudit: NeuralAuditUiState
     ) {
         addPageHeading(
             "KHO DỮ LIỆU",
@@ -635,6 +641,120 @@ internal class DashboardScreenRenderer(
             ).apply { topMargin = dp(10) }
         )
         addCard(pairwiseCard)
+
+        addSectionHeading(
+            "KIỂM TOÁN RECEIPT / CHECKPOINT (P9)",
+            "Đối chiếu lineage và tính toàn vẹn. Chỉ đọc, không chạy huấn luyện hoặc phục hồi checkpoint."
+        )
+        val neuralAuditCard = card()
+        when {
+            neuralAudit.isLoading -> neuralAuditCard.addView(
+                styledText("ĐANG KIỂM TRA RECEIPT / CHECKPOINT...", 12f, warningColor, true)
+            )
+            neuralAudit.error != null -> neuralAuditCard.addView(
+                styledText(neuralAudit.error, 12f, errorColor)
+            )
+            neuralAudit.hasRun -> {
+                neuralAuditCard.addView(
+                    styledText("KẾT QUẢ P9 · CHỈ ĐỌC", 12f, cyanColor, true)
+                )
+                neuralAuditCard.addView(
+                    styledText(
+                        "Receipt đã đọc: ${neuralAudit.receiptRecordsRead} · Checkpoint đã đọc: ${neuralAudit.checkpointRecordsRead}",
+                        11f,
+                        primaryTextColor
+                    )
+                )
+                neuralAuditCard.addView(
+                    styledText(
+                        "Checkpoint có lineage hợp lệ: ${neuralAudit.verifiedCheckpointCount} · Vấn đề toàn vẹn: ${neuralAudit.problemCount}",
+                        11f,
+                        if (neuralAudit.problemCount == 0) successColor else errorColor,
+                        true
+                    )
+                )
+                neuralAudit.generatedAt?.let {
+                    neuralAuditCard.addView(styledText("Thời điểm kiểm tra: $it", 10f, secondaryTextColor))
+                }
+                if (neuralAudit.receiptRecordsRead == 0 && neuralAudit.checkpointRecordsRead == 0) {
+                    neuralAuditCard.addView(
+                        styledText(
+                            "CHƯA CÓ RECEIPT / CHECKPOINT. Điều này không có nghĩa AI đã được huấn luyện.",
+                            11f,
+                            warningColor,
+                            true
+                        )
+                    )
+                } else if (neuralAudit.entries.isEmpty()) {
+                    neuralAuditCard.addView(
+                        styledText("Không phát hiện bản ghi cần cảnh báo.", 11f, secondaryTextColor)
+                    )
+                } else {
+                    neuralAudit.entries.take(10).forEach { entry ->
+                        val identity = listOfNotNull(
+                            entry.runId?.take(16),
+                            entry.checkpointId?.take(16)
+                        ).joinToString(" · ")
+                        neuralAuditCard.addView(
+                            styledText(
+                                "${entry.status.replace('_', ' ')}" +
+                                    if (identity.isBlank()) "" else " · $identity",
+                                10f,
+                                if (entry.status == "VERIFIED_SUCCESS" ||
+                                    entry.status == "VERIFIED_RESUMABLE_CHECKPOINT"
+                                ) successColor else warningColor,
+                                true
+                            )
+                        )
+                        neuralAuditCard.addView(
+                            styledText(entry.detail.take(220), 10f, secondaryTextColor)
+                        )
+                    }
+                    if (neuralAudit.entries.size > 10) {
+                        neuralAuditCard.addView(
+                            styledText("Hiển thị 10 / ${neuralAudit.entries.size} mục kiểm toán.", 10f, mutedTextColor)
+                        )
+                    }
+                }
+            }
+            else -> neuralAuditCard.addView(
+                styledText(
+                    "Chưa chạy P9. Kiểm toán chỉ đọc các tệp hiện có và không thay đổi trạng thái AI.",
+                    11f,
+                    secondaryTextColor
+                )
+            )
+        }
+        neuralAuditCard.addView(
+            styledText(
+                "P9 không khởi động Training, không phục hồi checkpoint và không thay đổi dữ liệu.",
+                10f,
+                secondaryTextColor
+            )
+        )
+        val neuralAuditButton = Button(context).apply {
+            text = if (neuralAudit.isLoading) "ĐANG KIỂM TRA P9..." else "KIỂM TRA RECEIPT / CHECKPOINT (P9)"
+            isEnabled = !neuralAudit.isLoading
+            isAllCaps = false
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(primaryTextColor)
+            background = roundedDrawable(
+                if (neuralAudit.isLoading) elevatedColor else sapphireColor,
+                borderColor,
+                14
+            )
+            minHeight = dp(48)
+            setOnClickListener { onAuditNeuralTraining() }
+        }
+        neuralAuditCard.addView(
+            neuralAuditButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        )
+        addCard(neuralAuditCard)
 
         addSectionHeading(
             "LỊCH SỬ KỲ QUAY",

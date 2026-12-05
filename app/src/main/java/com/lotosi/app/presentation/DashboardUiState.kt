@@ -49,6 +49,25 @@ data class PairwiseOverlapUiState(
     val error: String? = null
 )
 
+data class NeuralAuditEntryUiState(
+    val runId: String?,
+    val checkpointId: String?,
+    val status: String,
+    val detail: String
+)
+
+data class NeuralAuditUiState(
+    val isLoading: Boolean = false,
+    val hasRun: Boolean = false,
+    val generatedAt: String? = null,
+    val receiptRecordsRead: Int = 0,
+    val checkpointRecordsRead: Int = 0,
+    val verifiedCheckpointCount: Int = 0,
+    val problemCount: Int = 0,
+    val entries: List<NeuralAuditEntryUiState> = emptyList(),
+    val error: String? = null
+)
+
 data class UpdateAllGamesUiState(
     val isRunning: Boolean = false,
     val totalSlots: Int = 6,
@@ -64,7 +83,8 @@ data class DashboardUiState(
     val products: List<ProductRowUiState> = emptyList(),
     val archive: ArchiveOverviewUiState = ArchiveOverviewUiState(),
     val updateAll: UpdateAllGamesUiState = UpdateAllGamesUiState(),
-    val pairwiseOverlap: PairwiseOverlapUiState = PairwiseOverlapUiState()
+    val pairwiseOverlap: PairwiseOverlapUiState = PairwiseOverlapUiState(),
+    val neuralAudit: NeuralAuditUiState = NeuralAuditUiState()
 )
 
 data class VerificationSummary(
