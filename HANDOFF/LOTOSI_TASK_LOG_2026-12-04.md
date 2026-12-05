@@ -710,3 +710,26 @@ Observed latest outcomes:
 This latest Mega 6/45 screen is a material improvement over the prior handset capture: XSKT changed from `INVALID` to `CAPTURED` for the displayed Mega 6/45 date while the UI retained the exact 2-of-3 matching-pair candidate status. This is product/date-specific evidence only; it does not establish XSKT parsing for Power 6/55, Max 3D Pro, Max 3D or Lotto 5/35.
 
 The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still present, but the screenshots do not show a post-tap success result, database before/after state or immutable evidence read-back. Therefore G1 remains PARTIALLY EXECUTED. AI Training and Promotion remain DISABLED.
+
+
+---
+
+## TASK RECORD — DEDUPE-CLEANUP-AND-G2G3-ENTRY-2026-12-05
+- Timestamp: 2026-12-05 (Asia/Ho_Chi_Minh).
+- Baseline main HEAD: 637ffa0487790d83e92e4d3fb80cac22d2af31a3.
+- Scope: audit repeated tasks/workflow calls and update operative acceptance status before continuing G2/G3. One canonical repository and one main; no branches created.
+- Repository inventory at baseline: 215 Git tree entries / 178 blobs; 68 production Kotlin files, 48 unit-test Kotlin files, 8 Android instrumentation Kotlin files; 5 workflow files.
+- Actual duplicate execution removed: tools/source-audit/test_scan_operational_sources.py was executed both in .github/workflows/source-policy.yml and .github/workflows/main.yml. The Android CI test-only path trigger and duplicate test step are removed. The regression tests remain in Clean Source Guard; Android CI still runs scan_operational_sources.py against the SHA-256-verified extracted provider fixture. Changes to the scanner implementation still trigger Android CI.
+- Not duplicate / deliberately retained: CreateFeatureArtifactUseCase is Deprecated and always returns REJECTED; CreateValidatedFeatureArtifactUseCase is the sole active writer. The P0.2/P3 feature-flow audit and whole-project main-connection audit have different scope. P5 Forecast Freeze, P6 exact-target/OOS evaluation and P6 paired Champion–Challenger comparison have different responsibilities. Historical task records are append-only evidence, not duplicate work.
+- G1: user explicitly declared G1 done. This acceptance supersedes older PARTIAL/NOT RUN wording in historical snapshots. G1 is not reopened and no further G1 work is placed in the active queue.
+- Source candidate verified from /mnt/data/_LOTOSI_MAIN_SOURCE_EXACT.zip: SHA-256 ce4e1feeaf59cab9dffd1df51585e0111d2e65761e140d5919c9b8cee6a301b4; ZIP CRC PASS; 1,390 entries. Predictor source file hashes independently match the audited hashes: LoteSixNumberPredictionEngine.kt 260c61a1d199152d31ba3b4d30cfd1fc848acd15b52ab310cae724a258193223; LoteThreeDigitModelLearningEngine.kt e2c8840f432e9fdea82edde6f4134b9e83012563ea5b658cf459d637a838f951; LoteThreeDigitOnlineLearningEngine.kt 5bb8475f1b34a5debb04105914ad24e77530e5fec62a80b9e595cde0b28fb4d5; LoteThreeDigitProspectiveForecastUseCase.kt ae7ba546220ef3c555529761110d60aff8b801827578669347a540e66c304e26.
+- Latest verified baseline CI before this cleanup: Android CI #47540059797 SUCCESS on 010495341b1374bea6ba41680e6b64159d503b4c; independently downloaded artifact 15941311823, SHA-256 71c8c47822385354fc6aa9c9ba2dce6475b6ba4a56ff4caad6c02b3712757c25, CRC PASS; 318 Unit + 23 API 35 instrumentation = 341/341 PASS, failures=0/errors=0/skips=0. APK SHA-256 264fc8a7ba25f572eea2d9316b2c5410d4359277b52341fbe1cc7a7ab20636c6, 7,224,032 bytes.
+- Files changed in this cleanup commit: 6 (Android workflow, Task Log, Master Status, G1 acceptance status, P4 source audit, new duplicate-task audit). Production Kotlin changed: 0. Kotlin unit-test files changed: 0. Instrumentation-test files changed: 0.
+- Build/test status for this cleanup commit: to be determined from its exact GitHub Actions runs; do not inherit the baseline PASS.
+- No predictor formula, AI weights, feature formula, canonical history, provider roster, 2-of-3 quorum, product schema/schedule or production pipeline changed by this cleanup.
+- G2/G3 next: port isolated source-matched calculation cores only, use typed LOTOSI DatasetSnapshot inputs, produce SHADOW-only results, add exact golden/parity and no-future-leakage/product-separation tests. Max 3D and Max 3D Pro remain separate product/model tracks. Do not connect production forecasting, enable trainer/checkpoint resume or promote.
+
+### Outcome
+- Commit SHA: pending.
+- Clean Source Guard: pending.
+- Android CI: pending.

@@ -146,7 +146,7 @@ Do not import the full old app, UI, source adapters, source admission, persisten
 
 Before any G2/G3 source port:
 
-1. Complete G1 physical-device acceptance: verify all six product/slot outcomes, canonical SQLite rows, immutable evidence IDs and hashes, reconciliation audit, and idempotent re-refresh. UI `SAVED` alone is not the full device-level acceptance proof.
+1. G1 is marked DONE by explicit owner acceptance on 2026-12-05; do not reopen it as a prerequisite for G2/G3. UI `SAVED` alone is not the full device-level acceptance proof.
 2. Obtain license/ownership/provenance evidence for the exact archived source.
 3. Create a typed adapter from current canonical LOTOSI snapshot/payload types to the isolated scorer inputs. No old source classes, `JSONObject` data admission, filesystem or network code may cross into the domain core.
 4. Add exact deterministic golden tests for the old source's score outputs, weights and tie-break ordering. Compare old-source outputs with the isolated port on a fixed, source-approved fixture set.
@@ -158,6 +158,6 @@ Before any G2/G3 source port:
 
 **P4 source intake: SOURCE CANDIDATE FOUND / NOT ACCEPTED.** Exact old-main archive identity and four candidate module hashes are verified. Static source analysis is complete for the named scorer/learner files and the prohibited-reference inventory. License/provenance, formula-golden parity, typed-snapshot adaptation, temporal tests and production acceptance remain open.
 
-**G2/G3: NOT STARTED.** Do not port until G1 physical acceptance and source ownership/provenance are resolved.
+**G2/G3: READY FOR SHADOW IMPLEMENTATION.** G1 is DONE by owner acceptance. The predictor source is a source-matched historical candidate; port only isolated calculations. Preserve original formula/weights, use current typed LOTOSI snapshots, and keep SHADOW separate from production. Source attribution remains attached to the code record; no redistribution/license claim is made.
 
 No application code, formula, weights, training data, canonical history, provider roster, quorum or production pipeline was changed by this audit.

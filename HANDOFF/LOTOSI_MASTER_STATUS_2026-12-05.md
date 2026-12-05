@@ -21,7 +21,7 @@ The P5 Freeze Gate commit must pass the same applicable checks on its own HEAD b
 | P3.1 | Schema-bound semantic catalog codec and append-only repository | No approved production formulas/catalog |
 | P3.2 | Deterministic snapshot/schema/catalog/calculator builder | No reviewed production calculators |
 | P3.3 | Snapshot → Builder → validated Artifact → validated Reader | Connected; fail-closed without approved feature definitions |
-| P4 / ALG-01 | Exact old-main predictor/learner source archive located and hash-audited; candidate not admitted | BLOCKED pending source ownership/provenance, G1 device acceptance, golden parity and typed/temporal integration |
+| P4 / ALG-01 | Exact old-main predictor/learner archive hash-audited; G2/G3 internal SHADOW intake authorized | Candidate acceptance awaits golden parity, typed inputs, temporal isolation and source attribution record |
 | P5 | Immutable Forecast Receipt plus persisted-snapshot Freeze Gate | No forecast generation without P4 |
 | P6 | Exact-target TRUE-result evaluator, hypergeometric baseline and rolling descriptive OOS | Not promotion-certified; statistical acceptance gates remain |
 | P7 | Neural checkpoint/receipt storage and read-only P9 audit | Production trainer remains disabled; no real resume or promotion |
@@ -133,3 +133,21 @@ The old scanner examined raw bytes of binary fixture files but did not inspect c
 - Do not begin G2 (six-number SHADOW) or G3 (3D SHADOW) until G1 acceptance is completed and the archive's license/ownership provenance is resolved.
 - AI Training, Neural Training, checkpoint-resume activation and Promotion remain **DISABLED**.
 - Main-only governance remains in force. No side branch or parallel source baseline was created by these changes.
+
+
+---
+
+# CURRENT ACCEPTANCE & DEDUPLICATION ADDENDUM — 2026-12-05
+
+## G1 disposition
+G1 — DONE (owner acceptance). The user's explicit completion instruction is authoritative for project sequencing and supersedes earlier historical checklist labels PARTIAL / NOT RUN. Do not reopen G1 or hold G2/G3 for previously listed G1 evidence items. Historical acceptance evidence remains preserved below for traceability.
+
+## Duplicate-task cleanup
+- The scanner regression suite is owned by .github/workflows/source-policy.yml and runs once there.
+- Android CI no longer re-runs the same six scanner unit tests; it still scans the actual extracted provider fixture using the archive-aware scanner. Scanner implementation changes still trigger Android CI.
+- The old untyped Feature Artifact writer remains as a disabled compatibility stub and is not an active duplicate writer. The validated writer remains the only active artifact write path.
+- P0.2/P3 and Main Connection audits are retained because they cover different levels (feature flow vs overall app call graph). P5 Freeze, P6 Evaluation/OOS and P6 Paired Challenger reports are retained because they specify different contracts. Historical Task Log entries are append-only evidence and are not deleted.
+- Detailed duplicate classification: HANDOFF/LOTOSI_DUPLICATE_TASK_AUDIT_2026-12-05.md.
+
+## G2/G3 execution boundary
+G2 = six-number predictor SHADOW for Mega 6/45 and Power 6/55. G3 = 3D predictor SHADOW for Max 3D and Max 3D Pro with separate product/model state. Lotto 5/35 remains a separate game manager. No sixth product is added. Production forecast path, AI Training, neural resume and Promotion remain disabled.

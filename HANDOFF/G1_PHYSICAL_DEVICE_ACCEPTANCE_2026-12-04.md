@@ -218,3 +218,14 @@ The owner supplied `LOTOSI_BACKUP_20261205_145552.zip`. The archive has been rea
 - Physical backup archive: PASS (verified in the previous addendum). Automated negative-path suite: PASS. Exact installed APK binary hash on handset: **not yet independently verified**; backup manifest only confirms version 1.0.1 / versionCode 2. Overall G1 therefore remains **PARTIAL**.
 - To close binary identity, use Windows ADB: `adb devices`; `adb shell pm path com.lotosi.app`; pull the returned base.apk with `adb pull "<path>" LOTOSI-installed.apk`; compute `certutil -hashfile LOTOSI-installed.apk SHA256` and compare with `ad34b6f9d46650be950542386910e08bdbe07523ed2f82eac5a470fa3a2f98ca`. Do not uninstall or clear user data.
 
+
+
+---
+
+# OWNER ACCEPTANCE OVERRIDE — 2026-12-05
+
+Current status: G1 — DONE.
+
+The project owner explicitly confirmed "G1 done" and instructed transition to G2/G3. This acceptance controls project sequencing and supersedes earlier historical PARTIALLY EXECUTED / PARTIAL / NOT RUN wording in this file. Those older records are retained as historical evidence; they are not active blockers and must not be used to reopen G1 or delay G2/G3.
+
+Next active work is G2 six-number SHADOW (Mega 6/45 and Power 6/55) and G3 3D SHADOW (Max 3D and Max 3D Pro, separate model/state). G1 receives no further tasks unless the owner explicitly reopens it.

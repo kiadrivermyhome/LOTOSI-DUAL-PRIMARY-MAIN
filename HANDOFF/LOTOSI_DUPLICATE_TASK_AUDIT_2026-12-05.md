@@ -1,0 +1,61 @@
+# LOTOSI — DUPLICATE TASK / WORKFLOW AUDIT
+
+Date: 2026-12-05 (Asia/Ho_Chi_Minh)
+Repository: kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN
+Canonical branch: main
+Baseline HEAD: 637ffa0487790d83e92e4d3fb80cac22d2af31a3
+
+## Executive result
+
+One true duplicate execution was found and removed. Several pairs of files or classes initially looked similar but were confirmed to have distinct responsibilities and were retained. No historical task evidence was deleted.
+
+## Confirmed duplicate removed
+
+### Scanner regression tests were executed twice
+
+Before cleanup:
+- .github/workflows/source-policy.yml ran tools/source-audit/test_scan_operational_sources.py.
+- .github/workflows/main.yml ran the same test file again.
+
+Action:
+- Keep the six scanner regression tests in Clean Source Guard only.
+- Remove the duplicate test-only path trigger and test step from Android CI.
+- Keep the Android CI archive-aware scan against the actual SHA-256-verified extracted provider DOM fixture.
+- Keep the scanner implementation path trigger in Android CI because the implementation itself is used by that fixture scan.
+
+This removes one repeated test execution without weakening either repository-wide Source Guard coverage or the Android fixture-integration check.
+
+## Lookalike tasks that are NOT duplicates
+
+| Items | Finding | Action |
+|---|---|---|
+| CreateFeatureArtifactUseCase vs CreateValidatedFeatureArtifactUseCase | Former is Deprecated and always REJECTED; latter is the one active schema-bound writer | Keep disabled compatibility stub; do not add another writer |
+| P0.2/P3 Feature Flow Audit vs Main Connection Audit | First audits snapshot/catalog/builder/read-back; second audits app-wide caller/repository/UI connections | Keep both; label distinct scope |
+| Forecast Receipt Freeze vs exact-target Evaluation | Freeze immutable pre-draw candidate; evaluator scores against a later TRUE canonical actual | Keep both |
+| Rolling OOS vs paired Champion–Challenger | Single-track comparison to a null baseline vs exact paired model tracks on identical targets | Keep both |
+| 3D V3.2 model helper vs online learner orchestration | Pure scoring/ranking primitives vs chronological replay/feedback/state construction | Keep separate; do not merge |
+| Max 3D vs Max 3D Pro | Same 3-digit value domain, different product/pool identity | Keep independent model and state tracks |
+| Historical Task Log records | Different baselines and acceptance results over time | Append new records; do not delete history |
+
+## G1 project status
+
+G1 is marked DONE by explicit owner acceptance on 2026-12-05. Older PARTIAL / NOT RUN descriptions remain historical records only and are not active prerequisites.
+
+## G2/G3 work boundary
+
+- G2: six-number SHADOW candidate for Mega 6/45 and Power 6/55.
+- G3: 3D SHADOW candidate for Max 3D and Max 3D Pro, separate model/state.
+- Lotto 5/35 remains a separate game manager; its DAY_13 and NIGHT_21 slots remain isolated.
+- No extra game/product. No production forecast integration. No trainer, checkpoint-resume or promotion activation.
+- Formula/weights are immutable during source intake. Candidate outputs must cite exact input snapshot ID and history fingerprint, and must be tested for temporal leakage.
+
+## File scope of this cleanup
+
+- .github/workflows/main.yml: one duplicate scanner test invocation and test-only trigger removed.
+- HANDOFF/LOTOSI_TASK_LOG_2026-12-04.md: task record appended.
+- HANDOFF/LOTOSI_MASTER_STATUS_2026-12-05.md: current status addendum appended; P4 row no longer names G1 as a blocker.
+- HANDOFF/G1_PHYSICAL_DEVICE_ACCEPTANCE_2026-12-04.md: owner acceptance override appended.
+- HANDOFF/LOTOSI_P4_OLD_SOURCE_CANDIDATE_AUDIT_PRELIM_2026-12-05.md: intake sequence corrected for G1 DONE.
+- This report added as the single detailed duplicate-classification record.
+
+No application Kotlin, schemas, algorithms, AI weights, provider roster, 2-of-3 quorum, canonical history, training input or production pipeline was changed by this cleanup.
