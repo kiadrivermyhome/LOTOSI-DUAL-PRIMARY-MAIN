@@ -890,3 +890,38 @@ The currently installed c880015 APK is a Gradle Debug build, so its merged manif
 - No algorithm, weights, training data, schema meaning or production app code was changed by this roadmap commit. Training, checkpoint resume activation and Promotion remain **DISABLED**.
 - Audit baseline: app source commit `553b4fbe8bb620be595f284f3891105703fe7ef4`; roadmap documentation commit follows directly on the one canonical `main` branch.
 - Validation baseline: Android CI #47475304690 SUCCESS; latest Source Guard #47475363055 SUCCESS. Branch protection remains disabled and requires owner/admin settings action.
+
+
+---
+
+# CURRENT EXECUTION UPDATE — 2026-12-05
+
+## 1. Exact A/B/C overlap semantics corrected
+- The previous `AbcOverlapGroup` implementation was cumulative. Example: four matching main numbers were returned in both A and B; five/six were returned in A, B and C.
+- The user-defined business meaning is exact and mutually exclusive: **A = exactly 3 matching main numbers; B = exactly 4; C = exactly 5**.
+- Updated the domain classifier, canonical history query contract documentation, unit tests for Power/Mega/Lotto-compatible group logic, and Android SQLite instrumentation.
+- A full six-number match is excluded from A/B/C. Bonus/special numbers remain excluded from overlap, as before. Lotto 5/35 continues to compare only its five main numbers; its bonus remains a separate field.
+- This changes the history classification/query semantics only. It does not alter prediction models, model weights, canonical history rows, or training data.
+
+## 2. Neural pipeline run-ID guard
+- `AdmittedNeuralTrainingPipeline` previously used `require(execution.runId == command.runId)`, which threw on a malformed or mismatched executor result.
+- It now returns a typed `NeuralTrainingPipelineResult.ReceiptRejected` and writes no checkpoint or receipt.
+- Regression test asserts the non-throwing rejection and absence of any persisted training artefact.
+- Production trainer is still deliberately disabled; this is boundary hardening, not activation.
+
+## 3. Historical algorithm source intake status
+- Reviewed available uploaded files in the active session:
+  - `LOTOSI_GITHUB_AUDIT_HANDOFF_2026-12-03_IPHONE(1).zip`: one Markdown handoff only.
+  - `LOTOSI_CHAT_HANDOFF_ARCHIVE_2026-12-03(1).zip`: one Markdown handoff only.
+  - `LOTOSI-Android-CI-Results-27b9ed2.zip`: APK and CI test reports; no Kotlin source archive.
+- The current Git tree contains no production predictor/forecast/backtest implementation files. Existing audit docs list historical 6-number and 3D candidate names, but source modules are not present in the inspected uploaded archives or current production tree.
+- Therefore candidate-source dependency, parity and provenance review is **BLOCKED / NOT RUN**. No candidate implementation was reconstructed from names or guessed formulas. The actual algorithm source archive is required before source-level restoration can be verified.
+- Current Feature Store code validates schema, numeric vectors, snapshot lineage and temporal cutoffs; it does not provide a semantic feature builder with approved formulas. Production predictors, OOS evaluator and a real neural trainer remain incomplete.
+- Training, checkpoint resume activation and Promotion remain **DISABLED**.
+
+## 4. Current source and validation
+- Canonical branch remains only `main`; no branch created.
+- Code commit `d9efb89d7151ad9a5ebacf495290d8e0374ed477`: mismatched training executor run ID now returns typed rejection; regression test added.
+- Code commit `8a5678f38dc51df6de3e5a87eea73d478d97571a`: exact A/B/C result groups and regression/instrumentation expectations.
+- Source Guard #47478413174: SUCCESS on `8a5678f...`.
+- Android CI #47478413234: launched on `8a5678f...`; final conclusion and test totals are pending until the workflow finishes.

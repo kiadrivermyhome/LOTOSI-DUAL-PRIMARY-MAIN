@@ -136,3 +136,25 @@
 
 ## 5. Kết luận audit
 Ở HEAD được rà soát, nền móng dữ liệu và admission tương đối đầy đủ, nhưng LOTOSI chưa có chuỗi sản phẩm dự báo hoàn chỉnh: **predictor production chưa có; feature semantics/builder còn thiếu; trainer thật chưa nối; checkpoint chưa có runtime resume; backtest/OOS và evaluator thống kê chưa hoàn tất**. Vì vậy công việc tiếp theo phải là hoàn thành audit + shadow candidates + semantic Feature Store + validation, rồi mới nối trainer và triển khai dự báo; không bật training/promotion trong lúc các cổng này chưa đạt.
+
+
+---
+
+## CURRENT IMPLEMENTATION UPDATE — 2026-12-05
+
+### Exact A/B/C result matching
+- Static source review found that the previous domain implementation used cumulative thresholds: a result with 4 matches belonged to A and B, and a result with 5/6 matches belonged to A/B/C. That did not match the specified exact categories.
+- Updated `AbcOverlapGroup` to mutually exclusive exact match counts: **A = exactly 3, B = exactly 4, C = exactly 5**.
+- A 6-of-6 match is intentionally outside A/B/C. Bonus/special numbers remain excluded from the overlap comparison, consistent with the existing canonical query contract.
+- Updated domain unit tests, history-query tests for Power and Lotto, and Android SQLite instrumentation expectations to verify exact buckets and no overlap.
+- This is historical result classification only; it does not change any prediction algorithm or forecast candidate.
+
+### Neural pipeline fail-closed hardening
+- Replaced an executor run-ID `require` that could throw with a typed `ReceiptRejected` result when executor.runId differs from command.runId.
+- Added regression assertions that the mismatched executor result writes neither checkpoint nor training receipt.
+- Trainer remains a disabled stub in AppContainer; no training or promotion was activated.
+
+### Validation
+- Source Guard #47478413174: SUCCESS on code commit `8a5678f38dc51df6de3e5a87eea73d478d97571a`.
+- Android CI #47478413234: launched on the same commit; final conclusion and test counts must be read from that run before declaring PASS.
+- Code commits: `d9efb89d7151ad9a5ebacf495290d8e0374ed477` (typed executor rejection + unit test), followed by `8a5678f38dc51df6de3e5a87eea73d478d97571a` (exact ABC domain + tests).
