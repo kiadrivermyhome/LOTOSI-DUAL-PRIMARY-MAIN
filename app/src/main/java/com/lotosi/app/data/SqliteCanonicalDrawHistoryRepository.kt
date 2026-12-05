@@ -18,6 +18,8 @@ import com.lotosi.app.domain.VerificationStatus
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 
 data class CanonicalDrawHistoryEntry(
     val identity: com.lotosi.app.domain.DrawIdentity,
@@ -721,6 +723,123 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 null
             ).use { cursor ->
                 check(cursor.moveToFirst()) { "SQLite backup is missing reconciliation audits." }
+            }
+        }
+    }
+
+
+    /**
+     * Replaces an empty canonical database with a fully validated backup snapshot.
+     * Existing non-empty history/evidence/audit is never overwritten. The current
+     * database is retained as a rollback file until the restored database reopens
+     * and passes integrity/schema checks.
+     */
+    fun restoreEmptyDatabaseFromSnapshot(snapshot: File) {
+        require(snapshot.isFile && snapshot.canRead()) {
+            "Restore database snapshot is missing or unreadable."
+        }
+        validateRestoreDatabase(snapshot)
+
+        val current = storageStats()
+        check(
+            current.recordCount == 0 &&
+                current.evidenceReferenceCount == 0 &&
+                current.auditAttemptCount == 0
+        ) { "Canonical store is not empty; refusing to overwrite existing data." }
+
+        close()
+        val parent = requireNotNull(databaseFile.parentFile)
+        check(parent.isDirectory || parent.mkdirs()) {
+            "Cannot create canonical database directory."
+        }
+        val token = java.util.UUID.randomUUID().toString()
+        val staged = File(parent, ".$DATABASE_NAME.restore-$token.tmp")
+        val previous = File(parent, ".$DATABASE_NAME.previous-$token")
+        try {
+            FileInputStream(snapshot).use { input ->
+                FileOutputStream(staged).use { output ->
+                    input.copyTo(output)
+                    output.fd.sync()
+                }
+            }
+
+            listOf(
+                File(databaseFile.path + "-wal"),
+                File(databaseFile.path + "-shm"),
+                File(databaseFile.path + "-journal")
+            ).forEach { sidecar ->
+                if (sidecar.exists()) {
+                    check(sidecar.delete()) {
+                        "Cannot clear stale SQLite sidecar before restore."
+                    }
+                }
+            }
+
+            var previousMoved = false
+            try {
+                if (databaseFile.exists()) {
+                    check(databaseFile.renameTo(previous)) {
+                        "Cannot preserve the current empty SQLite database before restore."
+                    }
+                    previousMoved = true
+                }
+                check(staged.renameTo(databaseFile)) {
+                    "Cannot atomically install the restored SQLite database."
+                }
+                validateRestoreDatabase(databaseFile)
+                storageStats() // Reopen through this helper before accepting the replacement.
+                if (previous.exists()) previous.delete()
+            } catch (error: Exception) {
+                close()
+                if (databaseFile.exists()) databaseFile.delete()
+                if (previousMoved && previous.exists()) {
+                    check(previous.renameTo(databaseFile)) {
+                        "Restore failed and the previous database could not be put back."
+                    }
+                }
+                throw error
+            }
+        } finally {
+            staged.delete()
+        }
+    }
+
+    private fun validateRestoreDatabase(file: File) {
+        SQLiteDatabase.openDatabase(
+            file.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        ).use { database ->
+            database.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getString(0) == "ok" && !cursor.moveToNext()) {
+                    "SQLite restore snapshot failed integrity_check."
+                }
+            }
+            database.rawQuery("PRAGMA user_version", null).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getInt(0) == DATABASE_VERSION) {
+                    "SQLite restore snapshot has an unsupported schema version."
+                }
+            }
+            val requiredTables = setOf(
+                "canonical_draws",
+                "canonical_draw_evidence",
+                "source_reconciliation_audits",
+                "source_reconciliation_source_audits"
+            )
+            val actualTables = mutableSetOf<String>()
+            database.rawQuery(
+                "SELECT name FROM sqlite_master WHERE type = 'table'",
+                null
+            ).use { cursor ->
+                while (cursor.moveToNext()) actualTables += cursor.getString(0)
+            }
+            check(requiredTables.all { it in actualTables }) {
+                "SQLite restore snapshot is missing required LOTOSI tables."
+            }
+            database.rawQuery("PRAGMA foreign_key_check", null).use { cursor ->
+                check(!cursor.moveToFirst()) {
+                    "SQLite restore snapshot contains foreign-key violations."
+                }
             }
         }
     }

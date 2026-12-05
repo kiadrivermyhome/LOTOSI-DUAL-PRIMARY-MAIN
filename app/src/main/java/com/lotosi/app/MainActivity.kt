@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.lotosi.app.data.LOTOSIBackupCoordinator
+import com.lotosi.app.data.LOTOSIBackupRestoreCoordinator
 import com.lotosi.app.presentation.DashboardScreenRenderer
 import com.lotosi.app.presentation.DashboardUiEvent
 import com.lotosi.app.presentation.DashboardViewModel
@@ -26,6 +27,14 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         handleBackupDestination(uri)
     }
+
+    private val openBackupDocument = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        handleRestoreSource(uri)
+    }
+
+    private var dashboardViewModel: DashboardViewModel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,11 +56,13 @@ class MainActivity : ComponentActivity() {
             )
         )[DashboardViewModel::class.java]
 
+        dashboardViewModel = viewModel
         val screen = DashboardScreenRenderer(
             context = this,
             onUpdateAll = { viewModel.onEvent(DashboardUiEvent.UpdateAllGames) },
             onRefreshArchive = { viewModel.onEvent(DashboardUiEvent.RefreshArchive) },
             onCreateBackup = { requestBackupDestination() },
+            onRestoreBackup = { requestBackupSource() },
             onAnalyzePairwiseOverlap = { viewModel.onEvent(DashboardUiEvent.AnalyzePairwiseOverlap) },
             onAuditNeuralTraining = { viewModel.onEvent(DashboardUiEvent.AuditNeuralTraining) }
         )
@@ -67,6 +78,46 @@ class MainActivity : ComponentActivity() {
             DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.ROOT)
         )
         createBackupDocument.launch("LOTOSI_BACKUP_$timestamp.zip")
+    }
+
+    private fun requestBackupSource() {
+        openBackupDocument.launch(arrayOf("application/zip", "application/octet-stream"))
+    }
+
+    private fun handleRestoreSource(source: Uri?) {
+        if (source == null) {
+            Toast.makeText(this, "Đã hủy khôi phục bản sao lưu.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val historyRepository = (application as LOTOSIApplication)
+            .container.canonicalDrawHistoryRepository
+        lifecycleScope.launch {
+            Toast.makeText(
+                this@MainActivity,
+                "Đang kiểm tra và khôi phục bản sao lưu LOTOSI...",
+                Toast.LENGTH_SHORT
+            ).show()
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    LOTOSIBackupRestoreCoordinator(this@MainActivity, historyRepository)
+                        .restoreFrom(source)
+                }
+            }
+            result.onSuccess { summary ->
+                dashboardViewModel?.onEvent(DashboardUiEvent.RefreshArchive)
+                val message = "Khôi phục thành công · " + summary.recordCount +
+                    " bản ghi · " + summary.evidenceReferenceCount + " liên kết Evidence"
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+            }.onFailure { error ->
+                val detail = error.message?.take(160) ?: "Không rõ nguyên nhân"
+                Toast.makeText(
+                    this@MainActivity,
+                    "Không khôi phục: $detail",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     private fun handleBackupDestination(destination: Uri?) {

@@ -24,6 +24,7 @@ internal class DashboardScreenRenderer(
     private val onUpdateAll: () -> Unit,
     private val onRefreshArchive: () -> Unit,
     private val onCreateBackup: () -> Unit,
+    private val onRestoreBackup: () -> Unit,
     private val onAnalyzePairwiseOverlap: () -> Unit,
     private val onAuditNeuralTraining: () -> Unit
 ) {
@@ -241,7 +242,7 @@ internal class DashboardScreenRenderer(
         val progressTitle = when {
             update.isRunning -> "ĐANG CẬP NHẬT"
             update.startedAt != null -> "LẦN CẬP NHẬT GẦN NHẤT"
-            else -> "TRẠNG THÁI ĐỒNG BỘ"
+            else -> "TIẾN ĐỘ TRONG PHIÊN ỨNG DỤNG NÀY"
         }
         summaryCard.addView(styledText(progressTitle, 11f, secondaryTextColor, true))
         summaryCard.addView(
@@ -327,6 +328,33 @@ internal class DashboardScreenRenderer(
             ).apply { topMargin = dp(12) }
         )
         addCard(summaryCard)
+
+        val storedHistoryCard = card()
+        storedHistoryCard.addView(styledText("LỊCH SỬ ĐÃ LƯU BỀN VỮNG", 12f, cyanColor, true))
+        when {
+            current.archive.isLoading -> storedHistoryCard.addView(
+                styledText("ĐANG ĐỌC LẠI KHO SQLITE...", 13f, secondaryTextColor)
+            )
+            current.archive.error != null -> storedHistoryCard.addView(
+                styledText(current.archive.error, 12f, errorColor)
+            )
+            else -> {
+                storedHistoryCard.addView(
+                    styledText(
+                        "BẢN GHI CHUẨN: " + current.archive.totalRecords +
+                            "  ·  RAW EVIDENCE: " + current.archive.evidenceRecordCount +
+                            "  ·  AUDIT: " + current.archive.auditAttemptCount,
+                        12f,
+                        primaryTextColor,
+                        true
+                    )
+                )
+                storedHistoryCard.addView(
+                    styledText("LƯU GẦN NHẤT: " + current.archive.latestSavedAt, 11f, secondaryTextColor)
+                )
+            }
+        }
+        addCard(storedHistoryCard)
 
         addSectionHeading(
             "SẢN PHẨM & LỊCH QUAY",
@@ -527,6 +555,23 @@ internal class DashboardScreenRenderer(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(10) }
+        )
+        val restoreButton = Button(context).apply {
+            text = "KHÔI PHỤC TỪ TỆP SAO LƯU ZIP"
+            isAllCaps = false
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(primaryTextColor)
+            background = roundedDrawable(elevatedColor, cyanColor, 14)
+            minHeight = dp(52)
+            setOnClickListener { onRestoreBackup() }
+        }
+        summaryCard.addView(
+            restoreButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(9) }
         )
         summaryCard.addView(
             styledText(

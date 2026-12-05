@@ -69,6 +69,31 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     }
 
     @Test
+    fun canonicalHistorySurvivesRepositoryCloseAndReopen() {
+        val record = numberRecord(
+            "restart-persistence-001",
+            listOf("1", "7", "13", "19", "25", "31")
+        )
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
+        val before = repository.storageStats()
+        assertEquals(1, before.recordCount)
+        assertEquals(2, before.evidenceReferenceCount)
+        assertEquals(1, before.auditAttemptCount)
+
+        repository.close()
+        repository = SqliteCanonicalDrawHistoryRepository(context)
+
+        val rows = repository.readHistory(productId = "POWER_6_55", drawSlot = "EVENING")
+        assertEquals(1, rows.size)
+        assertEquals(record.identity, rows.single().identity)
+        assertEquals(record.payload, rows.single().payload)
+        val after = repository.storageStats()
+        assertEquals(before.recordCount, after.recordCount)
+        assertEquals(before.evidenceReferenceCount, after.evidenceReferenceCount)
+        assertEquals(before.auditAttemptCount, after.auditAttemptCount)
+    }
+
+    @Test
     fun reconciliationAuditPersistsDissentingProviderEvidenceWithExactDrawLink() {
         val identity = identity("MEGA_6_45", "mega-audit-dissent", "EVENING", "2026-12-02T11:00:00Z")
         val results = mapOf(

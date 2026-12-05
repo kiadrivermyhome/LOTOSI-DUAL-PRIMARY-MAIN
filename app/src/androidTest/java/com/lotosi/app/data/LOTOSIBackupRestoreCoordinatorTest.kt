@@ -1,0 +1,138 @@
+package com.lotosi.app.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.io.FileInputStream
+
+@RunWith(AndroidJUnit4::class)
+class LOTOSIBackupRestoreCoordinatorTest {
+    private val context
+        get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private lateinit var repository: SqliteCanonicalDrawHistoryRepository
+    private lateinit var preferences: android.content.SharedPreferences
+    private lateinit var fixtureDirectory: File
+
+    @Before
+    fun setUp() {
+        context.deleteDatabase(DATABASE_NAME)
+        repository = SqliteCanonicalDrawHistoryRepository(context)
+        preferences = context.getSharedPreferences(CHECKPOINT_PREFERENCES_NAME, android.content.Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        fixtureDirectory = File(context.filesDir, "restore-fixtures")
+        fixtureDirectory.deleteRecursively()
+    }
+
+    @After
+    fun tearDown() {
+        repository.close()
+        context.deleteDatabase(DATABASE_NAME)
+        fixtureDirectory.deleteRecursively()
+        preferences.edit().clear().commit()
+    }
+
+    @Test
+    fun restoresVerifiedArchiveIntoEmptyStoreAndRestoresPersistentFilesAndSyncCheckpoints() {
+        val archive = createEmptyStoreBackup()
+        repository.close()
+        context.deleteDatabase(DATABASE_NAME)
+        repository = SqliteCanonicalDrawHistoryRepository(context)
+
+        val result = LOTOSIBackupRestoreCoordinator(context, repository)
+            .restoreFrom(FileInputStream(archive))
+
+        assertEquals(0, result.recordCount)
+        assertEquals(0, result.evidenceReferenceCount)
+        assertEquals(0, result.auditAttemptCount)
+        assertEquals(1, result.filesRestored)
+        assertTrue(result.archiveSha256.matches(Regex("[a-f0-9]{64}")))
+        assertEquals(
+            "restore-marker-v1",
+            File(fixtureDirectory, "marker.txt").readText()
+        )
+        assertEquals(1_765_000_000_000L, preferences.getLong(ATTEMPT_KEY, Long.MIN_VALUE))
+        assertTrue(preferences.getBoolean(NOT_PUBLISHED_KEY, false))
+        assertEquals(0, repository.storageStats().recordCount)
+    }
+
+    @Test
+    fun refusesRestoreIntoNonEmptyCanonicalStoreWithoutCopyingFilesOrOverwritingRows() {
+        val archive = createEmptyStoreBackup()
+        repository.writableDatabase.execSQL(
+            """
+            INSERT INTO canonical_draws (
+                product_id, draw_id, draw_at_epoch_ms, draw_slot,
+                pool_id, payload_kind, payload_data, verification_status, saved_at_epoch_ms
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            arrayOf(
+                "POWER_6_55",
+                "existing-record",
+                1_796_000_000_000L,
+                "EVENING",
+                "POWER_POOL",
+                "NUMBER_DRAW",
+                "{}",
+                "TRUE",
+                1_796_000_000_000L
+            )
+        )
+
+        val result = runCatching {
+            LOTOSIBackupRestoreCoordinator(context, repository)
+                .restoreFrom(FileInputStream(archive))
+        }
+
+        assertTrue(result.isFailure)
+        assertTrue(requireNotNull(result.exceptionOrNull()).message.orEmpty().contains("not empty"))
+        assertEquals(1, repository.storageStats().recordCount)
+        assertFalse(fixtureDirectory.exists() && File(fixtureDirectory, "marker.txt").exists())
+    }
+
+    private fun createEmptyStoreBackup(): File {
+        val directory = File(context.cacheDir, "backup-restore-test-" + System.nanoTime())
+        check(directory.mkdirs())
+        val databaseSnapshot = File(directory, "history.db")
+        repository.createBackupSnapshot(databaseSnapshot)
+
+        val marker = File(directory, "marker.txt").apply { writeText("restore-marker-v1") }
+        val checkpointXml = File(directory, "checkpoints.xml").apply {
+            writeText(
+                """<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><long name="$ATTEMPT_KEY" value="1765000000000" /><boolean name="$NOT_PUBLISHED_KEY" value="true" /></map>"""
+            )
+        }
+        val archive = File(directory, "restore-fixture.zip")
+        LOTOSIBackupArchiveBuilder().build(
+            outputFile = archive,
+            metadata = LOTOSIBackupArchiveMetadata(
+                createdAtUtc = "2026-12-05T12:00:00Z",
+                appVersionName = "1.0.1",
+                appVersionCode = 2L
+            ),
+            sourceFiles = listOf(
+                LOTOSIBackupSourceFile("database/lotosi-canonical-history.db", databaseSnapshot),
+                LOTOSIBackupSourceFile("app_files/restore-fixtures/marker.txt", marker),
+                LOTOSIBackupSourceFile(
+                    "shared_prefs/$CHECKPOINT_PREFERENCES_NAME.xml",
+                    checkpointXml
+                )
+            )
+        )
+        return archive
+    }
+
+    private companion object {
+        const val DATABASE_NAME = "lotosi-canonical-history.db"
+        const val CHECKPOINT_PREFERENCES_NAME = "lotosi-draw-sync-checkpoints-v1"
+        const val ATTEMPT_KEY = "attempt:POWER_6_55:EVENING:2026-12-05"
+        const val NOT_PUBLISHED_KEY = "not_published:MAX_3D:EVENING:2026-12-05"
+    }
+}
