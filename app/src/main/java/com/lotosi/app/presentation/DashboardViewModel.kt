@@ -7,6 +7,7 @@ import com.lotosi.app.data.DrawSyncCheckpointStore
 import com.lotosi.app.data.InMemoryDrawSyncCheckpointStore
 import com.lotosi.app.data.LatestDrawDiscoveryCoordinator
 import com.lotosi.app.data.ManualRefreshCoordinator
+import com.lotosi.app.data.PrimarySource
 import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
 import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.LatestDrawDiscoveryQuery
@@ -210,12 +211,12 @@ class DashboardViewModel(
 
             tasks.forEach { (productId, drawSlot) ->
                 val rowId = "$productId::$drawSlot"
-                val label = row(rowId)?.let { "\${it.name} · $drawSlot" }
+                val label = row(rowId)?.let { "${it.name} · $drawSlot" }
                     ?: "$productId · $drawSlot"
                 _uiState.value = _uiState.value.copy(
                     updateAll = _uiState.value.updateAll.copy(
                         currentSlotLabel = label,
-                        summary = "ĐANG XỬ LÝ \${completed + 1}/\${tasks.size}: $label"
+                        summary = "ĐANG XỬ LÝ ${completed + 1}/${tasks.size}: $label"
                     )
                 )
                 updateRow(rowId) {
@@ -276,7 +277,7 @@ class DashboardViewModel(
                                     discoveryStatus = discovery.status,
                                     inspectedDate = discovery.inspectedDate?.toString(),
                                     inspectedDrawId = candidate.drawId,
-                                    reason = "Đã tìm thấy kỳ \${candidate.drawId}; dùng lại bằng chứng vừa tải để xác minh và lưu, không tải nguồn lần hai.",
+                                    reason = "Đã tìm thấy kỳ ${candidate.drawId}; dùng lại bằng chứng vừa tải để xác minh và lưu, không tải nguồn lần hai.",
                                     sourceOutcomes = discovery.sourceOutcomes.mapKeys { entry -> entry.key.name },
                                     verificationSummary = discovery.report?.verification?.let { VerificationSummary.from(it) },
                                     refreshCandidate = candidate,
@@ -359,7 +360,7 @@ class DashboardViewModel(
                         it.copy(
                             isDiscovering = false,
                             isRefreshing = false,
-                            reason = "Cập nhật phiên này thất bại an toàn: \${error.message ?: error.javaClass.simpleName}",
+                            reason = "Cập nhật phiên này thất bại an toàn: ${error.message ?: error.javaClass.simpleName}",
                             refreshCandidate = null,
                             lastRefreshStatus = "FAILED_RETRY_COOLDOWN"
                         )
@@ -371,7 +372,7 @@ class DashboardViewModel(
                 _uiState.value = _uiState.value.copy(
                     updateAll = _uiState.value.updateAll.copy(
                         completedSlots = completed,
-                        summary = "ĐÃ XỬ LÝ $completed/\${tasks.size} · LƯU MỚI $saved · ĐÃ ĐỦ $alreadyCurrent · CHỜ $pending · CHƯA CÓ KỲ $noData · MÂU THUẪN $conflicts · LỖI $failed"
+                        summary = "ĐÃ XỬ LÝ $completed/${tasks.size} · LƯU MỚI $saved · ĐÃ ĐỦ $alreadyCurrent · CHỜ $pending · CHƯA CÓ KỲ $noData · MÂU THUẪN $conflicts · LỖI $failed"
                     )
                 )
             }
@@ -383,7 +384,7 @@ class DashboardViewModel(
                     completedSlots = completed,
                     currentSlotLabel = null,
                     completedAt = finishedAt,
-                    summary = "HOÀN TẤT \${completed}/\${tasks.size} PHIÊN · LƯU MỚI $saved · ĐÃ ĐỦ $alreadyCurrent · CHỜ XÁC MINH $pending · CHƯA CÓ KỲ $noData · MÂU THUẪN $conflicts · LỖI $failed"
+                    summary = "HOÀN TẤT ${completed}/${tasks.size} PHIÊN · LƯU MỚI $saved · ĐÃ ĐỦ $alreadyCurrent · CHỜ XÁC MINH $pending · CHƯA CÓ KỲ $noData · MÂU THUẪN $conflicts · LỖI $failed"
                 )
             )
             refreshArchive()
