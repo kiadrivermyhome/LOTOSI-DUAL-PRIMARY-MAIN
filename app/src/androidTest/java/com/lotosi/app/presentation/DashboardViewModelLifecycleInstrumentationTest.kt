@@ -98,7 +98,7 @@ class DashboardViewModelLifecycleInstrumentationTest {
 
         instrumentation.runOnMainSync {
             firstStore.put(VIEW_MODEL_KEY, firstViewModel)
-            firstViewModel.updateAllGames()
+            firstViewModel.onEvent(DashboardUiEvent.UpdateAllGames)
         }
 
         assertTrue(
@@ -131,7 +131,7 @@ class DashboardViewModelLifecycleInstrumentationTest {
 
         instrumentation.runOnMainSync {
             recreatedStore.put(VIEW_MODEL_KEY, recreatedViewModel)
-            recreatedViewModel.updateAllGames()
+            recreatedViewModel.onEvent(DashboardUiEvent.UpdateAllGames)
         }
 
         assertTrue(

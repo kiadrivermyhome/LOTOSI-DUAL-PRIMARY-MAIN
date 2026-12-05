@@ -28,7 +28,7 @@ internal class DashboardUiStateReducer(
                 productId = product.productId,
                 name = product.displayName,
                 slotId = slot.slotId,
-                schedule = "$days · \${slot.slotId}"
+                schedule = "$days · ${slot.slotId}"
             )
         }
     }
@@ -47,7 +47,7 @@ internal class DashboardUiStateReducer(
         val dateRange = if (oldest == null || newest == null) {
             "Chưa có bản ghi"
         } else {
-            "\${formatDrawDate(oldest)} → \${formatDrawDate(newest)}"
+            "${formatDrawDate(oldest)} → ${formatDrawDate(newest)}"
         }
         val latestAudit = overview.latestAuditAtIso
             ?.let { runCatching { formatEpochMillis(Instant.parse(it).toEpochMilli()) }.getOrNull() }
@@ -57,7 +57,7 @@ internal class DashboardUiStateReducer(
             isLoading = false,
             totalRecords = overview.totalRecords,
             productCounts = overview.productCounts.map {
-                "\${it.displayName}: \${it.recordCount}"
+                "${it.displayName}: ${it.recordCount}"
             },
             drawDateRange = dateRange,
             latestSavedAt = overview.latestSavedAtEpochMs?.let(::formatEpochMillis)
@@ -88,7 +88,7 @@ internal class DashboardUiStateReducer(
         state.copy(
             archive = ArchiveOverviewUiState(
                 isLoading = false,
-                error = "Không đọc được kho lưu trữ: \${error.message ?: error.javaClass.simpleName}"
+                error = "Không đọc được kho lưu trữ: ${error.message ?: error.javaClass.simpleName}"
             )
         )
 
@@ -123,7 +123,7 @@ internal class DashboardUiStateReducer(
             updateAll = state.updateAll.copy(
                 isRunning = false,
                 currentSlotLabel = null,
-                summary = "ĐỒNG BỘ DỪNG AN TOÀN: \${error.message ?: error.javaClass.simpleName}"
+                summary = "ĐỒNG BỘ DỪNG AN TOÀN: ${error.message ?: error.javaClass.simpleName}"
             )
         )
 
@@ -144,11 +144,11 @@ internal class DashboardUiStateReducer(
         )
 
         is UpdateAllGamesEvent.SessionStarted -> {
-            val label = "\${event.task.displayName} · \${event.task.drawSlot}"
+            val label = "${event.task.displayName} · ${event.task.drawSlot}"
             state.copy(
                 updateAll = state.updateAll.copy(
                     currentSlotLabel = label,
-                    summary = "ĐANG XỬ LÝ \${event.index}/\${event.total}: $label"
+                    summary = "ĐANG XỬ LÝ ${event.index}/${event.total}: $label"
                 )
             ).updateRow(event.task.rowId) {
                 it.copy(
@@ -198,7 +198,7 @@ internal class DashboardUiStateReducer(
                     discoveryStatus = discovery.status,
                     inspectedDate = discovery.inspectedDate?.toString(),
                     inspectedDrawId = candidate?.drawId,
-                    reason = "Đã tìm thấy kỳ \${candidate?.drawId}; dùng lại bằng chứng vừa tải để xác minh và lưu, không tải nguồn lần hai.",
+                    reason = "Đã tìm thấy kỳ ${candidate?.drawId}; dùng lại bằng chứng vừa tải để xác minh và lưu, không tải nguồn lần hai.",
                     sourceOutcomes = discovery.sourceOutcomes.mapKeys { item -> item.key.name },
                     verificationSummary = discovery.report?.verification?.let { VerificationSummary.from(it) },
                     refreshCandidate = candidate,
@@ -247,10 +247,10 @@ internal class DashboardUiStateReducer(
             next.copy(
                 updateAll = next.updateAll.copy(
                     completedSlots = event.completedTasks,
-                    summary = "ĐÃ XỬ LÝ \${event.completedTasks}/\${event.totalTasks} · " +
-                        "LƯU MỚI \${event.counts.saved} · ĐÃ ĐỦ \${event.counts.alreadyCurrent} · " +
-                        "CHỜ \${event.counts.pending} · CHƯA CÓ KỲ \${event.counts.noData} · " +
-                        "MÂU THUẪN \${event.counts.conflicts} · LỖI \${event.counts.failed}"
+                    summary = "ĐÃ XỬ LÝ ${event.completedTasks}/${event.totalTasks} · " +
+                        "LƯU MỚI ${event.counts.saved} · ĐÃ ĐỦ ${event.counts.alreadyCurrent} · " +
+                        "CHỜ ${event.counts.pending} · CHƯA CÓ KỲ ${event.counts.noData} · " +
+                        "MÂU THUẪN ${event.counts.conflicts} · LỖI ${event.counts.failed}"
                 )
             )
         }
@@ -264,10 +264,10 @@ internal class DashboardUiStateReducer(
                     completedSlots = summary.completedTasks,
                     currentSlotLabel = null,
                     completedAt = formatEpochMillis(summary.finishedAt.toEpochMilli()),
-                    summary = "HOÀN TẤT \${summary.completedTasks}/\${summary.tasks.size} PHIÊN · " +
-                        "LƯU MỚI \${counts.saved} · ĐÃ ĐỦ \${counts.alreadyCurrent} · " +
-                        "CHỜ XÁC MINH \${counts.pending} · CHƯA CÓ KỲ \${counts.noData} · " +
-                        "MÂU THUẪN \${counts.conflicts} · LỖI \${counts.failed}"
+                    summary = "HOÀN TẤT ${summary.completedTasks}/${summary.tasks.size} PHIÊN · " +
+                        "LƯU MỚI ${counts.saved} · ĐÃ ĐỦ ${counts.alreadyCurrent} · " +
+                        "CHỜ XÁC MINH ${counts.pending} · CHƯA CÓ KỲ ${counts.noData} · " +
+                        "MÂU THUẪN ${counts.conflicts} · LỖI ${counts.failed}"
                 )
             )
         }
@@ -316,7 +316,7 @@ internal class DashboardUiStateReducer(
                 (payload.specialNumber?.let { " | Bonus: $it" } ?: "")
         is LotteryResultPayload.ThreeDigitDraw ->
             payload.prizeGroups.toSortedMap().entries.joinToString(" · ") { (prize, values) ->
-                "$prize: \${values.joinToString(",")}"
+                "$prize: ${values.joinToString(",")}"
             }.take(320)
     }
 
