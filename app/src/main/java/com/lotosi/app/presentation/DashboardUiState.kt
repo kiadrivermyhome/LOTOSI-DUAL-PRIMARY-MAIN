@@ -38,8 +38,16 @@ data class VerificationSummary(
                 else -> source.name
             }
 
-            fun ordered(sources: Set<PrimarySource>): List<String> =
-                sources.map(::label).sorted()
+            fun ordered(sources: Set<PrimarySource>): List<String> {
+                val sourceOrder = mapOf(
+                    PrimarySource.XSKT_COM_VN to 0,
+                    PrimarySource.MINH_CHINH to 1,
+                    PrimarySource.MINH_NGOC_NET_VN to 2
+                )
+                return sources
+                    .sortedBy { sourceOrder[it] ?: Int.MAX_VALUE }
+                    .map(::label)
+            }
 
             return VerificationSummary(
                 status = decision.status.name,
