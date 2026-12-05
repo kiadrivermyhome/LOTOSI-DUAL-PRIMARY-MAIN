@@ -57,11 +57,14 @@ class DashboardLaunchInstrumentationTest {
 
             assertEquals(6, visibleTexts.count { it == "Tìm kỳ quay mới nhất" })
             assertEquals(6, visibleTexts.count { it == "CHƯA KIỂM TRA" })
+            assertTrue("Archive browser must be visible on the dashboard.", 
+                "MỞ KHO LỊCH SỬ · XEM 50 BẢN GHI GẦN NHẤT" in visibleTexts)
+            assertTrue("Archive inventory refresh control must be visible.",
+                "KIỂM TRA LẠI KHO ĐÃ LƯU" in visibleTexts)
 
-            // History-write control is intentionally hidden until discovery
-            // returns an exact 2-of-3 candidate for that row.
-            assertFalse("Refresh control must not appear before quorum discovery.",
-                "Xác minh lại và cập nhật lịch sử" in visibleTexts)
+            // The explicit save action must remain hidden until exact 2-of-3 discovery.
+            assertFalse("Save control must not appear before quorum discovery.",
+                "LƯU VÀO KHO LỊCH SỬ · XÁC MINH 2/3" in visibleTexts)
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
             instrumentation.waitForIdleSync()
