@@ -741,3 +741,56 @@ The currently installed c880015 APK is a Gradle Debug build, so its merged manif
 3. For each product/slot, compare the displayed agreeing/dissenting sources with the final Manual Refresh result and accept only `SAVED` or `ALREADY_CURRENT`.
 4. Read back canonical SQLite rows, evidence hashes and reconciliation audit before closing physical G1.
 5. Keep AI Training, Neural Training and Promotion **DISABLED**.
+
+
+
+---
+
+# CURRENT UI ARCHIVE / SAVE CONTROLS ADDENDUM — 2026-12-05
+
+## Application source commit
+- Current application-source HEAD: `045ab70525ea8c7ad18f8a270ef6ce6e90d03b5f` (direct commit on the canonical `main` branch).
+- Repository inventory at this commit: 160 tree entries, 123 blobs, 79 Kotlin files = 44 production, 31 unit-test, 4 Android instrumentation sources.
+- Exactly one branch remains: `main`.
+
+## User-visible archive and save controls now implemented
+- Dashboard section: **KHO LỊCH SỬ VÀ BẰNG CHỨNG**.
+- Displays actual canonical SQLite count, count by each product, draw-date range, latest recorded save timestamp, raw evidence-file count and byte size, reconciliation-audit count/latest timestamp, SQLite size and combined storage size.
+- **MỞ KHO LỊCH SỬ · XEM 50 BẢN GHI GẦN NHẤT** opens the 50 newest (or fewer) saved canonical entries, showing product, draw slot, draw ID, draw date, actual save timestamp, normalized result and linked evidence count.
+- **KIỂM TRA LẠI KHO ĐÃ LƯU** re-reads SQLite and the immutable evidence-file inventory without querying providers.
+- Every product/session row always shows a save control. Before exact 2-of-3 discovery it remains disabled with **LƯU ĐANG KHÓA · CẦN XÁC MINH 2/3**. Once eligible it enables **LƯU VÀO KHO LỊCH SỬ · XÁC MINH 2/3** and still re-fetches/re-validates through the existing fail-closed Manual Refresh path.
+- Final statuses are explained in Vietnamese: newly inserted, already stored/idempotent, pending, conflict, admission rejection, invalid source/capture or storage rejection.
+- Retention disclosure states the app does not automatically expire or delete canonical history/evidence. Data is local to the application sandbox and can be lost when app data is cleared or the app is uninstalled. This change does **not** add an in-app export/backup/restore feature.
+
+## Additive canonical save-time tracking
+- SQLite schema version increases from 2 to 3 through an additive migration; canonical rows and their evidence links are not replaced.
+- New canonical inserts record `saved_at_epoch_ms` at actual insert time.
+- An idempotent replay does not rewrite the original saved timestamp or create a duplicate row.
+- Existing rows migrated from schema v2 retain NULL save time because their original insertion time was never stored. UI explicitly displays **Không rõ — bản ghi cũ chưa có dấu thời gian lưu** and does not infer a timestamp from the draw date or audit date.
+- Archive inventory reads actual SQLite rows after each Manual Refresh outcome; it does not use a transient UI status as a substitute for database read-back.
+
+## Test coverage added
+- Android SQLite instrumentation verifies a new row has a real save timestamp, an identical replay preserves that timestamp, archive count remains one, product count is correct, evidence references are counted and database bytes are nonzero.
+- Dashboard instrumentation asserts archive controls are visible and the save control is visible-but-locked before quorum discovery.
+- Existing exact source identity, 2-of-3 quorum, chronology, evidence SHA-256, Android API 30+ and training-disabled gates remain unchanged.
+
+## Exact CI state at handoff time
+- Android CI [#47472997171](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47472997171) is running on exact application commit `045ab70525ea8c7ad18f8a270ef6ce6e90d03b5f`.
+- Confirmed PASS in that run: Android 11+ minimum platform gate, Kotlin compilation, unit tests, Debug APK build and stable LOTOSI debug-signing fingerprint verification.
+- Android API 35 SQLite integration instrumentation was **IN PROGRESS** when this addendum was written. Do not report overall Android CI success or use an APK artifact until the run completes and artifact/test reports are inspected.
+- Clean Source Guard [#47472997142](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47472997142): **SUCCESS** on application commit `045ab70525ea8c7ad18f8a270ef6ce6e90d03b5f`.
+- The artifact was not yet available at handoff time.
+
+## Not yet accepted
+- No physical handset installation or screen verification has been performed for this UI change.
+- Existing screenshots and the currently installed older APK do not prove these new archive/save controls are present.
+- No physical SQLite/evidence read-back, no app export/backup/restore acceptance, and no six-slot Manual Refresh acceptance is claimed here.
+- AI Training, Neural Training, checkpoint resume activation and Promotion remain **DISABLED**.
+- No prediction algorithm, model weights, training input, production pipeline, primary-source roster, quorum threshold, draw schedule or product scope was changed.
+
+## Next acceptance gate
+1. Record the final result and exact unit/instrumentation counts from Android CI run `47472997171`; inspect the generated APK and artifact SHA-256 only after upload completes.
+2. Install only the exact CI-approved APK on Android 11+ and confirm the archive summary, recent-record list and always-visible save controls on the handset.
+3. Check that a newly admitted row displays its actual saved date/time and that an identical re-refresh reports already-current without duplicate history.
+4. Keep physical G1 acceptance separate from emulator CI. Do not clear app data, overwrite canonical rows or enable AI training.
+
