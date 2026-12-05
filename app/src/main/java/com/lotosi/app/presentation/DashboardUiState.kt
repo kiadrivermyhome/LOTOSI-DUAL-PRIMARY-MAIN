@@ -106,6 +106,7 @@ data class ProductRowUiState(
     val isRefreshing: Boolean = false,
     val discoveryStatus: LatestDrawDiscoveryStatus? = null,
     val inspectedDate: String? = null,
+    val inspectedDrawId: String? = null,
     val reason: String? = null,
     val sourceOutcomes: Map<String, String> = emptyMap(),
     val verificationSummary: VerificationSummary? = null,
