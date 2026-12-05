@@ -575,3 +575,51 @@ The currently installed c880015 APK is a Gradle Debug build, so its merged manif
 8. Keep the original archive untouched until the restored app has been inspected and accepted.
 
 `adb exec-out`/ `run-as` are binary-safe app-sandbox transfer mechanisms for debuggable builds; Android's Debug build variant is debuggable by default. Reference: Android Debug Bridge documentation and ADB source implementation.
+
+
+---
+
+# CURRENT VERIFIED STATE — 2026-12-05 · COMMIT 27b9ed2 (AUTHORITATIVE)
+
+## Canonical repository and inventory
+- Repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN` (Private).
+- Application-source commit: `27b9ed2c2f15b2c20b990c6481c70a0793584037`.
+- Canonical branch: `main` only; branch search returned exactly one branch.
+- Commit tree inventory: 158 tree entries, 122 blobs; 78 Kotlin files = 44 production, 30 unit-test sources, 4 Android instrumentation sources; 5 GitHub Actions workflows.
+- No parallel source tree or extra branch was created.
+
+## Exact CI acceptance for commit 27b9ed2
+- Android CI run [47469267574](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47469267574): **SUCCESS** on exact HEAD `27b9ed2c2f15b2c20b990c6481c70a0793584037`.
+- Clean Source Guard run [47469267655](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47469267655): **SUCCESS** on the same SHA.
+- Android CI completed the Android API 30+ gate, approved-provider raw-capture discovery/download, SHA-256 fixture extraction, source/admission scan, Kotlin compile, unit tests, Debug APK build, signer-fingerprint verification, and Android Emulator API 35 SQLite instrumentation.
+- Unit JUnit XML: **228/228 PASS** across 30 test suites; failures=0, errors=0, skipped=0.
+- Android Emulator API 35 instrumentation XML: **16/16 PASS**; failures=0, errors=0, skipped=0.
+- Combined test total: **244/244 PASS**. This is CI/emulator acceptance, not physical-device acceptance.
+
+## Exact artifact and APK
+- Actions artifact ID: `15911069179`, name `LOTOSI-Android-CI-Results`.
+- Artifact ZIP: 2,556,663 bytes; 110 entries; ZIP integrity **PASS**; SHA-256 `ea33d50ee51fef2dc8f29a3687f579df4cbabe2bae0cf863814417f25ec87919`.
+- Debug APK: 6,643,536 bytes; SHA-256 `20c1f1266d46117df2f26377624a8703b5e706a58fff6c63eb4062d93fbbe89a`.
+- APK v2 signing certificate fingerprint independently extracted from the APK binary: `ec2f5ba8ff2286606a0a242253d1d4c4dc7032a1e7da4153eb6de0996d5d346c`; it matches the CI-expected shared Debug certificate.
+- APK identity: `com.lotosi.app`, `versionCode=2`, `versionName=1.0.1`, minimum Android API 30.
+- This is a Debug APK for development/testing, not a production release.
+
+## Signing-material security follow-up
+- The shared development Debug keystore is currently tracked as Base64 at `.ci/signing/lotosi-debug.keystore.b64`; its development passwords are declared in Gradle. It is not a production signing key and must not be reused for production release signing.
+- This is a repository-access/security-hardening item. A future migration to secret-backed CI/local signing material must preserve the current certificate fingerprint while existing test installations depend on it. Do not rotate the key or change the fingerprint without a verified migration plan and owner acceptance.
+- No signing secret was changed by this CI run.
+
+## Physical-device acceptance — still NOT RUN
+- CI/emulator success does not prove installation or data migration on the owner's handset.
+- Before replacing the previously installed APK signed with the old certificate, prove `adb shell run-as com.lotosi.app id` succeeds, export the complete app sandbox, verify the archive is non-empty/listable, record its SHA-256, and create a second copy on a separate drive.
+- If `run-as` or archive verification fails, STOP. Do not uninstall, clear app data, or overwrite history.
+- Only after verified backup may the old package be removed and this exact Debug APK installed; restore data before first launch, then verify canonical history, immutable evidence, snapshots and audit records.
+- Record handset model, Android API, installed APK SHA-256, restored row identities/counts and evidence read-back. Physical acceptance remains pending.
+- AI Training, Neural Training and Promotion remain **DISABLED**.
+
+## Next controlled gate
+1. Owner performs and verifies the app-sandbox backup on the physical Android 11+ handset.
+2. Install the exact Debug APK above only after backup validation; restore before first launch.
+3. Verify existing canonical history and immutable evidence without clearing, rewriting or substituting records.
+4. Continue G1 physical-device live discovery/Manual Refresh acceptance for the five LOTOSI products and six draw slots under the current three-primary-source 2-of-3 policy.
+5. Keep training disabled until its separate gates and owner approval pass.
