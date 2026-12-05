@@ -334,6 +334,34 @@ class LatestDrawDiscoveryCoordinatorTest {
         assertNull(result.refreshCandidate)
     }
 
+
+    @Test
+    fun explicitDiscoveryInstantOverridesCoordinatorWallClockAtResultCutoff() = runBlocking {
+        val today = LocalDate.of(2026, 12, 5)
+        val calls = mutableListOf<LocalDate>()
+        val identity = scheduledIdentity(
+            "POWER_6_55",
+            "EVENING",
+            today,
+            LocalTime.of(18, 0),
+            "power-explicit-instant"
+        )
+        val coordinator = LatestDrawDiscoveryCoordinator(
+            adaptersReturning(calls, today, identity),
+            clock = fixedClock(today, LocalTime.of(17, 0))
+        )
+
+        val result = coordinator.discover(
+            LatestDrawDiscoveryQuery("POWER_6_55", "EVENING"),
+            today,
+            fixedClock(today, LocalTime.of(18, 30)).instant()
+        )
+
+        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
+        assertEquals(today, result.inspectedDate)
+        assertTrue("The explicit 18:30 instant must keep discovery on today's Power draw.", calls.all { it == today })
+    }
+
     private class FakeAdapter(
         override val source: PrimarySource,
         private val handler: suspend (PrimarySourceDiscoveryQuery) -> SourceFetchResult

@@ -121,6 +121,7 @@ class AppContainer(context: Context) {
     // crawl backward across already-inspected dates.
     val latestDrawDiscoveryCoordinator = LatestDrawDiscoveryCoordinator(
         primarySourceAdapters,
-        maxLookbackDays = 1
+        maxLookbackDays = 1,
+        clock = clock
     )
 }

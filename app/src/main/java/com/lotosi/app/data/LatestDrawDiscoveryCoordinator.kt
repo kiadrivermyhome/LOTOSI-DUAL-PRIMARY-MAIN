@@ -10,6 +10,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -56,14 +57,17 @@ class LatestDrawDiscoveryCoordinator(
 
     suspend fun discover(
         query: LatestDrawDiscoveryQuery,
-        fromDate: LocalDate = LocalDate.now(clock.withZone(zoneId))
+        fromDate: LocalDate = LocalDate.now(clock.withZone(zoneId)),
+        now: Instant = clock.instant()
     ): LatestDrawDiscoveryRun {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: return noData(query, null, "Unknown LOTOSI product.", LatestDrawDiscoveryStatus.INVALID_QUERY)
         val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot }
             ?: return noData(query, null, "Draw slot is not configured for this product.", LatestDrawDiscoveryStatus.INVALID_QUERY)
 
-        val localNow = LocalDateTime.now(clock.withZone(zoneId))
+        // The caller may pass the exact instant already used for planning/checkpointing.
+        // Do not re-read wall time between selecting and discovering the same draw.
+        val localNow = LocalDateTime.ofInstant(now, zoneId)
         val today = localNow.toLocalDate()
         if (fromDate.isAfter(today)) {
             return noData(

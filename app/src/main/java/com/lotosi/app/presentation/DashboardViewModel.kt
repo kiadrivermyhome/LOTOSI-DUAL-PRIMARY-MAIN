@@ -260,7 +260,7 @@ class DashboardViewModel(
                             )
                         }
 
-                        val discovery = latestDrawDiscovery.discover(query, checkDate)
+                        val discovery = latestDrawDiscovery.discover(query, checkDate, now)
                         val candidate = discovery.refreshCandidate
                         if (candidate != null) {
                             updateRow(rowId) {
