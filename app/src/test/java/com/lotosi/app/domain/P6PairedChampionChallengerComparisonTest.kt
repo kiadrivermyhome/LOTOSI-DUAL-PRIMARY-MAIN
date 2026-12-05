@@ -152,7 +152,7 @@ class P6PairedChampionChallengerComparisonTest {
             if (index % 2 == 0) 2 to 3 else 3 to 4
         }
         val weaker = track("challenger-b", "challenger-b-v1") { index ->
-            if (index % 2 == 0) 0 to 1 else 1 to 0
+            if (index % 2 == 0) 0 to 1 else 0 to 0
         }
 
         val result = P6PairedChampionChallengerComparisonUseCase().execute(
