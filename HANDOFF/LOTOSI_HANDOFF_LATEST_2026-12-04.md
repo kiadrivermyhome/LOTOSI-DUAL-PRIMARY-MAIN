@@ -877,3 +877,16 @@ The currently installed c880015 APK is a Gradle Debug build, so its merged manif
 - Clean Source Guard #47475304700: SUCCESS on the application source commit.
 - Android CI #47475304690: was IN PROGRESS at handoff preparation. Kotlin compile, unit tests, APK, signing and API 35 instrumentation must be checked on this exact run before marking this change accepted.
 - No source roster, quorum, draw schedule, canonical schema meaning, algorithm, weights or training input was changed. AI Training/Promotion remain DISABLED.
+
+
+---
+
+# UI / ALGORITHM / TRAINING / FORECAST ROADMAP — 2026-12-05
+
+- Current roadmap and static algorithm-gap audit: [LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.md](LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.md).
+- UI design direction recorded from the user's supplied mockups: Deep Navy/Sapphire, dashboard + archive + historical A/B/C result matching + separate 3D analytics.
+- A/B/C is historical result matching only: A = exactly 3 matches, B = exactly 4, C = exactly 5. It is **not a forecasting category**. The bonus/special-number matching rule must be locked separately per product before implementation.
+- Static review confirms that production predictor engines are not yet wired; Feature Store has schema/lineage/cutoff validation but no semantic feature builder; the production neural executor remains a disabled stub; model-specific checkpoint restore/resume and backtest/OOS/statistical evaluation remain incomplete.
+- No algorithm, weights, training data, schema meaning or production app code was changed by this roadmap commit. Training, checkpoint resume activation and Promotion remain **DISABLED**.
+- Audit baseline: app source commit `553b4fbe8bb620be595f284f3891105703fe7ef4`; roadmap documentation commit follows directly on the one canonical `main` branch.
+- Validation baseline: Android CI #47475304690 SUCCESS; latest Source Guard #47475363055 SUCCESS. Branch protection remains disabled and requires owner/admin settings action.
