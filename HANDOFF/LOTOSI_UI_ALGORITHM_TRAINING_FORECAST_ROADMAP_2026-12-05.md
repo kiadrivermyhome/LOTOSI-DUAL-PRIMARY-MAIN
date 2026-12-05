@@ -261,3 +261,22 @@ Required flow:
 - A/B/C/SPECIAL history overlap remains a separate historical analytics subsystem.
 
 **Implementation status:** fully specified in the new contract, not yet implemented. Production predictor, semantic feature builder, forecast receipt/evaluator, training runtime and Champion registry are still not complete. AI Training, checkpoint resume activation and Promotion remain DISABLED.
+
+
+---
+
+# WHOLE-PROJECT ARCHITECTURE ADOPTION — 2026-12-05
+
+The user has approved the L0 Governance + L1–L8 workflow architecture as the design roadmap for the entire LOTOSI project.
+
+**Authoritative architecture:** [docs/architecture/LOTOSI_DATA_AI_ARCHITECTURE.md](../docs/architecture/LOTOSI_DATA_AI_ARCHITECTURE.md).
+
+This approval supersedes any earlier roadmap wording that conflicts with the new eight-layer workflow. The distinction is important:
+- The existing technical topology remains one Global Supervisor plus exactly four peer functional domains. Its topology test remains valid.
+- L0–L8 are logical workflow responsibilities across those four domains, not eight Gradle modules, eight managers or a replacement hierarchy.
+- The five-product / six-session catalogue, three primary sources, 2-of-3 quorum, Android API 30+ and one-main-branch rule remain unchanged.
+- The eight workflow layers are: L1 Source Ingestion & Verification; L2 Canonical Data & Snapshots; L3 Semantic Feature Engineering; L4 Prediction Engines; L5 Ensemble, Ranking & Selection; L6 Forecast Freeze & Publication; L7 Evaluation & Diagnostic Feedback; L8 Controlled Learning & Model Lifecycle. L0 Governance controls every layer.
+- Current connected foundations must be preserved. Semantic Feature Builder, production predictor/selection, Forecast Receipt, full evaluator/OOS and Model Registry remain gaps; neural executor remains a disabled stub.
+- AI Training, checkpoint resume activation and Production Promotion remain DISABLED. Architecture adoption does not authorize changing predictor algorithms, weights, historical data or production behavior.
+
+**Next sequential item: P0.1 — source-to-architecture mapping audit.** Map current entry points, repositories, UseCases, coordinators, ViewModels, tests and side effects to L0–L8 and the four peer domains. Reconcile the existing MainActivity responsibility map and symbol dependency ledger. Produce a verified gap matrix before any source refactor. This first task is audit/documentation only; do not create a branch or parallel baseline.
