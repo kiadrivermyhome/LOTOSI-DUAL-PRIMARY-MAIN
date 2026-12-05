@@ -52,3 +52,21 @@ OOS output is explicitly `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`. Confidence 
 - A receipt is stored only after the snapshot and optional Feature Artifact pass the freeze gate.
 - Evaluation consumes verified canonical actuals only and never rewrites actual history.
 - This infrastructure is not a production forecast until P4 and statistical OOS approval gates are satisfied.
+
+
+## P6 statistical OOS diagnostics — implementation update
+
+The rolling numeric OOS summary now uses one observation per target draw:
+`mean(ticket main hits for that draw) - hypergeometric expected hits per ticket`.
+This prevents tickets within the same draw from being treated as independent temporal observations.
+
+`P6OosStatisticalDiagnosticsCalculator` adds:
+- deterministic circular Moving Block Bootstrap 95% interval (10,000 iterations by default; block length `ceil(sqrt(n))`);
+- Newey–West HAC variance for a DM-style mean-score-vs-null diagnostic using a Bartlett kernel;
+- Ljung–Box serial-autorrelation diagnostic;
+- runs-test sign-sequence diagnostic;
+- Holm–Bonferroni adjustment utility for a predeclared p-value family.
+
+For fewer than 10 target draws, the calculator returns the mean baseline delta only and marks `INSUFFICIENT_SAMPLE`; no bootstrap interval or inferential p-values are emitted. Non-numeric 3D products do not receive numeric hit-count diagnostics.
+
+These diagnostics are **DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED**. The aggregate diagnostics are returned in the rolling summary and can be recomputed from the persisted per-draw evaluation receipts; a separate immutable aggregate OOS-report journal is not yet implemented. The HAC test here compares one OOS score series with its hypergeometric null baseline; it is not a paired Champion-versus-Challenger Diebold–Mariano comparison. The Holm utility is not yet wired into a multi-Challenger comparison runner. No calibration, model promotion, predictor tuning or training is performed.

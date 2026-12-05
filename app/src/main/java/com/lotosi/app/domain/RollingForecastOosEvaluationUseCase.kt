@@ -29,6 +29,7 @@ data class RollingForecastOosSummary(
     val averageBaselineMainHitsPerTicket: Double?,
     val averageMainHitRate: Double?,
     val averageMatchedThreeDigitTokensByPrizeGroup: Map<String, Double>,
+    val statisticalDiagnostics: P6OosStatisticalDiagnostics?,
     val certificationStatus: String
 )
 
@@ -158,6 +159,22 @@ class RollingForecastOosEvaluationUseCase(
             }.average()
         } else null
 
+        val statisticalDiagnostics = if (numeric) {
+            val perDrawDeltas = evaluated.map { receipt ->
+                val expected = receipt.baseline?.expectedHits
+                    ?: return rejected("Numeric OOS evaluation is missing its hypergeometric baseline.")
+                receipt.tickets.map { ticket ->
+                    requireNotNull(ticket.mainHitCount).toDouble()
+                }.average() - expected
+            }
+            P6OosStatisticalDiagnosticsCalculator.calculate(
+                perDrawBaselineDeltas = perDrawDeltas,
+                deterministicSeed = ordered.joinToString("|") {
+                    it.forecastRunId + ":" + it.receiptSha256
+                }.hashCode().toLong()
+            )
+        } else null
+
         return RollingForecastOosResult.COMPLETED(
             summary = RollingForecastOosSummary(
                 productId = first.productId,
@@ -176,6 +193,7 @@ class RollingForecastOosEvaluationUseCase(
                 averageBaselineMainHitsPerTicket = averageBaseline,
                 averageMainHitRate = averageHitRate,
                 averageMatchedThreeDigitTokensByPrizeGroup = threeDigitMetrics,
+                statisticalDiagnostics = statisticalDiagnostics,
                 certificationStatus = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED"
             ),
             evaluations = evaluated

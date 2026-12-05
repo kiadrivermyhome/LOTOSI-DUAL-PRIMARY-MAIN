@@ -56,3 +56,19 @@ AppContainer's neural executor deliberately returns `completed=false`. No produc
 - Infrastructure PASS does not imply P4/P7 production readiness.
 
 A phase is PASS only when its exact commit passes applicable Android 11+, Kotlin, unit, APK/signature, API 35 instrumentation and Source Guard checks.
+
+
+## Latest validation and active P6 work
+
+- P5 Forecast Freeze Gate commit `12c381c455eb48cd56b70dcdffcf22e11f0b6297`: Android CI run `47531599069` **SUCCESS**, including Android 11+ verification, Kotlin compile, Unit Tests, Debug APK, signature verification and SQLite integration on API 35. Source Guard run `47531599057` **SUCCESS**.
+- P6 statistical OOS diagnostics have been added to the working change set after that P5 validation. The next commit must pass its own Android CI and Source Guard before P6 additions are accepted.
+- P6 remains descriptive only. Paired Champion/Challenger testing, integrated family-wise correction across a registered challenger family, calibration and promotion gates remain incomplete.
+
+
+## P6 statistical diagnostics change set
+
+The rolling numeric OOS summary now derives one observation per target draw (mean candidate hits minus the exact hypergeometric expected hits per ticket) and reports deterministic circular Moving Block Bootstrap interval, Newey–West HAC DM-style score-vs-null statistic, Ljung–Box serial-correlation diagnostic and runs-test diagnostic. A Holm–Bonferroni family-adjustment utility is available for a predeclared set of p-values.
+
+Fewer than 10 OOS draws produce `INSUFFICIENT_SAMPLE` with no confidence interval or inferential p-values. 3D products do not receive numeric hit-count diagnostics. Results remain `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`.
+
+This change set is not yet CI-accepted. Paired Champion–Challenger DM comparison, wiring Holm correction into a multiple-Challenger family, calibration, immutable aggregate OOS-report journal and promotion gates remain outstanding.

@@ -135,6 +135,11 @@ class RollingForecastOosEvaluationUseCaseTest {
         assertEquals(3.0, summary.averageMainHitsPerTicket!!, 0.0)
         assertEquals(0.8, summary.averageBaselineMainHitsPerTicket!!, 1e-12)
         assertEquals("DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED", summary.certificationStatus)
+        assertEquals(
+            P6OosStatisticalStatus.INSUFFICIENT_SAMPLE,
+            summary.statisticalDiagnostics!!.status
+        )
+        assertEquals(2, summary.statisticalDiagnostics.sampleCount)
         assertEquals(2, store.readAll().size)
     }
 
