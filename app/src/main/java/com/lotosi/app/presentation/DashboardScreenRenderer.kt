@@ -1,0 +1,753 @@
+package com.lotosi.app.presentation
+
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+
+/**
+ * Deep Navy / Sapphire dashboard shell.
+ * All displayed values come from DashboardUiState; this class performs no I/O.
+ */
+internal class DashboardScreenRenderer(
+    private val context: Context,
+    private val onUpdateAll: () -> Unit,
+    private val onRefreshArchive: () -> Unit
+) {
+    private enum class Destination { HOME, ARCHIVE }
+
+    private val backgroundColor = Color.rgb(7, 18, 42)
+    private val headerColor = Color.rgb(10, 27, 59)
+    private val surfaceColor = Color.rgb(15, 34, 69)
+    private val elevatedColor = Color.rgb(20, 44, 86)
+    private val sapphireColor = Color.rgb(53, 101, 235)
+    private val cyanColor = Color.rgb(61, 211, 239)
+    private val primaryTextColor = Color.rgb(241, 246, 255)
+    private val secondaryTextColor = Color.rgb(164, 184, 213)
+    private val mutedTextColor = Color.rgb(119, 143, 178)
+    private val borderColor = Color.rgb(42, 77, 130)
+    private val successColor = Color.rgb(70, 213, 163)
+    private val warningColor = Color.rgb(246, 195, 99)
+    private val errorColor = Color.rgb(255, 112, 130)
+
+    private var state = DashboardUiState()
+    private var destination = Destination.HOME
+
+    val root: LinearLayout
+    private val scrollView: ScrollView
+    private val content: LinearLayout
+    private val homeNavigation: TextView
+    private val archiveNavigation: TextView
+
+    init {
+        root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(backgroundColor)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        root.addView(createHeader())
+
+        content = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(20))
+        }
+        scrollView = ScrollView(context).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(
+                content,
+                ScrollView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+        root.addView(
+            scrollView,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+
+        val navigation = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = roundedDrawable(headerColor, borderColor, 18)
+        }
+        homeNavigation = navigationItem("⌂", "TRANG CHỦ")
+        archiveNavigation = navigationItem("▤", "KHO DỮ LIỆU")
+        homeNavigation.setOnClickListener { navigate(Destination.HOME) }
+        archiveNavigation.setOnClickListener { navigate(Destination.ARCHIVE) }
+        navigation.addView(
+            homeNavigation,
+            LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginEnd = dp(6) }
+        )
+        navigation.addView(
+            archiveNavigation,
+            LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginStart = dp(6) }
+        )
+        root.addView(
+            navigation,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(14), dp(4), dp(14), dp(10)) }
+        )
+        render(state, preserveScroll = false)
+    }
+
+    fun render(newState: DashboardUiState) {
+        state = newState
+        render(state, preserveScroll = true)
+    }
+
+    private fun navigate(next: Destination) {
+        if (destination == next) return
+        destination = next
+        render(state, preserveScroll = false)
+    }
+
+    private fun render(current: DashboardUiState, preserveScroll: Boolean) {
+        val previousScroll = if (preserveScroll) scrollView.scrollY else 0
+        content.removeAllViews()
+        when (destination) {
+            Destination.HOME -> renderHome(current)
+            Destination.ARCHIVE -> renderArchive(current.archive)
+        }
+        updateNavigationAppearance()
+        content.post {
+            val maximum = (content.height - scrollView.height).coerceAtLeast(0)
+            scrollView.scrollTo(0, previousScroll.coerceAtMost(maximum))
+        }
+    }
+
+    private fun createHeader(): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(22), dp(22), dp(22), dp(18))
+        background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.rgb(11, 34, 78), headerColor)
+        )
+
+        val brandRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val mark = TextView(context).apply {
+            text = "L"
+            textSize = 25f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(primaryTextColor)
+            background = roundedDrawable(elevatedColor, cyanColor, 16)
+        }
+        brandRow.addView(mark, LinearLayout.LayoutParams(dp(48), dp(48)))
+
+        val brandText = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        brandText.addView(styledText("LOTOSI", 25f, primaryTextColor, true))
+        brandText.addView(styledText("XỔ SỐ KIỂU MỸ", 11f, cyanColor, true))
+        brandRow.addView(
+            brandText,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        val verificationPill = TextView(context).apply {
+            text = "QUORUM\n2 / 3"
+            textSize = 11f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setTextColor(cyanColor)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = roundedDrawable(surfaceColor, borderColor, 14)
+        }
+        brandRow.addView(
+            verificationPill,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48))
+        )
+        addView(brandRow)
+        addView(
+            styledText(
+                "Đối chiếu nguồn · Lưu trữ lịch sử · Kiểm soát dữ liệu",
+                12f,
+                secondaryTextColor
+            ),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+        )
+    }
+
+    private fun renderHome(current: DashboardUiState) {
+        addPageHeading("TRANG CHỦ", "Theo dõi đồng bộ và trạng thái của từng phiên quay.")
+
+        val productCount = current.products.map { it.productId }.distinct().size
+        val sessionCount = current.products.size
+        val summaryCard = card()
+        summaryCard.addView(styledText("ĐỒNG BỘ DỮ LIỆU", 12f, cyanColor, true))
+        summaryCard.addView(
+            styledText(
+                "Một thao tác cập nhật cho toàn bộ sản phẩm và phiên quay.",
+                18f,
+                primaryTextColor,
+                true
+            ),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        )
+
+        val facts = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(14), 0, dp(14))
+        }
+        facts.addView(factPill("$productCount SẢN PHẨM"), weightedLayout())
+        facts.addView(
+            factPill("$sessionCount PHIÊN QUAY"),
+            weightedLayout().apply { marginStart = dp(6) }
+        )
+        facts.addView(
+            factPill("QUORUM 2/3"),
+            weightedLayout().apply { marginStart = dp(6) }
+        )
+        summaryCard.addView(facts)
+
+        val update = current.updateAll
+        val progressTitle = when {
+            update.isRunning -> "ĐANG CẬP NHẬT"
+            update.startedAt != null -> "LẦN CẬP NHẬT GẦN NHẤT"
+            else -> "TRẠNG THÁI ĐỒNG BỘ"
+        }
+        summaryCard.addView(styledText(progressTitle, 11f, secondaryTextColor, true))
+        summaryCard.addView(
+            styledText(
+                "${update.completedSlots.coerceIn(0, update.totalSlots.coerceAtLeast(1))} / ${update.totalSlots} phiên",
+                15f,
+                primaryTextColor,
+                true
+            ),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        )
+
+        val progress = ProgressBar(
+            context,
+            null,
+            android.R.attr.progressBarStyleHorizontal
+        ).apply {
+            max = update.totalSlots.coerceAtLeast(1)
+            this.progress = update.completedSlots.coerceIn(0, max)
+            progressTintList = ColorStateList.valueOf(cyanColor)
+            progressBackgroundTintList = ColorStateList.valueOf(borderColor)
+        }
+        summaryCard.addView(
+            progress,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(7)
+            ).apply {
+                topMargin = dp(9)
+                bottomMargin = dp(11)
+            }
+        )
+        summaryCard.addView(styledText(update.summary, 12f, primaryTextColor))
+        update.currentSlotLabel?.let {
+            summaryCard.addView(styledText("ĐANG XỬ LÝ: $it", 12f, cyanColor, true))
+        }
+        update.startedAt?.let {
+            summaryCard.addView(styledText("BẮT ĐẦU: $it", 11f, secondaryTextColor))
+        }
+        update.completedAt?.let {
+            summaryCard.addView(styledText("KẾT THÚC: $it", 11f, secondaryTextColor))
+        }
+
+        val updateButton = Button(context).apply {
+            text = if (update.isRunning) {
+                "ĐANG CẬP NHẬT ${update.completedSlots}/${update.totalSlots} PHIÊN..."
+            } else {
+                "CẬP NHẬT TẤT CẢ TRÒ CHƠI"
+            }
+            isEnabled = !update.isRunning
+            isAllCaps = false
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = roundedDrawable(
+                if (update.isRunning) elevatedColor else sapphireColor,
+                if (update.isRunning) borderColor else cyanColor,
+                16
+            )
+            minHeight = dp(54)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setOnClickListener { onUpdateAll() }
+        }
+        summaryCard.addView(
+            updateButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+        )
+        summaryCard.addView(
+            styledText(
+                "Kết quả chỉ được ghi vào lịch sử khi đúng danh tính kỳ quay và vượt qua đối chiếu 2/3. Kỳ chưa công bố, thiếu nguồn hoặc mâu thuẫn không được tự động ghi.",
+                11f,
+                secondaryTextColor
+            ),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+        )
+        addCard(summaryCard)
+
+        addSectionHeading(
+            "SẢN PHẨM & LỊCH QUAY",
+            "Mỗi phiên giữ trạng thái và kết quả xác minh riêng."
+        )
+        val groups = current.products.groupBy { it.productId }
+        groups.values.forEach { rows -> addCard(createProductCard(rows)) }
+        if (current.products.isEmpty()) {
+            addCard(
+                messageCard(
+                    "CHƯA CÓ DANH MỤC SẢN PHẨM",
+                    "Không có dữ liệu sản phẩm để hiển thị từ catalog hiện tại."
+                )
+            )
+        }
+    }
+
+    private fun createProductCard(rows: List<ProductRowUiState>): LinearLayout = card().apply {
+        val first = rows.first()
+        addView(styledText(first.name, 17f, primaryTextColor, true))
+        rows.forEachIndexed { index, product ->
+            if (index > 0) addView(divider())
+            val session = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(12), 0, if (index == rows.lastIndex) 0 else dp(4))
+            }
+
+            val top = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            top.addView(
+                styledText(product.slotId, 12f, cyanColor, true),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            val status = sessionStatus(product)
+            top.addView(TextView(context).apply {
+                text = status
+                textSize = 10f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(statusColor(product))
+                setPadding(dp(9), dp(6), dp(9), dp(6))
+                background = roundedDrawable(
+                    blend(statusColor(product), backgroundColor, 0.14f),
+                    blend(statusColor(product), backgroundColor, 0.40f),
+                    12
+                )
+            })
+            session.addView(top)
+            session.addView(
+                styledText(product.schedule, 11f, secondaryTextColor),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(5) }
+            )
+            product.inspectedDate?.let {
+                session.addView(styledText("NGÀY KỲ QUAY: $it", 11f, secondaryTextColor))
+            }
+            product.inspectedDrawId?.let {
+                session.addView(styledText("MÃ KỲ: $it", 11f, secondaryTextColor))
+            }
+            product.reason?.let {
+                session.addView(
+                    styledText(it, 11f, secondaryTextColor),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(5) }
+                )
+            }
+            if (product.sourceOutcomes.isNotEmpty()) {
+                session.addView(
+                    styledText(
+                        product.sourceOutcomes.entries.joinToString("  ·  ") { (source, outcome) ->
+                            "$source: $outcome"
+                        },
+                        10f,
+                        mutedTextColor
+                    ),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(5) }
+                )
+            }
+            product.verificationSummary?.let { summary ->
+                session.addView(
+                    styledText(summary.toDisplayText(), 10f, cyanColor),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(5) }
+                )
+            }
+            addView(session)
+        }
+    }
+
+    private fun renderArchive(archive: ArchiveOverviewUiState) {
+        addPageHeading(
+            "KHO DỮ LIỆU",
+            "Lịch sử chuẩn, bằng chứng nguồn và nhật ký đối chiếu."
+        )
+
+        val summaryCard = card()
+        summaryCard.addView(styledText("TỔNG QUAN LƯU TRỮ", 12f, cyanColor, true))
+        if (archive.isLoading) {
+            summaryCard.addView(
+                styledText("ĐANG ĐỌC DỮ LIỆU ĐÃ LƯU...", 14f, primaryTextColor),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(10) }
+            )
+        } else if (archive.error != null) {
+            summaryCard.addView(
+                styledText(archive.error, 13f, errorColor),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(10) }
+            )
+        } else {
+            val metrics = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(12), 0, dp(8))
+            }
+            metrics.addView(metricCard("BẢN GHI", archive.totalRecords.toString()), weightedLayout())
+            metrics.addView(
+                metricCard("RAW EVIDENCE", archive.evidenceRecordCount.toString()),
+                weightedLayout().apply { marginStart = dp(8) }
+            )
+            metrics.addView(
+                metricCard("AUDIT", archive.auditAttemptCount.toString()),
+                weightedLayout().apply { marginStart = dp(8) }
+            )
+            summaryCard.addView(metrics)
+
+            summaryCard.addView(styledText("KHOẢNG NGÀY KỲ QUAY", 10f, mutedTextColor, true))
+            summaryCard.addView(styledText(archive.drawDateRange, 13f, primaryTextColor, true))
+            summaryCard.addView(styledText("LẦN LƯU MỚI NHẤT", 10f, mutedTextColor, true))
+            summaryCard.addView(styledText(archive.latestSavedAt, 12f, primaryTextColor))
+            summaryCard.addView(styledText("DUNG LƯỢNG KHO", 10f, mutedTextColor, true))
+            summaryCard.addView(
+                styledText(
+                    "SQLite: ${archive.databaseSize}  ·  Evidence: ${archive.evidenceStorageSize}  ·  Tổng: ${archive.totalStorageSize}",
+                    11f,
+                    secondaryTextColor
+                )
+            )
+            summaryCard.addView(styledText("LẦN ĐỐI CHIẾU MỚI NHẤT", 10f, mutedTextColor, true))
+            summaryCard.addView(styledText(archive.latestAuditAt, 12f, primaryTextColor))
+            if (archive.productCounts.isNotEmpty()) {
+                summaryCard.addView(styledText("BẢN GHI THEO SẢN PHẨM", 10f, mutedTextColor, true))
+                archive.productCounts.forEach {
+                    summaryCard.addView(styledText(it, 12f, secondaryTextColor))
+                }
+            }
+        }
+
+        val refreshButton = Button(context).apply {
+            text = if (archive.isLoading) "ĐANG KIỂM TRA KHO..." else "KIỂM TRA LẠI KHO ĐÃ LƯU"
+            isEnabled = !archive.isLoading
+            isAllCaps = false
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(primaryTextColor)
+            background = roundedDrawable(elevatedColor, borderColor, 14)
+            minHeight = dp(48)
+            setOnClickListener { onRefreshArchive() }
+        }
+        summaryCard.addView(
+            refreshButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+        )
+        summaryCard.addView(
+            styledText(
+                "Ứng dụng không tự đặt ngày hết hạn hoặc tự xóa lịch sử. Gỡ cài đặt hoặc xóa dữ liệu ứng dụng có thể làm mất dữ liệu trên thiết bị; hãy sao lưu trước thao tác đó.",
+                10f,
+                secondaryTextColor
+            ),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        )
+        addCard(summaryCard)
+
+        addSectionHeading(
+            "LỊCH SỬ KỲ QUAY",
+            "Tối đa 50 bản ghi gần nhất theo thứ tự lưu trữ đã quy định."
+        )
+        when {
+            archive.isLoading -> addCard(messageCard("ĐANG TẢI LỊCH SỬ", "Danh sách sẽ hiển thị sau khi đọc kho hoàn tất."))
+            archive.error != null -> addCard(messageCard("CHƯA ĐỌC ĐƯỢC KHO", archive.error))
+            archive.recentRecords.isEmpty() -> addCard(
+                messageCard(
+                    "CHƯA CÓ BẢN GHI",
+                    "Chưa có kết quả đã được xác minh và lưu vào lịch sử chuẩn."
+                )
+            )
+            else -> archive.recentRecords.forEachIndexed { index, record ->
+                addCard(createArchiveRecordCard(index + 1, record))
+            }
+        }
+    }
+
+    private fun createArchiveRecordCard(
+        index: Int,
+        record: ArchiveRecordUiState
+    ): LinearLayout = card().apply {
+        val heading = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        heading.addView(
+            styledText("$index. ${record.productId}", 13f, primaryTextColor, true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        heading.addView(
+            factPill(record.drawSlot),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+        addView(heading)
+        addView(styledText("MÃ KỲ: ${record.drawId}", 11f, cyanColor, true))
+        addView(styledText("NGÀY QUAY: ${record.drawAt}", 11f, secondaryTextColor))
+        addView(styledText("THỜI ĐIỂM LƯU: ${record.savedAt}", 11f, secondaryTextColor))
+        addView(
+            styledText("KẾT QUẢ: ${record.result}", 13f, primaryTextColor, true),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(7) }
+        )
+        addView(styledText("BẰNG CHỨNG LIÊN KẾT: ${record.evidenceCount}/3", 10f, mutedTextColor))
+    }
+
+    private fun addPageHeading(title: String, subtitle: String) {
+        content.addView(styledText(title, 22f, primaryTextColor, true))
+        content.addView(
+            styledText(subtitle, 12f, secondaryTextColor),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(5); bottomMargin = dp(16) }
+        )
+    }
+
+    private fun addSectionHeading(title: String, subtitle: String) {
+        content.addView(
+            styledText(title, 15f, primaryTextColor, true),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        )
+        content.addView(
+            styledText(subtitle, 11f, secondaryTextColor),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4); bottomMargin = dp(10) }
+        )
+    }
+
+    private fun addCard(view: View) {
+        content.addView(
+            view,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14) }
+        )
+    }
+
+    private fun card(): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(17), dp(16), dp(17), dp(16))
+        background = roundedDrawable(surfaceColor, borderColor, 20)
+    }
+
+    private fun metricCard(label: String, value: String): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(9), dp(11), dp(9), dp(11))
+        background = roundedDrawable(elevatedColor, borderColor, 14)
+        addView(styledText(label, 9f, secondaryTextColor, true))
+        addView(
+            styledText(value, 20f, cyanColor, true),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(3) }
+        )
+    }
+
+    private fun messageCard(title: String, message: String): LinearLayout = card().apply {
+        addView(styledText(title, 13f, cyanColor, true))
+        addView(
+            styledText(message, 11f, secondaryTextColor),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        )
+    }
+
+    private fun factPill(label: String): TextView = TextView(context).apply {
+        text = label
+        textSize = 9f
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        gravity = Gravity.CENTER
+        setTextColor(cyanColor)
+        setPadding(dp(8), dp(7), dp(8), dp(7))
+        background = roundedDrawable(elevatedColor, borderColor, 12)
+    }
+
+    private fun navigationItem(symbol: String, label: String): TextView =
+        TextView(context).apply {
+            text = "$symbol\n$label"
+            textSize = 10f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
+
+    private fun updateNavigationAppearance() {
+        styleNavigation(homeNavigation, destination == Destination.HOME)
+        styleNavigation(archiveNavigation, destination == Destination.ARCHIVE)
+    }
+
+    private fun styleNavigation(view: TextView, selected: Boolean) {
+        view.setTextColor(if (selected) cyanColor else secondaryTextColor)
+        view.background = if (selected) {
+            roundedDrawable(elevatedColor, sapphireColor, 13)
+        } else {
+            RippleDrawable(
+                ColorStateList.valueOf(borderColor),
+                roundedDrawable(surfaceColor, surfaceColor, 13),
+                null
+            )
+        }
+    }
+
+    private fun sessionStatus(product: ProductRowUiState): String = when {
+        product.isDiscovering -> "ĐANG TÌM KỲ"
+        product.isRefreshing -> "ĐANG XÁC MINH"
+        product.lastRefreshStatus != null -> refreshStatusLabel(product.lastRefreshStatus)
+        else -> "CHƯA CẬP NHẬT"
+    }
+
+    private fun statusColor(product: ProductRowUiState): Int {
+        if (product.isDiscovering || product.isRefreshing) return warningColor
+        return when (product.lastRefreshStatus) {
+            "SAVED", "ALREADY_CURRENT" -> successColor
+            "PENDING", "PENDING_RETRY_COOLDOWN", "NO_DATA", "NOT_PUBLISHED" -> warningColor
+            "CONFLICT", "FAILED", "FAILED_RETRY_COOLDOWN", "STORAGE_REJECTED",
+            "ADMISSION_REJECTED", "INVALID_CAPTURE", "INVALID_SOURCE_SET" -> errorColor
+            else -> mutedTextColor
+        }
+    }
+
+    private fun refreshStatusLabel(status: String): String = when (status) {
+        "SAVED" -> "ĐÃ LƯU MỚI"
+        "ALREADY_CURRENT" -> "ĐÃ CÓ TRONG KHO"
+        "PENDING", "PENDING_RETRY_COOLDOWN" -> "CHỜ XÁC MINH"
+        "CONFLICT" -> "MÂU THUẪN NGUỒN"
+        "STORAGE_REJECTED" -> "KHO TỪ CHỐI"
+        "ADMISSION_REJECTED" -> "KIỂM ĐỊNH TỪ CHỐI"
+        "INVALID_CAPTURE", "INVALID_SOURCE_SET" -> "NGUỒN/DỮ LIỆU KHÔNG HỢP LỆ"
+        "REFRESHING", "VERIFYING" -> "ĐANG XÁC MINH"
+        "DISCOVERING" -> "ĐANG TÌM KỲ"
+        "NO_DATA", "NOT_PUBLISHED" -> "CHƯA CÓ KỲ ĐƯỢC CÔNG BỐ"
+        "AMBIGUOUS" -> "MÃ KỲ CHƯA RÕ"
+        "INVALID_QUERY" -> "YÊU CẦU KHÔNG HỢP LỆ"
+        "FAILED", "FAILED_RETRY_COOLDOWN" -> "LỖI · KHÔNG XÁC NHẬN"
+        else -> status.replace('_', ' ')
+    }
+
+    private fun divider(): View = View(context).apply {
+        setBackgroundColor(borderColor)
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(1)
+        ).apply { topMargin = dp(8) }
+    }
+
+    private fun styledText(
+        value: String,
+        sizeSp: Float,
+        color: Int,
+        bold: Boolean = false
+    ): TextView = TextView(context).apply {
+        text = value
+        textSize = sizeSp
+        setTextColor(color)
+        includeFontPadding = false
+        if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
+
+    private fun weightedLayout(): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
+    private fun roundedDrawable(fill: Int, stroke: Int, radiusDp: Int): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(fill)
+            cornerRadius = dp(radiusDp).toFloat()
+            setStroke(dp(1), stroke)
+        }
+
+    private fun blend(foreground: Int, background: Int, ratio: Float): Int {
+        val inverse = 1f - ratio
+        return Color.rgb(
+            (Color.red(foreground) * ratio + Color.red(background) * inverse).toInt(),
+            (Color.green(foreground) * ratio + Color.green(background) * inverse).toInt(),
+            (Color.blue(foreground) * ratio + Color.blue(background) * inverse).toInt()
+        )
+    }
+
+    private fun dp(value: Int): Int =
+        (value * context.resources.displayMetrics.density).toInt()
+}

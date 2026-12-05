@@ -8,20 +8,21 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lotosi.app.MainActivity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Emulator UI smoke test for the six scheduled LOTOSI product/session rows.
- * It verifies the single global update action without pressing it, so no
- * provider network request or canonical history write is performed.
+ * UI shell smoke test. It verifies the five-product/six-session home view,
+ * the single global update action and navigation to the real archive state.
+ * It never clicks update/refresh, so no network request or canonical write occurs.
  */
 @RunWith(AndroidJUnit4::class)
 class DashboardLaunchInstrumentationTest {
 
     @Test
-    fun dashboardLaunchesWithFiveProductsAndSixIndependentSessions() {
+    fun dashboardShowsFiveProductsSixSessionsAndNavigatesToArchive() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -31,12 +32,9 @@ class DashboardLaunchInstrumentationTest {
 
         try {
             instrumentation.waitForIdleSync()
-
-            val visibleTexts = mutableListOf<String>()
-            instrumentation.runOnMainSync {
-                val content = activity.findViewById<ViewGroup>(android.R.id.content)
-                collectText(content, visibleTexts)
-            }
+            var content = activity.findViewById<ViewGroup>(android.R.id.content)
+            var visibleTexts = mutableListOf<String>()
+            instrumentation.runOnMainSync { collectText(content, visibleTexts) }
 
             listOf(
                 "Power 6/55",
@@ -48,35 +46,67 @@ class DashboardLaunchInstrumentationTest {
                 assertTrue("Dashboard is missing product: $name", name in visibleTexts)
             }
 
-            // Four products have one evening row; Lotto 5/35 has two
-            // independent rows and must never be collapsed into one.
             assertEquals(4, visibleTexts.count { it.endsWith(" · EVENING") })
             assertEquals(1, visibleTexts.count { it.endsWith(" · DAY_13") })
             assertEquals(1, visibleTexts.count { it.endsWith(" · NIGHT_21") })
+            assertEquals(
+                "Exactly one all-games update button must be visible.",
+                1,
+                visibleTexts.count { it == "CẬP NHẬT TẤT CẢ TRÒ CHƠI" }
+            )
+            assertTrue("Home destination must be visible.", "TRANG CHỦ" in visibleTexts)
+            assertTrue("Archive destination must be visible.", "KHO DỮ LIỆU" in visibleTexts)
 
-            assertTrue("Exactly one all-games update button must be visible.",
-                visibleTexts.count { it == "CẬP NHẬT TẤT CẢ TRÒ CHƠI" } == 1)
-            assertEquals("Per-game discovery controls must be removed.",
-                0, visibleTexts.count { it == "Tìm kỳ quay mới nhất" })
-            assertEquals("Per-game save controls must be removed.",
-                0, visibleTexts.count { it.contains("LƯU VÀO KHO LỊCH SỬ") || it.contains("LƯU ĐANG KHÓA") })
-            assertTrue("Archive browser must be visible on the dashboard.", 
-                "MỞ KHO LỊCH SỬ · XEM 50 BẢN GHI GẦN NHẤT" in visibleTexts)
-            assertTrue("Archive inventory refresh control must be visible.",
-                "KIỂM TRA LẠI KHO ĐÃ LƯU" in visibleTexts)
+            instrumentation.runOnMainSync {
+                val archiveTab = findTextView(content, "▤
+KHO DỮ LIỆU")
+                assertNotNull("Archive navigation item is missing.", archiveTab)
+                archiveTab!!.performClick()
+            }
+            instrumentation.waitForIdleSync()
 
+            visibleTexts = mutableListOf()
+            content = activity.findViewById<ViewGroup>(android.R.id.content)
+            instrumentation.runOnMainSync { collectText(content, visibleTexts) }
+            assertTrue("Archive overview must be available.", "TỔNG QUAN LƯU TRỮ" in visibleTexts)
+            assertTrue("Archive refresh must remain connected.", "KIỂM TRA LẠI KHO ĐÃ LƯU" in visibleTexts)
+            assertTrue("Archive history section must be visible.", "LỊCH SỬ KỲ QUAY" in visibleTexts)
+
+            instrumentation.runOnMainSync {
+                val homeTab = findTextView(content, "⌂
+TRANG CHỦ")
+                assertNotNull(homeTab)
+                homeTab!!.performClick()
+            }
+            instrumentation.waitForIdleSync()
+            visibleTexts = mutableListOf()
+            content = activity.findViewById<ViewGroup>(android.R.id.content)
+            instrumentation.runOnMainSync { collectText(content, visibleTexts) }
+            assertEquals(
+                "Returning home must preserve one global update action.",
+                1,
+                visibleTexts.count { it == "CẬP NHẬT TẤT CẢ TRÒ CHƠI" }
+            )
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
             instrumentation.waitForIdleSync()
         }
     }
 
+    private fun findTextView(view: View, value: String): TextView? {
+        if (view is TextView && view.text.toString() == value) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findTextView(view.getChildAt(index), value)?.let { return it }
+            }
+        }
+        return null
+    }
+
     private fun collectText(view: View, output: MutableList<String>) {
         if (view is TextView) output += view.text.toString()
         if (view is ViewGroup) {
-            for (index in 0 until view.childCount) {
-                collectText(view.getChildAt(index), output)
-            }
+            for (index in 0 until view.childCount) collectText(view.getChildAt(index), output)
         }
     }
 }
