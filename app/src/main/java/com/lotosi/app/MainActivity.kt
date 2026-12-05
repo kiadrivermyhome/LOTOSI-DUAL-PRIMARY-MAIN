@@ -30,7 +30,8 @@ class MainActivity : ComponentActivity() {
                 app.container.manualRefreshCoordinator,
                 app.container.canonicalDrawHistoryRepository,
                 app.container.immutableEvidenceRepository,
-                app.container.drawSyncCheckpointStore
+                app.container.drawSyncCheckpointStore,
+                app.container.getDashboardArchiveOverview
             )
         )[DashboardViewModel::class.java]
 

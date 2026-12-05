@@ -27,7 +27,9 @@ data class ImmutableEvidenceStorageStats(
  * A record ID is the SHA-256 of its complete encoded content. Existing records
  * are never overwritten; identical appends are idempotent.
  */
-class FileImmutableEvidenceRepository(private val directory: File) : SourceEvidenceStore {
+class FileImmutableEvidenceRepository(private val directory: File) :
+    SourceEvidenceStore,
+    com.lotosi.app.domain.DashboardEvidenceInventoryReader {
     override fun append(record: StoredSourceEvidence): String {
         require(record.sourceUrl.isNotBlank())
         require(record.requestedUrl.isNotBlank())
@@ -146,6 +148,15 @@ class FileImmutableEvidenceRepository(private val directory: File) : SourceEvide
             newestFileModifiedAtEpochMs = records.maxOfOrNull { it.lastModified() }
         )
     }
+
+    override fun readEvidenceInventoryStats(): com.lotosi.app.domain.DashboardEvidenceInventoryStats =
+        storageStats().let { stats ->
+            com.lotosi.app.domain.DashboardEvidenceInventoryStats(
+                recordCount = stats.recordCount,
+                totalBytes = stats.totalBytes,
+                newestFileModifiedAtEpochMs = stats.newestFileModifiedAtEpochMs
+            )
+        }
 
     override fun listRecordIds(): List<String> {
         if (!directory.isDirectory) return emptyList()

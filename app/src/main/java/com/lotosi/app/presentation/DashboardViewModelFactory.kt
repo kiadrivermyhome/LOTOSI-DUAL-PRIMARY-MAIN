@@ -9,6 +9,7 @@ import com.lotosi.app.data.LatestDrawDiscoveryCoordinator
 import com.lotosi.app.data.ManualRefreshCoordinator
 import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
 import com.lotosi.app.domain.GetProductCatalogUseCase
+import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
 
 class DashboardViewModelFactory(
     private val getProductCatalog: GetProductCatalogUseCase,
@@ -16,7 +17,9 @@ class DashboardViewModelFactory(
     private val manualRefresh: ManualRefreshCoordinator,
     private val canonicalHistory: SqliteCanonicalDrawHistoryRepository,
     private val immutableEvidence: FileImmutableEvidenceRepository,
-    private val drawSyncCheckpointStore: DrawSyncCheckpointStore = InMemoryDrawSyncCheckpointStore()
+    private val drawSyncCheckpointStore: DrawSyncCheckpointStore = InMemoryDrawSyncCheckpointStore(),
+    private val getDashboardArchiveOverview: GetDashboardArchiveOverviewUseCase =
+        GetDashboardArchiveOverviewUseCase(canonicalHistory, immutableEvidence, getProductCatalog)
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -29,7 +32,8 @@ class DashboardViewModelFactory(
             manualRefresh,
             canonicalHistory,
             immutableEvidence,
-            drawSyncCheckpointStore
+            drawSyncCheckpointStore,
+            getDashboardArchiveOverview
         ) as T
     }
 }

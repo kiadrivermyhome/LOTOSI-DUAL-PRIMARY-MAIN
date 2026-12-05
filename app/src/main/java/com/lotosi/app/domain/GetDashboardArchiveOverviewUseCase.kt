@@ -1,0 +1,131 @@
+package com.lotosi.app.domain
+
+/**
+ * Read-only archive row. savedAtEpochMs remains nullable for legacy rows whose
+ * original write timestamp was not persisted; callers must not infer it.
+ */
+data class DashboardArchiveHistoryRecord(
+    val identity: DrawIdentity,
+    val payload: LotteryResultPayload,
+    val savedAtEpochMs: Long?,
+    val evidenceCount: Int
+)
+
+data class DashboardCanonicalHistoryStats(
+    val recordCount: Int,
+    val recordsByProduct: Map<String, Int>,
+    val oldestDrawAtEpochMs: Long?,
+    val newestDrawAtEpochMs: Long?,
+    val lastSavedAtEpochMs: Long?,
+    val evidenceReferenceCount: Int,
+    val auditAttemptCount: Int,
+    val lastAuditAtIso: String?,
+    val databaseBytes: Long
+)
+
+data class DashboardEvidenceInventoryStats(
+    val recordCount: Int,
+    val totalBytes: Long,
+    val newestFileModifiedAtEpochMs: Long?
+)
+
+/** Domain read boundary for the dashboard's canonical archive inventory. */
+interface DashboardArchiveHistoryReader {
+    fun readArchiveHistory(): List<DashboardArchiveHistoryRecord>
+    fun readArchiveStats(): DashboardCanonicalHistoryStats
+}
+
+/** Domain read boundary for the independent immutable raw-evidence inventory. */
+interface DashboardEvidenceInventoryReader {
+    fun readEvidenceInventoryStats(): DashboardEvidenceInventoryStats
+}
+
+data class DashboardArchiveProductCount(
+    val productId: String,
+    val displayName: String,
+    val recordCount: Int
+)
+
+data class DashboardArchiveRecord(
+    val identity: DrawIdentity,
+    val payload: LotteryResultPayload,
+    val savedAtEpochMs: Long?,
+    val evidenceCount: Int
+)
+
+data class DashboardArchiveOverview(
+    val totalRecords: Int,
+    val productCounts: List<DashboardArchiveProductCount>,
+    val oldestDrawAtEpochMs: Long?,
+    val newestDrawAtEpochMs: Long?,
+    val latestSavedAtEpochMs: Long?,
+    val evidenceRecordCount: Int,
+    val canonicalEvidenceReferenceCount: Int,
+    val evidenceStorageBytes: Long,
+    val databaseBytes: Long,
+    val totalStorageBytes: Long,
+    val auditAttemptCount: Int,
+    val latestAuditAtIso: String?,
+    val recentRecords: List<DashboardArchiveRecord>
+)
+
+/**
+ * Composes canonical history and immutable-evidence inventories for the
+ * dashboard. It is read-only: it never fetches providers, writes history,
+ * modifies evidence, or starts prediction/training.
+ */
+class GetDashboardArchiveOverviewUseCase(
+    private val historyReader: DashboardArchiveHistoryReader,
+    private val evidenceReader: DashboardEvidenceInventoryReader,
+    private val getProductCatalog: GetProductCatalogUseCase
+) {
+    fun execute(): DashboardArchiveOverview {
+        // Preserve the existing read sequence and all storage-stat semantics.
+        val historyStats = historyReader.readArchiveStats()
+        val evidenceStats = evidenceReader.readEvidenceInventoryStats()
+        val records = historyReader.readArchiveHistory()
+        val products = getProductCatalog()
+
+        val productCounts = products.map { product ->
+            DashboardArchiveProductCount(
+                productId = product.productId,
+                displayName = product.displayName,
+                recordCount = historyStats.recordsByProduct[product.productId] ?: 0
+            )
+        }
+
+        // Preserve the former dashboard comparator exactly:
+        // savedAt (falling back to drawAt for legacy rows), then drawAt descending.
+        val latestRecords = records
+            .sortedWith(
+                compareByDescending<DashboardArchiveHistoryRecord> {
+                    it.savedAtEpochMs ?: it.identity.drawAt.toEpochMilli()
+                }.thenByDescending { it.identity.drawAt }
+            )
+            .take(50)
+            .map { row ->
+                DashboardArchiveRecord(
+                    identity = row.identity,
+                    payload = row.payload,
+                    savedAtEpochMs = row.savedAtEpochMs,
+                    evidenceCount = row.evidenceCount
+                )
+            }
+
+        return DashboardArchiveOverview(
+            totalRecords = historyStats.recordCount,
+            productCounts = productCounts,
+            oldestDrawAtEpochMs = historyStats.oldestDrawAtEpochMs,
+            newestDrawAtEpochMs = historyStats.newestDrawAtEpochMs,
+            latestSavedAtEpochMs = historyStats.lastSavedAtEpochMs,
+            evidenceRecordCount = evidenceStats.recordCount,
+            canonicalEvidenceReferenceCount = historyStats.evidenceReferenceCount,
+            evidenceStorageBytes = evidenceStats.totalBytes,
+            databaseBytes = historyStats.databaseBytes,
+            totalStorageBytes = historyStats.databaseBytes + evidenceStats.totalBytes,
+            auditAttemptCount = historyStats.auditAttemptCount,
+            latestAuditAtIso = historyStats.lastAuditAtIso,
+            recentRecords = latestRecords
+        )
+    }
+}

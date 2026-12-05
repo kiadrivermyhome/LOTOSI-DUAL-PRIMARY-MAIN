@@ -21,6 +21,7 @@ import com.lotosi.app.domain.CreateValidatedFeatureArtifactUseCase
 import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
 import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
 import com.lotosi.app.domain.GetProductCatalogUseCase
+import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
 import com.lotosi.app.domain.LOTOSIGlobalSupervisor
 import com.lotosi.app.domain.LOTOSIArchitectureTopology
 import com.lotosi.app.domain.ReadCanonicalPoolHistoryUseCase
@@ -36,6 +37,11 @@ class AppContainer(context: Context) {
         java.io.File(context.filesDir, "immutable-source-evidence")
     )
     val canonicalDrawHistoryRepository = SqliteCanonicalDrawHistoryRepository(context)
+    val getDashboardArchiveOverview = GetDashboardArchiveOverviewUseCase(
+        historyReader = canonicalDrawHistoryRepository,
+        evidenceReader = immutableEvidenceRepository,
+        getProductCatalog = getProductCatalog
+    )
     val readCanonicalPoolHistory = ReadCanonicalPoolHistoryUseCase(canonicalDrawHistoryRepository)
     val datasetSnapshotRepository = FileDatasetSnapshotRepository(
         java.io.File(context.filesDir, "dataset-snapshots")

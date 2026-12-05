@@ -10,6 +10,7 @@ import com.lotosi.app.data.ManualRefreshCoordinator
 import com.lotosi.app.data.PrimarySource
 import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
 import com.lotosi.app.domain.GetProductCatalogUseCase
+import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
 import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +28,9 @@ class DashboardViewModel(
     private val manualRefresh: ManualRefreshCoordinator,
     private val canonicalHistory: SqliteCanonicalDrawHistoryRepository,
     private val immutableEvidence: FileImmutableEvidenceRepository,
-    private val drawSyncCheckpoints: DrawSyncCheckpointStore = InMemoryDrawSyncCheckpointStore()
+    private val drawSyncCheckpoints: DrawSyncCheckpointStore = InMemoryDrawSyncCheckpointStore(),
+    private val getDashboardArchiveOverview: GetDashboardArchiveOverviewUseCase =
+        GetDashboardArchiveOverviewUseCase(canonicalHistory, immutableEvidence, getProductCatalog)
 ) : ViewModel() {
     private val zoneId = ZoneId.of("Asia/Ho_Chi_Minh")
     private val syncDatePlanner = SyncDatePlanner(drawSyncCheckpoints, zoneId)
@@ -62,61 +65,49 @@ class DashboardViewModel(
         viewModelScope.launch {
             val inventory = runCatching {
                 withContext(Dispatchers.IO) {
-                    val historyStats = canonicalHistory.storageStats()
-                    val evidenceStats = immutableEvidence.storageStats()
-                    val records = canonicalHistory.readHistory()
-                    val products = getProductCatalog()
-                    val productCounts = products.map { product ->
-                        val count = historyStats.recordsByProduct[product.productId] ?: 0
-                        "${product.displayName}: $count"
-                    }
-                    val latestRows = records
-                        .sortedWith(
-                            compareByDescending<com.lotosi.app.data.CanonicalDrawHistoryEntry> {
-                                it.savedAtEpochMs ?: it.identity.drawAt.toEpochMilli()
-                            }.thenByDescending { it.identity.drawAt }
-                        )
-                        .take(50)
-                        .map { entry ->
-                            ArchiveRecordUiState(
-                                productId = entry.identity.productId,
-                                drawId = entry.identity.drawId,
-                                drawSlot = entry.identity.drawSlot,
-                                drawAt = formatDrawDate(entry.identity.drawAt.toEpochMilli()),
-                                savedAt = entry.savedAtEpochMs?.let(::formatEpochMillis)
-                                    ?: "Không rõ — bản ghi cũ chưa có dấu thời gian lưu",
-                                result = formatResult(entry.payload),
-                                evidenceCount = entry.evidenceSha256BySource.size
-                            )
-                        }
-                    val oldest = historyStats.oldestDrawAtEpochMs
-                    val newest = historyStats.newestDrawAtEpochMs
+                    getDashboardArchiveOverview.execute()
+                }
+            }.fold(
+                onSuccess = { overview ->
+                    val oldest = overview.oldestDrawAtEpochMs
+                    val newest = overview.newestDrawAtEpochMs
                     val dateRange = if (oldest == null || newest == null) {
                         "Chưa có bản ghi"
                     } else {
                         "${formatDrawDate(oldest)} → ${formatDrawDate(newest)}"
                     }
-                    val latestAudit = historyStats.lastAuditAtIso
+                    val latestAudit = overview.latestAuditAtIso
                         ?.let { runCatching { formatEpochMillis(Instant.parse(it).toEpochMilli()) }.getOrNull() }
                         ?: "Chưa có đối chiếu"
                     ArchiveOverviewUiState(
                         isLoading = false,
-                        totalRecords = historyStats.recordCount,
-                        productCounts = productCounts,
+                        totalRecords = overview.totalRecords,
+                        productCounts = overview.productCounts.map {
+                            "${it.displayName}: ${it.recordCount}"
+                        },
                         drawDateRange = dateRange,
-                        latestSavedAt = historyStats.lastSavedAtEpochMs?.let(::formatEpochMillis)
+                        latestSavedAt = overview.latestSavedAtEpochMs?.let(::formatEpochMillis)
                             ?: "Chưa ghi nhận — dữ liệu cũ không có thời điểm lưu",
-                        evidenceRecordCount = evidenceStats.recordCount,
-                        evidenceStorageSize = formatBytes(evidenceStats.totalBytes),
-                        databaseSize = formatBytes(historyStats.databaseBytes),
-                        totalStorageSize = formatBytes(historyStats.databaseBytes + evidenceStats.totalBytes),
-                        auditAttemptCount = historyStats.auditAttemptCount,
+                        evidenceRecordCount = overview.evidenceRecordCount,
+                        evidenceStorageSize = formatBytes(overview.evidenceStorageBytes),
+                        databaseSize = formatBytes(overview.databaseBytes),
+                        totalStorageSize = formatBytes(overview.totalStorageBytes),
+                        auditAttemptCount = overview.auditAttemptCount,
                         latestAuditAt = latestAudit,
-                        recentRecords = latestRows
+                        recentRecords = overview.recentRecords.map { row ->
+                            ArchiveRecordUiState(
+                                productId = row.identity.productId,
+                                drawId = row.identity.drawId,
+                                drawSlot = row.identity.drawSlot,
+                                drawAt = formatDrawDate(row.identity.drawAt.toEpochMilli()),
+                                savedAt = row.savedAtEpochMs?.let(::formatEpochMillis)
+                                    ?: "Không rõ — bản ghi cũ chưa có dấu thời gian lưu",
+                                result = formatResult(row.payload),
+                                evidenceCount = row.evidenceCount
+                            )
+                        }
                     )
-                }
-            }.fold(
-                onSuccess = { it },
+                },
                 onFailure = { error ->
                     ArchiveOverviewUiState(
                         isLoading = false,

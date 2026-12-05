@@ -67,6 +67,7 @@ interface CanonicalDrawHistoryWriter {
 class SqliteCanonicalDrawHistoryRepository(context: Context) :
     SQLiteOpenHelper(context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION),
     CanonicalDrawHistoryReader,
+    com.lotosi.app.domain.DashboardArchiveHistoryReader,
     CanonicalDrawHistoryWriter,
     SourceReconciliationAuditStore {
 
@@ -327,6 +328,31 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
         }
     }
 
+
+    override fun readArchiveHistory(): List<com.lotosi.app.domain.DashboardArchiveHistoryRecord> =
+        readHistory().map { entry ->
+            com.lotosi.app.domain.DashboardArchiveHistoryRecord(
+                identity = entry.identity,
+                payload = entry.payload,
+                savedAtEpochMs = entry.savedAtEpochMs,
+                evidenceCount = entry.evidenceSha256BySource.size
+            )
+        }
+
+    override fun readArchiveStats(): com.lotosi.app.domain.DashboardCanonicalHistoryStats =
+        storageStats().let { stats ->
+            com.lotosi.app.domain.DashboardCanonicalHistoryStats(
+                recordCount = stats.recordCount,
+                recordsByProduct = stats.recordsByProduct,
+                oldestDrawAtEpochMs = stats.oldestDrawAtEpochMs,
+                newestDrawAtEpochMs = stats.newestDrawAtEpochMs,
+                lastSavedAtEpochMs = stats.lastSavedAtEpochMs,
+                evidenceReferenceCount = stats.evidenceReferenceCount,
+                auditAttemptCount = stats.auditAttemptCount,
+                lastAuditAtIso = stats.lastAuditAtIso,
+                databaseBytes = stats.databaseBytes
+            )
+        }
 
     /** Returns a read-only inventory of the canonical store and its audit links. */
     fun storageStats(): CanonicalHistoryStorageStats {
