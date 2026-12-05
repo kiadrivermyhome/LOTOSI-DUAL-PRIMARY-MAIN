@@ -98,3 +98,38 @@ The new comparator candidate pairs one Champion with a predeclared Challenger fa
 Paired differential is Challenger minus Champion and is analyzed at draw level with the Moving Block Bootstrap, Newey–West HAC DM-style diagnostic and Holm–Bonferroni family adjustment. Under 10 paired draws, inferential fields are withheld. Result stays \`DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED\`; no Champion write, model selection persistence, training or promotion is performed.
 
 The paired comparator is committed on canonical `main` at `51d4c3a07d1fba5dff2b1bbcbe47a2aa6e7dfa9a`; Android CI `47534589069` and Clean Source Guard `47534589094` both passed on that exact HEAD. The comparator remains `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`; it does not persist a Champion, train, change weights or authorize promotion.
+
+
+
+---
+
+# CURRENT EXECUTION ADDENDUM — 2026-12-05 — P4 SOURCE FOUND / G0 GUARD HARDENED
+
+This addendum supersedes the earlier P4 source-intake statement that no source archive was available. It does not mark P4 accepted.
+
+## P4 — exact old-main source archive verified; candidate not accepted
+
+- Old repository: `kiadrivermyhome/LOTOSI-Android-Test`, old `main` commit `4783aa74ab4e476d1e68a264eba6c6948adf2aa4`.
+- Archive path: `LOTOSI_A1_P7_BackupRestore_Candidate.zip`; Git blob `aa3b26ed8d6a9038955fbd0b1b69bd2662a5e0e7`; size 2,467,634 bytes.
+- SHA-256: `ce4e1feeaf59cab9dffd1df51585e0111d2e65761e140d5919c9b8cee6a301b4`; 1,390 ZIP entries, 1,344 files, CRC PASS.
+- Old Android Build and Test run [#47095857551](https://github.com/kiadrivermyhome/LOTOSI-Android-Test/actions/runs/47095857551) independently logged expected and actual checksum equality and passed Kotlin compile, Unit Tests and Debug APK assembly.
+- Exact source audit is recorded in [LOTOSI_P4_OLD_SOURCE_CANDIDATE_AUDIT_PRELIM_2026-12-05.md](LOTOSI_P4_OLD_SOURCE_CANDIDATE_AUDIT_PRELIM_2026-12-05.md). Four predictor/learner files were hash-verified against the earlier D5 archive. The archive has 514 Kotlin files (277 production, 86 unit, 144 instrumentation, 5 debug, plus two root-level historical MainActivity snapshots).
+- Old archive contains 46 Kotlin files with `vietlott` / `vietlot` references: 20 production, 6 unit test, 18 instrumentation test, plus two root snapshots. No LICENSE/NOTICE/COPYING file was found. Old admission policy is incompatible with current approved-source 2-of-3 admission, and the old Power UseCase uses seven main values. Do not port the full application or any old admission/source/UI/storage layer.
+- P4 disposition: **SOURCE CANDIDATE FOUND / NOT ACCEPTED**. Formula-level golden tests, license/ownership evidence, typed-snapshot adaptation, temporal leakage tests and G1 completion remain required. G2/G3 have **NOT STARTED**.
+
+## G0 — archive-aware Source Guard
+
+The old scanner examined raw bytes of binary fixture files but did not inspect compressed archive members. It could therefore miss a prohibited marker inside a compressed DOM fixture.
+
+- Commit `58303ecf2b76ba7387d034d170cc1751c567d9ab` adds bounded recursive inspection for ZIP/APK/JAR, gzip and TAR payloads; rejects unsafe paths, encrypted entries, symlinks/special TAR entries, malformed archives and configured size/depth/member-limit violations; and adds six scanner regression tests.
+- Commit `010495341b1374bea6ba41680e6b64159d503b4c` wires scanner source/test changes into Android CI path triggers and runs the six scanner tests before scanning the extracted provider DOM fixture.
+- Clean Source Guard [#47540059778](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47540059778): **SUCCESS** on exact commit `010495341b1374bea6ba41680e6b64159d503b4c`. Its scanner-test, operational scan, quorum-lock and reference-ZIP workflow steps all passed.
+- Android CI [#47540059797](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47540059797): launched on the same exact commit. At the time this addendum was prepared, scanner tests, provider fixture scan, Android 11+ gate, Kotlin compile, unit tests, Debug APK build and signing-certificate verification had passed; Android Emulator API 35 SQLite instrumentation was still running. Do not mark full Android CI PASS until the run concludes SUCCESS and test artifacts are checked.
+- The app/Kotlin source, product schema, provider roster, 2-of-3 quorum, predictor algorithms, weights, training inputs and canonical history were not changed by G0.
+
+## G1 → G2/G3 sequence remains locked
+
+- G1 physical-device acceptance remains **PARTIAL**. UI-reported `SAVED` states are not a substitute for SQLite canonical-row and immutable-evidence read-back, exact APK/device identity and six-slot outcome verification.
+- Do not begin G2 (six-number SHADOW) or G3 (3D SHADOW) until G1 acceptance is completed and the archive's license/ownership provenance is resolved.
+- AI Training, Neural Training, checkpoint-resume activation and Promotion remain **DISABLED**.
+- Main-only governance remains in force. No side branch or parallel source baseline was created by these changes.
