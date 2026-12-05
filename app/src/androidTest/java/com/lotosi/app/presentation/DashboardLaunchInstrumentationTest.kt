@@ -14,8 +14,8 @@ import org.junit.runner.RunWith
 
 /**
  * Emulator UI smoke test for the six scheduled LOTOSI product/session rows.
- * No discovery button is pressed, so this test performs no provider network
- * request and must not write canonical history.
+ * It verifies the single global update action without pressing it, so no
+ * provider network request or canonical history write is performed.
  */
 @RunWith(AndroidJUnit4::class)
 class DashboardLaunchInstrumentationTest {
@@ -65,9 +65,6 @@ class DashboardLaunchInstrumentationTest {
             assertTrue("Archive inventory refresh control must be visible.",
                 "KIỂM TRA LẠI KHO ĐÃ LƯU" in visibleTexts)
 
-            // The save control is always visible but remains locked without exact 2-of-3 discovery.
-            assertTrue("Save control must be visible before discovery.",
-                "LƯU ĐANG KHÓA · CẦN XÁC MINH 2/3" in visibleTexts)
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
             instrumentation.waitForIdleSync()
