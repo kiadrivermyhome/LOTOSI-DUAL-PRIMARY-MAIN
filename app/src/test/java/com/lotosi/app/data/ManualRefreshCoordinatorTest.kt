@@ -5,6 +5,8 @@ import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceObservation
+import com.lotosi.app.domain.SourceEvidenceStore
+import com.lotosi.app.domain.StoredSourceEvidence
 import com.lotosi.app.domain.VerificationStatus
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -111,9 +113,18 @@ class ManualRefreshCoordinatorTest {
         historyResult: CanonicalDrawWriteResult = CanonicalDrawWriteResult.INSERTED,
         clock: () -> Instant = { evaluatedAt },
         adapterSources: List<PrimarySource> = PrimarySource.ACTIVE_PRIMARY_SOURCES.toList(),
-        auditWriteFailure: Boolean = false
+        auditWriteFailure: Boolean = false,
+        evidenceAppendFailure: Boolean = false
     ): Fixture {
         val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
+        val evidenceWriter: SourceEvidenceStore = if (evidenceAppendFailure) {
+            object : SourceEvidenceStore {
+                override fun append(record: StoredSourceEvidence): String =
+                    error("simulated immutable evidence storage failure")
+                override fun read(recordId: String) = evidence.read(recordId)
+                override fun listRecordIds(): List<String> = evidence.listRecordIds()
+            }
+        } else evidence
         val history = RecordingHistoryWriter(historyResult)
         val calls = mutableMapOf<PrimarySource, Int>()
         val adapters = adapterSources.map { source ->
@@ -123,7 +134,7 @@ class ManualRefreshCoordinatorTest {
         val auditStore = RecordingAuditStore(auditWriteFailure)
         return Fixture(
             evidence, history, auditStore, calls,
-            ManualRefreshCoordinator(adapters, evidence, creator, history, auditStore, clock)
+            ManualRefreshCoordinator(adapters, evidenceWriter, creator, history, auditStore, clock)
         )
     }
 
@@ -365,6 +376,37 @@ class ManualRefreshCoordinatorTest {
         assertTrue(fixture.history.savedRecords.isEmpty())
         assertEquals(2, report.evidenceRecordIds.size)
         assertEquals(1, fixture.auditStore.audits.size)
+    }
+
+    @Test
+    fun evidenceStorageFailureExcludesSourceAndBlocksCanonicalHistoryAdmission() {
+        val fixture = fixture(
+            mapOf(
+                PrimarySource.XSKT_COM_VN to found(PrimarySource.XSKT_COM_VN),
+                PrimarySource.MINH_CHINH to found(PrimarySource.MINH_CHINH),
+                PrimarySource.MINH_NGOC_NET_VN to SourceFetchResult.NotPublished
+            ),
+            evidenceAppendFailure = true
+        )
+
+        val report = refresh(fixture)
+
+        assertEquals(ManualRefreshStatus.PENDING, report.status)
+        assertEquals(VerificationStatus.PENDING, report.verification?.status)
+        assertTrue(
+            report.sourceOutcomes.getValue(PrimarySource.XSKT_COM_VN)
+                .startsWith("EVIDENCE_REJECTED:")
+        )
+        assertTrue(
+            report.sourceOutcomes.getValue(PrimarySource.MINH_CHINH)
+                .startsWith("EVIDENCE_REJECTED:")
+        )
+        assertTrue(report.evidenceRecordIds.isEmpty())
+        assertEquals(1, fixture.auditStore.audits.size)
+        assertTrue(fixture.auditStore.audits.single().evidenceRecordIdsBySource.isEmpty())
+        assertEquals(0, fixture.history.calls)
+        assertTrue(fixture.history.savedRecords.isEmpty())
+        assertTrue(fixture.evidenceStore.listRecordIds().isEmpty())
     }
 
     @Test
