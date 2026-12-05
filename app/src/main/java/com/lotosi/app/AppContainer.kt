@@ -26,8 +26,11 @@ import com.lotosi.app.domain.LOTOSIGlobalSupervisor
 import com.lotosi.app.domain.LOTOSIArchitectureTopology
 import com.lotosi.app.domain.ReadCanonicalPoolHistoryUseCase
 import com.lotosi.app.domain.ReadValidatedFeatureDatasetUseCase
+import java.time.Clock
 
 class AppContainer(context: Context) {
+    // One injectable wall-time source for sync planning and dashboard timestamps.
+    val clock: Clock = Clock.systemUTC()
     // Static architecture contract; it does not start prediction or training.
     val architectureTopology = LOTOSIArchitectureTopology()
     // Deterministic control-plane routing; this does not start prediction or training.

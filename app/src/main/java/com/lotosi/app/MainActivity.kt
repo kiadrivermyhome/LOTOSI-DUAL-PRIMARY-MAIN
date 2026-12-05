@@ -31,7 +31,8 @@ class MainActivity : ComponentActivity() {
                 app.container.canonicalDrawHistoryRepository,
                 app.container.immutableEvidenceRepository,
                 app.container.drawSyncCheckpointStore,
-                app.container.getDashboardArchiveOverview
+                app.container.getDashboardArchiveOverview,
+                app.container.clock
             )
         )[DashboardViewModel::class.java]
 

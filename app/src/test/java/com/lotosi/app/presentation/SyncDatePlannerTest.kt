@@ -7,23 +7,68 @@ import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LotteryDataPool
 import com.lotosi.app.domain.LotteryResultPayload
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 class SyncDatePlannerTest {
     private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
     private val query = LatestDrawDiscoveryQuery("MEGA_6_45", "EVENING")
     private val latestEligibleDate = LocalDate.of(2026, 12, 4)
-    // 19:00 local time: after the Mega 6/45 18:30 availability cutoff.
-    private val now = Instant.parse("2026-12-04T12:00:00Z")
+    // A fixed UTC clock makes local schedule-boundary decisions reproducible.
+    // 19:00 Asia/Ho_Chi_Minh: after the Mega 6/45 18:30 cutoff.
+    private val fixedClock = Clock.fixed(Instant.parse("2026-12-04T12:00:00Z"), ZoneOffset.UTC)
+    private val now = fixedClock.instant()
 
     private fun planner(checkpoints: InMemoryDrawSyncCheckpointStore = InMemoryDrawSyncCheckpointStore()) =
         SyncDatePlanner(checkpoints, zone)
+
+
+    @Test
+    fun beforeResultAvailabilityCutoffUsesPreviousScheduledDate() {
+        val beforeCutoff = Clock.fixed(
+            Instant.parse("2026-12-04T11:29:59Z"),
+            ZoneOffset.UTC
+        )
+
+        val plan = planner().plan(query, emptyList(), beforeCutoff.instant())
+
+        assertEquals("INSPECT", plan.status)
+        assertEquals(LocalDate.of(2026, 12, 2), plan.date)
+    }
+
+    @Test
+    fun atResultAvailabilityCutoffInspectsCurrentScheduledDate() {
+        val atCutoff = Clock.fixed(
+            Instant.parse("2026-12-04T11:30:00Z"),
+            ZoneOffset.UTC
+        )
+
+        val plan = planner().plan(query, emptyList(), atCutoff.instant())
+
+        assertEquals("INSPECT", plan.status)
+        assertEquals(LocalDate.of(2026, 12, 4), plan.date)
+    }
+
+    @Test
+    fun capturedClockInstantIsTheSameInstantUsedForAttemptCheckpoint() {
+        val checkpoints = InMemoryDrawSyncCheckpointStore()
+        val evaluatedAt = fixedClock.instant()
+        val plan = planner(checkpoints).plan(query, emptyList(), evaluatedAt)
+        val inspectedDate = requireNotNull(plan.date)
+
+        checkpoints.markAttempt(query, inspectedDate, evaluatedAt.toEpochMilli())
+
+        assertEquals(LocalDate.of(2026, 12, 4), inspectedDate)
+        assertFalse(checkpoints.canAttempt(query, inspectedDate, evaluatedAt.toEpochMilli()))
+    }
 
     private fun record(date: LocalDate): CanonicalDrawHistoryEntry {
         val drawAt = date.atTime(LocalTime.of(18, 0)).atZone(zone).toInstant()

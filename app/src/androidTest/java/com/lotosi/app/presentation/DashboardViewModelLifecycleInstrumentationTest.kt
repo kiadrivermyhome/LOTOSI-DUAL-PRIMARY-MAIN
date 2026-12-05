@@ -25,6 +25,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -48,6 +52,10 @@ class DashboardViewModelLifecycleInstrumentationTest {
     private lateinit var evidenceDirectory: File
     private lateinit var evidence: FileImmutableEvidenceRepository
     private lateinit var checkpoints: InMemoryDrawSyncCheckpointStore
+    private val clock: Clock = Clock.fixed(
+        Instant.parse("2026-12-05T12:00:00Z"), // 19:00 local, after Saturday's 18:30 cutoff.
+        ZoneOffset.UTC
+    )
     private val stores = mutableListOf<ViewModelStore>()
 
     @Before
@@ -89,6 +97,11 @@ class DashboardViewModelLifecycleInstrumentationTest {
         assertEquals(
             setOf("POWER_6_55::EVENING"),
             firstQueries.toSet()
+        )
+        val firstQuery = com.lotosi.app.domain.LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
+        assertFalse(
+            "The checkpoint must use the exact injected Clock instant used by the planner.",
+            checkpoints.canAttempt(firstQuery, LocalDate.of(2026, 12, 5), clock.instant().toEpochMilli())
         )
 
         instrumentation.runOnMainSync { firstStore.clear() }
@@ -156,7 +169,8 @@ class DashboardViewModelLifecycleInstrumentationTest {
             manualRefresh = manualRefresh,
             canonicalHistory = history,
             immutableEvidence = evidence,
-            drawSyncCheckpoints = checkpoints
+            drawSyncCheckpoints = checkpoints,
+            clock = clock
         )
     }
 

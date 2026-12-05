@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -30,7 +31,8 @@ class DashboardViewModel(
     private val immutableEvidence: FileImmutableEvidenceRepository,
     private val drawSyncCheckpoints: DrawSyncCheckpointStore = InMemoryDrawSyncCheckpointStore(),
     private val getDashboardArchiveOverview: GetDashboardArchiveOverviewUseCase =
-        GetDashboardArchiveOverviewUseCase(canonicalHistory, immutableEvidence, getProductCatalog)
+        GetDashboardArchiveOverviewUseCase(canonicalHistory, immutableEvidence, getProductCatalog),
+    private val clock: Clock = Clock.systemUTC()
 ) : ViewModel() {
     private val zoneId = ZoneId.of("Asia/Ho_Chi_Minh")
     private val syncDatePlanner = SyncDatePlanner(drawSyncCheckpoints, zoneId)
@@ -163,7 +165,7 @@ class DashboardViewModel(
             return
         }
 
-        val startedAt = formatEpochMillis(System.currentTimeMillis())
+        val startedAt = formatEpochMillis(clock.instant().toEpochMilli())
         _uiState.value = _uiState.value.copy(
             updateAll = UpdateAllGamesUiState(
                 isRunning = true,
@@ -223,7 +225,9 @@ class DashboardViewModel(
                 }
 
                 val query = LatestDrawDiscoveryQuery(productId, drawSlot)
-                val now = Instant.now()
+                // Capture once so planning and the durable attempt checkpoint share
+                // the exact same instant, including at schedule-boundary transitions.
+                val now = clock.instant()
                 val nowEpochMs = now.toEpochMilli()
                 try {
                     val records = withContext(Dispatchers.IO) {
@@ -366,7 +370,7 @@ class DashboardViewModel(
                 )
             }
 
-            val finishedAt = formatEpochMillis(System.currentTimeMillis())
+            val finishedAt = formatEpochMillis(clock.instant().toEpochMilli())
             _uiState.value = _uiState.value.copy(
                 updateAll = _uiState.value.updateAll.copy(
                     isRunning = false,
