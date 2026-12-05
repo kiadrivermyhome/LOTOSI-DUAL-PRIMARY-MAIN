@@ -50,6 +50,7 @@ class DashboardViewModel(
                 inspectedDate = null,
                 reason = "Đang truy vấn ba nguồn chính cho cùng sản phẩm, ngày và phiên quay.",
                 sourceOutcomes = emptyMap(),
+                verificationSummary = null,
                 refreshCandidate = null,
                 lastRefreshStatus = null
             )
@@ -68,6 +69,7 @@ class DashboardViewModel(
                         inspectedDate = result.inspectedDate?.toString(),
                         reason = result.reason,
                         sourceOutcomes = result.sourceOutcomes.mapKeys { entry -> entry.key.name },
+                        verificationSummary = result.report?.verification?.let(VerificationSummary::from),
                         refreshCandidate = result.refreshCandidate
                     )
                 }
@@ -77,6 +79,7 @@ class DashboardViewModel(
                         isDiscovering = false,
                         discoveryStatus = LatestDrawDiscoveryStatus.PENDING,
                         reason = "Discovery failed safely: ${error.message ?: error.javaClass.simpleName}",
+                        verificationSummary = null,
                         refreshCandidate = null
                     )
                 }
@@ -112,6 +115,7 @@ class DashboardViewModel(
                         lastRefreshStatus = report.status.name,
                         reason = report.detail,
                         sourceOutcomes = report.sourceOutcomes.mapKeys { entry -> entry.key.name },
+                        verificationSummary = report.verification?.let(VerificationSummary::from),
                         refreshCandidate = null
                     )
                 }
@@ -121,6 +125,7 @@ class DashboardViewModel(
                         isRefreshing = false,
                         lastRefreshStatus = "FAILED",
                         reason = "Manual refresh failed safely: ${error.message ?: error.javaClass.simpleName}",
+                        verificationSummary = null,
                         refreshCandidate = null
                     )
                 }
