@@ -52,7 +52,26 @@ class ManualRefreshCoordinator(
 ) {
     private val adapters = adapters.toList()
 
-    suspend fun refresh(identity: DrawIdentity): ManualRefreshReport {
+    suspend fun refresh(identity: DrawIdentity): ManualRefreshReport =
+        refreshInternal(identity, preFetchedCaptures = null, preFetchedOutcomes = emptyMap())
+
+    /**
+     * Admits captures already downloaded by discovery. Reusing those exact raw
+     * responses avoids a second round of identical provider requests while all
+     * digest, schema, identity, quorum, evidence and admission gates still run.
+     */
+    suspend fun refresh(
+        identity: DrawIdentity,
+        preFetchedCaptures: List<PrimarySourceCapture>,
+        preFetchedOutcomes: Map<PrimarySource, String>
+    ): ManualRefreshReport =
+        refreshInternal(identity, preFetchedCaptures, preFetchedOutcomes)
+
+    private suspend fun refreshInternal(
+        identity: DrawIdentity,
+        preFetchedCaptures: List<PrimarySourceCapture>?,
+        preFetchedOutcomes: Map<PrimarySource, String>
+    ): ManualRefreshReport {
         val expectedSources = PrimarySource.ACTIVE_PRIMARY_SOURCES
         val configuredSources = adapters.map { it.source }
         if (configuredSources.size < PrimarySource.MINIMUM_PRIMARY_QUORUM ||
@@ -82,12 +101,30 @@ class ManualRefreshCoordinator(
         val capturesBySource = linkedMapOf<PrimarySource, PrimarySourceCapture>()
         val evidenceIds = linkedMapOf<PrimarySource, String>()
 
+        val prefetchedBySource = preFetchedCaptures?.associateBy { it.observation.source }.orEmpty()
+        if (preFetchedCaptures != null) {
+            preFetchedOutcomes.forEach { (source, outcome) ->
+                if (source !in prefetchedBySource) outcomes[source] = outcome
+            }
+        }
         adapters.forEach { adapter ->
-            val result = try {
-                adapter.fetch(identity)
-            } catch (error: Exception) {
-                outcomes[adapter.source] = "UNAVAILABLE: ${error.message ?: error.javaClass.simpleName}"
-                return@forEach
+            val result = if (preFetchedCaptures != null) {
+                val capture = prefetchedBySource[adapter.source]
+                if (capture == null) {
+                    outcomes.putIfAbsent(
+                        adapter.source,
+                        "UNAVAILABLE: discovery did not return a raw capture for this source"
+                    )
+                    return@forEach
+                }
+                SourceFetchResult.Found(capture)
+            } else {
+                try {
+                    adapter.fetch(identity)
+                } catch (error: Exception) {
+                    outcomes[adapter.source] = "UNAVAILABLE: ${error.message ?: error.javaClass.simpleName}"
+                    return@forEach
+                }
             }
             when (result) {
                 SourceFetchResult.NotPublished ->
