@@ -187,6 +187,8 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
         val record = verifiedRecord(identity, payload)
 
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
+        val firstSavedAt = repository.readHistory(productId = "MEGA_6_45").single().savedAtEpochMs
+        assertNotNull("New canonical rows must persist their actual write timestamp.", firstSavedAt)
         assertEquals(CanonicalDrawWriteResult.ALREADY_IDENTICAL, repository.save(record))
 
         val rows = repository.readHistory(productId = "MEGA_6_45")
@@ -194,6 +196,13 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
         assertEquals(identity, rows.single().identity)
         assertEquals(payload, rows.single().payload)
         assertEquals("TRUE", rows.single().verificationStatus)
+        assertEquals("An identical replay must not rewrite the original save time.", firstSavedAt, rows.single().savedAtEpochMs)
+        val inventory = repository.storageStats()
+        assertEquals(1, inventory.recordCount)
+        assertEquals(1, inventory.recordsByProduct["MEGA_6_45"])
+        assertEquals(2, inventory.evidenceReferenceCount)
+        assertEquals(firstSavedAt, inventory.lastSavedAtEpochMs)
+        assertTrue(inventory.databaseBytes > 0L)
         assertEquals(
             agreeingSources.map { it.name }.toSet(),
             rows.single().evidenceSha256BySource.keys
