@@ -161,3 +161,18 @@ Before any G2/G3 source port:
 **G2/G3: READY FOR SHADOW IMPLEMENTATION.** G1 is DONE by owner acceptance. The predictor source is a source-matched historical candidate; port only isolated calculations. Preserve original formula/weights, use current typed LOTOSI snapshots, and keep SHADOW separate from production. Source attribution remains attached to the code record; no redistribution/license claim is made.
 
 No application code, formula, weights, training data, canonical history, provider roster, quorum or production pipeline was changed by this audit.
+
+
+---
+
+## G2/G3 SHADOW SOURCE PORT — 2026-12-05
+
+Two isolated calculation cores have now been ported into the canonical domain package:
+- G2 six-number online-logistic scorer, source version online-logistic-v1; supports only MEGA_6_45 and POWER_6_55, and never passes Power's separate special number into the main-number model.
+- G3 3D V3.2 all-prizes-pooled ranker; supports only MAX_3D and MAX_3D_PRO, with separate pool/product snapshot identities and preserved 000–999 strings.
+
+The exact historic source archive and the individual source-file hashes are included in the Kotlin KDoc and the dedicated G2/G3 source-port audit. Both engines accept only immutable, integrity-validated LOTOSI DatasetSnapshot inputs, enforce the product calendar/slot and cutoff, return SHADOW-only outputs with snapshot ID and history fingerprint, and do not persist model state.
+
+The six-number candidate is a per-number score list, not a generated ticket. The 3D candidate is a ranked Top-10 list, not a fabricated four-prize 20-token prediction. No new ticket/portfolio-selection policy or Forecast Receipt is invented. Positional scored-forecast feedback, Monte Carlo control and the separate 3D prospective method remain later G3 integration work. No production path, neural trainer, checkpoint resume or promotion is enabled.
+
+The first source-port commit is an implementation candidate until the exact commit passes Android CI and Clean Source Guard. A shadow core PASS does not mark the full G2/G3 production phases complete.

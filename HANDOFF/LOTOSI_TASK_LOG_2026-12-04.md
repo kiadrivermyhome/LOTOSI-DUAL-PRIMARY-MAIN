@@ -725,7 +725,7 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - Source candidate verified from /mnt/data/_LOTOSI_MAIN_SOURCE_EXACT.zip: SHA-256 ce4e1feeaf59cab9dffd1df51585e0111d2e65761e140d5919c9b8cee6a301b4; ZIP CRC PASS; 1,390 entries. Predictor source file hashes independently match the audited hashes: LoteSixNumberPredictionEngine.kt 260c61a1d199152d31ba3b4d30cfd1fc848acd15b52ab310cae724a258193223; LoteThreeDigitModelLearningEngine.kt e2c8840f432e9fdea82edde6f4134b9e83012563ea5b658cf459d637a838f951; LoteThreeDigitOnlineLearningEngine.kt 5bb8475f1b34a5debb04105914ad24e77530e5fec62a80b9e595cde0b28fb4d5; LoteThreeDigitProspectiveForecastUseCase.kt ae7ba546220ef3c555529761110d60aff8b801827578669347a540e66c304e26.
 - Latest verified baseline CI before this cleanup: Android CI #47540059797 SUCCESS on 010495341b1374bea6ba41680e6b64159d503b4c; independently downloaded artifact 15941311823, SHA-256 71c8c47822385354fc6aa9c9ba2dce6475b6ba4a56ff4caad6c02b3712757c25, CRC PASS; 318 Unit + 23 API 35 instrumentation = 341/341 PASS, failures=0/errors=0/skips=0. APK SHA-256 264fc8a7ba25f572eea2d9316b2c5410d4359277b52341fbe1cc7a7ab20636c6, 7,224,032 bytes.
 - Files changed in this cleanup commit: 6 (Android workflow, Task Log, Master Status, G1 acceptance status, P4 source audit, new duplicate-task audit). Production Kotlin changed: 0. Kotlin unit-test files changed: 0. Instrumentation-test files changed: 0.
-- Build/test status for this cleanup commit: to be determined from its exact GitHub Actions runs; do not inherit the baseline PASS.
+- Clean Source Guard #47543058552: SUCCESS on exact cleanup commit fe7e740afc35a983a3bb0bcd2c9ca1d09c4578e9. Android CI #47543058550: SUCCESS on the same exact commit; 318 Unit + 23 API 35 instrumentation = 341/341 PASS, failures=0/errors=0/skipped=0. Artifact #15942900729 SHA-256 4eaec68ea8dffc93062d2bcc149ebce75b404900aafc86574d0cb0e72c8e6984, CRC PASS; APK 7,224,032 bytes SHA-256 264fc8a7ba25f572eea2d9316b2c5410d4359277b52341fbe1cc7a7ab20636c6.
 - No predictor formula, AI weights, feature formula, canonical history, provider roster, 2-of-3 quorum, product schema/schedule or production pipeline changed by this cleanup.
 - G2/G3 next: port isolated source-matched calculation cores only, use typed LOTOSI DatasetSnapshot inputs, produce SHADOW-only results, add exact golden/parity and no-future-leakage/product-separation tests. Max 3D and Max 3D Pro remain separate product/model tracks. Do not connect production forecasting, enable trainer/checkpoint resume or promote.
 
@@ -733,3 +733,19 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - Commit SHA: pending.
 - Clean Source Guard: pending.
 - Android CI: pending.
+
+
+---
+
+## TASK RECORD — G2-G3-SHADOW-CORE-RESTORE-2026-12-05
+- Baseline main HEAD: fe7e740afc35a983a3bb0bcd2c9ca1d09c4578e9.
+- Source: historical LOTOSI source archive SHA-256 ce4e1feeaf59cab9dffd1df51585e0111d2e65761e140d5919c9b8cee6a301b4; CRC PASS; 1,390 entries.
+- G2 port: SixNumberOnlineLogisticShadowEngine.kt, source scorer hash 260c61a1d199152d31ba3b4d30cfd1fc848acd15b52ab310cae724a258193223. Preserved online-logistic-v1 initial weights [-1.4, 0.25, 0.15, 0.10], learning rate 0.035, L2 0.0005, feature definitions, sigmoid clamp [-20,20], last-500 replay, chronological online updates and score ordering. Typed boundary is DatasetSnapshot; products accepted: MEGA_6_45 and POWER_6_55 only. Power special value is not included in main-number scoring.
+- G3 port: ThreeDigitV32ShadowEngine.kt, pure source helper hash e2c8840f432e9fdea82edde6f4134b9e83012563ea5b658cf459d637a838f951. Preserved all-prize pooling per product, chronological replay, Top-10 tie-breaks, 50-draw training prefix, 30/100/300 windows, exp(-age/60), (hits+1)/(tested+30) adaptive method weights, EB prior strength 1, 30/20/20/10/20 blend and legacy adaptive/chi-square rules. Max 3D and Max 3D Pro are separated by product/pool/snapshot.
+- Both engines validate DatasetSnapshot integrity, product/pool/slot, Asian timezone schedule and cutoff before scoring. Outputs remain in memory, labeled SHADOW, and include input snapshot ID/history fingerprint/cutoff; no candidate or state is persisted.
+- Golden tests added: 4 G2 tests + 5 G3 tests. They cover legacy weights/Top rank, Power special isolation, supported product boundaries, 3D V3.2 Top-10/weights, Max 3D/Max 3D Pro pool isolation, 000 zero-padding, minimum training history and future-cutoff rejection.
+- Local Kotlin harness using contract stubs: 9/9 PASS. This is a focused local calculation harness, not a substitute for canonical Gradle CI.
+- Application Kotlin added: 2 production files. Unit-test Kotlin added: 2 files. Instrumentation Kotlin added: 0. No existing app/algorithm/weights/schema/provider/quorum/production files were modified.
+- Explicit remaining boundary: saved-forecast positional feedback, Monte Carlo random-control audit, 3D prospective special-prize algorithm, P5 candidate-to-ticket/portfolio policy and Forecast Receipt integration are not included. No four-prize prediction is fabricated from Top-10 scores. No training, checkpoint resume or promotion is activated.
+- Exact commit, CI, test counts and APK digest: pending canonical commit and its GitHub workflows.
+

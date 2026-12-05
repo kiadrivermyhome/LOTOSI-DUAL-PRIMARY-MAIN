@@ -21,7 +21,9 @@ The P5 Freeze Gate commit must pass the same applicable checks on its own HEAD b
 | P3.1 | Schema-bound semantic catalog codec and append-only repository | No approved production formulas/catalog |
 | P3.2 | Deterministic snapshot/schema/catalog/calculator builder | No reviewed production calculators |
 | P3.3 | Snapshot → Builder → validated Artifact → validated Reader | Connected; fail-closed without approved feature definitions |
-| P4 / ALG-01 | Exact old-main predictor/learner archive hash-audited; G2/G3 internal SHADOW intake authorized | Candidate acceptance awaits golden parity, typed inputs, temporal isolation and source attribution record |
+| P4 / ALG-01 | Exact old-main predictor/learner source located and attributed; selected G2/G3 calculation cores ported to isolated SHADOW | Production acceptance remains gated by complete source-family audit, typed/parity/temporal tests and separate policy approval |
+| G2 | Six-number online-logistic source-matched SHADOW scorer for Mega 6/45 and Power 6/55 | Core added; source golden tests added; no ticket selection or production caller |
+| G3 | 3D V3.2 source-matched SHADOW ranker for Max 3D and Max 3D Pro, separate pools | Core added; source golden tests added; positional feedback/Monte Carlo/prospective remain separate work |
 | P5 | Immutable Forecast Receipt plus persisted-snapshot Freeze Gate | No forecast generation without P4 |
 | P6 | Exact-target TRUE-result evaluator, hypergeometric baseline and rolling descriptive OOS | Not promotion-certified; statistical acceptance gates remain |
 | P7 | Neural checkpoint/receipt storage and read-only P9 audit | Production trainer remains disabled; no real resume or promotion |
@@ -151,3 +153,11 @@ G1 — DONE (owner acceptance). The user's explicit completion instruction is au
 
 ## G2/G3 execution boundary
 G2 = six-number predictor SHADOW for Mega 6/45 and Power 6/55. G3 = 3D predictor SHADOW for Max 3D and Max 3D Pro with separate product/model state. Lotto 5/35 remains a separate game manager. No sixth product is added. Production forecast path, AI Training, neural resume and Promotion remain disabled.
+
+
+## G2/G3 SHADOW core update — 2026-12-05
+- G2 source-matched online-logistic scorer is added as a pure domain calculation over LOTOSI DatasetSnapshot. It is limited to Mega 6/45 and Power 6/55 main numbers.
+- G3 source-matched V3.2 3D ranker is added as a pure domain calculation over one product snapshot. Max 3D and Max 3D Pro remain separate by product ID, pool ID and snapshot fingerprint.
+- Nine golden/boundary unit tests are added. Local calculation harness passed 9/9; canonical Gradle CI for the implementation commit is the acceptance gate.
+- The engines do not select six-number tickets, assemble 20-token 3D prize-group predictions, append Forecast Receipts, persist weights, change production forecasts, train neural models or promote a candidate. Those actions remain disabled/not connected.
+- Detailed source attribution and boundaries: HANDOFF/LOTOSI_G2_G3_SHADOW_SOURCE_PORT_AUDIT_2026-12-05.md.

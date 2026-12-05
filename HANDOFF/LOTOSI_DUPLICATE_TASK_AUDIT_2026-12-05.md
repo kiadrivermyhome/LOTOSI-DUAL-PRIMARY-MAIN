@@ -59,3 +59,12 @@ G1 is marked DONE by explicit owner acceptance on 2026-12-05. Older PARTIAL / NO
 - This report added as the single detailed duplicate-classification record.
 
 No application Kotlin, schemas, algorithms, AI weights, provider roster, 2-of-3 quorum, canonical history, training input or production pipeline was changed by this cleanup.
+
+
+## Post-cleanup CI acceptance — exact cleanup commit fe7e740afc35a983a3bb0bcd2c9ca1d09c4578e9
+
+- Clean Source Guard #47543058552: SUCCESS.
+- Android CI #47543058550: SUCCESS on the same commit.
+- 318 Unit Tests + 23 Android API 35 instrumentation tests = 341/341 PASS; failures=0, errors=0, skipped=0.
+- CI artifact #15942900729, ZIP SHA-256 4eaec68ea8dffc93062d2bcc149ebce75b404900aafc86574d0cb0e72c8e6984, CRC PASS.
+- APK: 7,224,032 bytes; SHA-256 264fc8a7ba25f572eea2d9316b2c5410d4359277b52341fbe1cc7a7ab20636c6.
