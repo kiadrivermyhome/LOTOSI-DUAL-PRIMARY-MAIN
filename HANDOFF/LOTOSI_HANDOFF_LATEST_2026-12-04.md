@@ -968,3 +968,55 @@ Use the correction in [LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.
 - No candidate is promoted just for scoring highly on one draw. If no candidate beats baseline robustly, report BASELINE ONLY / NO QUALIFIED CHAMPION. Heavy/light and density remain testable hypotheses, not proven causes.
 - This requirement is separate from historical pairwise A/B/C/SPECIAL analytics. It does not authorize changing current prediction weights or activating training.
 - New specification is documentation-only. Production forecast algorithms, semantic Feature Builder, evaluator, trainer, checkpoint resume and Champion Registry remain incomplete. AI Training, checkpoint resume activation and Promotion remain **DISABLED**.
+
+---
+
+# VERIFIED CONTINUATION — PAIRWISE A/B/C + SPECIAL SIX UI WIRING — 2026-12-05
+
+## Canonical source and scope
+- Repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`, private; canonical branch: `main`.
+- Application source commit audited: `2d6d2eec6ed12fb8dbfae736e9e9b3644a55677d` — “Register pairwise history use case in app container”.
+- Branch inventory at audit time: exactly one branch, `main`. No side branch or alternate source tree was created.
+- This update records verification only. It does not alter prediction algorithms, model weights, training data, canonical history, provider roster or production pipeline.
+
+## Implemented behavior verified in source
+- `MainActivity` supplies `readCanonicalPairwiseOverlapHistory` to `DashboardViewModelFactory`.
+- The Archive screen exposes the user-triggered `PHÂN TÍCH LỊCH SỬ A/B/C` button. Analysis is not automatically started when the app opens.
+- The click event reaches `DashboardViewModel.AnalyzePairwiseOverlap`; the ViewModel reads all three ABC-enabled product pools and publishes results through `DashboardUiState`.
+- The domain query is read-only. It compares unordered pairs of stored canonical draws in the same product pool, accepts only `TRUE` rows with valid payload/evidence integrity and preserves both draw identities.
+- Exact categories are mutually exclusive: A = 3 matching main numbers; B = 4; C = 5. SPECIAL 6/6 is displayed separately for Mega 6/45 and Power 6/55 only.
+- Lotto 5/35 compares DAY_13 and NIGHT_21 in one pool; each pair retains its original draw slot/identity. A 5/5 match belongs to C. Bonus/special values are excluded from main-number overlap.
+- The UI shows per-product A/B/C counts and the separate SPECIAL count where applicable.
+
+## Verified CI evidence on the exact application source commit
+- Android CI #47502662240: **SUCCESS** on `2d6d2eec6ed12fb8dbfae736e9e9b3644a55677d`.
+  - Android 11+ / API 30+ check: PASS.
+  - Kotlin compilation: PASS.
+  - Unit tests: PASS.
+  - Debug APK build: PASS.
+  - Stable LOTOSI debug certificate verification: PASS.
+  - Android API 35 SQLite instrumentation: PASS.
+  - Artifact upload: PASS.
+- Test XML from artifact #15925876731: **268 unit tests + 19 Android API 35 instrumentation tests = 287/287 PASS; 0 failures, 0 errors, 0 skipped**.
+- `CanonicalPairwiseOverlapHistoryTest`: **9/9 PASS**, covering exact 3/4/5 categories, separate 6/6 for Mega/Power, Lotto 5/5 as C, cross-slot comparison with retained slot IDs, no reverse duplicate, valid-evidence/TRUE gating and rejection cases.
+- Clean Source Guard #47502662268: **SUCCESS** on the same commit; operational-source exclusion scan, immutable 2-of-3 lock and reference-ZIP workflow guard all passed.
+- Historical Domain Pairwise CI #47501681783: SUCCESS on its own earlier commit; it is not substituted for the full Android CI above.
+
+## Exact build identity
+- Application ID: `com.lotosi.app`.
+- `versionName=1.0.1`, `versionCode=2`; `minSdk=30`, `targetSdk=35`.
+- APK: 6,879,228 bytes; SHA-256: `19e887f70f7a9dd62023f27a905b1d23bed1c9f9dab6f8d0cd0f1bd5ef6de293`.
+- Signing certificate SHA-256: `ec2f5ba8ff2286606a0a242253d1d4c4dc7032a1e7da4153eb6de0996d5d346c`.
+- GitHub CI artifact #15925876731: 2,687,973 bytes; ZIP SHA-256: `212785a51a56ea066126b0e2ad3c255e2fa5e22ff78d573545cc72abe64803dd`; 132 entries; ZIP integrity check PASS.
+- Source tree at the application commit: 182 entries, 145 blobs, 54 production Kotlin, 38 unit-test Kotlin and 6 Android instrumentation Kotlin files.
+
+## Acceptance boundary and remaining work
+- Source wiring, compile, unit tests, API 35 instrumentation and APK build are accepted for the application source commit above.
+- The current 19-test instrumentation suite does not contain a dedicated test that taps the A/B/C button and asserts its rendered text. The UI event/render wiring was verified by source inspection; a dedicated UI-click instrumentation assertion remains a test-coverage improvement.
+- Physical-device acceptance for this exact APK remains pending. Install this APK as an update without uninstalling or clearing app data, then extract the installed `base.apk` with ADB and compare its SHA-256 to the APK hash above. Also verify the Archive screen's A/B/C analysis on the actual handset. Until then, physical G1 acceptance remains **PARTIAL**, not PASS.
+- AI production training, checkpoint-resume activation and model promotion remain **DISABLED**.
+
+## Source-roster reconciliation note
+- The uploaded 2026-12-03 immutable handoff names XoSo.xyz as the third primary source.
+- The current repository `SOURCE_POLICY.md` and `PrimarySource.kt` instead list Xổ Số Minh Ngọc as the active third primary source and retain the XoSo.xyz enum identity only for deprecated historical records.
+- No source roster change was made in this continuation. Reconcile this document-level difference explicitly before any further source-adapter or source-policy modification.
