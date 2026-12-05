@@ -64,3 +64,7 @@ At this code commit:
 
 ## 7. Explicit acceptance rule
 PASS, if and only if, the exact implementation commit succeeds on canonical Android CI (API 30+ gate, Kotlin compile, complete unit suite, Debug APK/signature, Android API 35 integration) and Clean Source Guard, with G3 golden and leakage/product-separation tests included in the uploaded artifacts. Otherwise keep this task pending or failed; do not bypass any failed checks.
+
+
+## Compile correction note
+The first canonical Android CI attempt reported two Kotlin type errors: Regex constant type and Int-vs-String membership test in development-hit counting. The correction uses a Regex-typed matcher and parses validated three-digit target tokens to Int for membership comparison. No algorithmic formula, source pool, development split or tie-break changed. Follow-up CI on the fix commit is required before acceptance.

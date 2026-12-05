@@ -776,3 +776,9 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - Current change scope: 1 production Kotlin file + 1 unit-test Kotlin file; 0 existing production files modified.
 - Exact commit and canonical CI/artifact status: pending; no PASS claim until Android CI and Clean Source Guard for this exact commit complete.
 - Detailed formula/source audit: `HANDOFF/LOTOSI_G3_PROSPECTIVE_SPECIAL_SOURCE_AUDIT_2026-12-05.md`.
+
+
+## G3-PROSPECTIVE-SPECIAL-COMPILE-FIX-2026-12-05
+- Initial Android CI run #47546758539 failed at Kotlin compilation only. Exact diagnostics: string passed where Regex was required in token filter; the development-hit test compared integer candidate codes against string actual codes.
+- Corrective change: define the three-digit token matcher as a Regex and convert the validated target special-prize tokens to integer codes for the Top-10 membership comparison. Scoring equations, order, split, data selection and weights are unchanged.
+- Fix baseline: `98be06655eb15046874d7f30e05fc60cadccfe35`; corrected source remains one production file. The exact follow-up CI result is pending; no PASS claim until then.

@@ -72,7 +72,7 @@ object ThreeDigitProspectiveSpecialShadowEngine {
     private const val CODE_COUNT = 1000
     private const val MIN_HISTORY_DRAWS = 100
     private const val RECENT_WINDOW = 100
-    private const val THREE_DIGIT_TOKEN = "\\d{3}"
+    private val THREE_DIGIT_TOKEN = Regex("\\d{3}")
 
     fun evaluate(snapshot: DatasetSnapshot): ThreeDigitProspectiveShadowResult {
         DatasetSnapshotCodec.validate(snapshot)?.let {
@@ -181,7 +181,7 @@ object ThreeDigitProspectiveSpecialShadowEngine {
                 counts = prefixCounts,
                 recentCounts = prefixRecentCounts
             )
-            val actual = specialCodes[target].toHashSet()
+            val actual = specialCodes[target].map { it.toInt() }.toHashSet()
             if (prefixOverall.any { it in actual }) devHits[0]++
             if (prefixRecent.any { it in actual }) devHits[1]++
             if (prefixBlend.any { it in actual }) devHits[2]++
