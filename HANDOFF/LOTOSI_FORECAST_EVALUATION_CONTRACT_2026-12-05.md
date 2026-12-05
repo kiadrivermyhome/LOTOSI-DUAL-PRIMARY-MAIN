@@ -176,3 +176,18 @@ Thứ tự thực hiện:
 6. Chỉ khi toàn bộ test/OOS gates đạt mới đề xuất trainer SHADOW; Training, checkpoint resume activation và Promotion tiếp tục DISABLED cho tới khi được duyệt riêng.
 
 Không thay đổi lịch quay, product schema, canonical history, nguồn/quorum, prediction weights hoặc training data chỉ để triển khai evaluator.
+
+
+---
+
+# FEEDBACK LEARNING EXTENSION — 2026-12-05
+
+Self-scoring is the first stage of a controlled feedback-learning loop, not the end of the process. After each verified next-draw evaluation:
+1. Store exact hits, false positives, missed actual numbers, rank, ticket budget, pre-draw feature vector and baseline delta in an immutable evaluation/diagnostic receipt.
+2. Analyze frequency, density, heavy/light classification and gap only from feature values calculated before that target draw. Separate descriptive evidence from hypotheses; one draw never proves a cause.
+3. Accumulate outcomes across many locked forecasts and compare candidate methods on identical target draws.
+4. Maintain one Champion per product/slot track and evaluate new Challengers in SHADOW. A Champion record includes model/code version, feature schema, parameters/weights, training snapshot/fingerprint, OOS metrics, confidence/uncertainty and approval/rollback references.
+5. Keep the last qualified Champion for the next forecast. A Challenger replaces it only after predeclared rolling validation + untouched OOS, baseline comparison, multiple-testing control and approval gates pass.
+6. If no candidate robustly exceeds the correct random baseline, report NO QUALIFIED CHAMPION / BASELINE ONLY; do not select a winner just because it had the highest historical score.
+
+This extension is specified in [LOTOSI_FORECAST_FEEDBACK_LEARNING_AND_CHAMPION_SELECTION_2026-12-05.md](LOTOSI_FORECAST_FEEDBACK_LEARNING_AND_CHAMPION_SELECTION_2026-12-05.md). Frequency, density, heavy/light and gap are hypotheses/features to evaluate, not proven predictive laws. The current production predictor and weights are not automatically changed after each draw. Training, checkpoint resume activation and Promotion remain DISABLED until all gates and separate approval pass.
