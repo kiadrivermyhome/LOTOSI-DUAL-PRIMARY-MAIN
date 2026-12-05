@@ -61,7 +61,7 @@ class DashboardViewModelLifecycleInstrumentationTest {
 
     @After
     fun tearDown() {
-        instrumentation.runOnMainSync { stores.forEach(ViewModelStore::clear) }
+        instrumentation.runOnMainSync { stores.forEach { it.clear() } }
         history.close()
         context.deleteDatabase(DATABASE_NAME)
         evidenceDirectory.deleteRecursively()
