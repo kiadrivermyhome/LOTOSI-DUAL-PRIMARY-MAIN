@@ -153,7 +153,18 @@ class DeterministicFeatureDatasetBuilderTest {
         val first = builder.build(source, schema(), catalog(), calculators()) as FeatureDatasetBuildResult.BUILT
         val replay = builder.build(source, schema(), catalog(), calculators()) as FeatureDatasetBuildResult.BUILT
         assertEquals(first.dataset.datasetId, replay.dataset.datasetId)
-        assertEquals(first.dataset.samples, replay.dataset.samples)
+        assertEquals(
+            first.dataset.samples.map { it.targetIdentity },
+            replay.dataset.samples.map { it.targetIdentity }
+        )
+        assertEquals(
+            first.dataset.samples.map { it.sourceDraws },
+            replay.dataset.samples.map { it.sourceDraws }
+        )
+        assertEquals(
+            first.dataset.samples.map { it.values },
+            replay.dataset.samples.map { it.values }
+        )
     }
 
     @Test

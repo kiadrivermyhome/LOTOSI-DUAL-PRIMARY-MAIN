@@ -139,22 +139,27 @@ class DeterministicFeatureDatasetBuilder(
         val orderedDraws = snapshot.draws
 
         for (targetDraw in orderedDraws) {
-            val fieldValues = ArrayList<Double>(catalog.definitions.size)
-            val lineage = linkedMapOf<DrawIdentity, DatasetSnapshotDraw>()
-            var sampleSkipReason: String? = null
-
-            for (definition in catalog.definitions) {
-                val fieldInputs = selectInputs(
+            val fieldWindows = catalog.definitions.map { definition ->
+                definition to selectInputs(
                     orderedDraws = orderedDraws,
                     target = targetDraw,
                     lookback = definition.lookback
                 )
-                if (fieldInputs.isEmpty()) {
-                    sampleSkipReason =
-                        "Insufficient pre-target draws for field ${definition.fieldId} lookback."
-                    break
-                }
+            }
+            val missingWindow = fieldWindows.firstOrNull { it.second.isEmpty() }
+            if (missingWindow != null) {
+                skipped += FeatureDatasetBuildSkip(
+                    targetDraw.identity,
+                    "Insufficient pre-target draws for field ${missingWindow.first.fieldId} lookback."
+                )
+                continue
+            }
 
+            val fieldValues = ArrayList<Double>(catalog.definitions.size)
+            val lineage = linkedMapOf<DrawIdentity, DatasetSnapshotDraw>()
+            var sampleSkipReason: String? = null
+
+            for ((definition, fieldInputs) in fieldWindows) {
                 fieldInputs.forEach { input -> lineage[input.identity] = input }
                 val fieldCutoff = fieldInputs.last().identity.drawAt
                 val context = FeatureCalculationContext(
