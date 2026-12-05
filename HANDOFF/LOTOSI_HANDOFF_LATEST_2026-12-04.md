@@ -954,3 +954,17 @@ Use the correction in [LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.
 - Forecast evaluation is a separate subsystem from historical stored-result A/B/C/SPECIAL comparison. It must not use the A/B/C labels.
 - Evaluation requires exact target identity and verified 2-of-3 canonical actual result; pending/conflict remains unscored. Store immutable Forecast Receipt and Evaluation Receipt; provide rolling-origin/OOS and leakage tests.
 - This is a documented requirement only. Production forecast engine/evaluator/UI remain NOT IMPLEMENTED. No algorithm, weights, training data or model activation changed; Training and Promotion remain DISABLED.
+
+
+---
+
+# CLOSED-LOOP FORECAST LEARNING — CURRENT REQUIREMENT — 2026-12-05
+
+- Detailed design: [LOTOSI_FORECAST_FEEDBACK_LEARNING_AND_CHAMPION_SELECTION_2026-12-05.md](LOTOSI_FORECAST_FEEDBACK_LEARNING_AND_CHAMPION_SELECTION_2026-12-05.md).
+- Forecast must be issued and frozen before the next draw; after its exact actual result is verified and admitted, LOTOSI must automatically self-score every locked candidate.
+- The self-analysis must show hits, predicted-but-missed numbers, actual-but-not-predicted numbers, rank/score and baseline delta; diagnose frequency, density, heavy/light and gap features using only values that existed at forecast cutoff.
+- Across many draws, maintain Champion/Challenger per product/slot. Compare the same target dates and ticket budget with exact probability baselines, rolling-origin validation, untouched OOS, uncertainty and multiple-testing controls.
+- Retain the best **qualified** method with its full code/model version, feature schema, config/weights, snapshot/fingerprint, evaluation evidence and rollback pointer; use it for subsequent forecasts until a challenger passes all gates.
+- No candidate is promoted just for scoring highly on one draw. If no candidate beats baseline robustly, report BASELINE ONLY / NO QUALIFIED CHAMPION. Heavy/light and density remain testable hypotheses, not proven causes.
+- This requirement is separate from historical pairwise A/B/C/SPECIAL analytics. It does not authorize changing current prediction weights or activating training.
+- New specification is documentation-only. Production forecast algorithms, semantic Feature Builder, evaluator, trainer, checkpoint resume and Champion Registry remain incomplete. AI Training, checkpoint resume activation and Promotion remain **DISABLED**.
