@@ -21,7 +21,7 @@ The P5 Freeze Gate commit must pass the same applicable checks on its own HEAD b
 | P3.1 | Schema-bound semantic catalog codec and append-only repository | No approved production formulas/catalog |
 | P3.2 | Deterministic snapshot/schema/catalog/calculator builder | No reviewed production calculators |
 | P3.3 | Snapshot → Builder → validated Artifact → validated Reader | Connected; fail-closed without approved feature definitions |
-| P4 / ALG-01 | No source-backed production predictor found | BLOCKED pending exact source archive/commit and provenance |
+| P4 / ALG-01 | Exact old-main predictor/learner source archive located and hash-audited; candidate not admitted | BLOCKED pending source ownership/provenance, G1 device acceptance, golden parity and typed/temporal integration |
 | P5 | Immutable Forecast Receipt plus persisted-snapshot Freeze Gate | No forecast generation without P4 |
 | P6 | Exact-target TRUE-result evaluator, hypergeometric baseline and rolling descriptive OOS | Not promotion-certified; statistical acceptance gates remain |
 | P7 | Neural checkpoint/receipt storage and read-only P9 audit | Production trainer remains disabled; no real resume or promotion |
@@ -37,9 +37,9 @@ The new `FreezeForecastReceiptUseCase`:
 
 Missing/corrupt snapshot, fingerprint/cutoff mismatch, future-data leakage or invalid feature lineage must reject before receipt persistence.
 
-## P4 / ALG-01 source intake — BLOCKED / NOT ACCEPTED
+## P4 / ALG-01 source intake — BLOCKED / CANDIDATE FOUND, NOT ACCEPTED
 
-The canonical `main` tree at audit HEAD `51d4c3a07d1fba5dff2b1bbcbe47a2aa6e7dfa9a` still contains no source-backed production predictor or forecast generator. Forecast Receipt, Freeze Gate, exact-draw Evaluation, rolling OOS and paired Champion–Challenger classes are admission/evaluation infrastructure; they do not generate candidates or reconstruct a historical predictor.
+At the earlier audit HEAD `51d4c3a07d1fba5dff2b1bbcbe47a2aa6e7dfa9a`, the canonical `main` tree contained no source-backed production predictor or forecast generator. The exact old-project `main` source archive was subsequently located and audited; see the CURRENT EXECUTION ADDENDUM below. Forecast Receipt, Freeze Gate, exact-draw Evaluation, rolling OOS and paired Champion–Challenger classes remain admission/evaluation infrastructure, not predictors.
 
 ### Source candidates audited
 
@@ -50,11 +50,11 @@ The canonical `main` tree at audit HEAD `51d4c3a07d1fba5dff2b1bbcbe47a2aa6e7dfa9
 
 References: [release v0.1.21](https://github.com/nlkcodenew/lottoforecast-release/releases/tag/v0.1.21), [README](https://github.com/nlkcodenew/lottoforecast-release/blob/main/README.md), [manifest](https://github.com/nlkcodenew/lottoforecast-release/blob/main/manifest.json), and [canonical SOURCE_POLICY](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/blob/main/SOURCE_POLICY.md).
 
-### P4 disposition and required intake
+### P4 disposition and remaining intake
 
-P4 remains **BLOCKED / NOT RUN for source-code analysis**. No formula, ensemble, ranking, scoring rule, model weight or server-side model behavior is inferred from release binaries, filenames, screenshots or output history. No binary is reverse-engineered or imported.
+P4 is now **SOURCE CANDIDATE FOUND / NOT ACCEPTED**. The exact old-main source archive has been inspected; named predictor/learner modules and their hashes are recorded in the current P4 audit. No predictor has been integrated or enabled, and no formula/weight is inferred from release binaries or output history.
 
-To resume P4, provide either (a) the exact private source-repository URL plus commit SHA/tag and grant this GitHub connection read access, or (b) a source-only archive with SHA-256 containing the actual predictor implementation, license/ownership evidence, build/dependency manifests, original tests/fixtures and versioned references to any remote Worker/model/config used for inference. After intake, perform source inventory, provenance/license review, dependency audit, prohibited-source scan, deterministic build/parity and data-lineage/no-future-leakage review. Only isolated, source-independent modules that pass those checks may be ported to canonical `main`.
+The remaining P4 intake requirements are: complete G1 physical-device acceptance; obtain source ownership/license evidence for the exact archive; isolate scorer/learner calculations behind typed LOTOSI snapshot inputs; add golden parity tests for exact scores, weights and tie-breaks; test product/slot boundaries and no-future-leakage; then register candidates in SHADOW only. Do not connect production forecast paths or activate training, checkpoint resume or promotion.
 
 No app code, algorithm, weights, training inputs, canonical history or production pipeline were changed by this audit.
 
