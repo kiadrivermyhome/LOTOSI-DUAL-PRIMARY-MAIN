@@ -1,3 +1,41 @@
+# OPERATIVE STATUS — P1.4 ACCEPTED / NEXT P1.5 — 2026-12-05
+
+**This block is the highest-priority current status.** Older B.1/B.3 and Phase 1 entries below are retained as historical records and are superseded wherever they conflict with this block.
+
+## Canonical repository
+- Repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN` (Private).
+- Canonical branch: `main` only; verified branch inventory contained exactly one branch.
+- Application source commit: `29ffe2de061ac2c1a3e834fe625ec8364f45c65e` (`fix(p1.4): correct reducer interpolation and lifecycle events`).
+- Git tree at that commit: `e23e9db28e4023e76d49111f8d900d1c96168c4c`; 176 entries, 50 production Kotlin files, 36 unit-test Kotlin files, 6 Android instrumentation Kotlin files. Tree was not truncated.
+- Platform gate: Android 11+ / API 30+ only.
+
+## Phase 1 acceptance ledger
+| Step | Result | Evidence |
+|---|---|---|
+| P1.1 | PASS / ACCEPTED | Code `4b7d19107e2ba68f40907b01afb6bc38e8a9d57b`; Android CI #47484732906; Source Guard #47484732890; artifact #15918600965 |
+| P1.2 | PASS / ACCEPTED | Code `d4292f769769a065d120a3451726e1625f545003`; Android CI #47488235173; Source Guard #47488235203; artifact #15919148865 |
+| P1.3 | PASS / ACCEPTED | Code `c9895f2d6fc2382158c29fa9b63f201ed955583e`; Android CI #47489579501; Source Guard #47489579502; artifact #15920376435 |
+| P1.4 | **PASS / ACCEPTED** | Code `29ffe2de061ac2c1a3e834fe625ec8364f45c65e`; Android CI #47491002026; Source Guard #47491002118; artifact #15920950590 |
+
+### P1.4 exact evidence
+- Android CI run #47491002026: **SUCCESS** on exact application commit `29ffe2d...`; all 21 substantive workflow steps completed successfully, including Android API 30+ gate, Kotlin compilation, unit tests, Debug APK build, stable LOTOSI signing check, KVM setup, Android API 35 SQLite instrumentation and artifact upload.
+- Source Guard run #47491002118: **SUCCESS** on the same exact commit. It verified no legacy/forbidden source remains in operational paths, locked the 2-of-3 quorum threshold, and ensured reference ZIPs are not used by workflows.
+- Test XML from artifact #15920950590: **255 unit tests PASS + 18 Android API 35 instrumentation tests PASS = 273 PASS; 0 failures, 0 errors, 0 skipped**.
+- Artifact: `LOTOSI-Android-CI-Results`, ID `15920950590`, size **2,610,580 bytes**; ZIP SHA-256 `0bafa201ea53a4ace5c21f174c981b2f2b072fabadc2f162231f6b7c9ee73096`, matching GitHub artifact digest. Contains `app-debug.apk` (6,788,288 bytes) and test reports. Artifact expiry: 2026-12-19 UTC.
+- P1.4 implementation extracted dashboard state reduction and event dispatch into `DashboardUiStateReducer` / `DashboardUiEvent`; ViewModel now acts as state observation/event dispatch, with MainActivity still the dashboard UI host. A follow-up fix corrected Kotlin interpolation and lifecycle test event calls; that final fix is included in the exact accepted commit above.
+- No predictor algorithm, AI weights, canonical schema meaning, historical/training inputs, source quorum, draw schedule, production pipeline or AI activation/promotion state was changed. Neural production training/checkpoint resume/model promotion remain **DISABLED**.
+- **P1.4 is accepted. No further P1.4 patch is pending.**
+
+## Immediate next step — P1.5 only
+P1.5 is now unblocked. Proceed with the approved Deep Navy/Sapphire UI shell, using existing application state/repositories only:
+1. Inspect the actual approved mockup/reference and current screen/navigation code before editing.
+2. Map each displayed value/action to a real existing state/use case; do not add demo data or fabricate status/metrics.
+3. Keep business logic out of UI; preserve six independent draw sessions, update behavior, archive semantics, and API 30+ support.
+4. Add/update focused UI and instrumentation tests, then run the full exact-HEAD Source Guard + Android CI and inspect the artifact before accepting P1.5.
+5. Modify only the canonical `main` branch with expected-HEAD protection. Do not create a branch or parallel source tree.
+
+---
+
 # LOTOSI — MASTER PROJECT ROADMAP / LIVE HANDOFF
 **Cập nhật:** 05/12/2026 — Asia/Ho_Chi_Minh  
 **Tài liệu roadmap chuẩn:** `HANDOFF/LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.md`  
