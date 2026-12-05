@@ -1,12 +1,12 @@
-# OPERATIVE STATUS — P1.4 ACCEPTED / NEXT P1.5 — 2026-12-05
+# OPERATIVE STATUS — P1.1 THROUGH P1.5 ACCEPTED / NEXT G1 PHYSICAL ACCEPTANCE — 2026-12-05
 
-**This block is the highest-priority current status.** Older B.1/B.3 and Phase 1 entries below are retained as historical records and are superseded wherever they conflict with this block.
+**This block is the highest-priority current status.** Older inventory/phase entries below remain historical records where their captured HEADs or statuses are stale. Use this current acceptance ledger whenever they conflict.
 
-## Canonical repository
+## Canonical repository and source tree
 - Repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN` (Private).
-- Canonical branch: `main` only; verified branch inventory contained exactly one branch.
-- Application source commit: `29ffe2de061ac2c1a3e834fe625ec8364f45c65e` (`fix(p1.4): correct reducer interpolation and lifecycle events`).
-- Git tree at that commit: `e23e9db28e4023e76d49111f8d900d1c96168c4c`; 176 entries, 50 production Kotlin files, 36 unit-test Kotlin files, 6 Android instrumentation Kotlin files. Tree was not truncated.
+- Branch inventory: exactly one branch, `main`; no side branches created.
+- Accepted application source HEAD: `6646b60dc24c0603e1886f8848f4eb7c8eb1b73d`.
+- Git tree at accepted source HEAD: **177 entries**, **51 production Kotlin**, **36 unit-test Kotlin**, **6 Android instrumentation Kotlin**; tree not truncated.
 - Platform gate: Android 11+ / API 30+ only.
 
 ## Phase 1 acceptance ledger
@@ -15,24 +15,33 @@
 | P1.1 | PASS / ACCEPTED | Code `4b7d19107e2ba68f40907b01afb6bc38e8a9d57b`; Android CI #47484732906; Source Guard #47484732890; artifact #15918600965 |
 | P1.2 | PASS / ACCEPTED | Code `d4292f769769a065d120a3451726e1625f545003`; Android CI #47488235173; Source Guard #47488235203; artifact #15919148865 |
 | P1.3 | PASS / ACCEPTED | Code `c9895f2d6fc2382158c29fa9b63f201ed955583e`; Android CI #47489579501; Source Guard #47489579502; artifact #15920376435 |
-| P1.4 | **PASS / ACCEPTED** | Code `29ffe2de061ac2c1a3e834fe625ec8364f45c65e`; Android CI #47491002026; Source Guard #47491002118; artifact #15920950590 |
+| P1.4 | PASS / ACCEPTED | Code `29ffe2de061ac2c1a3e834fe625ec8364f45c65e`; Android CI #47491002026; Source Guard #47491002118; artifact #15920950590 |
+| P1.5 | **PASS / ACCEPTED** | Code `6646b60dc24c0603e1886f8848f4eb7c8eb1b73d`; Android CI #47492342225; Source Guard #47492342236; artifact #15921238243 |
 
-### P1.4 exact evidence
-- Android CI run #47491002026: **SUCCESS** on exact application commit `29ffe2d...`; all 21 substantive workflow steps completed successfully, including Android API 30+ gate, Kotlin compilation, unit tests, Debug APK build, stable LOTOSI signing check, KVM setup, Android API 35 SQLite instrumentation and artifact upload.
-- Source Guard run #47491002118: **SUCCESS** on the same exact commit. It verified no legacy/forbidden source remains in operational paths, locked the 2-of-3 quorum threshold, and ensured reference ZIPs are not used by workflows.
-- Test XML from artifact #15920950590: **255 unit tests PASS + 18 Android API 35 instrumentation tests PASS = 273 PASS; 0 failures, 0 errors, 0 skipped**.
-- Artifact: `LOTOSI-Android-CI-Results`, ID `15920950590`, size **2,610,580 bytes**; ZIP SHA-256 `0bafa201ea53a4ace5c21f174c981b2f2b072fabadc2f162231f6b7c9ee73096`, matching GitHub artifact digest. Contains `app-debug.apk` (6,788,288 bytes) and test reports. Artifact expiry: 2026-12-19 UTC.
-- P1.4 implementation extracted dashboard state reduction and event dispatch into `DashboardUiStateReducer` / `DashboardUiEvent`; ViewModel now acts as state observation/event dispatch, with MainActivity still the dashboard UI host. A follow-up fix corrected Kotlin interpolation and lifecycle test event calls; that final fix is included in the exact accepted commit above.
-- No predictor algorithm, AI weights, canonical schema meaning, historical/training inputs, source quorum, draw schedule, production pipeline or AI activation/promotion state was changed. Neural production training/checkpoint resume/model promotion remain **DISABLED**.
-- **P1.4 is accepted. No further P1.4 patch is pending.**
+### P1.5 exact-commit evidence
+- Android CI run [#47492342225](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47492342225): **SUCCESS** on exact source SHA `6646b60...`; all 21 substantive steps passed, including Android API 30+ gate, Kotlin compile, unit tests, Debug APK build, stable LOTOSI signing-certificate check, KVM, Android API 35 SQLite instrumentation and artifact upload.
+- Source Guard run [#47492342236](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47492342236): **SUCCESS** on the same exact source SHA. Operational-path exclusion, 2-of-3 quorum and reference-ZIP workflow checks passed.
+- Test XML from artifact #15921238243: **255 unit tests PASS + 18 Android API 35 instrumentation tests PASS = 273 PASS; 0 failures, 0 errors, 0 skipped**. This includes the dashboard launch/navigation instrumentation test.
+- Artifact: `LOTOSI-Android-CI-Results`, ID `15921238243`, size **2,664,984 bytes**; ZIP SHA-256 `1ab9facc892da793904371467ecb374bea1d3f0d7722f946e2f08a83fdc75119`, matching GitHub artifact digest.
+- APK: `outputs/apk/debug/app-debug.apk`, size **6,809,592 bytes**, SHA-256 `8efc8c80a34b493afda9431fbc127f5e84ab1838858449fb0b92f4e6b3ccc968`.
+- P1.5 implementation added `DashboardScreenRenderer.kt` and refactored `MainActivity.kt` into a thin lifecycle/ViewModel host. The Deep Navy/Sapphire/Cyan shell includes a Home destination, an Archive destination, one all-games update action, live six-session progress/status mapping, product/session cards and recent canonical archive rows. Displayed metrics/history come from `DashboardUiState`; no prediction/sample numbers were fabricated.
+- Updated `DashboardLaunchInstrumentationTest` verifies five products, six independent sessions, one global update action and Home ↔ Archive navigation. It does not invoke live update/refresh actions.
+- The initial UI commit had a Kotlin layout-parameter compile failure. The exact repair is included in accepted commit `6646b60...`; the final run above is the only acceptance evidence for P1.5.
+- No predictor algorithm, AI weights, canonical schema meaning, historic/training inputs, primary provider roster/quorum, draw schedule, production sync pipeline or AI activation/promotion state changed. Neural production training, checkpoint resume and model promotion remain **DISABLED**.
+- **P1.5 is PASS / ACCEPTED.** Phase 1 UI shell gate is closed.
 
-## Immediate next step — P1.5 only
-P1.5 is now unblocked. Proceed with the approved Deep Navy/Sapphire UI shell, using existing application state/repositories only:
-1. Inspect the actual approved mockup/reference and current screen/navigation code before editing.
-2. Map each displayed value/action to a real existing state/use case; do not add demo data or fabricate status/metrics.
-3. Keep business logic out of UI; preserve six independent draw sessions, update behavior, archive semantics, and API 30+ support.
-4. Add/update focused UI and instrumentation tests, then run the full exact-HEAD Source Guard + Android CI and inspect the artifact before accepting P1.5.
-5. Modify only the canonical `main` branch with expected-HEAD protection. Do not create a branch or parallel source tree.
+## Next phase — G1 physical-device / live-source acceptance
+Proceed with G1; do not treat API 35 emulator CI as a substitute for physical-device acceptance:
+1. Install the accepted APK above on an actual Android 11+ device. Record device model, OS/API, app version, APK SHA-256 and install outcome.
+2. On-device, exercise the Home/Archive navigation, six separate session rows, archive read/refresh, and the single all-games action.
+3. Observe one complete synchronization pass for five products/six sessions. Capture each session's identity, slot, provider outcomes, verification decision, and saved/already-current/pending/conflict/error result.
+4. For each admitted result, independently read back the SQLite canonical row, savedAt, immutable evidence references and reconciliation audit. Confirm no pending/conflicting/unverified data entered canonical history.
+5. Exercise negative paths where feasible: unavailable provider, dissent, stale/invalid capture, duplicate refresh, storage rejection and retry/cooldown. Preserve fail-closed behavior.
+6. Attach redacted screenshots/logs and record evidence hashes. Do not change the freshness cutoff until an explicit policy is approved.
+7. Only after G1 is accepted should the project proceed to semantic Feature Store (D5), prospective/backtest/OOS path audit, predictor provenance intake and statistical validation in their documented dependency order. Training/checkpoint resume/promotion remain disabled.
+
+**No branch creation.** Continue only on canonical `main` using expected-HEAD protection. Do not combine G1 with Feature Store, predictor, OOS or trainer changes.
+
 
 ---
 
