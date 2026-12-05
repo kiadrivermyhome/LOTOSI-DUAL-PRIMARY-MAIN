@@ -1,0 +1,187 @@
+package com.lotosi.app.presentation
+
+import androidx.lifecycle.ViewModelStore
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.lotosi.app.data.FileImmutableEvidenceRepository
+import com.lotosi.app.data.LatestDrawDiscoveryCoordinator
+import com.lotosi.app.data.ManualRefreshCoordinator
+import com.lotosi.app.data.PrimarySource
+import com.lotosi.app.data.PrimarySourceAdapter
+import com.lotosi.app.data.PrimarySourceDiscoveryAdapter
+import com.lotosi.app.data.PrimarySourceDiscoveryQuery
+import com.lotosi.app.data.SourceFetchResult
+import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
+import com.lotosi.app.data.InMemoryDrawSyncCheckpointStore
+import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
+import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
+import com.lotosi.app.domain.GetProductCatalogUseCase
+import kotlinx.coroutines.awaitCancellation
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * Verifies ViewModel-scoped synchronization is cancelled when its owner is
+ * cleared, and that the durable sync checkpoint prevents the recreated
+ * ViewModel from immediately repeating the interrupted product/session.
+ *
+ * All provider adapters are local blocking fakes. No HTTP request is issued.
+ */
+@RunWith(AndroidJUnit4::class)
+class DashboardViewModelLifecycleInstrumentationTest {
+    private val instrumentation
+        get() = InstrumentationRegistry.getInstrumentation()
+
+    private val context
+        get() = instrumentation.targetContext
+
+    private lateinit var history: SqliteCanonicalDrawHistoryRepository
+    private lateinit var evidenceDirectory: File
+    private lateinit var evidence: FileImmutableEvidenceRepository
+    private lateinit var checkpoints: InMemoryDrawSyncCheckpointStore
+    private val stores = mutableListOf<ViewModelStore>()
+
+    @Before
+    fun setUp() {
+        context.deleteDatabase(DATABASE_NAME)
+        history = SqliteCanonicalDrawHistoryRepository(context)
+        evidenceDirectory = File(context.cacheDir, "dashboard-lifecycle-" + System.nanoTime())
+        evidence = FileImmutableEvidenceRepository(evidenceDirectory)
+        checkpoints = InMemoryDrawSyncCheckpointStore()
+    }
+
+    @After
+    fun tearDown() {
+        instrumentation.runOnMainSync { stores.forEach(ViewModelStore::clear) }
+        history.close()
+        context.deleteDatabase(DATABASE_NAME)
+        evidenceDirectory.deleteRecursively()
+    }
+
+    @Test
+    fun clearingViewModelCancelsDiscoveryAndRecreationRespectsAttemptCheckpoint() {
+        val firstStarted = CountDownLatch(PrimarySource.ACTIVE_PRIMARY_SOURCES.size)
+        val firstCancelled = CountDownLatch(PrimarySource.ACTIVE_PRIMARY_SOURCES.size)
+        val firstQueries = ConcurrentLinkedQueue<String>()
+        val firstAdapters = blockingAdapters(firstStarted, firstCancelled, firstQueries)
+        val firstViewModel = newViewModel(firstAdapters)
+        val firstStore = ViewModelStore()
+        stores += firstStore
+
+        instrumentation.runOnMainSync {
+            firstStore.put(VIEW_MODEL_KEY, firstViewModel)
+            firstViewModel.updateAllGames()
+        }
+
+        assertTrue(
+            "All three fake discovery adapters should enter the first scheduled session.",
+            firstStarted.await(15, TimeUnit.SECONDS)
+        )
+        assertEquals(
+            setOf("POWER_6_55::EVENING"),
+            firstQueries.toSet()
+        )
+
+        instrumentation.runOnMainSync { firstStore.clear() }
+
+        assertTrue(
+            "Clearing ViewModelStore must cancel the in-flight discovery coroutines.",
+            firstCancelled.await(10, TimeUnit.SECONDS)
+        )
+
+        val secondStarted = CountDownLatch(PrimarySource.ACTIVE_PRIMARY_SOURCES.size)
+        val secondCancelled = CountDownLatch(PrimarySource.ACTIVE_PRIMARY_SOURCES.size)
+        val secondQueries = ConcurrentLinkedQueue<String>()
+        val secondAdapters = blockingAdapters(secondStarted, secondCancelled, secondQueries)
+        val recreatedViewModel = newViewModel(secondAdapters)
+        val recreatedStore = ViewModelStore()
+        stores += recreatedStore
+
+        instrumentation.runOnMainSync {
+            recreatedStore.put(VIEW_MODEL_KEY, recreatedViewModel)
+            recreatedViewModel.updateAllGames()
+        }
+
+        assertTrue(
+            "A recreated ViewModel should continue to another eligible product/session.",
+            secondStarted.await(15, TimeUnit.SECONDS)
+        )
+        assertEquals(
+            "The interrupted POWER_6_55 session must remain in cooldown after recreation.",
+            setOf("MAX_3D_PRO::EVENING"),
+            secondQueries.toSet()
+        )
+
+        instrumentation.runOnMainSync { recreatedStore.clear() }
+        assertTrue(
+            "The recreated ViewModel's in-flight discovery must also cancel on clear.",
+            secondCancelled.await(10, TimeUnit.SECONDS)
+        )
+    }
+
+    private fun blockingAdapters(
+        started: CountDownLatch,
+        cancelled: CountDownLatch,
+        queries: ConcurrentLinkedQueue<String>
+    ): List<BlockingAdapter> =
+        PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+            BlockingAdapter(source, started, cancelled, queries)
+        }
+
+    private fun newViewModel(adapters: List<BlockingAdapter>): DashboardViewModel {
+        val admission = EvaluateStoredTrainingAdmissionUseCase(evidence)
+        val manualRefresh = ManualRefreshCoordinator(
+            adapters = adapters,
+            evidenceStore = evidence,
+            createVerifiedPoolRecord = CreateVerifiedPoolRecordUseCase(admission),
+            historyRepository = history,
+            reconciliationAuditStore = history
+        )
+        val discovery = LatestDrawDiscoveryCoordinator(
+            adapters = adapters,
+            maxLookbackDays = 1
+        )
+        return DashboardViewModel(
+            getProductCatalog = GetProductCatalogUseCase(),
+            latestDrawDiscovery = discovery,
+            manualRefresh = manualRefresh,
+            canonicalHistory = history,
+            immutableEvidence = evidence,
+            drawSyncCheckpoints = checkpoints
+        )
+    }
+
+    private class BlockingAdapter(
+        override val source: PrimarySource,
+        private val started: CountDownLatch,
+        private val cancelled: CountDownLatch,
+        private val queries: ConcurrentLinkedQueue<String>
+    ) : PrimarySourceDiscoveryAdapter, PrimarySourceAdapter {
+        override suspend fun discover(query: PrimarySourceDiscoveryQuery): SourceFetchResult {
+            queries += "${query.productId}::${query.drawSlot}"
+            started.countDown()
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled.countDown()
+            }
+        }
+
+        override suspend fun fetch(identity: DrawIdentity): SourceFetchResult =
+            SourceFetchResult.NotPublished
+    }
+
+    private companion object {
+        const val DATABASE_NAME = "lotosi-canonical-history.db"
+        const val VIEW_MODEL_KEY = "dashboard"
+    }
+}
