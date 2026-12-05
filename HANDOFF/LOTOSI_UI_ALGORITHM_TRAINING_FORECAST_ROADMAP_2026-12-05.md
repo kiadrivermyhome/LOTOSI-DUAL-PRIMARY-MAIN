@@ -1,3 +1,47 @@
+# OPERATIVE STATUS — BACKUP EXPORT IMPLEMENTED / CI ACCEPTED — 2026-12-05
+
+**This block is the current top-priority release record.** Historical phase records below remain preserved. The physical-device export of a backup ZIP is still pending; CI acceptance does not mean the owner's handset has already exported a backup.
+
+## Canonical repository and exact accepted commit
+- Repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN` (Private).
+- Branch inventory: one branch only, `main`.
+- Backup-export code commit: `c3860af7f8a54df51683fcc062edd94e8d11997e`.
+- Android CI [#47494930823](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47494930823): **SUCCESS** on exact commit `c3860af7f8a54df51683fcc062edd94e8d11997e`.
+- Source Guard [#47494930805](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47494930805): **SUCCESS** on the same exact commit.
+- Substantive Android CI gates: Android API 30+ check, Kotlin compilation, unit tests, Debug APK build, stable LOTOSI debug certificate, emulator KVM, Android API 35 instrumentation, artifact upload — all **PASS**.
+- XML test evidence from artifact #15922251687: **257 unit tests + 19 Android API 35 instrumentation tests = 276 PASS; 0 failures, 0 errors, 0 skipped**.
+- The 19 instrumentation tests include `sqliteBackupSnapshotContainsCommittedCanonicalRowsEvidenceLinksAndPassesIntegrityCheck`. It verifies the exported SQLite snapshot contains the committed canonical row, its two evidence links, and `PRAGMA integrity_check = ok`.
+- Artifact: `LOTOSI-Android-CI-Results`, ID `15922251687`, size **2,707,769 bytes**; ZIP SHA-256 `28944114b57215a74919cb9289c58a31f9beba7a53d474ef3797311929869514`, matching GitHub's artifact digest.
+- APK: `outputs/apk/debug/app-debug.apk`; size **6,844,888 bytes**; SHA-256 `ad34b6f9d46650be950542386910e08bdbe07523ed2f82eac5a470fa3a2f98ca`; application version `1.0.1`, versionCode `2`; Debug-signed with the repository-managed LOTOSI debug certificate.
+- Source tree at accepted commit: **180 entries**, **53 production Kotlin**, **37 unit-test Kotlin**, **6 Android instrumentation Kotlin**.
+
+## Backup implementation
+- Added a single user-initiated `SAO LƯU DỮ LIỆU VÀO ĐIỆN THOẠI` action on the Archive screen.
+- Android Storage Access Framework (`CreateDocument`) lets the user select `Download` or another local destination. No broad storage permission and no cloud upload are required.
+- Output name: `LOTOSI_BACKUP_yyyyMMdd_HHmmss.zip`.
+- Backup contains a consistent SQLite snapshot plus persistent app files (including immutable source evidence, dataset snapshots, Feature Store artifacts, neural checkpoints and training receipts) and the LOTOSI draw-sync checkpoint SharedPreferences file when present.
+- `backup-manifest.json` records backup format/version, app version, UTC creation time, file paths, byte sizes and SHA-256 for each content file.
+- SQLite snapshot is created from the live database with committed WAL content materialized; it is checked for SQLite integrity before packaging. Original database and persistent files are not modified or deleted.
+- Unit tests verify ZIP layout, manifest digests, duplicate/traversal path rejection. Android instrumentation verifies the SQLite snapshot and read-back integrity.
+- **Restore/import is not implemented in this change.** The ZIP is an export/backup copy only. Preserve it outside the app's private data area.
+- No predictor algorithm/weights, canonical schema meaning, history/training input, provider roster/quorum, draw schedules, production sync admission or AI activation/promotion state changed. Neural production training, checkpoint resume and model promotion remain **DISABLED**.
+
+## Next — physical handset backup verification
+The supplied handset screenshots establish a Samsung Galaxy A12 (SM-A127F/DS) running Android 13 / API 33, which meets LOTOSI's API 30+ floor. They also show the earlier installed app's Archive inventory (6 canonical rows, 17 raw evidence files, 6 audit attempts). **They do not establish that the newly built APK above has been installed or that a ZIP backup has been exported.**
+
+1. Install the exact APK identified above without clearing app data or uninstalling the current app first. Confirm the in-app version and use the provided SHA-256 to identify the APK file.
+2. Open **Kho dữ liệu** and select **SAO LƯU DỮ LIỆU VÀO ĐIỆN THOẠI**.
+3. In Android's save dialog, choose internal storage `Download` and save `LOTOSI_BACKUP_....zip`.
+4. Confirm the ZIP appears in `My Files → Downloads` and has a non-zero file size.
+5. Verify the ZIP opens, `backup-manifest.json` is present, and every listed content file matches its recorded size and SHA-256. Preserve the archive; do not delete app data.
+6. Record a redacted screenshot of the success toast and the saved ZIP in Downloads. Do not include IMEI, phone number or serial number.
+
+After that physical export is verified, continue G1 storage/negative-path acceptance, then the separately sequenced D5 Feature Store and prospective/backtest/OOS audits. Do not activate training/checkpoint resume/model promotion.
+
+**No new branch.** Continue on canonical `main` with expected-HEAD protection.
+
+---
+
 # OPERATIVE STATUS — P1.1 THROUGH P1.5 ACCEPTED / NEXT G1 PHYSICAL ACCEPTANCE — 2026-12-05
 
 **This block is the highest-priority current status.** Older inventory/phase entries below remain historical records where their captured HEADs or statuses are stale. Use this current acceptance ledger whenever they conflict.
