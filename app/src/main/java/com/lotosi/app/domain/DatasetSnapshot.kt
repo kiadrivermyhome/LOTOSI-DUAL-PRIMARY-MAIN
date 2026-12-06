@@ -401,7 +401,7 @@ class CreateDatasetSnapshotUseCase(
     private val snapshotStore: DatasetSnapshotStore,
     private val poolHistoryReader: ReadCanonicalPoolHistoryUseCase =
         ReadCanonicalPoolHistoryUseCase(historyReader)
-) {
+) : DatasetSnapshotCreator {
     override fun execute(request: CreateDatasetSnapshotRequest): DatasetSnapshotCreateResult {
         val product = LotteryProduct.entries.singleOrNull { it.productId == request.productId }
             ?: return rejected("Snapshot product is unknown or not implemented.")
