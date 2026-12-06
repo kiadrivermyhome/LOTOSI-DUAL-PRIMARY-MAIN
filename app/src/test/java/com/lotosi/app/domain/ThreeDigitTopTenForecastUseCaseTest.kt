@@ -52,7 +52,7 @@ class ThreeDigitTopTenForecastUseCaseTest {
             )
         }
 
-    private fun v32Ranking(): List<ThreeDigitV32ShadowCandidate> {
+    private fun v32Ranking(nonUniformAt05: Boolean = false): List<ThreeDigitV32ShadowCandidate> {
         val totalDenominator = 800.0 + 1000.0
         val recent30Denominator = 100.0 + 1000.0
         val recent100Denominator = totalDenominator
@@ -73,8 +73,11 @@ class ThreeDigitTopTenForecastUseCaseTest {
             val recent100Rate = (recent100 + 1.0) / recent100Denominator
             val recent300Rate = (recent300 + 1.0) / recent300Denominator
             val decayedRate = (decayed + 1.0) / decayedDenominator
-            val score = 0.30 * overallRate + 0.20 * recent30Rate +
+            val blended = 0.30 * overallRate + 0.20 * recent30Rate +
                 0.20 * recent100Rate + 0.10 * recent300Rate + 0.20 * decayedRate
+            val adaptive = 0.25 * overallRate + 0.35 * recent100Rate +
+                0.40 * (0.60 * overallRate + 0.40 * recent100Rate)
+            val score = if (nonUniformAt05) 0.50 * blended + 0.50 * adaptive else blended
             ThreeDigitV32ShadowCandidate(
                 code = index.toString().padStart(3, '0'),
                 score = score,
@@ -138,7 +141,8 @@ class ThreeDigitTopTenForecastUseCaseTest {
 
     private fun v32Output(
         target: Target,
-        ranking: List<ThreeDigitV32ShadowCandidate> = v32Ranking()
+        ranking: List<ThreeDigitV32ShadowCandidate> = v32Ranking(),
+        nonUniformAt05: Boolean = false
     ): ThreeDigitV32ShadowOutput =
         ThreeDigitV32ShadowOutput(
             mode = "SHADOW",
@@ -160,7 +164,7 @@ class ThreeDigitTopTenForecastUseCaseTest {
             chiSquareDegreesOfFreedom = 999,
             chiSquareCriticalValue95 = 1074.0,
             chiSquareApplicable = true,
-            nonUniformAt05 = false,
+            nonUniformAt05 = nonUniformAt05,
             candidates = ranking.take(10),
             completeRanking = ranking
         )
@@ -289,8 +293,12 @@ class ThreeDigitTopTenForecastUseCaseTest {
             ),
             adaptiveDetails.codeExplanations.map { it.outcome }.toSet()
         )
-        adaptiveDetails.codeExplanations.forEach { explanation ->
-            assertEquals(explanation.preDrawScore, explanation.components.reconstructedScore, 1e-12)
+        assertEquals(4, first.methodDetails.size)
+        first.methodDetails.forEach { methodDetail ->
+            assertEquals(12, methodDetail.codeExplanations.size)
+            methodDetail.codeExplanations.forEach { explanation ->
+                assertEquals(explanation.preDrawScore, explanation.components.reconstructedScore, 1e-12)
+            }
         }
 
         val replay = useCase.execute(
@@ -329,7 +337,36 @@ class ThreeDigitTopTenForecastUseCaseTest {
         val explanations = result.methodDetails.single().codeExplanations
         assertEquals(ThreeDigitCodeOutcome.TRUE_POSITIVE,
             explanations.single { it.code == "001" }.outcome)
+        assertEquals(ThreeDigitCodeOutcome.FALSE_POSITIVE,
+            explanations.single { it.code == "000" }.outcome)
+        assertEquals(ThreeDigitCodeOutcome.MISSED_ACTUAL,
+            explanations.single { it.code == "998" }.outcome)
         explanations.forEach { explanation ->
+            assertEquals(explanation.preDrawScore, explanation.components.reconstructedScore, 1e-12)
+        }
+    }
+
+    @Test
+    fun v32NonUniformScoreGateIsFrozenAndReplayedExactly() {
+        val target = target(LotteryProduct.MAX_3D_PRO)
+        val forecast = ThreeDigitTopTenForecastFactory.fromV32(
+            v32Output(target, v32Ranking(nonUniformAt05 = true), nonUniformAt05 = true),
+            context(target, "nonuniform-001")
+        )
+        assertEquals(true, forecast.v32NonUniformAt05)
+
+        val forecastStore = FileThreeDigitTopTenForecastRepository(temporaryFolder.newFolder("nonuniform-forecasts"))
+        val evaluationStore = FileForecastEvaluationRepository(temporaryFolder.newFolder("nonuniform-evaluations"))
+        forecastStore.append(forecast)
+        val canonicalActual = actual(target)
+        val result = EvaluateThreeDigitTopTenForecastUseCase(
+            forecastStore, evaluationStore, canonicalReader(canonicalActual)
+        ).execute(
+            forecast.forecastRunId, canonicalActual, "evaluation-v1",
+            target.drawAt.plusSeconds(3600)
+        ) as ThreeDigitTopTenEvaluationResult.SCORED
+
+        result.methodDetails.single().codeExplanations.forEach { explanation ->
             assertEquals(explanation.preDrawScore, explanation.components.reconstructedScore, 1e-12)
         }
     }
