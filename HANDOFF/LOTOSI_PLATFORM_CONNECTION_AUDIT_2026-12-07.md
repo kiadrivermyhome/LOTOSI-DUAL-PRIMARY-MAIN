@@ -24,16 +24,16 @@ A Kotlin class, repository, dependency-injection property or passing unit test d
 
 | Item | Verified state |
 |---|---|
-| HEAD | `f9b2bad7dd93929f51fa30df9c8f114b0efcf5b8` |
+| Current main HEAD | `b4c6565ba6a52562c6a22ea76292c7daf226492c` (audit update after code commit) |
 | Branch inventory | Exactly `main` |
 | Branch protection | `main.protected=false`; required checks/ruleset are not enabled |
-| Git tree at current audit HEAD | 261 entries |
-| Kotlin production files | 88 |
-| Kotlin unit-test files | 59 |
+| Git tree at current main HEAD | 263 entries / 226 blobs |
+| Kotlin production files | 89 |
+| Kotlin unit-test files | 60 |
 | Kotlin instrumentation-test files | 8 |
 | GitHub Actions workflows | 5 |
-| Clean Source Guard #47698458046 | **SUCCESS** on this HEAD |
-| Android CI #47715415460 | **IN PROGRESS** on this HEAD; source-policy/Android 11+ gates passed, Kotlin compile currently running |
+| Clean Source Guard #47715575993 | **SUCCESS** on current main HEAD |
+| Android CI #47715415460 | **IN PROGRESS** on code HEAD `119a19d`; Android 11+ gate, Kotlin compile, unit tests, APK build and signing verification **SUCCESS**; API 35 instrumentation running |
 | Previous source HEAD #f9b2bad | Android 11+ gate, Kotlin compile, unit tests, Debug APK build and signing-certificate verification completed SUCCESS; API 35 instrumentation was cancelled when a newer commit arrived |
 
 The last CI state must be refreshed before anyone records full Android CI PASS.
