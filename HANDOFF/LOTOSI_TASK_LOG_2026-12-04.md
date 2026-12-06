@@ -876,3 +876,11 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - Clean Source Guard #47688582184: SUCCESS on the same exact commit `90ab259e`.
 - No PR opened; no additional branch created. Canonical main only.
 - Next: complete API 35 instrumentation/artifact review, then continue G3 physical-device acceptance and real stored OOS only after inspecting app-private receipts. P7 training/resume and Promotion remain DISABLED.
+
+### CI checkpoint update — 2026-12-07 / run #47688582171
+
+- Rechecked exact Android CI job #146205669591 on code SHA `90ab259eaba2017a26e6d6ae9ef804983f9f9e6f`.
+- Unit Tests, Android 11+ minimum platform, Kotlin compile, Debug APK build, stable signing certificate and KVM: PASS.
+- Android API 35 SQLite instrumentation: IN PROGRESS at this checkpoint; artifact is not yet listed. Overall Android CI must remain IN PROGRESS / NOT ACCEPTED until API 35 and upload complete.
+- Current branch HEAD is documentation commit `e3795ef730ec9d4360027244b431411d51ca5709`; Clean Source Guard #47689414849 is SUCCESS on that exact HEAD. The Android CI run above tested code SHA `90ab259e`, not the later documentation HEAD.
+- No new branch, PR, algorithm or training changes.
