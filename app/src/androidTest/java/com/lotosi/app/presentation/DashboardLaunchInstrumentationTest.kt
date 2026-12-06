@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.MainActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -37,14 +38,12 @@ class DashboardLaunchInstrumentationTest {
             var visibleTexts = mutableListOf<String>()
             instrumentation.runOnMainSync { collectText(content, visibleTexts) }
 
-            listOf(
-                "Power 6/55",
-                "Max 3D Pro",
-                "Mega 6/45",
-                "Max 3D",
-                "Lotto 5/35"
-            ).forEach { name ->
-                assertTrue("Dashboard is missing product: $name", name in visibleTexts)
+            assertEquals("The dashboard catalog must expose exactly five products.", 5, LotteryProduct.entries.size)
+            LotteryProduct.entries.forEach { product ->
+                assertTrue(
+                    "Dashboard is missing product ${product.productId}: ${product.displayName}",
+                    product.displayName in visibleTexts
+                )
             }
 
             assertEquals(4, visibleTexts.count { it.endsWith(" · EVENING") })
