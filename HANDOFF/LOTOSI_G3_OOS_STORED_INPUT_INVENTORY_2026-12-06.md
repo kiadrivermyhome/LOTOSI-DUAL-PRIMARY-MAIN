@@ -62,3 +62,34 @@ These use cases are instantiated by AppContainer, but the reviewed Dashboard pat
 - `app/src/main/java/com/lotosi/app/presentation/DashboardViewModel.kt`
 - `app/src/main/java/com/lotosi/app/presentation/DashboardUiEvent.kt`
 - `app/src/main/java/com/lotosi/app/MainActivity.kt`
+
+
+---
+
+# IMPLEMENTATION UPDATE — 2026-12-06 — STORED OOS RUNNER IS NOW CONNECTED
+
+This addendum supersedes only the earlier **Execution-path finding** that the Dashboard did not invoke `runStoredG3CandidateBankOos`. The older evidence is retained as the audit history for the pre-integration code commit.
+
+## Exact accepted code commit
+- HEAD: `3543567a30cb7575fcab9aff6a3e4e3ffe28d45b`.
+- Android CI [#47642916260](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47642916260): SUCCESS.
+- Clean Source Guard [#47642916198](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47642916198): SUCCESS.
+- Test XML: 365 unit + 23 API 35 instrumentation = 388/388 PASS; 0 failures/errors/skips.
+
+## New UI-to-domain path
+- Archive renders a per-Evaluation-version `CHẠY OOS SHADOW` button only if the bank is valid, inventory marks it ready, the selected Evaluation version fully covers all expected targets, and all ambiguity/orphan/journal-integrity gates are clean.
+- MainActivity maps the button to `DashboardUiEvent.RunStoredG3Oos`.
+- DashboardViewModel checks the current inventory again, rejects stale/incomplete eligibility, then calls the existing `RunStoredThreeDigitCandidateBankOosUseCase` on IO with a deterministic SHA-256-derived seed and 10,000 bootstrap iterations.
+- The stored runner reloads full immutable bank/forecast/evaluation journals, checks exact target, forecast receipt digest, product, pool, slot, draw ID/time, evaluation version and orphan/ambiguous coverage, then delegates to the existing compare-and-persist report use case.
+- The screen displays report ID, persistence status, target count, per-candidate baseline delta and statistical status. Rejection never claims that a report was persisted.
+
+## Remaining execution-path gaps
+The Dashboard still does not expose:
+- Candidate Bank declaration/creation from a reviewed, source-backed method family;
+- per-target, pre-draw forecast calculation and immutable freeze from a validated snapshot;
+- exact-target evaluation creation after a canonical actual is admitted TRUE.
+
+These links may be implemented and tested without handset access, provided the implementation reuses existing validated snapshot/forecast/evaluation contracts and does not create synthetic data. A real OOS run remains blocked until the phone's actual `filesDir` backup proves qualifying receipts exist. No retroactive freeze or invented actual/forecast is permitted.
+
+## Data state unchanged
+No device backup was received or inspected in this implementation update. On-device receipt count and evidence lineage remain **UNKNOWN**. The CI/test fixtures prove only software behavior. AI Training, checkpoint resume and Promotion remain DISABLED; report certification remains `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`.
