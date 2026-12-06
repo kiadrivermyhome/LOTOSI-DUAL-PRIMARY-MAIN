@@ -8,6 +8,7 @@ import com.lotosi.app.data.FileForecastReceiptRepository
 import com.lotosi.app.data.FileForecastEvaluationRepository
 import com.lotosi.app.data.FileThreeDigitTopTenForecastRepository
 import com.lotosi.app.data.FileThreeDigitCandidateBankRepository
+import com.lotosi.app.data.FileThreeDigitCandidateBankOosReportRepository
 import com.lotosi.app.data.LOTOSIBackupCoordinator
 import com.lotosi.app.data.LOTOSIBackupRestoreCoordinator
 import com.lotosi.app.data.FileImmutableEvidenceRepository
@@ -32,6 +33,7 @@ import com.lotosi.app.domain.ForecastEvaluationStore
 import com.lotosi.app.domain.EvaluateForecastAgainstCanonicalDrawUseCase
 import com.lotosi.app.domain.EvaluateThreeDigitTopTenForecastUseCase
 import com.lotosi.app.domain.CreateThreeDigitCandidateBankUseCase
+import com.lotosi.app.domain.CompareAndPersistThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.FreezeThreeDigitTopTenForecastUseCase
 import com.lotosi.app.domain.ThreeDigitTopTenForecastStore
 import com.lotosi.app.domain.RollingForecastOosEvaluationUseCase
@@ -89,6 +91,12 @@ class AppContainer(context: Context) {
     val createG3CandidateBank = CreateThreeDigitCandidateBankUseCase(
         g3CandidateBankRepository,
         clock
+    )
+    val g3CandidateBankOosReportRepository = FileThreeDigitCandidateBankOosReportRepository(
+        java.io.File(context.filesDir, "g3-candidate-oos-reports")
+    )
+    val compareAndPersistG3CandidateBankOos = CompareAndPersistThreeDigitCandidateBankOosUseCase(
+        g3CandidateBankOosReportRepository
     )
     val evaluateForecastAgainstCanonicalDraw = EvaluateForecastAgainstCanonicalDrawUseCase()
     val rollingForecastOosEvaluation = RollingForecastOosEvaluationUseCase(
