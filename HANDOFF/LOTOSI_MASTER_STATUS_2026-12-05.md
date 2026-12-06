@@ -284,3 +284,13 @@ The isolated source-matched G2/G3 calculation cores are now **CI-ACCEPTED IN SHA
 - Code commits after tested SHA are only documentation/task-log commits; latest Clean Source Guard passes on the final documentation HEAD.
 - Remaining external acceptance: install/update on owner's Android device without clearing data; export actual `LOTOSI_BACKUP_*.zip`; independently inspect app_files/g3-candidate-banks, app_files/g3-top10-forecast-receipts, app_files/forecast-evaluations, app_files/g3-candidate-oos-reports; only execute real stored G3 OOS if complete, unambiguous, prospectively frozen receipts and exact TRUE actual evidence exist. These device data remain UNKNOWN / NOT RUN.
 - No synthetic/retroactive forecast or result was created. Predictor, weights, training data and production pipeline unchanged. AI Training, checkpoint resume and Promotion remain DISABLED.
+
+
+## Product identity correction — Max 3D / Max 3D+ — 2026-12-07
+
+- Owner clarification: **MAX 3D and MAX 3D+ are one and the same game**, not two products. `MAX_3D` is the only product ID; the user-facing catalog label is now `Max 3D / Max 3D+`.
+- They share exactly one logical data pool `THREED_SHARED_POOL` and one product model route `AI_MAX3D`. The string `3D_PLUS` is not a second catalog product, pool member, model ID, forecast track or training track.
+- **Max 3D Pro remains independent**: product `MAX_3D_PRO`, pool `MAX_3D_PRO_POOL`, model route `AI_MAX3D_PRO`. No Max 3D/Max 3D Pro history, feature data, forecast receipts or model state may cross.
+- Each actual product retains its own pool + model identity. A plus sign in the Max 3D display name does not create another training track.
+- Regression tests now assert the single catalog identity/label, single shared pool, and distinct Max 3D vs Max 3D Pro model/pool routes.
+- This is a catalog/routing clarification only. No draw schedule, predictor equation, weights, historical results, training data, source/quorum policy or production training state changed. AI Training, neural checkpoint resume and Promotion remain DISABLED.
