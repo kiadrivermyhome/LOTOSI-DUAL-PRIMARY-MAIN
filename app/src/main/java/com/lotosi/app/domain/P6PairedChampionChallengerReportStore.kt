@@ -94,6 +94,7 @@ object P6PairedChampionChallengerReportCodec {
 
         val slot = product.drawSlots.single { it.slotId == report.drawSlot }
         var referenceTargets: List<Pair<String, Instant>>? = null
+        var referenceSharedLineage: List<List<String>>? = null
         var referenceBudget: Int? = null
         var computedFamilyTests = 0
 
@@ -172,6 +173,41 @@ object P6PairedChampionChallengerReportCodec {
                 championTotal += draw.championAverageHitsPerTicket
                 challengerTotal += draw.challengerAverageHitsPerTicket
                 differentialTotal += draw.challengerMinusChampionHitsPerTicket
+            }
+
+            if (report.formatVersion == FORMAT_VERSION) {
+                val draws = result.perDrawScores
+                val championRunIds = draws.map { it.championForecastRunId }
+                val championForecastDigests = draws.map { it.championForecastReceiptSha256 }
+                val championEvaluationIds = draws.map { it.championEvaluationId }
+                val challengerRunIds = draws.map { it.challengerForecastRunId }
+                val challengerForecastDigests = draws.map { it.challengerForecastReceiptSha256 }
+                val challengerEvaluationIds = draws.map { it.challengerEvaluationId }
+                if (championRunIds.distinct().size != draws.size ||
+                    championForecastDigests.distinct().size != draws.size ||
+                    championEvaluationIds.distinct().size != draws.size ||
+                    challengerRunIds.distinct().size != draws.size ||
+                    challengerForecastDigests.distinct().size != draws.size ||
+                    challengerEvaluationIds.distinct().size != draws.size
+                ) return "P6 paired report reuses a Forecast/Evaluation reference across target draws."
+
+                val sharedLineage = draws.map { draw ->
+                    buildList {
+                        add(draw.inputSnapshotId)
+                        add(draw.historyFingerprint)
+                        add(requireNotNull(draw.championForecastRunId))
+                        add(requireNotNull(draw.championForecastReceiptSha256))
+                        add(requireNotNull(draw.championEvaluationId))
+                        draw.actualEvidenceSha256BySource.toSortedMap().forEach { (source, digest) ->
+                            add(source)
+                            add(digest)
+                        }
+                    }
+                }
+                if (referenceSharedLineage != null && referenceSharedLineage != sharedLineage) {
+                    return "P6 paired Challengers do not share the exact Champion receipts, snapshot, fingerprint and actual evidence for every target."
+                }
+                referenceSharedLineage = sharedLineage
             }
 
             val n = result.drawCount.toDouble()

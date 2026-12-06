@@ -304,6 +304,55 @@ class P6PairedChampionChallengerComparisonTest {
     }
 
     @Test
+    fun pairedReportCodecRejectsCrossChallengerSnapshotAndEvidenceLineageMismatch() {
+        val champion = track("champion", "champion-v1") { 1 to 1 }
+        val challengerA = track("challenger-a", "challenger-a-v1") { 2 to 3 }
+        val challengerB = track("challenger-b", "challenger-b-v1") { 3 to 4 }
+        val outcome = P6PairedChampionChallengerComparisonUseCase().execute(
+            request(champion, listOf(challengerA, challengerB))
+        ) as P6PairedChampionChallengerResult.COMPLETED
+
+        val original = outcome.report.results[1]
+        val first = original.perDrawScores.first()
+        val tampered = first.copy(
+            historyFingerprint = sha("another-history-fingerprint"),
+            actualEvidenceSha256BySource = mapOf(
+                PrimarySource.XSKT_COM_VN.name to sha("other-xskt"),
+                PrimarySource.MINH_CHINH.name to sha("other-minhchinh")
+            )
+        )
+        val conflicting = outcome.report.copy(
+            reportId = "",
+            results = outcome.report.results.toMutableList().also { results ->
+                results[1] = original.copy(
+                    perDrawScores = listOf(tampered) + original.perDrawScores.drop(1)
+                )
+            }
+        )
+        val identified = P6PairedChampionChallengerReportCodec.withIdentity(conflicting)
+        assertTrue(P6PairedChampionChallengerReportCodec.validate(identified) != null)
+    }
+
+    @Test
+    fun pairedReportCodecRejectsForecastOrEvaluationReferenceReusedAcrossTargets() {
+        val outcome = P6PairedChampionChallengerComparisonUseCase().execute(request())
+            as P6PairedChampionChallengerResult.COMPLETED
+        val original = outcome.report.results.single()
+        val scores = original.perDrawScores.toMutableList()
+        scores[1] = scores[1].copy(
+            challengerForecastRunId = scores[0].challengerForecastRunId,
+            challengerForecastReceiptSha256 = scores[0].challengerForecastReceiptSha256,
+            challengerEvaluationId = scores[0].challengerEvaluationId
+        )
+        val conflicting = outcome.report.copy(
+            reportId = "",
+            results = listOf(original.copy(perDrawScores = scores))
+        )
+        val identified = P6PairedChampionChallengerReportCodec.withIdentity(conflicting)
+        assertTrue(P6PairedChampionChallengerReportCodec.validate(identified) != null)
+    }
+
+    @Test
     fun pairedOosRejectsBootstrapIterationsBelowTenThousand() {
         val result = P6PairedChampionChallengerComparisonUseCase().execute(
             request().copy(bootstrapIterations = 9_999)
