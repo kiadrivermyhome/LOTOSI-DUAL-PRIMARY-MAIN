@@ -69,6 +69,11 @@ class LOTOSIArchitectureTopology(
     val peerFunctions: List<LOTOSIArchitectureFunction> =
         LOTOSIArchitectureFunction.entries.toList()
 
+    /**
+     * Fourteen durable persistence components are wired by AppContainer.
+     * LOGICAL_PRODUCT_POOLS is a read view over CANONICAL_HISTORY, not a copy.
+     * MODEL_REGISTRY remains planned and must not be counted as implemented.
+     */
     val storageComponents: List<LOTOSIStorageDescriptor> = listOf(
         LOTOSIStorageDescriptor(
             "RAW_EVIDENCE",
@@ -89,10 +94,10 @@ class LOTOSIArchitectureTopology(
             LOTOSIArchitectureImplementationStatus.IMPLEMENTED
         ),
         LOTOSIStorageDescriptor(
-            "FEATURE_STORE",
+            "DRAW_SYNC_CHECKPOINTS",
             LOTOSIStorageDomain.DATA_MANAGEMENT,
             LOTOSIStoragePersistence.DURABLE,
-            LOTOSIArchitectureImplementationStatus.PARTIAL
+            LOTOSIArchitectureImplementationStatus.IMPLEMENTED
         ),
         LOTOSIStorageDescriptor(
             "TRAINING_DATASET_SNAPSHOTS",
@@ -101,10 +106,52 @@ class LOTOSIArchitectureTopology(
             LOTOSIArchitectureImplementationStatus.IMPLEMENTED
         ),
         LOTOSIStorageDescriptor(
-            "MODEL_REGISTRY",
+            "FEATURE_SEMANTIC_CATALOG",
+            LOTOSIStorageDomain.DATA_MANAGEMENT,
+            LOTOSIStoragePersistence.DURABLE,
+            LOTOSIArchitectureImplementationStatus.IMPLEMENTED
+        ),
+        LOTOSIStorageDescriptor(
+            "FEATURE_STORE",
+            LOTOSIStorageDomain.DATA_MANAGEMENT,
+            LOTOSIStoragePersistence.DURABLE,
+            LOTOSIArchitectureImplementationStatus.PARTIAL
+        ),
+        LOTOSIStorageDescriptor(
+            "FORECAST_RECEIPTS",
+            LOTOSIStorageDomain.DATA_MANAGEMENT,
+            LOTOSIStoragePersistence.DURABLE,
+            LOTOSIArchitectureImplementationStatus.IMPLEMENTED
+        ),
+        LOTOSIStorageDescriptor(
+            "FORECAST_EVALUATIONS",
+            LOTOSIStorageDomain.DATA_MANAGEMENT,
+            LOTOSIStoragePersistence.DURABLE,
+            LOTOSIArchitectureImplementationStatus.IMPLEMENTED
+        ),
+        LOTOSIStorageDescriptor(
+            "G3_CANDIDATE_BANKS",
+            LOTOSIStorageDomain.DATA_MANAGEMENT,
+            LOTOSIStoragePersistence.DURABLE,
+            LOTOSIArchitectureImplementationStatus.IMPLEMENTED
+        ),
+        LOTOSIStorageDescriptor(
+            "G3_TOP10_FORECAST_RECEIPTS",
+            LOTOSIStorageDomain.DATA_MANAGEMENT,
+            LOTOSIStoragePersistence.DURABLE,
+            LOTOSIArchitectureImplementationStatus.IMPLEMENTED
+        ),
+        LOTOSIStorageDescriptor(
+            "G3_OOS_REPORTS",
             LOTOSIStorageDomain.AI_MODEL,
-            LOTOSIStoragePersistence.PLANNED,
-            LOTOSIArchitectureImplementationStatus.NOT_IMPLEMENTED
+            LOTOSIStoragePersistence.DURABLE,
+            LOTOSIArchitectureImplementationStatus.IMPLEMENTED
+        ),
+        LOTOSIStorageDescriptor(
+            "P6_PAIRED_REPORTS",
+            LOTOSIStorageDomain.AI_MODEL,
+            LOTOSIStoragePersistence.DURABLE,
+            LOTOSIArchitectureImplementationStatus.IMPLEMENTED
         ),
         LOTOSIStorageDescriptor(
             "NEURAL_CHECKPOINTS",
@@ -119,7 +166,7 @@ class LOTOSIArchitectureTopology(
             LOTOSIArchitectureImplementationStatus.IMPLEMENTED
         ),
         LOTOSIStorageDescriptor(
-            "EVALUATION_OOS_REPORTS",
+            "MODEL_REGISTRY",
             LOTOSIStorageDomain.AI_MODEL,
             LOTOSIStoragePersistence.PLANNED,
             LOTOSIArchitectureImplementationStatus.NOT_IMPLEMENTED
