@@ -821,3 +821,25 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - Artifact ID `15959134446`; size 2,898,264 bytes; ZIP 166 entries; CRC PASS. Independent SHA-256 `718f3a0a8d69b1c8e3801480b19dad98565712a1abc77b1da27903126df4dcdc`, exact match to GitHub digest.
 - APK size 7,323,396 bytes; SHA-256 `9b65287dcf21e9538a42a1aaea686367fb2077c326da04d8d2dc4193df479c61`.
 - The Monte Carlo control is accepted as a deterministic SHADOW diagnostic only, not training data and not production promotion. Details in `HANDOFF/LOTOSI_G3_MONTE_CARLO_CI_ACCEPTANCE_2026-12-06.md`.
+
+
+---
+
+## TASK RECORD — FEEDBACK-LEARNING-PLAN-DEDUPLICATION-AND-PRIORITY-REVIEW-2026-12-06
+
+- Baseline HEAD: `e8e30dc71d91cceb1f562ea3c1462ec5c3c36553`, canonical repository `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`, branch `main` only.
+- Scope: read the complete owner-supplied 2026-12-04 handoff and all 26 Markdown files in `HANDOFF/` at the baseline HEAD; compare forecast self-scoring, feedback, rotation, V3.2/SPECIAL, Monte Carlo, P5/P6, OOS and Champion–Challenger work.
+- Confirmed previously planned primary approach: 2026-12-05 system-level forecast feedback and error analysis plan; roadmap PHASE 8 Forecast Receipt/Evaluation, PHASE 9 Rolling Backtest/OOS/Feedback, PHASE 10 Controlled SHADOW Learning and PHASE 11 Champion/Challenger/Promotion. This is the primary approach.
+- Confirmed supplemental historic approach: old 3D positional digit feedback (0.85 history + 0.15 smoothed feedback) and Top-15/two-code selector. This is not accepted as the primary learner. Keep only as an optional SHADOW Challenger after product/scope isolation and OOS proof. The owner's stated poor legacy prediction performance is not contradicted by code-parity tests; parity does not establish predictive skill.
+- Duplicate classification:
+  - Forecast Freeze, Evaluation, diagnostic feedback, rolling OOS and controlled learning are dependent stages, not duplicate tasks.
+  - General 3D full prize-payload receipts and prospective Top-10 3D receipts have different semantic payloads; typed specialization may be necessary, but each target/scope gets only one authoritative evaluation outcome.
+  - V3.2 all-prize pooled and prospective SPECIAL-only remain separate; no cross-feed.
+  - Max 3D and Max 3D Pro remain separate.
+  - Monte Carlo random-control is baseline validation only, not learning labels.
+  - Rolling OOS null-baseline tests, paired Champion–Challenger comparison and Champion registry/promotion have different functions.
+  - The legacy positional learner and new feature-attribution/candidate-bank learner are competing implementations of part of the same learning objective; do not build them as two concurrent production learners.
+- Decision: prioritize immutable forecast evaluation + pre-draw factor explanation + candidate bank + same-target rolling OOS/untouched confirmation + controlled SHADOW Challenger. Treat legacy positional formula/rotation as an optional comparator only. Rotation policy is not implemented or accepted.
+- No production Kotlin or tests changed. No branches or parallel source trees created. AI Training, checkpoint resume activation and Promotion remain DISABLED.
+- Updated handoff records: `LOTOSI_FORECAST_FEEDBACK_LEARNING_AND_CHAMPION_SELECTION_2026-12-05.md`, `LOTOSI_G3_FEEDBACK_LEARNING_ROTATION_CONTRACT_2026-12-06.md`, `LOTOSI_DUPLICATE_TASK_AUDIT_2026-12-05.md`, and `LOTOSI_MASTER_STATUS_2026-12-05.md`.
+- CI: documentation-only change; no application test PASS is claimed. Source Guard result on the new documentation commit must be checked before declaring documentation acceptance.

@@ -1,7 +1,9 @@
 # LOTOSI — G3 Forecast Feedback, Explanation and Rotation Contract
 
 Date: 2026-12-06 (Asia/Ho_Chi_Minh)
-Status: implementation contract for SHADOW integration; not production authorization.
+Status: SECONDARY / OPTIONAL G3 SHADOW EXPERIMENT SPECIFICATION; not the primary feedback-learning strategy and not production authorization.
+
+Priority: `LOTOSI_FORECAST_FEEDBACK_LEARNING_AND_CHAMPION_SELECTION_2026-12-05.md` is the primary system-level design. This document records a possible G3 positional-feedback/rotation comparison path only. Do not implement the historical 0.85/0.15 equation or old Top-15/two-code selector as the default learner.
 
 ## 1. Required learning loop
 For each product-specific forecast cycle:
@@ -54,8 +56,8 @@ Classifications:
 
 “Why” is a score-attribution explanation, not proof of causality. A feature is only considered a repeatable contributor after it shows stable value across multiple chronological out-of-sample targets.
 
-## 4. Historical position-feedback formula to preserve for the V3.2-compatible track
-From the historical `LoteThreeDigitOnlineLearningEngine.kt`:
+## 4. Historical position-feedback formula — research comparator only
+From the historical `LoteThreeDigitOnlineLearningEngine.kt`. This formula is retained only to reproduce a legacy comparator; it is not approved as LOTOSI's primary learning update:
 - Three independent positions: hundreds, tens, units.
 - History rate: `0.60 * overall digit rate + 0.40 * recent-100 digit rate`.
 - Smoothed feedback rate: `(correctDigitCount + 1.0) / (feedbackTrials + 10.0)`.
@@ -64,8 +66,8 @@ From the historical `LoteThreeDigitOnlineLearningEngine.kt`:
 - In chronological replay, consume only events with `feedbackTargetTime < currentTargetTime`. A current-target event is not available to its own forecast.
 - The legacy V3.2 position history is all-prize pooled, so do not reuse these same counters for the SPECIAL-only track without an explicit separately validated adaptation.
 
-## 5. Rotation policy
-The historical position-based selector uses digit rankings independently for hundreds/tens/units, a six-month pooled history window, confirmed feedback, excludes the shared Top-15 codes, then selects two distinct codes by deterministic Cartesian-product order. If two valid codes cannot be produced, it fails closed rather than inserting random replacements.
+## 5. Historical rotation behavior — optional challenger, not default policy
+The historical position-based selector used digit rankings independently for hundreds/tens/units, a six-month history window, confirmed feedback, excluded a Top-15 list, then selected two codes. This is a source behavior description only. It is not accepted as the LOTOSI rotation policy and is not evidence that the old forecasts performed well. Keep it as an optional SHADOW challenger only; the primary rotation design must be selected from multi-draw OOS evidence and fixed-budget candidate comparisons.
 
 LOTOSI must restore this behavior only within a product-specific typed track:
 - filter the six-month history by exact product ID and slot;
@@ -106,3 +108,12 @@ No feedback receipt from Max 3D Pro may enter Max 3D, or vice versa. SPECIAL-onl
 - No merging the four-method SPECIAL model with the all-prize V3.2 model.
 - No invented four-prize payload, 20-code candidate ticket or cross-product digit ledger.
 - No production caller, automatic AI training, neural checkpoint persistence/resume or Promotion in this integration phase.
+
+
+## 9. Priority and deduplication ruling — 2026-12-06
+
+- This G3 document supplements, and does not replace, the system-level feedback / error-analysis / Champion–Challenger plan dated 2026-12-05.
+- Do not build a second independent learning pipeline for the old positional formula. The primary pipeline produces one verified evaluation/diagnostic event per frozen forecast target; learning consumers should derive their input from that canonical event.
+- A specialized G3 Top-10 forecast/evaluation schema is justified only because it has different semantics from the generic 3D prize-payload ticket schema. It must not duplicate the same evaluation outcome in a second feedback journal.
+- V3.2 all-prize pooled and prospective SPECIAL-only are different forecast scopes and therefore require separate evaluation semantics; Max 3D and Max 3D Pro remain separate product tracks.
+- This specification does not authorize direct port of old formulas, automatic per-draw weight changes, production training, checkpoint resume or Promotion.

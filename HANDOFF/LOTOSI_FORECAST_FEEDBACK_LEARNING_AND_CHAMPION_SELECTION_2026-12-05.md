@@ -220,3 +220,28 @@ Thứ tự thực hiện:
 7. Chỉ promotion sau khi OOS gates và phê duyệt riêng đạt.
 
 **AI Training, checkpoint resume activation và Production Promotion hiện vẫn DISABLED.** Tài liệu này không cấp phép bật các thành phần đó, không thay đổi thuật toán hiện hành, weights, nguồn/quorum, lịch quay, schema lịch sử hoặc dữ liệu đã lưu.
+
+
+---
+
+## PRIORITY DECISION — NEW FEEDBACK DESIGN BEFORE LEGACY POSITIONAL LEARNING (2026-12-06)
+
+This is the primary implementation direction for LOTOSI. It takes precedence over directly porting the old project's positional-feedback selector or copying its historical 3D learner weights.
+
+### Primary design
+1. Preserve the immutable forecast-before-draw and verified exact-target evaluation boundary.
+2. For every forecast method, retain its pre-draw feature vector, ordered candidate ranks, score components and input snapshot/fingerprint. After the result is verified, explain true positives, false positives and missed actuals from that frozen pre-draw state.
+3. Evaluate feature families (frequency, recency, gap, density, heavy/light and other explicitly defined fields) as hypotheses. Add ablation/attribution tests so the system can test whether a feature adds value beyond the probability baseline; do not treat a descriptive correlation as a cause.
+4. Build a predeclared candidate bank of alternative methods per product/slot. Compare all candidates on identical rolling-origin targets and fixed budgets, including exact product baseline, uncertainty and multiple-testing controls.
+5. Treat the learning result as a Challenger SHADOW update. Keep the current baseline/qualified Champion unchanged unless the challenger passes predeclared OOS and confirmatory gates.
+6. Make “rotation” an evidence-controlled selection step over qualified candidates, not an automatic rotation of numbers or a forced change after a single miss. Preserve fixed candidate/ticket budgets, method identity and a deterministic audit trail. A rotation that cannot produce the declared number of valid unique candidates must fail closed.
+
+### Legacy methods are supplemental candidates only
+- The old 3D positional feedback equation, old per-position selector and old Top-15/two-code rotation are **not** the primary learning design and must not be copied into production by default.
+- They may be retained as isolated SHADOW comparators/Challengers after product, pool, prediction-scope and strict-prior lineage are proven. They must win the same OOS comparison before they can influence a later candidate selection.
+- Historical V3.2, SPECIAL prospective and Monte Carlo code parity proves implementation parity on fixtures, not real-world predictive skill. The owner's assessment that the old forecasts were unsatisfactory is a reason not to grant those methods Champion status without independent OOS evidence.
+- Monte Carlo random control remains a null/baseline diagnostic, not a training label or learner.
+- This priority does not change existing predictor weights, algorithms, training inputs, production paths or disabled AI/Promotion gates.
+
+### Implementation order
+Forecast Freeze / exact verified evaluation → pre-draw explanation and baseline diagnostics → semantic feature dataset → candidate bank and rolling OOS → feedback-informed Challenger SHADOW → qualified rotation/portfolio selection → Champion gates. Build only missing contracts after checking the existing P5/P6 classes and read/write paths; one canonical record per semantic event.

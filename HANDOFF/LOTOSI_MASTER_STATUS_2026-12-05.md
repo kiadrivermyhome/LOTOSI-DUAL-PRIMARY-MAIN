@@ -228,3 +228,20 @@ The isolated source-matched G2/G3 calculation cores are now **CI-ACCEPTED IN SHA
 - APK 7,323,396 bytes; SHA-256 `9b65287dcf21e9538a42a1aaea686367fb2077c326da04d8d2dc4193df479c61`.
 - Random-control accepted as SHADOW validation only. It does not update predictors, weights, training data or production paths.
 - Position feedback and rotation work must follow `HANDOFF/LOTOSI_G3_FEEDBACK_LEARNING_ROTATION_CONTRACT_2026-12-06.md`. Two separate prediction scopes are mandatory: V3.2 all-prize pooled vs prospective SPECIAL-only. Product-specific Max 3D and Max 3D Pro ledgers remain isolated.
+
+
+---
+
+## FEEDBACK LEARNING PRIORITY & DUPLICATE AUDIT — 2026-12-06
+
+- Audit coverage: all 26 Markdown files under `HANDOFF/` on the then-current canonical `main`, plus the owner-supplied 2026-12-04 latest handoff.
+- No new application/Kotlin implementation is accepted in this review. Existing code state is unchanged.
+- Primary design is the 2026-12-05 system-level `LOTOSI_FORECAST_FEEDBACK_LEARNING_AND_CHAMPION_SELECTION_2026-12-05.md`: immutable pre-draw forecast, verified exact-target evaluation, per-code/factor error explanation, fair product baseline, multi-draw rolling OOS, feature/candidate bank, and controlled Champion–Challenger SHADOW.
+- The 2026-12-06 G3 positional-feedback/rotation contract is demoted to **SUPPLEMENTAL / OPTIONAL SHADOW COMPARATOR**. Historical position formula 0.85/0.15 and Top-15/two-code selector are not the default LOTOSI learning algorithm. Do not copy them uncritically from the legacy project.
+- Distinct layers remain distinct: freeze receipt; exact-target evaluation/diagnostic; rolling OOS statistics; candidate comparison; eventual model registry/approval. They form one ordered lifecycle, not parallel learners.
+- Single-record rule: one canonical evaluation/diagnostic outcome per forecast run + exact actual draw identity + metric version. Downstream learners derive typed scoped views; no duplicate journal of the same hit/miss labels. A specialized Top-10 3D schema is allowed only because it differs semantically from a full prize-payload ticket receipt.
+- G3 V3.2 all-prize pooled and G3 prospective SPECIAL-only are separate scopes; Max 3D / Max 3D Pro are separate products. Monte Carlo random control is a baseline diagnostic, not training feedback.
+- P6 paired Champion–Challenger comparator remains a descriptive comparison tool; it is not a Champion selector or promotion workflow.
+- Legacy algorithm parity tests demonstrate source-behavior parity on fixtures, not measured forecasting superiority. No real-world OOS evidence currently justifies promoting the old positional learner.
+- AI Training, checkpoint resume activation and Promotion remain **DISABLED**. Existing predictor formulas/weights, historic inputs, production path and data are unchanged.
+- Details: `HANDOFF/LOTOSI_DUPLICATE_TASK_AUDIT_2026-12-05.md` and `HANDOFF/LOTOSI_FORECAST_FEEDBACK_LEARNING_AND_CHAMPION_SELECTION_2026-12-05.md`.

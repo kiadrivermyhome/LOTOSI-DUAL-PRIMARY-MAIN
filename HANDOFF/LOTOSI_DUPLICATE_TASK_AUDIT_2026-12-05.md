@@ -68,3 +68,29 @@ No application Kotlin, schemas, algorithms, AI weights, provider roster, 2-of-3 
 - 318 Unit Tests + 23 Android API 35 instrumentation tests = 341/341 PASS; failures=0, errors=0, skipped=0.
 - CI artifact #15942900729, ZIP SHA-256 4eaec68ea8dffc93062d2bcc149ebce75b404900aafc86574d0cb0e72c8e6984, CRC PASS.
 - APK: 7,224,032 bytes; SHA-256 264fc8a7ba25f572eea2d9316b2c5410d4359277b52341fbe1cc7a7ab20636c6.
+
+
+## Feedback-learning task deduplication and priority — 2026-12-06
+
+This addendum is based on a full read of all 26 Markdown files in `HANDOFF/` on canonical `main`, plus the owner-supplied 2026-12-04 handoff.
+
+| Work item | Relationship | Decision |
+|---|---|---|
+| Forecast Freeze → exact-target Evaluation → feedback/diagnostics → rolling OOS → controlled SHADOW learning | Sequential stages of one loop, not duplicate tasks | Keep one ordered pipeline and one canonical record per semantic event |
+| Forecast Evaluation contract vs Feedback Learning / Champion–Challenger plan | Evaluation creates verified outcomes; feedback evaluates methods over many outcomes | Keep both responsibilities; do not create parallel evaluators |
+| General 3D ticket Forecast Receipt vs prospective Top-10 SPECIAL/V3.2 ranking receipt | Different prediction payload semantics | A typed G3 receipt may be added; do not force Top-10 into a 20-code/four-prize ticket schema |
+| V3.2 all-prize pooled vs prospective SPECIAL-only | Different target sets, rankers and scoring scopes | Keep separate evaluators/model tracks; never cross-feed |
+| Max 3D vs Max 3D Pro | Separate product/pool identities | Keep separate state and ledgers |
+| Legacy positional 0.85/0.15 learner vs new feature-attribution / candidate-bank design | Competing approaches to learning from forecast errors, not two required concurrent production learners | New design is primary; positional method is optional SHADOW challenger only |
+| Legacy Top-15/two-code selector vs evidence-controlled rotation | Competing selection policies | Do not port old selector as default; design/accept rotation from OOS evidence |
+| Monte Carlo random-control vs feedback learner | Null/random baseline diagnostic vs learning from a frozen scored forecast | Keep the control; never treat its random hits as training labels |
+| Rolling OOS diagnostics vs paired Champion–Challenger comparator | Null-baseline single-track diagnostics vs paired same-target comparison | Keep both; distinct statistical questions |
+| P6 pairwise comparison vs Champion Registry/Promotion | Comparator calculates evidence; registry/approval chooses and persists a qualified model | Keep separate; comparator is not a model selector |
+
+### Single-record rule
+For each frozen forecast target there must be one immutable evaluation/diagnostic outcome record keyed by forecast run + exact actual draw identity + metric/evaluation version. It should contain or deterministically derive hits, false positives, missed actuals, feature attribution, rank/score breakdown and baseline delta. The downstream learner may derive a product/scope-specific training view from that record, but must not append a second journal containing duplicate outcome labels. The pre-draw forecast receipt remains a separate immutable record because it is created before the actual result exists.
+
+A specialized Top-10 receipt/evaluator is allowed only where the general ticket-payload contract cannot represent the prospective ranking without inventing a four-prize/20-code ticket. Its evaluation store still has one authoritative result for that target/scope.
+
+### Priority
+The 2026-12-05 system-level feedback plan is primary. The 2026-12-06 G3 positional-feedback/rotation document is supplemental design only. No production learner, automatic weight update or rotation implementation is accepted by this audit.
