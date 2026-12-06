@@ -3,7 +3,7 @@
 **Date:** 2026-12-07 (Asia/Ho_Chi_Minh)  
 **Repository:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`  
 **Canonical branch:** `main` only  
-**Audited application-code HEAD:** `119a19de6394f6a4e2b70757b44b327b72b380fd`  
+**Audited application-code HEAD:** `617a4193bbd627058a29c3b0fefae6e0bae90da6`  
 **Current application code after that HEAD:** unchanged; later commits on `main` update this audit document only.  
 **Scope:** current production dependency-injection and source-to-call-path review. This document distinguishes a registered service from a service actually invoked by the app.
 
@@ -15,7 +15,7 @@
 - The **G3 SHADOW lifecycle is connected to the current Dashboard**: declare Candidate Bank → freeze pre-draw forecasts → evaluate only after canonical actuals exist → run stored OOS → read immutable OOS report history.
 - The **G2 six-number SHADOW diagnostic is now connected to Home** for Mega 6/45 and Power 6/55: it creates a verified immutable snapshot, calls the existing scorer unchanged and displays the top 20 score ranks with snapshot/fingerprint lineage. It does not create tickets or Forecast/Evaluation receipts.
 - P9 is connected as a read-only receipt/checkpoint audit.
-- The generic Feature Store orchestration, six-number SHADOW scorer, generic numeric Forecast/Evaluation/OOS path and P6 paired comparison are registered or implemented, but they do not have a complete app-triggered execution path.
+- The P3 Snapshot → Feature Builder → Artifact → Reader orchestration remains registered and fail-closed; a new read-only Feature Store inventory audit is now reachable from Archive. No production build is triggered because approved feature definitions/calculators are absent. The generic numeric Forecast/Evaluation/OOS path and P6 paired comparison still lack a complete app-triggered execution path.
 - The neural training pipeline is a fail-closed shell. The production executor deliberately returns `completed=false`; there is no production neural model runtime, model-specific checkpoint decoder or true resume implementation.
 
 A Kotlin class, repository, dependency-injection property or passing unit test does not by itself prove that the app calls that service.
@@ -70,7 +70,23 @@ This path is wired through `MainActivity`, `DashboardUiEvent`, `DashboardViewMod
 
 **Documentation correction:** older D5/G3 audit notes saying G3 Bank declaration, Forecast freeze and Evaluation had no Dashboard callers are superseded by the current source at the audited HEAD. Those older notes remain historical evidence, not the current call graph.
 
-### 3.4 P9 neural audit
+### 3.4 P3 Feature Store readiness audit
+
+Archive → Dashboard `AuditFeatureStore` event → ViewModel → `InspectFeatureStoreInventoryUseCase` → Feature Catalog Store + Feature Artifact Store + exact Snapshot Store + validated Feature Dataset Reader.
+
+The audit:
+- enumerates local catalog/artifact files;
+- verifies each artifact by decoding its typed FeatureDataset, re-reading it through the validated reader and checking exact snapshot/fingerprint/product/pool/slot/cutoff lineage;
+- discovers schemas only from independently validated embedded datasets;
+- decodes catalogs only against an exact discovered schema;
+- counts fully approved catalog definitions and missing/duplicate calculator identities;
+- classifies catalogs without a discoverable matching schema as unresolved, never as Approved.
+
+The AppContainer's production calculator registry is intentionally empty. This is a read-only inventory only; it does not create a schema, catalog, feature vector, artifact, snapshot, Forecast receipt or training state.
+
+**Status: CONNECTED — READ-ONLY INVENTORY.** P3 build remains fail-closed until real feature semantics, lookbacks, units, cutoff/missing-value policies, approval evidence and matching deterministic calculator adapters are independently reviewed and registered.
+
+### 3.5 P9 neural audit
 
 Archive → Dashboard P9 action → ViewModel → `BuildP9NeuralTrainingAuditReportUseCase` → read-only Training Receipt / Checkpoint / Snapshot / Feature lineage validation.
 
@@ -83,7 +99,7 @@ Archive → Dashboard P9 action → ViewModel → `BuildP9NeuralTrainingAuditRep
 | Six-number online-logistic SHADOW engine | Existing scorer + `RunSixNumberShadowDiagnosticUseCase` wired through AppContainer → ViewModel → Home Dashboard | **Diagnostic caller connected**; no ticket-selection policy, Forecast Receipt or exact-target Evaluation caller |
 | Feature Semantic Catalog | Schema-bound codec and durable repository | No approved production feature definitions/formulas |
 | Deterministic Feature Builder | Implemented with validation and replay checks | No reviewed production calculator set |
-| Snapshot → Feature Artifact → validated reader | Orchestration registered in AppContainer | No Dashboard/worker trigger; cannot build production features until catalog/calculators are approved |
+| Snapshot → Feature Artifact → validated reader | Orchestration registered in AppContainer; read-only readiness inventory is wired to Archive | Production build trigger remains disabled until approved catalog/calculators are supplied |
 | Generic numeric Forecast Receipt freeze | Store and freeze use case registered | No approved predictor caller or UI/worker trigger |
 | Generic exact-target Evaluation / rolling OOS | Use cases registered | No connected numeric forecast authoring/evaluation workflow |
 | P6 paired Champion–Challenger | Comparator and report store registered; read-only inventory is shown | No validated request/caller to execute and persist a paired comparison |
@@ -115,7 +131,7 @@ The generic Feature Store path is not implicitly used by G3: the current G3 SHAD
 ## 6. Highest-priority remaining connections
 
 1. **G2 SHADOW receipt/evaluation lifecycle:** the current Home action runs a verified-snapshot diagnostic for Mega and Power and displays ranked scores. The remaining step is a reviewed candidate/ticket contract plus pre-draw receipt and exact-target evaluation; do not infer a ticket-selection policy from the per-number ranking. Keep Mega and Power identities separate.
-2. **P3 Feature Store activation:** only after formula definitions are reviewed and approved, register production calculators, invoke snapshot/build/artifact/read-back through an explicit coordinator, and expose status/inventory in the UI. No feature formula is to be inferred from a field name.
+2. **P3 Feature Store activation:** read-only inventory is now on Archive. The remaining step is to approve exact formulas/units/lookbacks/cutoff/missing-value rules and matching deterministic calculators; only then register them and invoke snapshot/build/artifact/read-back through the existing coordinator. No feature formula is to be inferred from a field name.
 3. **Numeric Forecast/Evaluation/OOS:** connect only a source-approved predictor to the existing immutable Forecast Receipt and shared Evaluation journal. Add rolling OOS and P6 comparison callers only after exact-target evidence and sample gates are met. Do not create duplicate evaluation journals.
 4. **Lotto 5/35 model track:** define and approve its model and input contract separately; retain one shared Lotto training stream while preserving each actual draw's exact 13:00/21:00 identity.
 5. **Neural runtime and resume:** define and approve the model-specific runtime and typed checkpoint/resume envelope first; then add an executor adapter, exact checkpoint selector and P9 lineage fields. Keep execution disabled until tests and separate approval pass.
@@ -140,6 +156,7 @@ The generic Feature Store path is not implicitly used by G3: the current G3 SHAD
 - [Dashboard events](../app/src/main/java/com/lotosi/app/presentation/DashboardUiEvent.kt)
 - [Dashboard renderer](../app/src/main/java/com/lotosi/app/presentation/DashboardScreenRenderer.kt)
 - [G3 session workflow](../app/src/main/java/com/lotosi/app/domain/G3SessionWorkflowUseCases.kt)
+- [P3 Feature Store inventory](../app/src/main/java/com/lotosi/app/domain/InspectFeatureStoreInventoryUseCase.kt)
 - [Admitted neural pipeline](../app/src/main/java/com/lotosi/app/domain/AdmittedNeuralTrainingPipeline.kt)
 - [Neural checkpoint contract](../app/src/main/java/com/lotosi/app/domain/NeuralCheckpoint.kt)
 - [P7 runtime/checkpoint audit](LOTOSI_P7_NEURAL_RUNTIME_CHECKPOINT_RESUME_AUDIT_2026-12-06.md)
