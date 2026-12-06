@@ -798,6 +798,15 @@ class EvaluateThreeDigitTopTenForecastUseCase(
             )
         }
 
+        val diagnostics = runCatching {
+            ThreeDigitTopTenAblationCalculator.calculate(
+                forecast = forecast,
+                actualCodes = actualSet,
+                methodDetails = details
+            )
+        }.getOrElse {
+            return rejected(it.message ?: "G3 feature ablation diagnostics failed.")
+        }
         val evaluationReceipt = runCatching {
             ForecastEvaluationCodec.withIdentity(
                 ForecastEvaluationReceipt(
@@ -812,7 +821,8 @@ class EvaluateThreeDigitTopTenForecastUseCase(
                     evaluationVersion = "g3-top10-" + forecast.scope.name.lowercase() + "-" + evaluationVersion,
                     evaluatedAt = evaluatedAt,
                     tickets = ticketEvaluations,
-                    baseline = null
+                    baseline = null,
+                    threeDigitTopTenDiagnostics = diagnostics
                 )
             )
         }.getOrElse { return rejected(it.message ?: "G3 Evaluation receipt creation failed.") }
