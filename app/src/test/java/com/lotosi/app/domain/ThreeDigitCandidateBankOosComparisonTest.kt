@@ -2,6 +2,7 @@ package com.lotosi.app.domain
 
 import com.lotosi.app.data.FileForecastEvaluationRepository
 import com.lotosi.app.data.FileThreeDigitCandidateBankRepository
+import com.lotosi.app.data.FileThreeDigitCandidateBankOosReportRepository
 import com.lotosi.app.data.FileThreeDigitTopTenForecastRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -279,16 +280,41 @@ class ThreeDigitCandidateBankOosComparisonTest {
             Clock.fixed(target.drawAt.plusSeconds(7_200), java.time.ZoneOffset.UTC)
         ).execute(bankRequest(target)) as ThreeDigitCandidateBankCreateResult.CREATED
 
-        val result = ThreeDigitCandidateBankOosComparisonUseCase().execute(
-            ThreeDigitCandidateBankOosRequest(
-                bank = bank.bank,
-                forecasts = listOf(prepared.forecast),
-                evaluations = listOf(prepared.evaluation),
-                evaluatedAt = target.drawAt.plusSeconds(7_200),
-                evaluationVersion = "g3-top10-special_only-candidate-oos-v1",
-                deterministicSeed = 1234L
-            )
-        ) as ThreeDigitCandidateBankOosResult.COMPLETED
+        val reportDirectory = temporaryFolder.newFolder("oos-reports")
+        val reportRepository = FileThreeDigitCandidateBankOosReportRepository(reportDirectory)
+        val request = ThreeDigitCandidateBankOosRequest(
+            bank = bank.bank,
+            forecasts = listOf(prepared.forecast),
+            evaluations = listOf(prepared.evaluation),
+            evaluatedAt = target.drawAt.plusSeconds(7_200),
+            evaluationVersion = "g3-top10-special_only-candidate-oos-v1",
+            deterministicSeed = 1234L
+        )
+        val useCase = CompareAndPersistThreeDigitCandidateBankOosUseCase(reportRepository)
+        val result = useCase.execute(request) as ThreeDigitCandidateBankOosPersistResult.COMPLETED
+        val replay = useCase.execute(request) as ThreeDigitCandidateBankOosPersistResult.COMPLETED
+        assertEquals(ThreeDigitCandidateBankOosReportWriteResult.INSERTED, result.persistence)
+        assertEquals(ThreeDigitCandidateBankOosReportWriteResult.ALREADY_IDENTICAL, replay.persistence)
+        assertEquals(listOf(result.report.reportId), reportRepository.readAll()
+            .filterIsInstance<ThreeDigitCandidateBankOosReportReadResult.Valid>()
+            .map { it.report.reportId })
+        val encoded = ThreeDigitCandidateBankOosReportCodec.encode(result.report)
+        val decoded = ThreeDigitCandidateBankOosReportCodec.decode(encoded)
+        assertEquals(result.report.reportId, decoded.reportId)
+        assertEquals(encoded.toList(), ThreeDigitCandidateBankOosReportCodec.encode(decoded).toList())
+        assertEquals(1, result.report.targets.size)
+        assertEquals(prepared.evaluation.evaluationId, result.report.targets.single().evaluationId)
+        assertEquals(prepared.forecast.receiptSha256, result.report.targets.single().forecastReceiptSha256)
+
+        val changedStats = result.report.results.map { candidate ->
+            candidate.copy(diagnostics = candidate.diagnostics.copy(
+                bootstrapIterations = candidate.diagnostics.bootstrapIterations + 1
+            ))
+        }
+        val conflicting = ThreeDigitCandidateBankOosReportCodec.withIdentity(
+            result.report.copy(reportId = "", results = changedStats)
+        )
+        assertTrue(reportRepository.append(conflicting) is ThreeDigitCandidateBankOosReportWriteResult.REJECTED)
 
         assertEquals(4, result.report.candidateCount)
         assertEquals(1, result.report.targetDrawCount)
@@ -326,6 +352,11 @@ class ThreeDigitCandidateBankOosComparisonTest {
                 deterministicSeed = 20261206L
             )
         ) as ThreeDigitCandidateBankOosResult.COMPLETED
+        assertEquals(2, result.report.targets.size)
+        assertEquals(
+            listOf(first.evaluation.evaluationId, second.evaluation.evaluationId),
+            result.report.targets.map { it.evaluationId }
+        )
 
         assertEquals(2, result.report.targetDrawCount)
         result.report.results.forEach { candidate ->
