@@ -58,9 +58,8 @@ object ThreeDigitTargetSessionKeyCodec {
     ): ThreeDigitTargetSessionKey {
         val product = LotteryProduct.entries.singleOrNull { it.productId == productId }
             ?: error("G3 target session product is unknown.")
-        require(product == LotteryProduct.MAX_3D || product == LotteryProduct.MAX_3D_PRO) {
-            "G3 target session accepts only Max 3D or Max 3D Pro."
-        }
+        // The session identity primitive follows the canonical product schedule.
+        // G3 Candidate Bank creation separately limits forecast models to Max 3D/Pro.
         require(!targetLocalDate.isBefore(product.firstDrawDate)) {
             "G3 target session precedes the product's first draw date."
         }

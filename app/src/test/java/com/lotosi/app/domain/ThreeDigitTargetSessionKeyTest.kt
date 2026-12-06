@@ -33,12 +33,14 @@ class ThreeDigitTargetSessionKeyTest {
     @Test
     fun lottoDayAndNightSlotsHaveDifferentSessionKeysOnSameDate() {
         val date = LocalDate.of(2026, 12, 6)
-        val day = runCatching {
-            // The session identity primitive is reusable, but G3 execution remains
-            // explicitly restricted to Max 3D / Max 3D Pro.
-            ThreeDigitTargetSessionKeyCodec.create("LOTTO_5_35", date, "DAY_13")
-        }
-        assertTrue(day.isFailure)
+        val day = ThreeDigitTargetSessionKeyCodec.create("LOTTO_5_35", date, "DAY_13")
+        val night = ThreeDigitTargetSessionKeyCodec.create("LOTTO_5_35", date, "NIGHT_21")
+
+        assertNotEquals(day.sessionKeySha256, night.sessionKeySha256)
+        assertEquals(date.atTime(13, 0).atZone(zone).toInstant(),
+            ThreeDigitTargetSessionKeyCodec.window(day).windowStartAt)
+        assertEquals(date.atTime(21, 0).atZone(zone).toInstant(),
+            ThreeDigitTargetSessionKeyCodec.window(night).windowStartAt)
     }
 
     @Test
