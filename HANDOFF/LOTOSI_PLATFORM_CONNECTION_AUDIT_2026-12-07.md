@@ -3,7 +3,7 @@
 **Date:** 2026-12-07 (Asia/Ho_Chi_Minh)  
 **Repository:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`  
 **Canonical branch:** `main` only  
-**Audited application-code HEAD:** `2a74edb55023780cc9405e784cad5ac7d63231d6`  
+**Audited application-code HEAD:** `119a19de6394f6a4e2b70757b44b327b72b380fd`  
 **Current application code after that HEAD:** unchanged; later commits on `main` update this audit document only.  
 **Scope:** current production dependency-injection and source-to-call-path review. This document distinguishes a registered service from a service actually invoked by the app.
 
@@ -13,6 +13,7 @@
 
 - Source ingestion, 2-of-3 verification, Training Admission, immutable evidence, canonical SQLite history, archive, backup/restore and all-games synchronization have an application call path.
 - The **G3 SHADOW lifecycle is connected to the current Dashboard**: declare Candidate Bank → freeze pre-draw forecasts → evaluate only after canonical actuals exist → run stored OOS → read immutable OOS report history.
+- The **G2 six-number SHADOW diagnostic is now connected to Home** for Mega 6/45 and Power 6/55: it creates a verified immutable snapshot, calls the existing scorer unchanged and displays the top 20 score ranks with snapshot/fingerprint lineage. It does not create tickets or Forecast/Evaluation receipts.
 - P9 is connected as a read-only receipt/checkpoint audit.
 - The generic Feature Store orchestration, six-number SHADOW scorer, generic numeric Forecast/Evaluation/OOS path and P6 paired comparison are registered or implemented, but they do not have a complete app-triggered execution path.
 - The neural training pipeline is a fail-closed shell. The production executor deliberately returns `completed=false`; there is no production neural model runtime, model-specific checkpoint decoder or true resume implementation.
@@ -32,7 +33,7 @@ A Kotlin class, repository, dependency-injection property or passing unit test d
 | Kotlin instrumentation-test files | 8 |
 | GitHub Actions workflows | 5 |
 | Clean Source Guard #47698458046 | **SUCCESS** on this HEAD |
-| Android CI #47698457991 | **IN PROGRESS** on this HEAD; job has started, full gates not yet concluded |
+| Android CI #47715415460 | **IN PROGRESS** on this HEAD; source-policy/Android 11+ gates passed, Kotlin compile currently running |
 | Previous source HEAD #f9b2bad | Android 11+ gate, Kotlin compile, unit tests, Debug APK build and signing-certificate verification completed SUCCESS; API 35 instrumentation was cancelled when a newer commit arrived |
 
 The last CI state must be refreshed before anyone records full Android CI PASS.
@@ -79,7 +80,7 @@ Archive → Dashboard P9 action → ViewModel → `BuildP9NeuralTrainingAuditRep
 
 | Component | Current state | Missing connection or prerequisite |
 |---|---|---|
-| Six-number online-logistic SHADOW engine | Pure domain calculation with tests | No Dashboard/worker orchestration, snapshot-to-forecast receipt flow or app caller |
+| Six-number online-logistic SHADOW engine | Existing scorer + `RunSixNumberShadowDiagnosticUseCase` wired through AppContainer → ViewModel → Home Dashboard | **Diagnostic caller connected**; no ticket-selection policy, Forecast Receipt or exact-target Evaluation caller |
 | Feature Semantic Catalog | Schema-bound codec and durable repository | No approved production feature definitions/formulas |
 | Deterministic Feature Builder | Implemented with validation and replay checks | No reviewed production calculator set |
 | Snapshot → Feature Artifact → validated reader | Orchestration registered in AppContainer | No Dashboard/worker trigger; cannot build production features until catalog/calculators are approved |
@@ -113,7 +114,7 @@ The generic Feature Store path is not implicitly used by G3: the current G3 SHAD
 
 ## 6. Highest-priority remaining connections
 
-1. **G2 six-number SHADOW workflow:** connect the existing Mega and Power engines to independently scoped immutable snapshots, deterministic SHADOW outputs, a typed pre-draw receipt and exact-target evaluation. Keep Mega and Power model/pool identities separate. Do not add ticket selection or a production forecast caller in this step.
+1. **G2 SHADOW receipt/evaluation lifecycle:** the current Home action runs a verified-snapshot diagnostic for Mega and Power and displays ranked scores. The remaining step is a reviewed candidate/ticket contract plus pre-draw receipt and exact-target evaluation; do not infer a ticket-selection policy from the per-number ranking. Keep Mega and Power identities separate.
 2. **P3 Feature Store activation:** only after formula definitions are reviewed and approved, register production calculators, invoke snapshot/build/artifact/read-back through an explicit coordinator, and expose status/inventory in the UI. No feature formula is to be inferred from a field name.
 3. **Numeric Forecast/Evaluation/OOS:** connect only a source-approved predictor to the existing immutable Forecast Receipt and shared Evaluation journal. Add rolling OOS and P6 comparison callers only after exact-target evidence and sample gates are met. Do not create duplicate evaluation journals.
 4. **Lotto 5/35 model track:** define and approve its model and input contract separately; retain one shared Lotto training stream while preserving each actual draw's exact 13:00/21:00 identity.
