@@ -48,7 +48,7 @@ class ThreeDigitTopTenForecastUseCaseTest {
                 code = index.toString().padStart(3, '0'),
                 score = 1000.0 - index,
                 totalOccurrenceCount = 1000 - index,
-                recent100OccurrenceCount = index % 100
+                recent100OccurrenceCount = minOf(index % 100, 1000 - index)
             )
         }
 
@@ -58,10 +58,10 @@ class ThreeDigitTopTenForecastUseCaseTest {
                 code = index.toString().padStart(3, '0'),
                 score = 1000.0 - index,
                 totalCount = 1000 - index,
-                recent30Count = 900 - index,
-                recent100Count = 800 - index,
-                recent300Count = 700 - index,
-                decayedWeight = 600.0 - index
+                recent30Count = maxOf(0, 900 - index),
+                recent100Count = maxOf(0, 800 - index),
+                recent300Count = maxOf(0, 700 - index),
+                decayedWeight = maxOf(0.0, 600.0 - index)
             )
         }
 
@@ -235,6 +235,10 @@ class ThreeDigitTopTenForecastUseCaseTest {
 
         assertTrue(first.methodDetails.first().matchedCodes.isEmpty())
         assertEquals(setOf("998", "999"), first.methodDetails.first().missedActuals.map { it.code }.toSet())
+        assertEquals(
+            listOf(999, 1000),
+            first.methodDetails.first().missedActuals.sortedBy { it.code }.map { it.preDrawRank }
+        )
         assertTrue(first.methodDetails.first().matchedDigitsByPosition.isEmpty())
         assertEquals(3, first.methodDetails.last().matchedDigitsByPosition.size)
         assertEquals(4, first.receipt.tickets.size)
