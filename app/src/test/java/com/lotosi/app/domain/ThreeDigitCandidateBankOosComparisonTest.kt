@@ -308,7 +308,7 @@ class ThreeDigitCandidateBankOosComparisonTest {
         val run = runner.execute(
             ThreeDigitCandidateBankOosRunRequest(
                 bankId = bank.bankId,
-                evaluatedAt = window.windowStartAt.plusSeconds(7_200),
+                evaluatedAt = bank.oosEndAt.plusSeconds(600),
                 evaluationVersion = "session-oos-v1",
                 deterministicSeed = 42L,
                 bootstrapIterations = 10_000
