@@ -34,7 +34,9 @@ data class ThreeDigitV32ShadowOutput(
     val chiSquareCriticalValue95: Double,
     val chiSquareApplicable: Boolean,
     val nonUniformAt05: Boolean,
-    val candidates: List<ThreeDigitV32ShadowCandidate>
+    val candidates: List<ThreeDigitV32ShadowCandidate>,
+    /** Complete frozen 000–999 order for later missed-actual attribution. */
+    val completeRanking: List<ThreeDigitV32ShadowCandidate> = candidates
 )
 
 sealed interface ThreeDigitV32ShadowResult {
@@ -165,7 +167,7 @@ object ThreeDigitV32ShadowEngine {
             }
         }
         val uniformity = evaluateUniformity(counts)
-        val candidates = rankFinalCandidates(
+        val completeRanking = rankFinalCandidates(
             counts = counts,
             recent30Counts = recent30Counts,
             recent100Counts = recent100Counts,
@@ -173,8 +175,9 @@ object ThreeDigitV32ShadowEngine {
             decayScores = decayScores,
             methodWeights = methodWeights,
             nonUniformAt05 = uniformity.nonUniformAt05,
-            limit = 10
+            limit = CODE_COUNT
         )
+        val candidates = completeRanking.take(10)
         return ThreeDigitV32ShadowResult.READY(
             ThreeDigitV32ShadowOutput(
                 mode = MODE,
@@ -197,7 +200,8 @@ object ThreeDigitV32ShadowEngine {
                 chiSquareCriticalValue95 = uniformity.criticalValue95,
                 chiSquareApplicable = uniformity.applicable,
                 nonUniformAt05 = uniformity.nonUniformAt05,
-                candidates = candidates
+                candidates = candidates,
+                completeRanking = completeRanking
             )
         )
     }
