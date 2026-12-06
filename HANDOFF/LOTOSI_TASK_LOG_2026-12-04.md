@@ -915,3 +915,21 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - Code commits after tested SHA are only documentation/task-log commits; latest Clean Source Guard passes on the final documentation HEAD.
 - Remaining external acceptance: install/update on owner's Android device without clearing data; export actual `LOTOSI_BACKUP_*.zip`; independently inspect app_files/g3-candidate-banks, app_files/g3-top10-forecast-receipts, app_files/forecast-evaluations, app_files/g3-candidate-oos-reports; only execute real stored G3 OOS if complete, unambiguous, prospectively frozen receipts and exact TRUE actual evidence exist. These device data remain UNKNOWN / NOT RUN.
 - No synthetic/retroactive forecast or result was created. Predictor, weights, training data and production pipeline unchanged. AI Training, checkpoint resume and Promotion remain DISABLED.
+
+
+### GitHub self-test checkpoint — 2026-12-07 — G3 UI wiring audit + Source Guard
+
+- Baseline at start: `fab24c4df8ad937048f3af703106997456c3e016`; canonical branch: `main`.
+- Current source reinspection corrected stale audit wording: `DashboardUiEvent` declares G3 bank-declaration, freeze, evaluation and stored-OOS events; `DashboardViewModel` dispatches bank creation/freeze/evaluation; `MainActivity` passes all three callbacks; `DashboardScreenRenderer` exposes Candidate Bank dialog and freeze/evaluate actions. This supersedes the prior D5/G3 handoff gap statement for current source wiring only.
+- Verified files and blob SHAs:
+  - `DashboardUiEvent.kt`: `d9a1768a464db36a61e2befd47943931e0b7dce9`
+  - `DashboardViewModel.kt`: `1e853d86b5f1e67345ae87b6fbb23e141eedc7f7`
+  - `DashboardScreenRenderer.kt`: `7f07a102203f9a7c341ed303d15643655bf7a4a4`
+  - `MainActivity.kt`: `cf0bbd7be642ddc4c14f1f3727bc941c8d2072ec`
+  - `AppContainer.kt`: `30773a7501aa53639e05b08f4f3549db17d2da4a`
+- Triggered push-only Clean Source Guard by a workflow-file no-op commit; this did not change application source. Commit: `20375af5ec0b29aa1cfb0fcd759d16f75133f661`.
+- Clean Source Guard run `47690160136`: SUCCESS. Binary/nested-archive scanner PASS; operational-source policy scan PASS; 2-of-3 quorum lock PASS; reference ZIP workflow isolation PASS.
+- Android CI is defined with `workflow_dispatch`, but the available GitHub connector exposes no Actions workflow-dispatch operation. A no-op workflow-file push does not satisfy Android CI's path filter; therefore no new Android compile/unit/APK/emulator run was started in this checkpoint. Previous Android CI 431/431 PASS remains the latest verified Android test result.
+- Source audit disposition: G3 UI wiring is now present in current source; no new UI source change needed in this pass. Real on-device receipt counts and prospective G3 OOS remain UNKNOWN / NOT RUN pending a real LOTOSI app backup. No test fixtures are treated as device receipts.
+- No algorithm, formula, weights, training inputs, provider roster/quorum, canonical history, or production pipeline changed. AI Training, checkpoint resume and Promotion remain DISABLED.
+- Repository branch inventory remains `main` only; open PRs: 0.
