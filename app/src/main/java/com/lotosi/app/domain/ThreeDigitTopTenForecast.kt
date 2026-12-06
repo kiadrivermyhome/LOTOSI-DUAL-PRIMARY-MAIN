@@ -68,7 +68,7 @@ data class ThreeDigitTopTenForecastReceiptRequest(
     val methods: List<ThreeDigitTopTenMethodReceipt>
 )
 
-data class ThreeDigitTopTenForecastReceipt internal constructor(
+class ThreeDigitTopTenForecastReceipt internal constructor(
     val forecastRunId: String,
     val forecastCreatedAt: Instant,
     val productId: String,
@@ -236,7 +236,8 @@ object ThreeDigitTopTenForecastReceiptCodec {
     fun create(request: ThreeDigitTopTenForecastReceiptRequest): ThreeDigitTopTenForecastReceipt {
         validateRequest(request)?.let { error(it) }
         val draft = request.toReceipt("")
-        return draft.copy(receiptSha256 = sha256(encodeContent(draft)))
+        val digest = sha256(encodeContent(draft))
+        return request.toReceipt(digest)
     }
 
     fun validate(receipt: ThreeDigitTopTenForecastReceipt): String? {
