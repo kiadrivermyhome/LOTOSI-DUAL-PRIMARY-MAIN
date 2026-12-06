@@ -304,6 +304,34 @@ class ThreeDigitCandidateBankOosComparisonTest {
     }
 
     @Test
+    fun rejectsOosBatchThatOmitsAPredeclaredTargetDraw() {
+        val firstTarget = target()
+        val secondTarget = target(from = firstTarget.date.plusDays(1))
+        val prepared = prepare(firstTarget, "bank-oos-missing")
+        val declaredRequest = bankRequest(firstTarget).copy(
+            oosEndAt = secondTarget.drawAt,
+            expectedTargetDrawAts = listOf(firstTarget.drawAt, secondTarget.drawAt)
+        )
+        val bank = ThreeDigitCandidateBankCodec.create(declaredRequest)
+        val result = ThreeDigitCandidateBankOosComparisonUseCase().execute(
+            ThreeDigitCandidateBankOosRequest(
+                bank = bank,
+                forecasts = listOf(prepared.forecast),
+                evaluations = listOf(prepared.evaluation),
+                evaluatedAt = secondTarget.drawAt.plusSeconds(7_200),
+                evaluationVersion = "g3-top10-special_only-candidate-oos-v1",
+                deterministicSeed = 99L
+            )
+        )
+        assertTrue(result is ThreeDigitCandidateBankOosResult.REJECTED)
+        assertTrue(
+            (result as ThreeDigitCandidateBankOosResult.REJECTED).reason.contains(
+                "predeclared product/scope/method family or OOS window"
+            )
+        )
+    }
+
+    @Test
     fun blocksV32SingleCandidateBankFromPretendingToBeAComparativeFamily() {
         val target = target()
         val request = bankRequest(target).copy(
