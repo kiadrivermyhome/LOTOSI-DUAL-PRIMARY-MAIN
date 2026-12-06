@@ -1012,3 +1012,74 @@ No algorithm weights, training inputs, canonical history, provider/quorum policy
 - A Lotto Dataset Snapshot/Feature Schema for learning uses `ALL_SESSIONS`; it is not allowed to create a new training snapshot, feature schema, model state, weight set or checkpoint for only DAY_13 or only NIGHT_21.
 - Exact draw ID, draw time and session label remain on canonical draw identities and forecast targets only, so evaluation cannot compare the wrong result to a forecast.
 - Implemented on `main` in `0d35f5b` / `6087ae3`. AI training execution, checkpoint resume activation and Promotion remain DISABLED pending the separate runtime/evaluation gates.
+
+## TASK RECORD — 2026-12-07 — P3 FEATURE STORE READINESS AUDIT / G2 DASHBOARD CONNECTION
+
+**Task ID:** P3-FEATURE-STORE-READINESS-2026-12-07  
+**Canonical repository:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`  
+**Branch:** `main` only  
+**Application code HEAD:** `617a4193bbd627058a29c3b0fefae6e0bae90da6`  
+**Documentation HEAD before this log append:** `fef78f994b09b7fc48a1236fddf9e48e9d846ef7`
+
+### 1. Scope and immutable boundaries
+
+- Connected the P3 Feature Store inventory as a read-only Archive action.
+- Preserved G2 six-number diagnostic as SHADOW-only; it ranks numbers but does not construct tickets or issue Forecast/Evaluation receipts.
+- No algorithm, predictor weight, formula, training input, historical record, provider roster, 2-of-3 quorum, or production Training/Promotion behavior was changed.
+- No synthetic source evidence, catalog approval, feature definition, calculator, forecast receipt, evaluation receipt, or device-private data was created.
+- No branch, parallel source tree, or ZIP baseline was created.
+
+### 2. P3 implementation recorded
+
+Code commits:
+- `f4645b306b64311ec069d5776f9678c85ea6bedd` — initial P3 read-only inventory domain/UI integration.
+- `617a4193bbd627058a29c3b0fefae6e0bae90da6` — loop-exit and snapshot-audit test corrections.
+
+New/changed application paths include:
+- `app/src/main/java/com/lotosi/app/domain/InspectFeatureStoreInventoryUseCase.kt`
+- Dashboard event/state/reducer/ViewModel/factory/MainActivity wiring.
+- `app/src/test/java/com/lotosi/app/domain/InspectFeatureStoreInventoryUseCaseTest.kt`
+- Dashboard reducer tests.
+
+The Archive audit validates artifact identity and embedded dataset, validated-reader read-back, exact source snapshot/history fingerprint/product/pool/slot/cutoff lineage, schema-bound catalogs, APPROVED evidence, and exact `formulaId + formulaVersion` calculator coverage. Catalogs without an independently discoverable matching schema remain UNRESOLVED.
+
+Production calculator registry is deliberately empty. The audit is read-only and does not invoke the feature builder or Training.
+
+### 3. Current connection status
+
+- **G2:** Home → verified snapshot → existing six-number SHADOW scorer → Top-20 ranking and lineage metadata is connected. Ticket/candidate construction, Forecast Receipt and exact-target Evaluation remain unimplemented because no reviewed ticket-selection/candidate contract is approved.
+- **G3:** Source audit indicates the session-bound SHADOW lifecycle is connected; it remains descriptive and does not authorize Promotion.
+- **P3:** Archive → read-only Feature Store readiness inventory is connected. Production build remains BLOCKED pending approved semantic definitions, formula/version, units, lookback, cutoff/missing-value/range policy, approval evidence, and matching deterministic calculators.
+- **P7:** Training executor, neural runtime, typed checkpoint decoder and resume remain DISABLED.
+
+### 4. CI evidence — exact commits only
+
+For application code commit `617a4193bbd627058a29c3b0fefae6e0bae90da6`:
+- Android CI run [#47716497208](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47716497208): **IN PROGRESS** at last check.
+- Completed PASS steps: canonical main checkout/source-tree gate, JDK 17, Gradle 8.9, Android SDK 35, raw-capture fixture extraction and SHA-256 check, provider fixture/admission path scan, Android 11+ platform gate, Kotlin compile, unit tests, Debug APK build, signing-certificate verification, KVM setup.
+- SQLite integration tests on Android API 35: **IN PROGRESS**.
+- Artifact upload: **PENDING**.
+- Clean Source Guard [#47716497210](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47716497210): **SUCCESS** on exact code commit `617a4193...`.
+
+For documentation HEAD `fef78f994b09b7fc48a1236fddf9e48e9d846ef7`:
+- Clean Source Guard [#47716796927](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47716796927): **SUCCESS**.
+- Android CI was not yet verified on the documentation-only HEAD; do not transfer the app CI result to a different SHA.
+
+### 5. Repository inventory at documentation HEAD
+
+- Git tree: **266 entries / 229 blobs**.
+- Kotlin production files: **90**.
+- Kotlin unit-test files: **61**.
+- Kotlin instrumentation-test files: **8**.
+- Workflow YAML files: **5**.
+- Branch inventory: exactly `main`; `main.protected=false` at last branch-list check.
+
+### 6. Next sequence
+
+1. Verify the pending API 35 instrumentation result for run #47716497208. If failed, inspect the exact failing test/log and make a narrow correction on `main`; do not mark full Android CI PASS prematurely.
+2. Continue the G2 receipt/evaluation boundary audit. A six-number score ranking is not a ticket; do not infer ticket construction, number-count policy, combination policy, or a forecast receipt from Top-20 ranks.
+3. Keep P3 builder fail-closed until reviewed production feature definitions and deterministic calculators are supplied and approved. No formula or calculator may be invented to make the status green.
+4. Keep one canonical source tree and one `main` branch. Append every completed task and exact CI evidence to this log.
+
+**Disposition:** P3 read-only Dashboard integration implemented; application CI instrumentation still IN PROGRESS; P3 production feature build BLOCKED by missing approved definitions/calculators. No production prediction or training behavior changed.
+
