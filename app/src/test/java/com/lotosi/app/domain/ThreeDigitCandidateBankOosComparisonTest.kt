@@ -457,4 +457,164 @@ class ThreeDigitCandidateBankOosComparisonTest {
             )
         )
     }
+
+    private data class StoredRunnerFixture(
+        val target: Target,
+        val bank: ThreeDigitCandidateBank,
+        val prepared: Prepared,
+        val forecastDirectory: File,
+        val forecastStore: FileThreeDigitTopTenForecastRepository,
+        val evaluationStore: FileForecastEvaluationRepository,
+        val runner: RunStoredThreeDigitCandidateBankOosUseCase,
+        val request: ThreeDigitCandidateBankOosRunRequest
+    )
+
+    private fun storedRunnerFixture(
+        token: String,
+        persistForecast: Boolean = true,
+        persistEvaluation: Boolean = true
+    ): StoredRunnerFixture {
+        val target = target()
+        val prepared = prepare(target, token)
+        val forecastDirectory = temporaryFolder.newFolder("stored-runner-forecast-" + token)
+        val evaluationDirectory = temporaryFolder.newFolder("stored-runner-evaluation-" + token)
+        val reportDirectory = temporaryFolder.newFolder("stored-runner-report-" + token)
+        val bankDirectory = temporaryFolder.newFolder("stored-runner-bank-" + token)
+        val forecastStore = FileThreeDigitTopTenForecastRepository(forecastDirectory)
+        val evaluationStore = FileForecastEvaluationRepository(evaluationDirectory)
+        val bankStore = FileThreeDigitCandidateBankRepository(bankDirectory)
+        if (persistForecast) {
+            assertEquals(
+                ThreeDigitTopTenForecastWriteResult.INSERTED,
+                forecastStore.append(prepared.forecast)
+            )
+        }
+        if (persistEvaluation) {
+            assertEquals(
+                ForecastEvaluationWriteResult.INSERTED,
+                evaluationStore.append(prepared.evaluation)
+            )
+        }
+        val created = CreateThreeDigitCandidateBankUseCase(
+            bankStore,
+            Clock.fixed(target.drawAt.plusSeconds(7_200), java.time.ZoneOffset.UTC)
+        ).execute(bankRequest(target)) as ThreeDigitCandidateBankCreateResult.CREATED
+        val reportStore = FileThreeDigitCandidateBankOosReportRepository(reportDirectory)
+        val runner = RunStoredThreeDigitCandidateBankOosUseCase(
+            bankStore,
+            forecastStore,
+            evaluationStore,
+            CompareAndPersistThreeDigitCandidateBankOosUseCase(reportStore)
+        )
+        return StoredRunnerFixture(
+            target = target,
+            bank = created.bank,
+            prepared = prepared,
+            forecastDirectory = forecastDirectory,
+            forecastStore = forecastStore,
+            evaluationStore = evaluationStore,
+            runner = runner,
+            request = ThreeDigitCandidateBankOosRunRequest(
+                bankId = created.bank.bankId,
+                evaluatedAt = target.drawAt.plusSeconds(7_200),
+                evaluationVersion = "g3-top10-special_only-candidate-oos-v1",
+                deterministicSeed = 20261206L
+            )
+        )
+    }
+
+    @Test
+    fun runsAndPersistsOosOnlyFromExactStoredForecastAndEvaluationReceipts() {
+        val fixture = storedRunnerFixture("stored-runner-success")
+        val first = fixture.runner.execute(fixture.request) as? ThreeDigitCandidateBankOosRunResult.COMPLETED
+            ?: error("Stored Candidate OOS runner rejected a complete receipt set.")
+        assertEquals(ThreeDigitCandidateBankOosReportWriteResult.INSERTED, first.persistence)
+        assertEquals(fixture.bank.bankId, first.report.bankId)
+        assertEquals(1, first.report.targetDrawCount)
+        assertEquals(fixture.prepared.forecast.forecastRunId, first.report.targets.single().forecastRunId)
+        assertEquals(fixture.prepared.evaluation.evaluationId, first.report.targets.single().evaluationId)
+        assertEquals("DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED", first.report.certificationStatus)
+
+        val replay = fixture.runner.execute(fixture.request) as? ThreeDigitCandidateBankOosRunResult.COMPLETED
+            ?: error("Stored Candidate OOS runner rejected an identical report replay.")
+        assertEquals(ThreeDigitCandidateBankOosReportWriteResult.ALREADY_IDENTICAL, replay.persistence)
+        assertEquals(first.report.reportId, replay.report.reportId)
+    }
+
+    @Test
+    fun storedOosRunnerRejectsMissingForecastOrEvaluationReceipts() {
+        val missingForecast = storedRunnerFixture(
+            "stored-runner-no-forecast",
+            persistForecast = false
+        )
+        val noForecastResult = missingForecast.runner.execute(missingForecast.request)
+        assertTrue(noForecastResult is ThreeDigitCandidateBankOosRunResult.REJECTED)
+        assertTrue(
+            (noForecastResult as ThreeDigitCandidateBankOosRunResult.REJECTED)
+                .reason.contains("missing frozen forecasts")
+        )
+
+        val missingEvaluation = storedRunnerFixture(
+            "stored-runner-no-evaluation",
+            persistEvaluation = false
+        )
+        val noEvaluationResult = missingEvaluation.runner.execute(missingEvaluation.request)
+        assertTrue(noEvaluationResult is ThreeDigitCandidateBankOosRunResult.REJECTED)
+        assertTrue(
+            (noEvaluationResult as ThreeDigitCandidateBankOosRunResult.REJECTED)
+                .reason.contains("no Evaluation receipt")
+        )
+    }
+
+    @Test
+    fun storedOosRunnerRejectsAmbiguousForecastsOrOrphanEvaluations() {
+        val ambiguous = storedRunnerFixture("stored-runner-ambiguous")
+        val duplicateForecast = prepare(ambiguous.target, "stored-runner-ambiguous-duplicate")
+        assertEquals(
+            ThreeDigitTopTenForecastWriteResult.INSERTED,
+            ambiguous.forecastStore.append(duplicateForecast.forecast)
+        )
+        val ambiguousResult = ambiguous.runner.execute(ambiguous.request)
+        assertTrue(ambiguousResult is ThreeDigitCandidateBankOosRunResult.REJECTED)
+        assertTrue(
+            (ambiguousResult as ThreeDigitCandidateBankOosRunResult.REJECTED)
+                .reason.contains("multiple frozen forecasts")
+        )
+
+        val orphan = storedRunnerFixture("stored-runner-orphan")
+        val orphanPrepared = prepare(orphan.target, "stored-runner-orphan-extra")
+        assertEquals(
+            ForecastEvaluationWriteResult.INSERTED,
+            orphan.evaluationStore.append(orphanPrepared.evaluation)
+        )
+        val orphanResult = orphan.runner.execute(orphan.request)
+        assertTrue(orphanResult is ThreeDigitCandidateBankOosRunResult.REJECTED)
+        assertTrue(
+            (orphanResult as ThreeDigitCandidateBankOosRunResult.REJECTED)
+                .reason.contains("orphan G3 outcome")
+        )
+    }
+
+    @Test
+    fun storedOosRunnerRejectsCorruptReceiptJournalsAndLowBootstrapCount() {
+        val fixture = storedRunnerFixture("stored-runner-corrupt")
+        File(fixture.forecastDirectory, "corrupt.g3forecast").writeBytes(byteArrayOf(1, 2, 3))
+        val corruptResult = fixture.runner.execute(fixture.request)
+        assertTrue(corruptResult is ThreeDigitCandidateBankOosRunResult.REJECTED)
+        assertTrue(
+            (corruptResult as ThreeDigitCandidateBankOosRunResult.REJECTED)
+                .reason.contains("corrupt entry")
+        )
+
+        val lowBootstrapFixture = storedRunnerFixture("stored-runner-low-bootstrap")
+        val lowBootstrapResult = lowBootstrapFixture.runner.execute(
+            lowBootstrapFixture.request.copy(bootstrapIterations = 9_999)
+        )
+        assertTrue(lowBootstrapResult is ThreeDigitCandidateBankOosRunResult.REJECTED)
+        assertTrue(
+            (lowBootstrapResult as ThreeDigitCandidateBankOosRunResult.REJECTED)
+                .reason.contains("at least 10000")
+        )
+    }
+
 }
