@@ -99,7 +99,14 @@ object ThreeDigitMonteCarloRandomControlShadowEngine {
             )
         }
 
-        val legacyGameName = product.displayName
+        // Preserve the exact pre-alias display-name seed used by the historical
+        // simulator. MAX_3D's catalog label now includes the 3D+ alias, but that
+        // presentation change must never alter deterministic Monte Carlo results.
+        val legacyGameName = when (product) {
+            LotteryProduct.MAX_3D -> "Max 3D"
+            LotteryProduct.MAX_3D_PRO -> "Max 3D Pro"
+            else -> return rejected("The 3D Monte Carlo control has no legacy seed identity for this product.")
+        }
         val gameHash = legacyGameName.hashCode().toLong()
         var randomBaselineHitDraws = 0
         var randomBaselineMatchedCodes = 0

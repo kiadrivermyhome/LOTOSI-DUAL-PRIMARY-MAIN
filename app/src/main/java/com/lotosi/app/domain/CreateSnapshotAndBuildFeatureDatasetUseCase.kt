@@ -5,7 +5,8 @@ import java.time.Instant
 data class CreateSnapshotAndBuildFeatureDatasetRequest(
     val productId: String,
     val cutoffAt: Instant,
-    val drawSlot: String,
+    /** Leave null to resolve the single product training stream; Lotto resolves to ALL_SESSIONS. */
+    val drawSlot: String? = null,
     val schema: FeatureSchemaDefinition,
     val catalog: FeatureSemanticCatalog,
     val calculators: List<FeatureValueCalculator>
