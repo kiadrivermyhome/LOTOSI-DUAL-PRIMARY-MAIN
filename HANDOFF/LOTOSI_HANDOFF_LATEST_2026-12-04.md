@@ -1271,3 +1271,57 @@ Use the correction in [LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.
 - Current `main` HEAD at the time of this acceptance addendum is documentation-only; code remains at the exact CI-accepted commit above.
 - The latest repository tree inventory was 251 entries / 214 blobs, 84 production Kotlin files, 56 unit-test Kotlin files and 8 instrumentation Kotlin files before the new P7/handoff document append.
 - Branch protection remains unconfigured at last verified query; repository owner/admin action is still required.
+
+
+---
+
+# CURRENT VERIFIED ACCEPTANCE — 2026-12-06 — P6 REPORT V2 + ARCHIVE INVENTORY
+
+## Canonical source
+- Current code HEAD: `b4509e72aac207372c1efa2f3b1ec8d009320597` — `feat(p6): add read-only paired report inventory to Archive`.
+- Repository: private `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`; exactly one branch, `main`.
+- Tree inventory at this exact code HEAD: 253 entries / 216 blobs; 85 production Kotlin files, 56 unit-test Kotlin files, 8 Android instrumentation Kotlin files, 31 HANDOFF Markdown files.
+- No alternate source tree, side branch or parallel baseline was created.
+
+## Exact CI acceptance on current HEAD
+- Android CI [#47651423154](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47651423154): **SUCCESS** on exact HEAD `b4509e72aac207372c1efa2f3b1ec8d009320597`; all 21 main workflow steps passed, including Android API 30+, verified provider capture fixtures, Kotlin compile, Unit Tests, Debug APK, stable signing certificate and Android API 35 SQLite instrumentation.
+- Clean Source Guard [#47651423072](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47651423072): **SUCCESS** on the same exact HEAD.
+- Independently parsed test XML from artifact `15989155161`: **382 Unit Tests + 23 API 35 instrumentation = 405/405 PASS**; failures=0, errors=0, skipped=0; 56 Unit Test XML suites.
+- Focused P6 suites: OOS diagnostics 5/5; paired Champion–Challenger 15/15; Welford/Student-t 6/6.
+- Artifact: `LOTOSI-Android-CI-Results`, 3,108,039 bytes, 174 ZIP entries, CRC PASS. Artifact SHA-256 `0e2ac8e7a5394be1c2be85cbdc6387ff6aec828ae5560094c88ed2e014fded63`, matching the GitHub artifact digest.
+- APK from this exact HEAD: `outputs/apk/debug/app-debug.apk`, 7,827,008 bytes, SHA-256 `e59b869c64aeb5a967345a8ca5884f5c3743ae5f41a6c2c5f16c4b467bca2bca`. CI's stable LOTOSI signing-certificate verification step passed.
+- The downloaded installable artifact is `LOTOSI-debug-b4509e7.apk`; its bytes match the APK extracted from the exact CI artifact.
+
+## P6 paired report v2 — accepted implementation
+- Format v2 stores exact per-target Champion/Challenger Forecast run IDs, Forecast receipt SHA-256 values, Evaluation IDs, actual evidence SHA-256 map, evaluation timestamp and deterministic seed.
+- Format v1 remains byte-stable and decodable/re-encodable; no in-place rewrite or silent migration is performed.
+- Production paired OOS requires 10,000–100,000 Moving Block Bootstrap iterations; v2 report validation independently enforces the minimum.
+- Cross-Challenger report validation now requires the same per-target Champion Forecast/Evaluation references, actual evidence map, snapshot ID and history fingerprint; each Challenger has unique per-target Forecast/Evaluation references.
+- Archive now has a **read-only P6 paired report inventory**: counts valid/invalid files and displays saved reports/diagnostics. It does not launch a comparison, choose Champion, change weights or start Training/Promotion.
+- The exact accepted report remains `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`.
+
+## P7 neural runtime/checkpoint audit
+- Full audit: `HANDOFF/LOTOSI_P7_NEURAL_RUNTIME_CHECKPOINT_RESUME_AUDIT_2026-12-06.md`.
+- Storage currently holds opaque checkpoint payload bytes, epoch/step, payload hash and feature/snapshot lineage; there is no reviewed model architecture hash, model-specific decoder, optimizer/scheduler/RNG state or executable resume implementation.
+- Dashboard calls only the read-only P9 audit. AppContainer training executor deliberately returns `completed=false`.
+- True resume is NOT IMPLEMENTED. The trainer, resume, weight updates and Promotion remain DISABLED until a reviewed model architecture, approved semantic Feature Catalog, trainer and complete checkpoint envelope exist.
+
+## Superseded P6 / D5 / G3 status notes
+- Earlier portions of this handoff stating P6 report lineage was missing, bootstrap under 10,000 was allowed, cross-Challenger validation was missing, or the Archive inventory was not wired are historical. The implementation and acceptance above supersede those statements.
+- D5 storage/read/write/migration audit remains at `HANDOFF/LOTOSI_D5_STORAGE_READ_WRITE_MIGRATION_AUDIT_2026-12-06.md`.
+- G3 target-session identity document remains a design specification, not implementation: `HANDOFF/LOTOSI_G3_TARGET_SESSION_IDENTITY_AND_MIGRATION_SPEC_2026-12-06.md`. Current G3 codecs still bind the exact target instant to the configured slot window start. Do not create new session-mode G3 Banks/Forecasts until versioned legacy-compatible implementation and golden tests pass.
+- G3 real OOS remains NOT RUN until actual device-private backup receipts can be inspected and complete, unambiguous coverage is present.
+- Production feature formulas remain unapproved; no feature formula was invented.
+- Branch protection remains an owner/admin task; current integration does not expose repository-admin write permission.
+
+## Next non-phone sequence
+1. Implement and test G3 session-key domain contract, then versioned Candidate Bank/Forecast/Evaluation/Inventory/Report codecs with strict v1 legacy preservation and v2/v3 session handling. Do not make mixed-format joins.
+2. Add Dashboard actions for explicit G3 Bank declaration, genuinely pre-draw forecast freeze and post-publication exact TRUE Evaluation. All entry points must reuse the existing immutable stores; no second Evaluation journal.
+3. Complete migration golden fixtures and fail-closed tests before creating new v2/v3 G3 records.
+4. Keep P7 executor disabled until source-backed model architecture, approved Feature Catalog and trainer are supplied.
+5. Owner/admin: protect `main`, require Android CI + Clean Source Guard, disable force-push and branch deletion.
+
+## Physical-only gates
+- Install the current APK as an update on Android 11+ without clearing app data.
+- Export the actual app-private LOTOSI backup, inspect receipts/history/evidence lineage, and verify counts.
+- Only then execute a real G3 OOS report from qualifying stored data.
