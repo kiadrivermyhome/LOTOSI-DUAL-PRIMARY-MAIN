@@ -480,7 +480,7 @@ class ThreeDigitCandidateBankOosComparisonUseCase {
                     it.predictorVersion != request.bank.predictorVersion ||
                     it.modelVersion != request.bank.modelVersion ||
                     it.scorePolicyVersion != request.bank.scorePolicyVersion ||
-                    it.inputCutoffAt.isAfter(request.bank.trainingFreezeAt) ||
+                    !it.inputCutoffAt.isBefore(it.targetDrawAt) ||
                     it.targetDrawAt.isBefore(request.bank.oosStartAt) ||
                     it.targetDrawAt.isAfter(request.bank.oosEndAt) ||
                     it.methods.map { method -> method.methodId } != request.bank.candidates.map { c -> c.methodId }
