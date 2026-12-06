@@ -1020,3 +1020,46 @@ Use the correction in [LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.
 - The uploaded 2026-12-03 immutable handoff names XoSo.xyz as the third primary source.
 - The current repository `SOURCE_POLICY.md` and `PrimarySource.kt` instead list Xổ Số Minh Ngọc as the active third primary source and retain the XoSo.xyz enum identity only for deprecated historical records.
 - No source roster change was made in this continuation. Reconcile this document-level difference explicitly before any further source-adapter or source-policy modification.
+
+
+---
+
+# CURRENT VERIFIED CONTINUATION — 2026-12-06 — G3 OOS INVENTORY
+
+## Canonical source and inventory
+- Canonical repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN` (Private); canonical branch: `main` only.
+- Latest inspected application source HEAD: `faaa986f4daa3ef6f345dbc051a0373602bb1e96` — `feat(g3): add read-only on-device OOS receipt inventory`.
+- Branch search returned exactly one branch: `main`.
+- Recursive Git tree at that source HEAD: 245 tree entries, 208 blobs, 81 production Kotlin files, 55 unit-test Kotlin files, 8 Android instrumentation Kotlin files, 5 GitHub Actions workflows, 28 HANDOFF Markdown files, and no ZIP/APK/JAR/GZIP/TAR files committed in the tree.
+
+## Exact CI acceptance on latest application source HEAD
+- Android CI [#47617853471](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47617853471): **SUCCESS** on exact HEAD `faaa986f4daa3ef6f345dbc051a0373602bb1e96`.
+- All 21 primary Android CI steps completed successfully: approved-provider raw-capture acquisition and SHA-256-verified fixture extraction/scan, Android API 30+ gate, Kotlin compilation, unit tests, Debug APK, signing certificate, Android API 35 SQLite instrumentation and artifact upload.
+- Test XML independently read from artifact #15973574558: **363 unit + 23 instrumentation = 386/386 PASS**, with 0 failures, 0 errors and 0 skipped.
+- Clean Source Guard [#47617853476](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47617853476): **SUCCESS** on the same exact HEAD. Binary/nested-archive scanner, excluded-source operational scan, immutable 2-of-3 quorum lock and reference-ZIP workflow guard passed.
+- CI artifact #15973574558: 3,039,121 bytes; 172 ZIP entries; CRC PASS; GitHub SHA-256 `cc0969394064a516d206118718553d8e23bb638b4b6e68e7aa8af36cff70558e`; independently downloaded archive digest matched.
+- APK `outputs/apk/debug/app-debug.apk`: 7,692,968 bytes; SHA-256 `96c1fc1dd41eec262e86288687ad12bd165836718748cee849b464ae8bcb7501`.
+
+## G3 implementation status
+- The stored Candidate OOS runner remains CI-accepted in SHADOW; it consumes only predeclared Candidate Bank, frozen Forecast and exact linked Evaluation receipts. It does not synthesize forecasts/actuals, fetch providers, train or promote.
+- G3 deterministic Monte Carlo random-control and prospective SPECIAL-only ranker have separate source audits and exact-commit CI acceptance records. Both remain SHADOW diagnostics.
+- Latest source commit `faaa986...` adds `ReadThreeDigitCandidateBankOosInventoryUseCase` and connects a **read-only** inventory to the Archive screen. It reports valid/invalid bank, forecast and evaluation counts, missing/ambiguous target coverage, orphan evaluations and evaluation-version coverage. Refreshing the inventory does not create or modify receipts.
+- The Dashboard event set still has no action invoking Candidate Bank creation, G3 forecast freeze, G3 evaluation or stored OOS execution. Instantiated AppContainer use cases are not equivalent to a user-operable workflow.
+
+## Real-device data gate — BLOCKED, not zero
+- Repository tree contains no persisted `.bank`, `.g3forecast`, `.evaluation` or `.oos-report` data files. This says nothing about app-private Android storage.
+- Actual device-side receipt counts, IDs, expected targets and evidence lineage remain **UNKNOWN** because app-private `context.filesDir` has not been received for audit.
+- The required evidence is a real LOTOSI backup ZIP created on the installed Android app via **Kho dữ liệu → SAO LƯU DỮ LIỆU VÀO ĐIỆN THOẠI**. Its `app_files/` content includes the Candidate Bank, G3 Forecast, shared Evaluation and OOS report stores.
+- The latest CI-results ZIP/APK is not a substitute for that app backup. Keep the provided backup immutable and audit a separate extraction. Do not fabricate or retroactively freeze forecasts.
+- Run a real OOS report only after one predeclared bank has complete, unique, exact-target stored Forecast and Evaluation receipts for every expected target and one consistent evaluation version. Report remains `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`.
+
+## Latest-device handoff package
+- APK from exact source HEAD above: `LOTOSI-debug-faaa986.apk`, SHA-256 `96c1fc1dd41eec262e86288687ad12bd165836718748cee849b464ae8bcb7501`.
+- Install as an update on the actual Android 11+ device; do not uninstall or clear app data. Then open Archive to read the inventory and export the app backup ZIP. Verify the installed build identity before treating device results as acceptance evidence.
+
+## Governance and immutable scope
+- No new branch; only `main`.
+- Branch-protection endpoint re-check returned HTTP 403 (integration permission limitation). The last verified repository state remains `main.protected=false`; owner/admin confirmation and required-check ruleset remain unresolved.
+- No product/source roster, schedule, 2-of-3 quorum, canonical history, forecast algorithm, weights, training data or production pipeline was changed by the inventory update.
+- AI Training, checkpoint-resume activation and Promotion remain **DISABLED**.
+- Do not begin a real OOS run or mark G3 closed until the immutable device backup is inspected. Do not skip this gate to start the next phase.
