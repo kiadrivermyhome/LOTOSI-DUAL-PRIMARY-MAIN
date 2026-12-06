@@ -304,11 +304,21 @@ class ThreeDigitCandidateBankOosComparisonTest {
         )
         val bank = ThreeDigitCandidateBankCodec.create(request)
         assertEquals(1, bank.candidates.size)
-        val forecast = ThreeDigitTopTenForecastForecastPlaceholder.notAvailable
-        assertEquals("V32", forecast)
-    }
-
-    private object ThreeDigitTopTenForecastForecastPlaceholder {
-        const val notAvailable = "V32 has one source-backed method; an alternative is not invented."
+        val result = ThreeDigitCandidateBankOosComparisonUseCase().execute(
+            ThreeDigitCandidateBankOosRequest(
+                bank = bank,
+                forecasts = emptyList(),
+                evaluations = emptyList(),
+                evaluatedAt = target.drawAt.plusSeconds(7_200),
+                evaluationVersion = "candidate-oos-v1",
+                deterministicSeed = 42L
+            )
+        )
+        assertTrue(result is ThreeDigitCandidateBankOosResult.REJECTED)
+        assertTrue(
+            (result as ThreeDigitCandidateBankOosResult.REJECTED).reason.contains(
+                "at least two source-backed alternatives"
+            )
+        )
     }
 }
