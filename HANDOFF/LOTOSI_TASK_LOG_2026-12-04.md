@@ -905,3 +905,13 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - Clean Source Guard #47689563174: SUCCESS on current documentation HEAD `dad8d690e5125b02170210d8e87adb3a1c8f1ee6`. The Android CI above tested code SHA `90ab259e`; later commits on main were documentation-only log updates.
 - Current branch inventory: `main` only; open PR count 0. Tree inventory: 260 entries, 223 blobs, 88 production Kotlin, 59 unit-test Kotlin, 8 Android instrumentation Kotlin files.
 - Physical-device install/update, owner app-private backup inspection, actual receipt counts and real stored G3 OOS: NOT RUN / UNKNOWN. CI fixtures do not count as production receipts. AI Training, checkpoint resume and Promotion remain DISABLED.
+
+### Closeout checkpoint — 2026-12-07
+
+- Canonical HEAD: `94c65bfe9c875997a941d9f3bab4e9f9bd6b0452`; Clean Source Guard #47689715749 SUCCESS on this exact SHA.
+- Android CI #47688582171 SUCCESS on tested code SHA `90ab259eaba2017a26e6d6ae9ef804983f9f9e6f`; independently verified 431/431 (408 Unit + 23 Android API 35), no failures/errors/skips.
+- Artifact #16004034755: 180 entries, CRC PASS, SHA-256 `6038b7f514a57066baebcc9ae44cd6afa4bc36ee0fa28666758ac1a5149aa9cd` matching GitHub digest. APK SHA-256 `754a432bd14fa11e05d5112b84af7915744f27d06e54887b362c9e10aa2a483f`.
+- Current branch inventory: `main` only; open PRs: 0. Tree: 260 entries / 223 blobs / 88 production Kotlin / 59 unit-test Kotlin / 8 instrumentation Kotlin.
+- Code commits after tested SHA are only documentation/task-log commits; latest Clean Source Guard passes on the final documentation HEAD.
+- Remaining external acceptance: install/update on owner's Android device without clearing data; export actual `LOTOSI_BACKUP_*.zip`; independently inspect app_files/g3-candidate-banks, app_files/g3-top10-forecast-receipts, app_files/forecast-evaluations, app_files/g3-candidate-oos-reports; only execute real stored G3 OOS if complete, unambiguous, prospectively frozen receipts and exact TRUE actual evidence exist. These device data remain UNKNOWN / NOT RUN.
+- No synthetic/retroactive forecast or result was created. Predictor, weights, training data and production pipeline unchanged. AI Training, checkpoint resume and Promotion remain DISABLED.
