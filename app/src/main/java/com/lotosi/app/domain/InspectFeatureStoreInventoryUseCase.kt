@@ -151,12 +151,12 @@ class InspectFeatureStoreInventoryUseCase(
         }
 
         val catalogEntries = linkedMapOf<String, FeatureCatalogInventoryEntry>()
-        schemasById.values.forEach { schema ->
-            catalogIds.forEach { catalogId ->
-                if (catalogId in catalogEntries) return@forEach
-                val catalog = catalogStore.read(schema, catalogId) ?: return@forEach
+        schemasById.values.forEach schemaLoop@{ schema ->
+            catalogIds.forEach catalogLoop@{ catalogId ->
+                if (catalogId in catalogEntries) return@catalogLoop
+                val catalog = catalogStore.read(schema, catalogId) ?: return@catalogLoop
                 if (FeatureSemanticCatalogCodec.validate(schema, catalog) != null) {
-                    return@forEach
+                    return@catalogLoop
                 }
                 val approvedCount = catalog.definitions.count {
                     it.approvalStatus == FeatureDefinitionApproval.APPROVED

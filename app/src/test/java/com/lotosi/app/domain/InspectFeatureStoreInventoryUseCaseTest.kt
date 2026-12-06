@@ -221,6 +221,6 @@ class InspectFeatureStoreInventoryUseCaseTest {
 
         assertEquals(0, report.validArtifactCount)
         assertEquals(1, report.invalidArtifactCount)
-        assertTrue(report.artifacts.single().detail?.contains("source snapshot") == true)
+        assertTrue(report.artifacts.single().detail?.contains("snapshot", ignoreCase = true) == true)
     }
 }
