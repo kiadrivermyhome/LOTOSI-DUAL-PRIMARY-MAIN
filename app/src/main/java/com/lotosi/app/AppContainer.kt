@@ -76,7 +76,8 @@ class AppContainer(context: Context) {
     )
     val evaluateG3TopTenForecast = EvaluateThreeDigitTopTenForecastUseCase(
         g3TopTenForecastRepository,
-        forecastEvaluationRepository
+        forecastEvaluationRepository,
+        canonicalDrawHistoryRepository
     )
     val evaluateForecastAgainstCanonicalDraw = EvaluateForecastAgainstCanonicalDrawUseCase()
     val rollingForecastOosEvaluation = RollingForecastOosEvaluationUseCase(
