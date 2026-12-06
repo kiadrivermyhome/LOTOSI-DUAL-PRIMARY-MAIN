@@ -1055,10 +1055,9 @@ Production calculator registry is deliberately empty. The audit is read-only and
 ### 4. CI evidence — exact commits only
 
 For application code commit `617a4193bbd627058a29c3b0fefae6e0bae90da6`:
-- Android CI run [#47716497208](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47716497208): **IN PROGRESS** at last check.
-- Completed PASS steps: canonical main checkout/source-tree gate, JDK 17, Gradle 8.9, Android SDK 35, raw-capture fixture extraction and SHA-256 check, provider fixture/admission path scan, Android 11+ platform gate, Kotlin compile, unit tests, Debug APK build, signing-certificate verification, KVM setup.
-- SQLite integration tests on Android API 35: **IN PROGRESS**.
-- Artifact upload: **PENDING**.
+- Android CI run [#47716497208](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47716497208): **SUCCESS** on exact code commit `617a4193bbd627058a29c3b0fefae6e0bae90da6`.
+- All Android CI steps completed PASS: canonical main checkout/source-tree gate, JDK 17, Gradle 8.9, Android SDK 35, raw-capture fixture extraction and SHA-256 check, provider fixture/admission path scan, Android 11+ platform gate, Kotlin compile, unit tests, Debug APK build, signing-certificate verification, KVM setup, SQLite integration tests on Android API 35, and artifact upload.
+- This PASS applies to code SHA `617a4193...` only; it is not transferred to later commits.
 - Clean Source Guard [#47716497210](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47716497210): **SUCCESS** on exact code commit `617a4193...`.
 
 For documentation HEAD `fef78f994b09b7fc48a1236fddf9e48e9d846ef7`:
