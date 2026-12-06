@@ -1083,3 +1083,71 @@ For documentation HEAD `fef78f994b09b7fc48a1236fddf9e48e9d846ef7`:
 
 **Disposition:** P3 read-only Dashboard integration implemented; application CI instrumentation still IN PROGRESS; P3 production feature build BLOCKED by missing approved definitions/calculators. No production prediction or training behavior changed.
 
+## TASK RECORD — 2026-12-07 — FEEDBACK REPLAY DATASET READINESS (READ-ONLY)
+
+**Task ID:** FEEDBACK-REPLAY-DATASET-READINESS-2026-12-07  
+**Canonical repository:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`  
+**Branch:** `main` only  
+**Code commit:** `2beaa2ca96f588bae4022a7dd59d3c0cfba5506f`  
+**Parent baseline:** `b6d48b3ab4e4ca3e7fa6ce53195e2b44145d12d6`
+
+### 1. Implementation
+
+Added `InspectFeedbackReplayDatasetUseCase` as a read-only projection over the existing:
+- `ForecastReceiptStore.readAll()`
+- `ForecastEvaluationStore.readAll()`
+- `CanonicalDrawHistoryReader.readPoolHistory()`
+
+The Archive UI now exposes an explicit **FEEDBACK REPLAY DATASET · READ ONLY** inspection action. It reports valid/invalid Forecast and Evaluation entries, eligible replay sample count, orphan evaluations, typed G3 evaluations kept separate, strict-cutoff exclusions, missing canonical actuals, lineage mismatches, duplicate forecast run IDs and conflicting evaluation identities.
+
+Admission checks:
+- Revalidate immutable Forecast Receipt and Evaluation Receipt content digests.
+- Require exact parent `forecastRunId + forecastReceiptSha256` linkage.
+- Require exact product, slot, target draw instant and optional draw ID.
+- Require the evaluation local date to match the frozen target date.
+- Require forecast input cutoff, forecast creation, target draw and evaluation time to be strictly earlier than the caller's cutoff.
+- Resolve exactly one canonical actual from its product pool, exact millisecond target and exact draw slot.
+- Require actual identity, payload and source-evidence SHA map to match the Evaluation Receipt byte-for-byte at the domain-value level, and re-run canonical `TRUE`/pool/payload/evidence integrity validation.
+- Exclude duplicate Forecast run IDs and conflicting evaluations for the same forecast target; do not pick a winner.
+- G3 evaluations carrying typed Top-10 diagnostics are counted separately and not folded into this generic replay dataset.
+
+### 2. Changed files
+
+New:
+- `app/src/main/java/com/lotosi/app/domain/InspectFeedbackReplayDatasetUseCase.kt`
+- `app/src/test/java/com/lotosi/app/domain/InspectFeedbackReplayDatasetUseCaseTest.kt`
+
+Updated:
+- `app/src/main/java/com/lotosi/app/AppContainer.kt`
+- `app/src/main/java/com/lotosi/app/MainActivity.kt`
+- `app/src/main/java/com/lotosi/app/presentation/DashboardScreenRenderer.kt`
+- `app/src/main/java/com/lotosi/app/presentation/DashboardUiEvent.kt`
+- `app/src/main/java/com/lotosi/app/presentation/DashboardUiState.kt`
+- `app/src/main/java/com/lotosi/app/presentation/DashboardUiStateReducer.kt`
+- `app/src/main/java/com/lotosi/app/presentation/DashboardViewModel.kt`
+- `app/src/main/java/com/lotosi/app/presentation/DashboardViewModelFactory.kt`
+- `app/src/test/java/com/lotosi/app/presentation/DashboardUiStateReducerTest.kt`
+
+### 3. Safety boundary
+
+- No new journal, file store, generated feedback data, or synthetic canonical row.
+- No ticket selection, ranking, scoring rule, model weight, neural architecture, training, resume, or promotion change.
+- This is a read-only dataset projection, not permission to start training.
+- G2 SHADOW Top-20 ranking remains distinct from ticket candidates and cannot be used as a Forecast Receipt without an approved candidate/ticket contract.
+
+### 4. Verification status at log time
+
+- Clean Source Guard run [#47717958327](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47717958327): **SUCCESS** on exact code commit `2beaa2ca...`.
+- Android CI run [#47717958304](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47717958304): **IN PROGRESS** on exact code commit `2beaa2ca...`; Kotlin compilation step was running at log time. No overall Android PASS claimed.
+- Prior P3 Android CI [#47716497208](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47716497208): **SUCCESS** on application code commit `617a4193...`; this result is not substituted for the current commit's CI.
+
+### 5. Repository inventory at code commit
+
+- Git tree: **268 entries / 231 blobs**.
+- Kotlin production files: **91**.
+- Kotlin unit-test files: **62**.
+- Kotlin instrumentation-test files: **8**.
+- Branch inventory: exactly `main`; no feature branch created.
+
+**Disposition:** Read-only Feedback Replay inspection connected to Archive and tests added. Await Android CI #47717958304 for compile, unit, APK and API 35 instrumentation acceptance.
+
