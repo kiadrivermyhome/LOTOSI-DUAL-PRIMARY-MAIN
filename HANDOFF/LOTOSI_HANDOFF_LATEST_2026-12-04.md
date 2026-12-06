@@ -1205,3 +1205,32 @@ Use the correction in [LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.
 - Confirm the accepted APK is installed on Android 11+ without clearing existing data.
 - Export the app-private LOTOSI backup and inspect real device receipts, SQLite and evidence references.
 - Only then run a real qualifying stored G3 OOS.
+
+
+---
+
+# CURRENT EXECUTION ADDENDUM — 2026-12-06 — P6 REPORT V2 / P7 AUDIT
+
+## P6 exact receipt lineage and format migration — implementation under CI
+- Code commit: `20c3d1a184b572498ce7020cc07d885322ae7c2a`.
+- Clean Source Guard #47649178811: SUCCESS on exact code commit.
+- Android CI #47649178930: Android 11+ gate and Kotlin Compile PASS; full Unit Tests PASS; Debug APK build and stable signature PASS; Android API 35 SQLite instrumentation still IN PROGRESS at latest check.
+- P6 report format v2 stores exact Champion and Challenger Forecast run IDs, Forecast receipt SHA-256s, per-target Evaluation IDs, actual evidence SHA-256 map, evaluation timestamp and deterministic seed.
+- P6 report v1 remains decodable and re-encodable using its original byte layout. V2 uses explicit extension bytes; no in-place file rewrite or silent version conversion.
+- Paired OOS now rejects bootstrap iteration counts below 10,000 and above 100,000. V1 report validation keeps its legacy minimum; v2 enforces the new production minimum.
+- New tests cover v1 byte-stable compatibility, v2 lineage round-trip, exact evaluation/seed references and under-10,000 rejection.
+- Do not mark this code accepted or distribute its APK until #47649178930 concludes SUCCESS and its artifact XML/APK are independently checked.
+
+## P7 neural runtime and resume audit
+- Audit: [LOTOSI_P7_NEURAL_RUNTIME_CHECKPOINT_RESUME_AUDIT_2026-12-06.md](LOTOSI_P7_NEURAL_RUNTIME_CHECKPOINT_RESUME_AUDIT_2026-12-06.md).
+- Confirms the current checkpoint stores opaque bytes, epoch/step, payload hash and dataset/feature lineage; it does not carry a reviewed model decoder, architecture hash or optimizer/scheduler/RNG state.
+- The AppContainer trainer is deliberately a stub returning `completed=false`; Dashboard only calls the read-only P9 audit, not `AdmittedNeuralTrainingPipeline.run()`.
+- True resume is NOT IMPLEMENTED. The audit lists required architecture, model-specific envelope, explicit resume request, lineage checks and negative-path tests. No training, resume, weight update or Promotion was enabled.
+- Clean Source Guard #47649764598: SUCCESS on the P7 audit document commit `320ac41d463078bc55b242eca8379be73292cbc6`.
+
+## Next non-phone tasks
+1. Complete Android API 35 instrumentation for P6 v2 and inspect the exact artifact.
+2. Add a read-only P6 paired-report inventory panel to Archive so persisted aggregate reports can be reviewed without invoking comparisons or selecting Champion.
+3. Add cross-Challenger report validation that requires common per-target snapshot/fingerprint, Champion receipt/evaluation IDs and actual evidence hashes; ensure each Challenger has unique target Forecast/Evaluation IDs.
+4. Implement the G3 target-session versioned migration specification under its golden v1/v2/v3 fixtures, then connect Bank creation, pre-draw freeze and exact TRUE Evaluation entry points.
+5. Continue P7 only after a model architecture, approved semantic Feature Catalog and trainer implementation exist; keep the executor disabled meanwhile.
