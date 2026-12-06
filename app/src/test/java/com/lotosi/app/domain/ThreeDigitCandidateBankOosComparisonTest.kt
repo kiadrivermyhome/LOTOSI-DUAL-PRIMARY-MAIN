@@ -8,11 +8,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -192,7 +190,7 @@ class ThreeDigitCandidateBankOosComparisonTest {
         ).execute(
             forecast.forecastRunId,
             canonical,
-            "candidate-oos-v1",
+            "g3-top10-special_only-candidate-oos-v1",
             target.drawAt.plusSeconds(3_600)
         ) as ThreeDigitTopTenEvaluationResult.SCORED
         return Prepared(target, forecast, scored.receipt)
@@ -424,7 +422,7 @@ class ThreeDigitCandidateBankOosComparisonTest {
                 forecasts = emptyList(),
                 evaluations = emptyList(),
                 evaluatedAt = target.drawAt.plusSeconds(7_200),
-                evaluationVersion = "candidate-oos-v1",
+                evaluationVersion = "g3-top10-special_only-candidate-oos-v1",
                 deterministicSeed = 42L
             )
         )
