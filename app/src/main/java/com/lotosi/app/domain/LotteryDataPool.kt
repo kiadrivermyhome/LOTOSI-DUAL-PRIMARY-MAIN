@@ -14,7 +14,7 @@ enum class LotteryDataPool(
     POWER_POOL("POWER_POOL", setOf("POWER_6_55"), true),
     MEGA_POOL("MEGA_POOL", setOf("MEGA_6_45"), true),
     LOTTO_POOL("LOTTO_POOL", setOf("LOTTO_5_35"), true),
-    THREED_SHARED_POOL("THREED_SHARED_POOL", setOf("MAX_3D", "3D_PLUS"), false),
+    THREED_SHARED_POOL("THREED_SHARED_POOL", setOf("MAX_3D"), false),
     MAX_3D_PRO_POOL("MAX_3D_PRO_POOL", setOf("MAX_3D_PRO"), false);
 
     fun accepts(productId: String): Boolean = productId in supportedProductIds
