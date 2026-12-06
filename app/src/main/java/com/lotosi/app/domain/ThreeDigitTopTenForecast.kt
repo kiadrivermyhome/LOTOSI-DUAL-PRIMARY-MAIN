@@ -309,6 +309,10 @@ object ThreeDigitTopTenForecastReceiptCodec {
 
     private fun validateRequest(request: ThreeDigitTopTenForecastReceiptRequest): String? {
         if (!request.forecastRunId.matches(RUN_ID)) return "G3 run ID must encode product and scope."
+        val expectedRunPrefix = "g3." + request.productId + "." + request.scope.name + "."
+        if (!request.forecastRunId.startsWith(expectedRunPrefix)) {
+            return "G3 run ID product/scope prefix differs from receipt identity."
+        }
         if (!request.inputSnapshotId.matches(SHA256) || !request.historyFingerprint.matches(SHA256)) {
             return "G3 snapshot or history fingerprint is malformed."
         }
@@ -319,6 +323,17 @@ object ThreeDigitTopTenForecastReceiptCodec {
         if (request.productId != LotteryProduct.MAX_3D.productId &&
             request.productId != LotteryProduct.MAX_3D_PRO.productId
         ) return "G3 Top-10 accepts Max 3D or Max 3D Pro only."
+        val expectedPredictor = when (request.scope) {
+            ThreeDigitTopTenForecastScope.SPECIAL_ONLY ->
+                ThreeDigitProspectiveSpecialShadowEngine.PREDICTOR_ID to
+                    ThreeDigitProspectiveSpecialShadowEngine.PREDICTOR_VERSION
+            ThreeDigitTopTenForecastScope.V32_ALL_PRIZES ->
+                ThreeDigitV32ShadowEngine.PREDICTOR_ID to
+                    ThreeDigitV32ShadowEngine.PREDICTOR_VERSION
+        }
+        if (request.predictorId != expectedPredictor.first ||
+            request.predictorVersion != expectedPredictor.second
+        ) return "G3 predictor identity does not match its typed forecast scope."
         val product = LotteryProduct.entries.single { it.productId == request.productId }
         val expectedPool = LotteryDataPool.forProduct(request.productId)?.poolId
             ?: return "G3 product has no configured data pool."
@@ -614,7 +629,8 @@ sealed interface ThreeDigitTopTenEvaluationResult {
 
 class EvaluateThreeDigitTopTenForecastUseCase(
     private val forecastStore: ThreeDigitTopTenForecastStore,
-    private val evaluationStore: ForecastEvaluationStore
+    private val evaluationStore: ForecastEvaluationStore,
+    private val canonicalHistoryReader: CanonicalDrawHistoryReader
 ) {
     fun execute(
         forecastRunId: String,
@@ -625,6 +641,15 @@ class EvaluateThreeDigitTopTenForecastUseCase(
         val forecast = forecastStore.read(forecastRunId)
             ?: return rejected("The immutable G3 pre-draw receipt is missing or invalid.")
         ThreeDigitTopTenForecastReceiptCodec.validate(forecast)?.let { return rejected(it) }
+        val canonicalActual = canonicalHistoryReader.readPoolHistory(
+            poolId = forecast.poolId,
+            fromEpochMs = actual.identity.drawAt.toEpochMilli(),
+            toEpochMs = actual.identity.drawAt.toEpochMilli(),
+            drawSlot = forecast.drawSlot
+        ).singleOrNull { it.identity == actual.identity }
+        if (canonicalActual == null || canonicalActual != actual) {
+            return rejected("The supplied actual result is not the exact row read from canonical history.")
+        }
         if (!evaluationVersion.matches(EVALUATION_VERSION)) return rejected("G3 evaluation version is malformed.")
         if (evaluatedAt.isBefore(actual.identity.drawAt)) return rejected("G3 evaluation cannot precede the target draw.")
         if (actual.identity.productId != forecast.productId || actual.poolId != forecast.poolId ||
