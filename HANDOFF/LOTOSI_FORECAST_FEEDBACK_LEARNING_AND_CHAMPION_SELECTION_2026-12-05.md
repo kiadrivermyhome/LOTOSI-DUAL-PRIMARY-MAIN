@@ -40,7 +40,7 @@ Forecast feedback chỉ nhận đầu vào từ Forecast Receipt đã khóa và 
 - Ghi immutable Forecast Receipt theo contract `LOTOSI_FORECAST_EVALUATION_CONTRACT_2026-12-05.md`.
 - Bắt buộc có product + slot + target draw identity/date, forecast time, input cutoff, snapshot/history fingerprint, predictor/model version, feature schema, candidate list/rank, ticket budget và hash.
 - Không cho sửa ngược sau target draw. Chỉnh sửa hợp lệ trước giờ quay phải tạo run/version khác, giữ bản cũ trong audit.
-- Mỗi sản phẩm và mỗi slot là một track độc lập. Lotto DAY_13/NIGHT_21 tách riêng; Max 3D và Max 3D Pro không dùng chung model state.
+- Mỗi sản phẩm có một training/model stream độc lập. Lotto 5/35 chỉ có **một stream AI_LOTTO**, dùng chung lịch sử, feature snapshot, weights và checkpoint từ cả DAY_13 lẫn NIGHT_21; tuyệt đối không tách state học theo phiên. Slot vẫn được giữ trong danh tính từng draw và target Forecast Receipt để xác minh/chấm đúng kỳ. Max 3D và Max 3D Pro không dùng chung model state.
 
 ### Bước 2 — Chờ actual result hợp lệ
 - Chỉ nhận kết quả kỳ kế tiếp có exact productId + drawId + drawAt + drawSlot, đã qua 2/3, raw evidence SHA-256, schema, chronology, reconciliation và canonical history read-back.
@@ -110,7 +110,7 @@ Chỉ thêm khi có công thức rõ, dữ liệu nguồn xác định, version,
 Tách candidate theo từng sản phẩm:
 - POWER_6_55;
 - MEGA_6_45;
-- LOTTO_5_35 (DAY_13 và NIGHT_21 cùng product nhưng tách slot-state);
+- LOTTO_5_35 (một candidate/model track dùng chung cả DAY_13 và NIGHT_21; mỗi forecast target vẫn giữ slot gốc);
 - MAX_3D;
 - MAX_3D_PRO.
 
@@ -128,7 +128,7 @@ Không tự dựng lại các thuật toán lịch sử từ tên trong báo cá
 ## 6. Champion–Challenger và cách chọn phương pháp tốt nhất
 
 ### 6.1 Champion
-- Một Champion riêng theo từng product/slot track.
+- Một Champion riêng cho từng product training stream; Lotto 5/35 dùng một Champion chung cho cả DAY_13 và NIGHT_21.
 - Lưu predictor ID/version, model version, code commit, feature schema/version, config/weights, seed, training snapshot/fingerprint, các evaluation receipt và báo cáo OOS.
 - Champion hiện tại tiếp tục là phương pháp sử dụng cho lần kế tiếp cho tới khi một Challenger vượt đầy đủ promotion gates.
 - Nếu chưa có candidate nào vượt baseline đáng tin cậy, ghi rõ **NO QUALIFIED CHAMPION / BASELINE ONLY**; không ép chọn một phương pháp yếu nhất trong nhóm.
@@ -185,7 +185,7 @@ Không sử dụng kết quả của kỳ T để tạo lại dự báo của ch
 - Training job nhận đúng snapshot/feature artifact/model version được khai báo; resume chỉ từ checkpoint có lineage và compatibility đã xác minh.
 - Mismatch runId, product, slot, target, fingerprint, feature schema, model version hoặc checkpoint phải fail closed.
 - Không thay đổi các số đã forecast sau khi biết kết quả.
-- Không gộp kết quả Mega/Power/Lotto/3D hoặc gộp Lotto DAY_13/NIGHT_21.
+- Không trộn dữ liệu giữa các product. Riêng Lotto 5/35, hợp nhất dữ liệu DAY_13 và NIGHT_21 theo thứ tự thời gian vào cùng một training stream; không tạo model, feature state, weights hay checkpoint riêng theo phiên. Forecast/Evaluation vẫn đối chiếu theo đúng drawId và drawSlot gốc.
 - Cần audit replay: cùng receipt + cùng actual draw + cùng metric version luôn tạo cùng score/report.
 - Cần rollback model và tái lập dự báo cũ từ model/config/snapshot đã lưu.
 
@@ -212,7 +212,7 @@ LOTOSI phải:
 
 Thứ tự thực hiện:
 1. Thu nhận và audit nguồn thuật toán lịch sử đúng repository/commit; không đoán công thức.
-2. Hoàn thành semantic Feature Builder cho frequency/density/heavy-light/gap theo product/slot và cutoff.
+2. Hoàn thành semantic Feature Builder theo product và cutoff. Lotto 5/35 phải tính feature trên lịch sử kết hợp DAY_13 + NIGHT_21 theo thứ tự thời gian trong một schema/stream; không partition feature dataset theo phiên.
 3. Hoàn thiện Forecast Receipt + evaluator + Evaluation Receipt và baseline.
 4. Hoàn thiện rolling-origin/backtest/OOS và statistical suite.
 5. Xây candidate bank và Champion–Challenger SHADOW.
@@ -232,7 +232,7 @@ This is the primary implementation direction for LOTOSI. It takes precedence ove
 1. Preserve the immutable forecast-before-draw and verified exact-target evaluation boundary.
 2. For every forecast method, retain its pre-draw feature vector, ordered candidate ranks, score components and input snapshot/fingerprint. After the result is verified, explain true positives, false positives and missed actuals from that frozen pre-draw state.
 3. Evaluate feature families (frequency, recency, gap, density, heavy/light and other explicitly defined fields) as hypotheses. Add ablation/attribution tests so the system can test whether a feature adds value beyond the probability baseline; do not treat a descriptive correlation as a cause.
-4. Build a predeclared candidate bank of alternative methods per product/slot. Compare all candidates on identical rolling-origin targets and fixed budgets, including exact product baseline, uncertainty and multiple-testing controls.
+4. Build a predeclared candidate bank of alternative methods per product training stream. Lotto 5/35 has one shared candidate bank across both daily sessions; preserve exact session identity only for each forecast target and its verified evaluation. Compare candidates on identical rolling-origin targets and fixed budgets, including exact product baseline, uncertainty and multiple-testing controls.
 5. Treat the learning result as a Challenger SHADOW update. Keep the current baseline/qualified Champion unchanged unless the challenger passes predeclared OOS and confirmatory gates.
 6. Make “rotation” an evidence-controlled selection step over qualified candidates, not an automatic rotation of numbers or a forced change after a single miss. Preserve fixed candidate/ticket budgets, method identity and a deterministic audit trail. A rotation that cannot produce the declared number of valid unique candidates must fail closed.
 

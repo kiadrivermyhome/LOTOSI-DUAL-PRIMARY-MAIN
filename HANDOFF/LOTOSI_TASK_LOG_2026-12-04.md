@@ -988,7 +988,7 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 #### 6. Next implementation sequence — no formula invention
 
 1. Build a **read-only Feedback Replay Dataset** derived from the existing shared Evaluation journal plus the exact frozen forecast receipt and canonical TRUE actual; validate forecast hash, product/slot/target, evidence, uniqueness and strict-prior cutoff. Do not create a second persisted feedback journal.
-2. Add a product/slot/scope Model Registry and explicit candidate metadata with one independent track per product/slot (including Lotto DAY_13 vs NIGHT_21 and Max 3D vs Max 3D Pro). Registry is metadata first; it must not auto-select a Champion.
+2. Add a product/training-stream/scope Model Registry and explicit candidate metadata with one independent stream per product. Lotto DAY_13 and NIGHT_21 share the same AI_LOTTO registry/model/checkpoint and Candidate/Champion/Challenger state; slot remains only in exact draw/forecast/evaluation identity. Max 3D and Max 3D Pro remain separate products and models. Registry is metadata first; it must not auto-select a Champion.
 3. Connect current source-backed SHADOW engines to a common candidate-evaluation contract only where their prediction semantics can be represented exactly. Do not invent ticket construction for the six-number scorer or combine V3.2 with SPECIAL.
 4. Add an approved Lotto 5/35 baseline/predictor family before claiming complete five-product forecast coverage.
 5. Only after feedback replay and multi-candidate rolling OOS are accepted, define the actual model runtime/architecture, typed checkpoint/resume state and controlled Challenger updates. AI Training, checkpoint resume and Promotion remain DISABLED until separate approval and full gates.
@@ -1004,3 +1004,11 @@ No algorithm weights, training inputs, canonical history, provider/quorum policy
 - Each actual product retains its own pool + model identity. A plus sign in the Max 3D display name does not create another training track.
 - Regression tests now assert the single catalog identity/label, single shared pool, and distinct Max 3D vs Max 3D Pro model/pool routes.
 - This is a catalog/routing clarification only. No draw schedule, predictor equation, weights, historical results, training data, source/quorum policy or production training state changed. AI Training, neural checkpoint resume and Promotion remain DISABLED.
+
+
+### Owner correction — Lotto 5/35 unified learning stream — 2026-12-07
+
+- LOTTO_5_35 has exactly one training/model stream. DAY_13 and NIGHT_21 are both chronological input events to the same `LOTTO_POOL / AI_LOTTO` stream.
+- A Lotto Dataset Snapshot/Feature Schema for learning uses `ALL_SESSIONS`; it is not allowed to create a new training snapshot, feature schema, model state, weight set or checkpoint for only DAY_13 or only NIGHT_21.
+- Exact draw ID, draw time and session label remain on canonical draw identities and forecast targets only, so evaluation cannot compare the wrong result to a forecast.
+- Implemented on `main` in `0d35f5b` / `6087ae3`. AI training execution, checkpoint resume activation and Promotion remain DISABLED pending the separate runtime/evaluation gates.

@@ -34,7 +34,7 @@ Mỗi forecast run phải phát hành một bản ghi không thể sửa ngượ
 
 Forecast Receipt phải được ghi bền vững trước giờ quay và read-back kiểm tra hash. Sau giờ quay, không được sửa số, thứ tự, rank, cutoff, model version hay target. Chỉnh sửa dự báo tạo forecastRunId mới chỉ được phép trước giờ quay; bản cũ được giữ nguyên lịch sử và ghi trạng thái.
 
-Với Lotto 5/35, targetDrawDate + DAY_13/NIGHT_21 là hai mục tiêu khác nhau. Không gộp hai phiên hoặc lấy kết quả phiên còn lại để chấm.
+Với Lotto 5/35, DAY_13 và NIGHT_21 vẫn là hai danh tính kỳ quay riêng khi freeze Forecast Receipt và đối chiếu actual; tuyệt đối không lấy kết quả phiên này để chấm phiên kia. Tuy nhiên, **AI_LOTTO chỉ có một luồng học duy nhất**: lịch sử và feature training dùng chung dữ liệu đã xác minh của cả hai phiên theo thứ tự thời gian, không chia model/weights/checkpoint theo ngày hoặc đêm.
 
 ---
 
@@ -186,7 +186,7 @@ Self-scoring is the first stage of a controlled feedback-learning loop, not the 
 1. Store exact hits, false positives, missed actual numbers, rank, ticket budget, pre-draw feature vector and baseline delta in an immutable evaluation/diagnostic receipt.
 2. Analyze frequency, density, heavy/light classification and gap only from feature values calculated before that target draw. Separate descriptive evidence from hypotheses; one draw never proves a cause.
 3. Accumulate outcomes across many locked forecasts and compare candidate methods on identical target draws.
-4. Maintain one Champion per product/slot track and evaluate new Challengers in SHADOW. A Champion record includes model/code version, feature schema, parameters/weights, training snapshot/fingerprint, OOS metrics, confidence/uncertainty and approval/rollback references.
+4. Maintain one Champion per product training stream and evaluate new Challengers in SHADOW. Lotto 5/35 has one AI_LOTTO Champion/Challenger stream shared by DAY_13 and NIGHT_21; target receipts retain the exact draw slot. A Champion record includes model/code version, feature schema, parameters/weights, training snapshot/fingerprint, OOS metrics, confidence/uncertainty and approval/rollback references.
 5. Keep the last qualified Champion for the next forecast. A Challenger replaces it only after predeclared rolling validation + untouched OOS, baseline comparison, multiple-testing control and approval gates pass.
 6. If no candidate robustly exceeds the correct random baseline, report NO QUALIFIED CHAMPION / BASELINE ONLY; do not select a winner just because it had the highest historical score.
 

@@ -294,3 +294,12 @@ The isolated source-matched G2/G3 calculation cores are now **CI-ACCEPTED IN SHA
 - Each actual product retains its own pool + model identity. A plus sign in the Max 3D display name does not create another training track.
 - Regression tests now assert the single catalog identity/label, single shared pool, and distinct Max 3D vs Max 3D Pro model/pool routes.
 - This is a catalog/routing clarification only. No draw schedule, predictor equation, weights, historical results, training data, source/quorum policy or production training state changed. AI Training, neural checkpoint resume and Promotion remain DISABLED.
+
+
+## Lotto 5/35 — one shared AI training stream — 2026-12-07
+
+- Owner correction: **Lotto 5/35 has exactly one learning/model stream**, `AI_LOTTO`, with one shared history/training pool `LOTTO_POOL`.
+- The training Dataset Snapshot and Feature Schema use `ALL_SESSIONS` and combine all verified DAY_13 and NIGHT_21 draws in chronological order. No session-specific model, candidate bank, feature state, weights, checkpoint, Champion or Challenger is permitted.
+- Each canonical result still preserves its exact draw ID, draw time and DAY_13/NIGHT_21 identity for source verification, chronology and exact-target forecast evaluation. This is event identity, not a second learning stream.
+- Code commit `0d35f5ba6ac35968f373b8b6c9673bb742df278e` added unified snapshot/schema/training-scope enforcement and cross-session feature-lineage tests. Commit `6087ae3f330fb45054ebcaefeeb20a22d8fca16e` preserves the legacy Max 3D Monte Carlo seed after the catalog display alias change.
+- Production neural training remains disabled; shared Lotto training data preparation does not mean training has been activated. Checkpoint resume and Promotion remain DISABLED.

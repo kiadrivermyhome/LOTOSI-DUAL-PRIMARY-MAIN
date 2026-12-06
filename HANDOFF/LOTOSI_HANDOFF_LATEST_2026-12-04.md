@@ -963,7 +963,7 @@ Use the correction in [LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.
 - Detailed design: [LOTOSI_FORECAST_FEEDBACK_LEARNING_AND_CHAMPION_SELECTION_2026-12-05.md](LOTOSI_FORECAST_FEEDBACK_LEARNING_AND_CHAMPION_SELECTION_2026-12-05.md).
 - Forecast must be issued and frozen before the next draw; after its exact actual result is verified and admitted, LOTOSI must automatically self-score every locked candidate.
 - The self-analysis must show hits, predicted-but-missed numbers, actual-but-not-predicted numbers, rank/score and baseline delta; diagnose frequency, density, heavy/light and gap features using only values that existed at forecast cutoff.
-- Across many draws, maintain Champion/Challenger per product/slot. Compare the same target dates and ticket budget with exact probability baselines, rolling-origin validation, untouched OOS, uncertainty and multiple-testing controls.
+- Across many draws, maintain Champion/Challenger per product training stream. Lotto 5/35 has one shared AI_LOTTO track across DAY_13 and NIGHT_21; compare the same chronological target stream and fixed ticket budget with exact probability baselines, rolling-origin validation, untouched OOS, uncertainty and multiple-testing controls. Each forecast/evaluation still binds to its exact drawId and drawSlot.
 - Retain the best **qualified** method with its full code/model version, feature schema, config/weights, snapshot/fingerprint, evaluation evidence and rollback pointer; use it for subsequent forecasts until a challenger passes all gates.
 - No candidate is promoted just for scoring highly on one draw. If no candidate beats baseline robustly, report BASELINE ONLY / NO QUALIFIED CHAMPION. Heavy/light and density remain testable hypotheses, not proven causes.
 - This requirement is separate from historical pairwise A/B/C/SPECIAL analytics. It does not authorize changing current prediction weights or activating training.
@@ -1510,3 +1510,8 @@ No predictor formula/weights, training inputs, canonical history, source roster/
 - Each actual product retains its own pool + model identity. A plus sign in the Max 3D display name does not create another training track.
 - Regression tests now assert the single catalog identity/label, single shared pool, and distinct Max 3D vs Max 3D Pro model/pool routes.
 - This is a catalog/routing clarification only. No draw schedule, predictor equation, weights, historical results, training data, source/quorum policy or production training state changed. AI Training, neural checkpoint resume and Promotion remain DISABLED.
+
+
+## OWNER CORRECTION — LOTTO 5/35 TRAINING SCOPE — 2026-12-07
+
+Lotto 5/35 has one model and one learning stream only: `AI_LOTTO`. The training snapshot and feature schema combine verified DAY_13 and NIGHT_21 results into one chronological stream (`ALL_SESSIONS`). No DAY/NIGHT model, feature partition, weights, checkpoint, Champion or Challenger is permitted. Session labels remain attached to canonical draw identities and forecast targets solely for exact source verification and correct evaluation. See the primary feedback-learning contract and current master status for the authoritative rule.

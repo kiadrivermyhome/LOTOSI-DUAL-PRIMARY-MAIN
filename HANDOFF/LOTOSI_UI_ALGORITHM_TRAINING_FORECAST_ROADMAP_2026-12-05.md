@@ -315,7 +315,7 @@ Hiện data foundation đã có parser/adapters, 2-of-3 verifier, immutable raw 
 **Trạng thái: PARTIAL; validator/boundary có, semantic builder còn thiếu.**
 
 - Chốt Feature Catalog: ID, tên nghiệp vụ, định nghĩa toán học, version, unit, type, source, lookback, cutoff và null handling.
-- Tách feature cho từng product/slot; không dùng cùng formula nếu sample space/payload khác nhau.
+- Tách feature semantics theo product; không trộn sample space/payload giữa các trò. Riêng Lotto 5/35, một Feature Dataset/schema thống nhất phải kết hợp cả DAY_13 và NIGHT_21 theo chronology; không chia feature/model state theo phiên. Mỗi sample vẫn giữ drawSlot gốc trong target/source identity để ngăn leakage và chấm đúng kỳ.
 - Xây deterministic Feature Builder từ snapshot bất biến; cùng snapshot + schema version phải tạo đúng cùng vector và fingerprint.
 - Các candidate như frequency, recency, gap, density, heavy/light chỉ là feature/hypothesis cần kiểm định, không được coi là quy luật dự báo đã chứng minh.
 - Mọi sample phải giữ source draw lineage, target identity, feature cutoff và time ordering; tuyệt đối không đọc draw sau target.
@@ -421,7 +421,7 @@ Chỉ mở sau PHASE 2, 3, 7, 8 và 9 đạt cổng liên quan:
 ### PHASE 11 — Champion / Challenger / Promotion / Release
 **Trạng thái: SPECIFIED / production promotion DISABLED.**
 
-- Một Champion cho mỗi product/slot track; challengers chạy SHADOW.
+- Một Champion cho mỗi product training stream; Lotto 5/35 có một Champion/Challenger stream duy nhất cho cả hai phiên. Challengers chạy SHADOW.
 - Chỉ thay Champion sau rolling validation + untouched OOS + baseline comparison + uncertainty/multiple-testing + minimum evidence thresholds và phê duyệt riêng.
 - Nếu không có ứng viên vượt baseline robust: `BASELINE ONLY / NO QUALIFIED CHAMPION`.
 - Giữ champion version/config/weights/snapshot/OOS receipt/approval/rollback.
@@ -733,7 +733,7 @@ Required flow:
 - Score every locked candidate; retain matched numbers, false positives, missed actuals, rank, hit rate and baseline delta in immutable receipts.
 - Produce a per-draw diagnosis and multi-draw aggregation for frequency, density, heavy/light, gap/recency and other semantically versioned pre-draw features. Diagnostics must not claim causal explanations from a single result.
 - Compare Champion and Challenger methods on the same rolling-origin targets and fixed ticket budgets; use exact per-product probability baselines, untouched OOS, confidence/uncertainty and multiple-testing control.
-- Store one Champion per independent product/slot track, including code/model/version, features, parameters/weights, input snapshot/fingerprint, validation evidence, approval and rollback pointer. Use that Champion for subsequent forecasts until a Challenger passes all predeclared gates.
+- Store one Champion per independent product training stream, including code/model/version, features, parameters/weights, input snapshot/fingerprint, validation evidence, approval and rollback pointer. Lotto 5/35 uses one shared Champion/Challenger stream across DAY_13 and NIGHT_21; each forecast target still carries its exact slot identity. Use the qualified Champion for subsequent forecasts until a Challenger passes all predeclared gates.
 - If no method passes, report BASELINE ONLY / NO QUALIFIED CHAMPION. Never promote based on one high-scoring draw or choose a candidate post hoc.
 - A/B/C/SPECIAL history overlap remains a separate historical analytics subsystem.
 

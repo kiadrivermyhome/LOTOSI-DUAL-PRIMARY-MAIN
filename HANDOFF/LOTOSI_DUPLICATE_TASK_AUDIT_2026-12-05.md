@@ -45,7 +45,7 @@ G1 is marked DONE by explicit owner acceptance on 2026-12-05. Older PARTIAL / NO
 
 - G2: six-number SHADOW candidate for Mega 6/45 and Power 6/55.
 - G3: 3D SHADOW candidate for Max 3D and Max 3D Pro, separate model/state.
-- Lotto 5/35 remains a separate game manager; its DAY_13 and NIGHT_21 slots remain isolated.
+- Lotto 5/35 remains one separate game manager and one LOTTO_POOL. DAY_13 and NIGHT_21 remain distinct draw identities for ingestion, source verification and exact forecast evaluation, but they feed **one shared AI_LOTTO training/model stream**; no per-session training state or checkpoint is allowed.
 - No extra game/product. No production forecast integration. No trainer, checkpoint-resume or promotion activation.
 - Formula/weights are immutable during source intake. Candidate outputs must cite exact input snapshot ID and history fingerprint, and must be tested for temporal leakage.
 
