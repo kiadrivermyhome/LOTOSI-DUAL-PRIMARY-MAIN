@@ -3,7 +3,7 @@
 **Date:** 2026-12-07 (Asia/Ho_Chi_Minh)  
 **Repository:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`  
 **Canonical branch:** `main` only  
-**Audited HEAD:** `f9b2bad7dd93929f51fa30df9c8f114b0efcf5b8`  
+**Audited HEAD:** `2a74edb55023780cc9405e784cad5ac7d63231d6`  
 **Scope:** current production dependency-injection and source-to-call-path review. This document distinguishes a registered service from a service actually invoked by the app.
 
 ## 1. Executive answer
@@ -30,9 +30,9 @@ A Kotlin class, repository, dependency-injection property or passing unit test d
 | Kotlin unit-test files | 59 |
 | Kotlin instrumentation-test files | 8 |
 | GitHub Actions workflows | 5 |
-| Clean Source Guard #47697536944 | **SUCCESS** on this HEAD |
-| Android CI #47697536942 | **IN PROGRESS** on this HEAD at the API 35 SQLite instrumentation step |
-| Android CI completed gates | Android 11+ gate, Kotlin compile, unit tests, Debug APK build and signing-certificate verification all SUCCESS; API 35 instrumentation not yet concluded |
+| Clean Source Guard #47698458046 | **SUCCESS** on this HEAD |
+| Android CI #47698457991 | **IN PROGRESS** on this HEAD; job has started, full gates not yet concluded |
+| Previous source HEAD #f9b2bad | Android 11+ gate, Kotlin compile, unit tests, Debug APK build and signing-certificate verification completed SUCCESS; API 35 instrumentation was cancelled when a newer commit arrived |
 
 The last CI state must be refreshed before anyone records full Android CI PASS.
 
@@ -101,6 +101,7 @@ The generic Feature Store path is not implicitly used by G3: the current G3 SHAD
 ### Not implemented or not activated
 
 - No app caller invokes `AdmittedNeuralTrainingPipeline.run()`.
+- P9's misleading `VERIFIED_RESUMABLE_CHECKPOINT` label was renamed to `VERIFIED_CHECKPOINT_LINEAGE` in current HEAD; this reflects integrity/lineage validation only and does not add resume support.
 - AppContainer supplies a deliberate executor stub returning `completed=false` and `No production trainer is wired; execution remains disabled.`
 - No product-specific neural architecture or inference/training runtime is selected and connected.
 - Checkpoint payload is opaque bytes. There is no model-specific payload decoder/restore path or exact-checkpoint resume executor.
