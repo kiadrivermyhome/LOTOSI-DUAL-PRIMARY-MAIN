@@ -284,6 +284,23 @@ class ThreeDigitTopTenForecastUseCaseTest {
         assertEquals(3, first.methodDetails.last().matchedDigitsByPosition.size)
         assertEquals(4, first.receipt.tickets.size)
         assertEquals(1, evaluationStore.readAll().size)
+        val diagnostics = requireNotNull(first.receipt.threeDigitTopTenDiagnostics)
+        assertEquals(ThreeDigitTopTenForecastScope.SPECIAL_ONLY, diagnostics.scope)
+        assertEquals(4, diagnostics.methodDetails.size)
+        assertEquals(4, diagnostics.ablations.size)
+        assertEquals(
+            setOf(
+                "BLEND_60_40.OVERALL_FREQUENCY",
+                "BLEND_60_40.RECENT_100_FREQUENCY",
+                "ADAPTIVE.OVERALL_FREQUENCY",
+                "ADAPTIVE.RECENT_100_FREQUENCY"
+            ),
+            diagnostics.ablations.map { it.variantId }.toSet()
+        )
+        val encodedEvaluation = ForecastEvaluationCodec.encode(first.receipt)
+        val decodedEvaluation = ForecastEvaluationCodec.decode(encodedEvaluation)
+        assertEquals(diagnostics, decodedEvaluation.threeDigitTopTenDiagnostics)
+        assertEquals(encodedEvaluation.toList(), ForecastEvaluationCodec.encode(decodedEvaluation).toList())
         val adaptiveDetails = first.methodDetails.last()
         assertEquals(12, adaptiveDetails.codeExplanations.size)
         assertEquals(
@@ -334,6 +351,16 @@ class ThreeDigitTopTenForecastUseCaseTest {
 
         assertTrue(result.methodDetails.single().matchedCodes.contains("001"))
         assertTrue(result.receipt.tickets.single().matchedThreeDigitByPrizeGroup.containsKey("ALL_PRIZES_POOLED"))
+        val persistedDiagnostics = requireNotNull(result.receipt.threeDigitTopTenDiagnostics)
+        assertEquals(ThreeDigitTopTenForecastScope.V32_ALL_PRIZES, persistedDiagnostics.scope)
+        assertEquals(5, persistedDiagnostics.ablations.size)
+        assertEquals(
+            setOf(
+                "OVERALL_FREQUENCY", "RECENT_30_FREQUENCY", "RECENT_100_FREQUENCY",
+                "RECENT_300_FREQUENCY", "EXPONENTIAL_DECAY"
+            ),
+            persistedDiagnostics.ablations.map { it.componentId }.toSet()
+        )
         val explanations = result.methodDetails.single().codeExplanations
         assertEquals(ThreeDigitCodeOutcome.TRUE_POSITIVE,
             explanations.single { it.code == "001" }.outcome)
@@ -369,6 +396,13 @@ class ThreeDigitTopTenForecastUseCaseTest {
         result.methodDetails.single().codeExplanations.forEach { explanation ->
             assertEquals(explanation.preDrawScore, explanation.components.reconstructedScore, 1e-12)
         }
+        val persistedDiagnostics = requireNotNull(result.receipt.threeDigitTopTenDiagnostics)
+        assertEquals(5, persistedDiagnostics.ablations.size)
+        assertEquals(
+            setOf("OVERALL_FREQUENCY", "RECENT_30_FREQUENCY", "RECENT_100_FREQUENCY",
+                "RECENT_300_FREQUENCY", "EXPONENTIAL_DECAY"),
+            persistedDiagnostics.ablations.map { it.componentId }.toSet()
+        )
     }
 
     @Test
