@@ -57,8 +57,35 @@ sealed interface DatasetSnapshotCreateResult {
 data class CreateDatasetSnapshotRequest(
     val productId: String,
     val cutoffAt: Instant,
+    /** Null selects the product's single training stream. Lotto always resolves to ALL_SESSIONS. */
     val drawSlot: String? = null
 )
+
+/**
+ * Dataset/model scope is not the same as an individual draw's identity.
+ * Lotto keeps DAY_13 and NIGHT_21 on every canonical draw row, but both belong
+ * to one shared training snapshot, feature schema and AI_LOTTO model stream.
+ */
+object DatasetSnapshotScope {
+    const val ALL_SESSIONS = "ALL_SESSIONS"
+    private const val LOTTO_PRODUCT_ID = "LOTTO_5_35"
+
+    fun isUnifiedLotto(productId: String, scope: String): Boolean =
+        productId == LOTTO_PRODUCT_ID && scope == ALL_SESSIONS
+
+    fun acceptsDrawSlot(productId: String, scope: String, actualSlot: String): Boolean {
+        val product = LotteryProduct.entries.singleOrNull { it.productId == productId } ?: return false
+        val configured = product.drawSlots.any { it.slotId == actualSlot }
+        return configured && (isUnifiedLotto(productId, scope) || scope == actualSlot)
+    }
+
+    /** Returns the one model-training scope for a verified target draw, or null for an invalid slot. */
+    fun trainingScope(productId: String, targetDrawSlot: String): String? {
+        val product = LotteryProduct.entries.singleOrNull { it.productId == productId } ?: return null
+        if (product.drawSlots.none { it.slotId == targetDrawSlot }) return null
+        return if (productId == LOTTO_PRODUCT_ID) ALL_SESSIONS else targetDrawSlot
+    }
+}
 
 /**
  * Single canonical encoding for reproducible content fingerprints and durable
@@ -190,8 +217,10 @@ object DatasetSnapshotCodec {
         val expectedPool = LotteryDataPool.forProduct(productId)
             ?: return "Dataset snapshot product has no configured logical pool."
         if (poolId != expectedPool.poolId) return "Dataset snapshot pool does not match its product."
-        if (drawSlot.isBlank() || product.drawSlots.none { it.slotId == drawSlot }) {
-            return "Dataset snapshot draw slot is not configured for its product."
+        val validScope = DatasetSnapshotScope.isUnifiedLotto(productId, drawSlot) ||
+            product.drawSlots.any { it.slotId == drawSlot }
+        if (drawSlot.isBlank() || !validScope) {
+            return "Dataset snapshot scope is not configured for its product."
         }
         if (cutoffAt.nano % 1_000_000 != 0) {
             return "Dataset snapshot cutoff must use exact millisecond precision."
@@ -210,8 +239,8 @@ object DatasetSnapshotCodec {
             if (draw.identity.productId != product.productId || draw.payload.productId != product.productId) {
                 return "Dataset snapshot contains a draw from another product."
             }
-            if (draw.identity.drawSlot != drawSlot) {
-                return "Dataset snapshot mixes draw slots; separate sessions must use separate snapshots."
+            if (!DatasetSnapshotScope.acceptsDrawSlot(product.productId, drawSlot, draw.identity.drawSlot)) {
+                return "Dataset snapshot contains a draw outside its declared product/training scope."
             }
             if (draw.identity.drawAt.isAfter(cutoffAt)) {
                 return "Dataset snapshot contains a draw after its cutoff; future-data leakage blocked."
@@ -375,11 +404,23 @@ class CreateDatasetSnapshotUseCase(
         val pool = LotteryDataPool.forProduct(product.productId)
             ?: return rejected("Snapshot product has no configured data pool.")
         val configuredSlots = product.drawSlots.map { it.slotId }
-        val drawSlot = request.drawSlot ?: configuredSlots.singleOrNull()
-            ?: return rejected("This product has multiple draw slots; snapshot creation must specify one slot.")
-        if (drawSlot !in configuredSlots) {
-            return rejected("Requested draw slot is not configured for this product.")
+        val drawSlot = if (product.productId == "LOTTO_5_35") {
+            if (request.drawSlot != null && request.drawSlot != DatasetSnapshotScope.ALL_SESSIONS) {
+                return rejected("LOTTO_5_35 has one shared training stream; session-specific snapshots are not allowed.")
+            }
+            DatasetSnapshotScope.ALL_SESSIONS
+        } else {
+            request.drawSlot ?: configuredSlots.singleOrNull()
+                ?: return rejected("This product has multiple draw slots; snapshot creation must specify one slot.")
         }
+        if (!DatasetSnapshotScope.isUnifiedLotto(product.productId, drawSlot) &&
+            drawSlot !in configuredSlots
+        ) {
+            return rejected("Requested dataset scope is not configured for this product.")
+        }
+        val historyQueryDrawSlot = if (
+            DatasetSnapshotScope.isUnifiedLotto(product.productId, drawSlot)
+        ) null else drawSlot
 
         val archiveStartAt = product.firstDrawDate
             .atStartOfDay(ZoneId.of("Asia/Ho_Chi_Minh"))
@@ -392,7 +433,7 @@ class CreateDatasetSnapshotUseCase(
                 poolId = pool.poolId,
                 fromEpochMs = archiveStartAt.toEpochMilli(),
                 toEpochMs = request.cutoffAt.toEpochMilli(),
-                drawSlot = drawSlot
+                drawSlot = historyQueryDrawSlot
             )
         )
         val poolRows = when (queryResult) {

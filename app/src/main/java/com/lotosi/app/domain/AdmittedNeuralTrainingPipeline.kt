@@ -87,8 +87,17 @@ class AdmittedNeuralTrainingPipeline(
         ) {
             return blocked("Training blocked: dataset snapshot identity or integrity check failed.")
         }
-        if (snapshot.drawSlot != admissionRequest.expectedIdentity.drawSlot) {
-            return blocked("Training blocked: dataset snapshot draw slot does not match the admitted draw.")
+        val expectedTrainingScope = DatasetSnapshotScope.trainingScope(
+            command.productId, admissionRequest.expectedIdentity.drawSlot
+        ) ?: return blocked("Training blocked: admitted draw slot is not configured for this product.")
+        if (snapshot.drawSlot != expectedTrainingScope) {
+            return blocked(
+                if (command.productId == "LOTTO_5_35") {
+                    "Training blocked: LOTTO_5_35 requires the single ALL_SESSIONS snapshot shared by DAY_13 and NIGHT_21."
+                } else {
+                    "Training blocked: dataset snapshot scope does not match the admitted product training stream."
+                }
+            )
         }
         val admittedDraw = snapshot.draws.singleOrNull {
             it.identity == admissionRequest.expectedIdentity
@@ -123,6 +132,8 @@ class AdmittedNeuralTrainingPipeline(
         val featureDataset = featureRead.dataset
         if (featureArtifact.sourceSnapshotId != snapshot.snapshotId ||
             featureArtifact.sourceHistoryFingerprint != snapshot.historyFingerprint ||
+            featureArtifact.drawSlot != expectedTrainingScope ||
+            featureDataset.schema.drawSlot != expectedTrainingScope ||
             featureDataset.sourceSnapshotId != snapshot.snapshotId ||
             featureDataset.sourceHistoryFingerprint != snapshot.historyFingerprint
         ) {

@@ -222,7 +222,7 @@ class DatasetSnapshotUseCaseTest {
 
 
     @Test
-    fun lottoDatasetSnapshotsRequireAndPreserveSeparateDrawSlots() {
+    fun lottoTrainingSnapshotCombinesDayAndNightInOneStream() {
         val rows = listOf(
             lottoRow("lotto-day", "2026-12-01T06:00:00Z", "DAY_13"),
             lottoRow("lotto-night", "2026-12-01T14:00:00Z", "NIGHT_21")
@@ -231,26 +231,41 @@ class DatasetSnapshotUseCaseTest {
         val store = MemoryStore()
         val useCase = useCase(rows, reader, store)
 
-        val unspecified = useCase.execute(
+        val combined = created(useCase.execute(
             CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff)
+        ))
+
+        assertEquals(null, reader.requestedDrawSlot)
+        assertEquals(DatasetSnapshotScope.ALL_SESSIONS, combined.drawSlot)
+        assertEquals(listOf("lotto-day", "lotto-night"), combined.draws.map { it.identity.drawId })
+        assertEquals(
+            setOf("DAY_13", "NIGHT_21"),
+            combined.draws.map { it.identity.drawSlot }.toSet()
         )
-        assertTrue(unspecified is DatasetSnapshotCreateResult.REJECTED)
+        assertEquals(null, DatasetSnapshotCodec.validate(combined))
 
-        val day = created(useCase.execute(
+        val explicitDayOnly = useCase.execute(
             CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff, "DAY_13")
-        ))
-        assertEquals("DAY_13", reader.requestedDrawSlot)
-
-        val night = created(useCase.execute(
+        )
+        val explicitNightOnly = useCase.execute(
             CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff, "NIGHT_21")
-        ))
-        assertEquals("NIGHT_21", reader.requestedDrawSlot)
+        )
+        assertTrue(explicitDayOnly is DatasetSnapshotCreateResult.REJECTED)
+        assertTrue(explicitNightOnly is DatasetSnapshotCreateResult.REJECTED)
+    }
 
-        assertEquals("DAY_13", day.drawSlot)
-        assertEquals(listOf("lotto-day"), day.draws.map { it.identity.drawId })
-        assertEquals("NIGHT_21", night.drawSlot)
-        assertEquals(listOf("lotto-night"), night.draws.map { it.identity.drawId })
-        assertNotEquals(day.snapshotId, night.snapshotId)
+    @Test
+    fun lottoTrainingScopeDoesNotDependOnTheTargetSession() {
+        assertEquals(
+            DatasetSnapshotScope.ALL_SESSIONS,
+            DatasetSnapshotScope.trainingScope("LOTTO_5_35", "DAY_13")
+        )
+        assertEquals(
+            DatasetSnapshotScope.ALL_SESSIONS,
+            DatasetSnapshotScope.trainingScope("LOTTO_5_35", "NIGHT_21")
+        )
+        assertEquals("EVENING", DatasetSnapshotScope.trainingScope("MEGA_6_45", "EVENING"))
+        assertEquals(null, DatasetSnapshotScope.trainingScope("LOTTO_5_35", "UNKNOWN"))
     }
 
     @Test

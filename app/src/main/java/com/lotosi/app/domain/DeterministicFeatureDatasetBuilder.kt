@@ -99,7 +99,14 @@ class DeterministicFeatureDatasetBuilder(
             schema.drawSlot != snapshot.drawSlot
         ) {
             return FeatureDatasetBuildResult.REJECTED(
-                "Feature schema product, pool or slot does not match the source snapshot."
+                "Feature schema product, pool or training scope does not match the source snapshot."
+            )
+        }
+        if (snapshot.productId == "LOTTO_5_35" &&
+            !DatasetSnapshotScope.isUnifiedLotto(snapshot.productId, snapshot.drawSlot)
+        ) {
+            return FeatureDatasetBuildResult.REJECTED(
+                "LOTTO_5_35 feature builds must use the single ALL_SESSIONS training stream."
             )
         }
         val catalogError = FeatureSemanticCatalogCodec.validate(schema, catalog)

@@ -48,6 +48,45 @@ class FeatureDatasetContractTest {
         )
     )
 
+    private fun lottoSnapshot(): DatasetSnapshot {
+        val lottoDraws = listOf(
+            Triple("lotto-day-001", Instant.parse("2026-12-01T06:00:00Z"), "DAY_13"),
+            Triple("lotto-night-001", Instant.parse("2026-12-01T14:00:00Z"), "NIGHT_21"),
+            Triple("lotto-day-002", Instant.parse("2026-12-02T06:00:00Z"), "DAY_13"),
+            Triple("lotto-night-002", Instant.parse("2026-12-02T14:00:00Z"), "NIGHT_21")
+        )
+        val draws = lottoDraws.mapIndexed { index, (id, at, slot) ->
+            DatasetSnapshotDraw(
+                DrawIdentity("LOTTO_5_35", id, at, slot),
+                LotteryResultPayload.NumberDraw(
+                    "LOTTO_5_35",
+                    listOf((index + 1).toString(), (index + 8).toString(), (index + 15).toString(),
+                        (index + 22).toString(), (index + 29).toString()),
+                    "4"
+                ),
+                mapOf(
+                    "XSKT_COM_VN" to sha256("XSKT:$id"),
+                    "MINH_CHINH" to sha256("MINH_CHINH:$id")
+                )
+            )
+        }
+        return DatasetSnapshotCodec.create(
+            productId = "LOTTO_5_35",
+            poolId = LotteryDataPool.LOTTO_POOL.poolId,
+            drawSlot = DatasetSnapshotScope.ALL_SESSIONS,
+            cutoffAt = sourceCutoff,
+            draws = draws
+        )
+    }
+
+    private fun lottoSchema() = FeatureSchemaCodec.create(
+        productId = "LOTTO_5_35",
+        poolId = LotteryDataPool.LOTTO_POOL.poolId,
+        drawSlot = DatasetSnapshotScope.ALL_SESSIONS,
+        schemaVersion = "lotto-unified-v1",
+        fields = listOf("feature.alpha", "feature.beta").map(::FeatureFieldDefinition)
+    )
+
     private fun schema(
         fields: List<String> = listOf("feature.alpha", "feature.beta"),
         productId: String = "MEGA_6_45",
@@ -198,6 +237,46 @@ class FeatureDatasetContractTest {
         assertTrue(runCatching {
             FeatureDatasetCodec.create(source, schema(), listOf(absentSource))
         }.isFailure)
+    }
+
+    @Test
+    fun lottoFeatureDatasetUsesOneSchemaAcrossDayAndNightSessions() {
+        val source = lottoSnapshot()
+        val ordered = source.draws
+        val dataset = FeatureDatasetCodec.create(
+            source,
+            lottoSchema(),
+            listOf(
+                FeatureSample(
+                    targetIdentity = ordered[1].identity,
+                    featureCutoffAt = ordered[0].identity.drawAt,
+                    sourceDraws = listOf(ordered[0].identity),
+                    values = listOf(1.0, 2.0)
+                ),
+                FeatureSample(
+                    targetIdentity = ordered[2].identity,
+                    featureCutoffAt = ordered[1].identity.drawAt,
+                    sourceDraws = listOf(ordered[0].identity, ordered[1].identity),
+                    values = listOf(1.5, 2.5)
+                ),
+                FeatureSample(
+                    targetIdentity = ordered[3].identity,
+                    featureCutoffAt = ordered[2].identity.drawAt,
+                    sourceDraws = ordered.take(3).map { it.identity },
+                    values = listOf(2.0, 3.0)
+                )
+            )
+        )
+        val decoded = FeatureDatasetCodec.decode(FeatureDatasetCodec.encode(dataset))
+
+        assertEquals(DatasetSnapshotScope.ALL_SESSIONS, decoded.schema.drawSlot)
+        assertEquals(listOf("NIGHT_21", "DAY_13", "NIGHT_21"),
+            decoded.samples.map { it.targetIdentity.drawSlot })
+        assertEquals(
+            setOf("DAY_13", "NIGHT_21"),
+            decoded.samples.flatMap { it.sourceDraws }.map { it.drawSlot }.toSet()
+        )
+        assertEquals(null, FeatureDatasetCodec.validateAgainst(source, decoded))
     }
 
     @Test

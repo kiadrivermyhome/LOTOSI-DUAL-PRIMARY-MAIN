@@ -33,9 +33,15 @@ class FreezeForecastReceiptUseCase(
         if (snapshot.snapshotId != request.inputSnapshotId ||
             snapshot.historyFingerprint != request.historyFingerprint
         ) return rejected("Forecast input snapshot ID or history fingerprint does not match the request.")
+        val unifiedLottoStream = DatasetSnapshotScope.isUnifiedLotto(
+            snapshot.productId, snapshot.drawSlot
+        )
+        if (snapshot.productId == "LOTTO_5_35" && !unifiedLottoStream) {
+            return rejected("LOTTO_5_35 forecasts must read the shared ALL_SESSIONS model input snapshot.")
+        }
         if (snapshot.productId != request.productId ||
-            snapshot.drawSlot != request.drawSlot
-        ) return rejected("Forecast input snapshot product or draw slot differs from the forecast track.")
+            (!unifiedLottoStream && snapshot.drawSlot != request.drawSlot)
+        ) return rejected("Forecast input snapshot product or model-training scope differs from the forecast track.")
         if (snapshot.cutoffAt != request.inputCutoffAt) {
             return rejected("Forecast input cutoff must exactly equal the persisted snapshot cutoff.")
         }
@@ -44,11 +50,14 @@ class FreezeForecastReceiptUseCase(
         // on the receipt codec: no source draw may be at/after the target draw.
         if (snapshot.draws.any { draw ->
                 draw.identity.productId != request.productId ||
-                    draw.identity.drawSlot != request.drawSlot ||
+                    !DatasetSnapshotScope.acceptsDrawSlot(
+                        snapshot.productId, snapshot.drawSlot, draw.identity.drawSlot
+                    ) ||
+                    (!unifiedLottoStream && draw.identity.drawSlot != request.drawSlot) ||
                     draw.identity.drawAt.isAfter(snapshot.cutoffAt) ||
                     !draw.identity.drawAt.isBefore(request.targetDrawAt)
             }
-        ) return rejected("Snapshot contains a mismatched, post-cutoff or target/future draw.")
+        ) return rejected("Snapshot contains a mismatched, out-of-scope, post-cutoff or target/future draw.")
 
         if ((request.featureArtifactId == null) != (request.featureSchemaId == null)) {
             return rejected("Feature artifact and schema lineage must be supplied together.")

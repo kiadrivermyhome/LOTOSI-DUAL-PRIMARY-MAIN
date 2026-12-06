@@ -10,7 +10,7 @@ import java.time.Instant
 /** Stable, ordered feature-field identity. Actual feature semantics are supplied by a separately reviewed feature builder. */
 data class FeatureFieldDefinition(val fieldId: String)
 
-/** Immutable product/slot-specific schema. Fields are ordered model-input columns. */
+/** Immutable product/training-stream schema. Lotto's ALL_SESSIONS scope includes both daily draw sessions. */
 class FeatureSchemaDefinition internal constructor(
     val schemaId: String,
     val productId: String,
@@ -78,8 +78,10 @@ object FeatureSchemaCodec {
         val expectedPool = LotteryDataPool.forProduct(productId)
             ?: return "Feature schema product has no configured data pool."
         if (poolId != expectedPool.poolId) return "Feature schema pool does not match its product."
-        if (product.drawSlots.none { it.slotId == drawSlot }) {
-            return "Feature schema draw slot is not configured for its product."
+        val validScope = DatasetSnapshotScope.isUnifiedLotto(productId, drawSlot) ||
+            product.drawSlots.any { it.slotId == drawSlot }
+        if (!validScope) {
+            return "Feature schema training scope is not configured for its product."
         }
         if (!schemaVersion.matches(VERSION)) return "Feature schema version is malformed."
         if (fields.isEmpty() || fields.size > MAX_FEATURE_FIELDS) {
@@ -236,14 +238,17 @@ object FeatureDatasetCodec {
         if (dataset.samples != dataset.samples.sortedWith(
                 compareBy<FeatureSample> { it.targetIdentity.drawAt }
                     .thenBy { it.targetIdentity.drawId }
+                    .thenBy { it.targetIdentity.drawSlot }
             )
         ) return "Feature samples are not in canonical target chronology."
 
         for (sample in dataset.samples) {
             val target = sample.targetIdentity
             if (target.productId != dataset.schema.productId ||
-                target.drawSlot != dataset.schema.drawSlot
-            ) return "Feature sample target product or slot differs from its schema."
+                !DatasetSnapshotScope.acceptsDrawSlot(
+                    dataset.schema.productId, dataset.schema.drawSlot, target.drawSlot
+                )
+            ) return "Feature sample target product or training scope differs from its schema."
             if (target.drawAt.isAfter(dataset.cutoffAt)) {
                 return "Feature sample target is later than its source snapshot cutoff."
             }
@@ -260,13 +265,17 @@ object FeatureDatasetCodec {
                 return "Feature sample contains duplicate source-draw references."
             }
             if (sample.sourceDraws != sample.sourceDraws.sortedWith(
-                    compareBy<DrawIdentity> { it.drawAt }.thenBy { it.drawId }
+                    compareBy<DrawIdentity> { it.drawAt }
+                        .thenBy { it.drawId }
+                        .thenBy { it.drawSlot }
                 )
             ) return "Feature source draws are not in chronological order."
             for (source in sample.sourceDraws) {
                 if (source.productId != dataset.schema.productId ||
-                    source.drawSlot != dataset.schema.drawSlot
-                ) return "Feature sample references a source draw from another product or slot."
+                    !DatasetSnapshotScope.acceptsDrawSlot(
+                        dataset.schema.productId, dataset.schema.drawSlot, source.drawSlot
+                    )
+                ) return "Feature sample references a source draw outside its product/training scope."
                 if (source.drawAt.isAfter(sample.featureCutoffAt) ||
                     !source.drawAt.isBefore(target.drawAt)
                 ) return "Feature sample uses a source draw after its input cutoff or target; future leakage blocked."
