@@ -330,8 +330,9 @@ class EvaluateG3CandidateBankSessionForecastsUseCase(
         if (journal.any { it is ForecastEvaluationReadResult.Invalid }) {
             return rejected("Shared Forecast Evaluation journal có record lỗi; fail-closed, không append.")
         }
-        val currentEvaluationVersion =
-            "g3-top10-${bank.scope.name.lowercase()}-${G3SessionWorkflowContract.EVALUATION_VERSION}"
+        // This exact token is persisted by EvaluateThreeDigitTopTenForecastUseCase and
+        // subsequently indexed by the read-only OOS inventory.
+        val evaluationVersion = G3SessionWorkflowContract.EVALUATION_VERSION
         val validEvaluations = journal.filterIsInstance<ForecastEvaluationReadResult.Valid>()
             .map { it.receipt }
         var evaluated = 0
@@ -349,6 +350,7 @@ class EvaluateG3CandidateBankSessionForecastsUseCase(
                 continue
             }
             if (ThreeDigitTopTenForecastReceiptCodec.validate(forecast) != null ||
+                forecast.formatVersion != 3 ||
                 forecast.forecastRunId != runId ||
                 forecast.targetSessionKey != session ||
                 forecast.productId != bank.productId ||
@@ -389,26 +391,39 @@ class EvaluateG3CandidateBankSessionForecastsUseCase(
                 continue
             }
             val actual = matchingActuals.single()
+            if (actual.poolId != bank.poolId ||
+                ThreeDigitTargetSessionKeyCodec.validateActualTimestamp(session, actual.identity.drawAt) != null
+            ) {
+                rejectedCount++
+                details += "${session.targetLocalDate}: actual pool/timestamp không khớp session."
+                continue
+            }
             if (actual.verificationStatus != VerificationStatus.TRUE.name) {
                 pending++
                 details += "${session.targetLocalDate}: actual chưa đạt TRUE."
                 continue
             }
 
-            if (validEvaluations.any {
-                    it.forecastRunId == runId &&
+            val sameRunEvaluations = validEvaluations.filter { it.forecastRunId == runId }
+            if (sameRunEvaluations.isNotEmpty()) {
+                val exact = sameRunEvaluations.singleOrNull()?.let {
+                    it.forecastReceiptSha256 == forecast.receiptSha256 &&
                         it.actualIdentity == actual.identity &&
-                        it.evaluationVersion == currentEvaluationVersion
+                        it.evaluationVersion == evaluationVersion
+                } == true
+                if (exact) {
+                    already++
+                } else {
+                    rejectedCount++
+                    details += "${session.targetLocalDate}: Evaluation journal đã có lineage/version xung đột."
                 }
-            ) {
-                already++
                 continue
             }
 
             when (val result = evaluateForecast.execute(
                 forecastRunId = runId,
                 actual = actual,
-                evaluationVersion = G3SessionWorkflowContract.EVALUATION_VERSION,
+                evaluationVersion = evaluationVersion,
                 evaluatedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS)
             )) {
                 is ThreeDigitTopTenEvaluationResult.SCORED -> evaluated++

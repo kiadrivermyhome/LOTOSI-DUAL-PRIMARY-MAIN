@@ -970,4 +970,96 @@ class ThreeDigitCandidateBankOosComparisonTest {
         assertTrue(bankInventory.isReadyForOos)
     }
 
+
+    @Test
+    fun sessionEvaluationIsIdempotentAndPersistsTheVersionIndexedByOosInventory() {
+        val target = target()
+        val session = ThreeDigitTargetSessionKeyCodec.create(
+            target.product.productId, target.date, "EVENING"
+        )
+        val window = ThreeDigitTargetSessionKeyCodec.window(session)
+        val bank = ThreeDigitCandidateBankCodec.create(
+            bankRequest(target).copy(
+                bankVersion = "bank-session-v2-evaluation-idempotency",
+                declaredAt = window.windowStartAt.minusSeconds(7_200),
+                trainingFreezeAt = window.windowStartAt.minusSeconds(120),
+                oosStartAt = target.date.atStartOfDay(zone).toInstant(),
+                oosEndAt = target.date.plusDays(1).atStartOfDay(zone).toInstant().minusMillis(1),
+                expectedTargetDrawAts = emptyList(),
+                expectedTargetSessions = listOf(session)
+            )
+        )
+        val bankStore = FileThreeDigitCandidateBankRepository(
+            temporaryFolder.newFolder("session-eval-bank")
+        )
+        val forecastStore = FileThreeDigitTopTenForecastRepository(
+            temporaryFolder.newFolder("session-eval-forecast")
+        )
+        val evaluationStore = FileForecastEvaluationRepository(
+            temporaryFolder.newFolder("session-eval-journal")
+        )
+        assertEquals(ThreeDigitCandidateBankWriteResult.INSERTED, bankStore.append(bank))
+
+        val runId = G3SessionForecastIdentity.forecastRunId(bank, session)
+        val forecast = ThreeDigitTopTenForecastFactory.fromSpecialSession(
+            specialOutput(target),
+            ThreeDigitTopTenSessionForecastContext(
+                runToken = G3SessionForecastIdentity.runToken(bank, session),
+                forecastCreatedAt = window.windowStartAt.minusSeconds(60),
+                targetSessionKey = session
+            )
+        )
+        assertEquals(runId, forecast.forecastRunId)
+        assertEquals(3, forecast.formatVersion)
+        assertEquals(ThreeDigitTopTenForecastWriteResult.INSERTED, forecastStore.append(forecast))
+
+        val actual = actual(target)
+        val firstEvaluator = EvaluateG3CandidateBankSessionForecastsUseCase(
+            bankStore,
+            forecastStore,
+            evaluationStore,
+            canonicalReader(actual),
+            EvaluateThreeDigitTopTenForecastUseCase(
+                forecastStore, evaluationStore, canonicalReader(actual)
+            ),
+            Clock.fixed(actual.identity.drawAt.plusSeconds(60), ZoneId.of("UTC"))
+        )
+        val first = firstEvaluator.execute(bank.bankId) as G3SessionWorkflowResult.COMPLETED
+        assertEquals(1, first.summary.completedCount)
+        assertEquals(0, first.summary.alreadyCompletedCount)
+        assertEquals(
+            G3SessionWorkflowContract.EVALUATION_VERSION,
+            evaluationStore.readAll()
+                .filterIsInstance<ForecastEvaluationReadResult.Valid>()
+                .single().receipt.evaluationVersion
+        )
+
+        val secondEvaluator = EvaluateG3CandidateBankSessionForecastsUseCase(
+            bankStore,
+            forecastStore,
+            evaluationStore,
+            canonicalReader(actual),
+            EvaluateThreeDigitTopTenForecastUseCase(
+                forecastStore, evaluationStore, canonicalReader(actual)
+            ),
+            Clock.fixed(actual.identity.drawAt.plusSeconds(120), ZoneId.of("UTC"))
+        )
+        val second = secondEvaluator.execute(bank.bankId) as G3SessionWorkflowResult.COMPLETED
+        assertEquals(1, second.summary.completedCount)
+        assertEquals(1, second.summary.alreadyCompletedCount)
+        assertEquals(
+            1,
+            evaluationStore.readAll().filterIsInstance<ForecastEvaluationReadResult.Valid>().size
+        )
+
+        val inventory = ReadThreeDigitCandidateBankOosInventoryUseCase(
+            bankStore, forecastStore, evaluationStore
+        ).execute()
+        assertEquals(
+            G3SessionWorkflowContract.EVALUATION_VERSION,
+            inventory.banks.single().evaluationVersionCoverage.single().evaluationVersion
+        )
+        assertTrue(inventory.banks.single().evaluationVersionCoverage.single().isComplete)
+    }
+
 }

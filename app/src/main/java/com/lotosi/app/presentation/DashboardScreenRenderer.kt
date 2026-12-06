@@ -1013,40 +1013,42 @@ internal class DashboardScreenRenderer(
                                     styledText("OOS bị khóa: $readinessBlock", 10f, warningColor, true)
                                 )
                             }
-                            val freezeForecastButton = Button(context).apply {
-                                text = "ĐÓNG BĂNG FORECAST TRƯỚC PHIÊN"
-                                isEnabled = !g3WorkflowRunning && !g3OosRun.isRunning && !bank.isReadyForOos
-                                isAllCaps = false
-                                textSize = 10f
-                                setTextColor(primaryTextColor)
-                                background = roundedDrawable(elevatedColor, borderColor, 12)
-                                minHeight = dp(42)
-                                setOnClickListener { onFreezeG3Forecasts(bank.bankId) }
+                            if (bank.targetSessionLabels.isNotEmpty()) {
+                                val freezeForecastButton = Button(context).apply {
+                                    text = "ĐÓNG BĂNG FORECAST TRƯỚC PHIÊN"
+                                    isEnabled = !g3WorkflowRunning && !g3OosRun.isRunning && !bank.isReadyForOos
+                                    isAllCaps = false
+                                    textSize = 10f
+                                    setTextColor(primaryTextColor)
+                                    background = roundedDrawable(elevatedColor, borderColor, 12)
+                                    minHeight = dp(42)
+                                    setOnClickListener { onFreezeG3Forecasts(bank.bankId) }
+                                }
+                                g3Card.addView(
+                                    freezeForecastButton,
+                                    LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.WRAP_CONTENT
+                                    ).apply { topMargin = dp(7) }
+                                )
+                                val evaluateActualsButton = Button(context).apply {
+                                    text = "EVALUATION TỪ CANONICAL TRUE"
+                                    isEnabled = !g3WorkflowRunning && !g3OosRun.isRunning
+                                    isAllCaps = false
+                                    textSize = 10f
+                                    setTextColor(primaryTextColor)
+                                    background = roundedDrawable(elevatedColor, cyanColor, 12)
+                                    minHeight = dp(42)
+                                    setOnClickListener { onEvaluateG3Actuals(bank.bankId) }
+                                }
+                                g3Card.addView(
+                                    evaluateActualsButton,
+                                    LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.WRAP_CONTENT
+                                    ).apply { topMargin = dp(7) }
+                                )
                             }
-                            g3Card.addView(
-                                freezeForecastButton,
-                                LinearLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.WRAP_CONTENT
-                                ).apply { topMargin = dp(7) }
-                            )
-                            val evaluateActualsButton = Button(context).apply {
-                                text = "EVALUATION TỪ CANONICAL TRUE"
-                                isEnabled = !g3WorkflowRunning && !g3OosRun.isRunning
-                                isAllCaps = false
-                                textSize = 10f
-                                setTextColor(primaryTextColor)
-                                background = roundedDrawable(elevatedColor, cyanColor, 12)
-                                minHeight = dp(42)
-                                setOnClickListener { onEvaluateG3Actuals(bank.bankId) }
-                            }
-                            g3Card.addView(
-                                evaluateActualsButton,
-                                LinearLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.WRAP_CONTENT
-                                ).apply { topMargin = dp(7) }
-                            )
                             if (bank.orphanG3EvaluationCount > 0) {
                                 g3Card.addView(
                                     styledText(
