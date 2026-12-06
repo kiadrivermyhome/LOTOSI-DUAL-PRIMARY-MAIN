@@ -810,3 +810,14 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - New files: 1 production Kotlin + 1 unit-test Kotlin. No existing application file modified.
 - Current Android CI and Source Guard for the exact port commit: pending; no PASS claim until test artifact is reviewed.
 - Audit: `HANDOFF/LOTOSI_G3_MONTE_CARLO_CONTROL_SOURCE_AUDIT_2026-12-06.md`.
+
+
+---
+
+## G3-MONTE-CARLO-RANDOM-CONTROL-CI-ACCEPTANCE-2026-12-06
+- Exact code commit: `3411a03d4af1c82c5886ecb6914453cad6aa69b4`.
+- Android CI [#47584691835](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47584691835): SUCCESS. 337 Unit Tests + 23 Android API 35 instrumentation = **360/360 PASS**, no failures/errors/skips. 52 Unit XML suites. All 5 new Monte Carlo golden/boundary tests passed.
+- Clean Source Guard [#47584691823](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47584691823): SUCCESS on same SHA.
+- Artifact ID `15959134446`; size 2,898,264 bytes; ZIP 166 entries; CRC PASS. Independent SHA-256 `718f3a0a8d69b1c8e3801480b19dad98565712a1abc77b1da27903126df4dcdc`, exact match to GitHub digest.
+- APK size 7,323,396 bytes; SHA-256 `9b65287dcf21e9538a42a1aaea686367fb2077c326da04d8d2dc4193df479c61`.
+- The Monte Carlo control is accepted as a deterministic SHADOW diagnostic only, not training data and not production promotion. Details in `HANDOFF/LOTOSI_G3_MONTE_CARLO_CI_ACCEPTANCE_2026-12-06.md`.

@@ -41,3 +41,17 @@ The test fixtures calculate a known result set with deterministic Java-compatibl
 
 ## 6. CI acceptance rule
 The exact commit must pass Android 11+ gate, Kotlin compile, full unit suite, APK build/signature, API 35 instrumentation, and Clean Source Guard. The output test XML must include all five Monte Carlo golden/boundary tests. Until then this audit is a candidate port only.
+
+
+---
+
+## 7. Exact CI acceptance — 2026-12-06
+
+The source-matched Monte Carlo random-control SHADOW engine is **CI-ACCEPTED** on exact code commit `3411a03d4af1c82c5886ecb6914453cad6aa69b4`.
+
+- Android CI [#47584691835](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47584691835): SUCCESS.
+- Clean Source Guard [#47584691823](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47584691823): SUCCESS on the same commit.
+- 337 unit + 23 API 35 instrumentation = 360/360 PASS; no failures/errors/skips; all five Monte Carlo-specific tests passed.
+- Artifact `15959134446`: SHA-256 `718f3a0a8d69b1c8e3801480b19dad98565712a1abc77b1da27903126df4dcdc`; ZIP CRC PASS; 166 entries.
+- APK SHA-256 `9b65287dcf21e9538a42a1aaea686367fb2077c326da04d8d2dc4193df479c61`.
+- This control is descriptive validation only, not predictor training. Full feedback learning/rotation remains a separate pending integration. Its correct scope and test gates are recorded in `HANDOFF/LOTOSI_G3_FEEDBACK_LEARNING_ROTATION_CONTRACT_2026-12-06.md`.

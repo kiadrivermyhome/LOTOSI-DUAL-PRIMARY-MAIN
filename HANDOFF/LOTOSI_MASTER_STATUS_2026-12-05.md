@@ -216,3 +216,15 @@ The isolated source-matched G2/G3 calculation cores are now **CI-ACCEPTED IN SHA
 - Source-golden test cases are included; exact implementation CI and artifact verification are pending.
 - Saved-forecast positional feedback remains a separate next task. The historic feedback event was product-filtered within each product's outer learner loop; LOTOSI still lacks a typed immutable receipt/evaluation journal for these separate Top-10 prospective forecasts. Do not route them through the general 20-token 3D ticket receipt.
 - See `HANDOFF/LOTOSI_G3_MONTE_CARLO_CONTROL_SOURCE_AUDIT_2026-12-06.md`.
+
+
+---
+
+## G3 Monte Carlo random-control — CI ACCEPTED in SHADOW (2026-12-06)
+
+- Code commit `3411a03d4af1c82c5886ecb6914453cad6aa69b4`; exact Android CI [#47584691835](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47584691835) SUCCESS; Clean Source Guard [#47584691823](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47584691823) SUCCESS.
+- 337 Unit Tests + 23 API 35 instrumentation = **360/360 PASS**, 0 failures, errors or skipped. Five Monte Carlo-specific tests included.
+- Artifact `15959134446`: 2,898,264 bytes; 166 entries; CRC PASS; SHA-256 `718f3a0a8d69b1c8e3801480b19dad98565712a1abc77b1da27903126df4dcdc`.
+- APK 7,323,396 bytes; SHA-256 `9b65287dcf21e9538a42a1aaea686367fb2077c326da04d8d2dc4193df479c61`.
+- Random-control accepted as SHADOW validation only. It does not update predictors, weights, training data or production paths.
+- Position feedback and rotation work must follow `HANDOFF/LOTOSI_G3_FEEDBACK_LEARNING_ROTATION_CONTRACT_2026-12-06.md`. Two separate prediction scopes are mandatory: V3.2 all-prize pooled vs prospective SPECIAL-only. Product-specific Max 3D and Max 3D Pro ledgers remain isolated.
