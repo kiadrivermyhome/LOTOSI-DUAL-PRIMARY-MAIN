@@ -33,8 +33,10 @@ class ThreeDigitCandidateBank internal constructor(
     val trainingFreezeAt: Instant,
     val oosStartAt: Instant,
     val oosEndAt: Instant,
+    expectedTargetDrawAts: List<Instant>,
     candidates: List<ThreeDigitCandidateBankCandidate>
 ) {
+    val expectedTargetDrawAts: List<Instant> = expectedTargetDrawAts.toList()
     val candidates: List<ThreeDigitCandidateBankCandidate> = candidates.toList()
 }
 
@@ -53,6 +55,7 @@ data class ThreeDigitCandidateBankRequest(
     val trainingFreezeAt: Instant,
     val oosStartAt: Instant,
     val oosEndAt: Instant,
+    val expectedTargetDrawAts: List<Instant>,
     val methodIds: List<String>
 )
 
@@ -110,6 +113,7 @@ object ThreeDigitCandidateBankCodec {
             trainingFreezeAt = request.trainingFreezeAt,
             oosStartAt = request.oosStartAt,
             oosEndAt = request.oosEndAt,
+            expectedTargetDrawAts = request.expectedTargetDrawAts,
             candidates = candidates
         )
         val id = sha256(encodeContent(draft))
@@ -166,6 +170,9 @@ object ThreeDigitCandidateBankCodec {
             val trainingFreezeAt = readInstant(input)
             val oosStartAt = readInstant(input)
             val oosEndAt = readInstant(input)
+            val targetCount = input.readInt()
+            require(targetCount in 1..10_000) { "Predeclared OOS target count is invalid." }
+            val expectedTargetDrawAts = List(targetCount) { readInstant(input) }
             val count = input.readInt()
             require(count in 1..4) { "Candidate bank family size is invalid." }
             val candidates = List(count) {
@@ -176,7 +183,7 @@ object ThreeDigitCandidateBankCodec {
                 bankId, bankVersion, productId, poolId, drawSlot, scope,
                 predictorId, predictorVersion, modelVersion, scorePolicyVersion,
                 sourceCommitSha, declaredAt, trainingFreezeAt, oosStartAt, oosEndAt,
-                candidates
+                expectedTargetDrawAts, candidates
             )
         }
         validate(bank)?.let { error(it) }
@@ -218,7 +225,7 @@ object ThreeDigitCandidateBankCodec {
         }
         val instants = listOf(
             request.declaredAt, request.trainingFreezeAt, request.oosStartAt, request.oosEndAt
-        )
+        ) + request.expectedTargetDrawAts
         if (instants.any { it.nano % 1_000_000 != 0 }) {
             return "Candidate bank timestamps must use exact millisecond precision."
         }
@@ -226,6 +233,19 @@ object ThreeDigitCandidateBankCodec {
             !request.trainingFreezeAt.isBefore(request.oosStartAt) ||
             request.oosStartAt.isAfter(request.oosEndAt)
         ) return "Candidate bank declaration, training-freeze and OOS chronology is invalid."
+        val expectedTargets = request.expectedTargetDrawAts
+        if (expectedTargets.isEmpty() || expectedTargets.size > 10_000 ||
+            expectedTargets != expectedTargets.distinct().sorted() ||
+            expectedTargets.first() != request.oosStartAt ||
+            expectedTargets.last() != request.oosEndAt
+        ) return "Candidate bank must predeclare a unique chronological target set spanning its OOS window."
+        val slot = product.drawSlots.single { it.slotId == request.drawSlot }
+        for (targetAt in expectedTargets) {
+            val local = targetAt.atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+            if (!product.isScheduled(local.dayOfWeek, request.drawSlot) ||
+                local.toLocalTime() != slot.windowStart
+            ) return "Candidate bank OOS targets must match the exact configured product/slot schedule."
+        }
         val expectedMethods = when (request.scope) {
             ThreeDigitTopTenForecastScope.SPECIAL_ONLY ->
                 listOf("ALL_HISTORY", "RECENT_100", "BLEND_60_40", "ADAPTIVE")
@@ -274,6 +294,8 @@ object ThreeDigitCandidateBankCodec {
                 writeInstant(output, bank.trainingFreezeAt)
                 writeInstant(output, bank.oosStartAt)
                 writeInstant(output, bank.oosEndAt)
+                output.writeInt(bank.expectedTargetDrawAts.size)
+                bank.expectedTargetDrawAts.forEach { writeInstant(output, it) }
                 output.writeInt(bank.candidates.size)
                 bank.candidates.forEach {
                     output.writeUTF(it.candidateId)
@@ -289,13 +311,13 @@ object ThreeDigitCandidateBankCodec {
         id, bank.bankVersion, bank.productId, bank.poolId, bank.drawSlot, bank.scope,
         bank.predictorId, bank.predictorVersion, bank.modelVersion, bank.scorePolicyVersion,
         bank.sourceCommitSha, bank.declaredAt, bank.trainingFreezeAt, bank.oosStartAt, bank.oosEndAt,
-        bank.candidates
+        bank.expectedTargetDrawAts, bank.candidates
     )
 
     private fun ThreeDigitCandidateBank.toRequest() = ThreeDigitCandidateBankRequest(
         bankVersion, productId, poolId, drawSlot, scope, predictorId, predictorVersion,
         modelVersion, scorePolicyVersion, sourceCommitSha, declaredAt, trainingFreezeAt,
-        oosStartAt, oosEndAt, candidates.map { it.methodId }
+        oosStartAt, oosEndAt, expectedTargetDrawAts, candidates.map { it.methodId }
     )
 
     private fun writeInstant(output: DataOutputStream, value: Instant) {
@@ -448,6 +470,7 @@ class ThreeDigitCandidateBankOosComparisonUseCase {
                 .thenBy { it.targetDrawId }
         )
         if (orderedForecasts.map { it.targetDrawId }.distinct().size != orderedForecasts.size ||
+            orderedForecasts.map { it.targetDrawAt } != request.bank.expectedTargetDrawAts ||
             orderedForecasts.any {
                 it.productId != request.bank.productId ||
                     it.poolId != request.bank.poolId ||
