@@ -221,6 +221,91 @@ class ThreeDigitCandidateBankOosComparisonTest {
     }
 
     @Test
+    fun legacyCandidateBankV1RetainsGoldenBytesAndExactRoundTrip() {
+        val target = target()
+        val bank = ThreeDigitCandidateBankCodec.create(bankRequest(target))
+        val encoded = ThreeDigitCandidateBankCodec.encode(bank)
+
+        assertEquals(1, java.nio.ByteBuffer.wrap(encoded, 4, 4).int)
+        assertEquals("0775b243d8dfd3dbd539e5de59b85e716b933b163224a0e0e24384fbfe657a56", bank.bankId)
+        assertEquals("2e460260146a0f14933118b11ad2c2d61da6ef00a335fe3b8626d5dff52f6de0",
+            sha256Hex(encoded))
+        val decoded = ThreeDigitCandidateBankCodec.decode(encoded)
+        assertEquals(1, decoded.formatVersion)
+        assertTrue(decoded.expectedTargetSessions.isEmpty())
+        assertEquals(encoded.toList(), ThreeDigitCandidateBankCodec.encode(decoded).toList())
+    }
+
+    @Test
+    fun sessionCandidateBankV2RoundTripsWithoutEncodingActualDrawInstants() {
+        val first = target(from = LocalDate.of(2026, 12, 7))
+        val second = target(from = LocalDate.of(2026, 12, 8))
+        val sessions = listOf(first, second).map {
+            ThreeDigitTargetSessionKeyCodec.create(it.product.productId, it.date, "EVENING")
+        }
+        val firstWindow = ThreeDigitTargetSessionKeyCodec.window(sessions.first())
+        val request = bankRequest(first).copy(
+            bankVersion = "bank-session-v2",
+            declaredAt = firstWindow.windowStartAt.minusSeconds(7_200),
+            trainingFreezeAt = firstWindow.windowStartAt.minusSeconds(30),
+            oosStartAt = first.date.atStartOfDay(zone).toInstant(),
+            oosEndAt = second.date.plusDays(1).atStartOfDay(zone).toInstant().minusMillis(1),
+            expectedTargetDrawAts = emptyList(),
+            expectedTargetSessions = sessions
+        )
+
+        val bank = ThreeDigitCandidateBankCodec.create(request)
+        val encoded = ThreeDigitCandidateBankCodec.encode(bank)
+        val decoded = ThreeDigitCandidateBankCodec.decode(encoded)
+
+        assertEquals(2, bank.formatVersion)
+        assertTrue(bank.expectedTargetDrawAts.isEmpty())
+        assertEquals(sessions, bank.expectedTargetSessions)
+        assertEquals(2, java.nio.ByteBuffer.wrap(encoded, 4, 4).int)
+        assertNull(ThreeDigitCandidateBankCodec.validate(decoded))
+        assertEquals(bank.bankId, decoded.bankId)
+        assertEquals(encoded.toList(), ThreeDigitCandidateBankCodec.encode(decoded).toList())
+    }
+
+    @Test
+    fun sessionCandidateBankV2RejectsMixedLegacyTimesAndFreezeAtWindowOpen() {
+        val first = target(from = LocalDate.of(2026, 12, 7))
+        val second = target(from = LocalDate.of(2026, 12, 8))
+        val sessions = listOf(first, second).map {
+            ThreeDigitTargetSessionKeyCodec.create(it.product.productId, it.date, "EVENING")
+        }
+        val window = ThreeDigitTargetSessionKeyCodec.window(sessions.first())
+        val base = bankRequest(first).copy(
+            bankVersion = "bank-session-v2",
+            declaredAt = window.windowStartAt.minusSeconds(7_200),
+            trainingFreezeAt = window.windowStartAt.minusSeconds(30),
+            oosStartAt = first.date.atStartOfDay(zone).toInstant(),
+            oosEndAt = second.date.plusDays(1).atStartOfDay(zone).toInstant().minusMillis(1),
+            expectedTargetDrawAts = emptyList(),
+            expectedTargetSessions = sessions
+        )
+        assertTrue(runCatching {
+            ThreeDigitCandidateBankCodec.create(
+                base.copy(expectedTargetDrawAts = listOf(first.drawAt))
+            )
+        }.isFailure)
+        assertTrue(runCatching {
+            ThreeDigitCandidateBankCodec.create(
+                base.copy(trainingFreezeAt = window.windowStartAt)
+            )
+        }.isFailure)
+        assertTrue(runCatching {
+            ThreeDigitCandidateBankCodec.create(
+                base.copy(oosStartAt = first.drawAt)
+            )
+        }.isFailure)
+    }
+
+    private fun sha256Hex(bytes: ByteArray) =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    @Test
     fun persistsCandidateBankAppendOnlyAndRejectsTamperedContent() {
         val target = target()
         val directory = temporaryFolder.newFolder("candidate-banks")
