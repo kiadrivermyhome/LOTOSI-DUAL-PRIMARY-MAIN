@@ -34,9 +34,12 @@ class ThreeDigitCandidateBank internal constructor(
     val oosStartAt: Instant,
     val oosEndAt: Instant,
     expectedTargetDrawAts: List<Instant>,
-    candidates: List<ThreeDigitCandidateBankCandidate>
+    candidates: List<ThreeDigitCandidateBankCandidate>,
+    expectedTargetSessions: List<ThreeDigitTargetSessionKey> = emptyList(),
+    internal val formatVersion: Int = 1
 ) {
     val expectedTargetDrawAts: List<Instant> = expectedTargetDrawAts.toList()
+    val expectedTargetSessions: List<ThreeDigitTargetSessionKey> = expectedTargetSessions.toList()
     val candidates: List<ThreeDigitCandidateBankCandidate> = candidates.toList()
 }
 
@@ -56,7 +59,8 @@ data class ThreeDigitCandidateBankRequest(
     val oosStartAt: Instant,
     val oosEndAt: Instant,
     val expectedTargetDrawAts: List<Instant>,
-    val methodIds: List<String>
+    val methodIds: List<String>,
+    val expectedTargetSessions: List<ThreeDigitTargetSessionKey> = emptyList()
 )
 
 sealed interface ThreeDigitCandidateBankWriteResult {
@@ -82,7 +86,8 @@ sealed interface ThreeDigitCandidateBankCreateResult {
 
 object ThreeDigitCandidateBankCodec {
     private const val MAGIC = 0x4C543342 // LT3B
-    private const val FORMAT_VERSION = 1
+    private const val LEGACY_FORMAT_VERSION = 1
+    private const val SESSION_FORMAT_VERSION = 2
     const val MAX_BANK_BYTES = 256 * 1024
     private val SHA256 = Regex("[a-f0-9]{64}")
     private val COMMIT_SHA = Regex("[a-f0-9]{40}")
@@ -90,7 +95,12 @@ object ThreeDigitCandidateBankCodec {
     private val SLOT = Regex("[A-Z][A-Z0-9_]{0,31}")
 
     fun create(request: ThreeDigitCandidateBankRequest): ThreeDigitCandidateBank {
-        validateRequest(request)?.let { error(it) }
+        val formatVersion = if (request.expectedTargetSessions.isEmpty()) {
+            LEGACY_FORMAT_VERSION
+        } else {
+            SESSION_FORMAT_VERSION
+        }
+        validateRequest(request, formatVersion)?.let { error(it) }
         val candidates = request.methodIds.map { methodId ->
             ThreeDigitCandidateBankCandidate(
                 candidateId = candidateId(request, methodId),
@@ -114,7 +124,9 @@ object ThreeDigitCandidateBankCodec {
             oosStartAt = request.oosStartAt,
             oosEndAt = request.oosEndAt,
             expectedTargetDrawAts = request.expectedTargetDrawAts,
-            candidates = candidates
+            candidates = candidates,
+            expectedTargetSessions = request.expectedTargetSessions,
+            formatVersion = formatVersion
         )
         val id = sha256(encodeContent(draft))
         return copyWithId(draft, id)
@@ -123,7 +135,7 @@ object ThreeDigitCandidateBankCodec {
     fun validate(bank: ThreeDigitCandidateBank): String? {
         if (!bank.bankId.matches(SHA256)) return "Candidate bank identity is malformed."
         val request = bank.toRequest()
-        validateRequest(request)?.let { return it }
+        validateRequest(request, bank.formatVersion)?.let { return it }
         if (bank.candidates.map { it.methodId } != request.methodIds) {
             return "Candidate bank method order differs from its predeclared method family."
         }
@@ -154,7 +166,10 @@ object ThreeDigitCandidateBankCodec {
         }
         val bank = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
             require(input.readInt() == MAGIC) { "Candidate bank magic is invalid." }
-            require(input.readInt() == FORMAT_VERSION) { "Candidate bank format is unsupported." }
+            val formatVersion = input.readInt()
+            require(formatVersion == LEGACY_FORMAT_VERSION ||
+                formatVersion == SESSION_FORMAT_VERSION
+            ) { "Candidate bank format is unsupported." }
             val bankId = input.readUTF()
             val bankVersion = input.readUTF()
             val productId = input.readUTF()
@@ -172,7 +187,27 @@ object ThreeDigitCandidateBankCodec {
             val oosEndAt = readInstant(input)
             val targetCount = input.readInt()
             require(targetCount in 1..10_000) { "Predeclared OOS target count is invalid." }
-            val expectedTargetDrawAts = List(targetCount) { readInstant(input) }
+            val expectedTargetDrawAts: List<Instant>
+            val expectedTargetSessions: List<ThreeDigitTargetSessionKey>
+            if (formatVersion == LEGACY_FORMAT_VERSION) {
+                expectedTargetDrawAts = List(targetCount) { readInstant(input) }
+                expectedTargetSessions = emptyList()
+            } else {
+                expectedTargetDrawAts = emptyList()
+                expectedTargetSessions = List(targetCount) {
+                    val sessionProductId = input.readUTF()
+                    val targetDate = java.time.LocalDate.parse(input.readUTF())
+                    val sessionSlot = input.readUTF()
+                    val sessionDigest = input.readUTF()
+                    ThreeDigitTargetSessionKeyCodec.create(
+                        sessionProductId, targetDate, sessionSlot
+                    ).also { created ->
+                        require(created.sessionKeySha256 == sessionDigest) {
+                            "Candidate bank target-session digest is invalid."
+                        }
+                    }
+                }
+            }
             val count = input.readInt()
             require(count in 1..4) { "Candidate bank family size is invalid." }
             val candidates = List(count) {
@@ -183,7 +218,7 @@ object ThreeDigitCandidateBankCodec {
                 bankId, bankVersion, productId, poolId, drawSlot, scope,
                 predictorId, predictorVersion, modelVersion, scorePolicyVersion,
                 sourceCommitSha, declaredAt, trainingFreezeAt, oosStartAt, oosEndAt,
-                expectedTargetDrawAts, candidates
+                expectedTargetDrawAts, candidates, expectedTargetSessions, formatVersion
             )
         }
         validate(bank)?.let { error(it) }
@@ -193,7 +228,10 @@ object ThreeDigitCandidateBankCodec {
         return bank
     }
 
-    private fun validateRequest(request: ThreeDigitCandidateBankRequest): String? {
+    private fun validateRequest(
+        request: ThreeDigitCandidateBankRequest,
+        formatVersion: Int
+    ): String? {
         if (!request.bankVersion.matches(VERSION)) return "Candidate bank version is malformed."
         val product = LotteryProduct.entries.singleOrNull { it.productId == request.productId }
             ?: return "Candidate bank product is unknown."
@@ -230,21 +268,65 @@ object ThreeDigitCandidateBankCodec {
             return "Candidate bank timestamps must use exact millisecond precision."
         }
         if (!request.declaredAt.isBefore(request.trainingFreezeAt) ||
-            !request.trainingFreezeAt.isBefore(request.oosStartAt) ||
             request.oosStartAt.isAfter(request.oosEndAt)
         ) return "Candidate bank declaration, training-freeze and OOS chronology is invalid."
-        val expectedTargets = request.expectedTargetDrawAts
-        if (expectedTargets.isEmpty() || expectedTargets.size > 10_000 ||
-            expectedTargets != expectedTargets.distinct().sorted() ||
-            expectedTargets.first() != request.oosStartAt ||
-            expectedTargets.last() != request.oosEndAt
-        ) return "Candidate bank must predeclare a unique chronological target set spanning its OOS window."
-        val slot = product.drawSlots.single { it.slotId == request.drawSlot }
-        for (targetAt in expectedTargets) {
-            val local = targetAt.atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
-            if (!product.isScheduled(local.dayOfWeek, request.drawSlot) ||
-                local.toLocalTime() != slot.windowStart
-            ) return "Candidate bank OOS targets must match the exact configured product/slot schedule."
+
+        when (formatVersion) {
+            LEGACY_FORMAT_VERSION -> {
+                if (request.expectedTargetSessions.isNotEmpty()) {
+                    return "Legacy Candidate Bank v1 cannot contain target-session keys."
+                }
+                if (!request.trainingFreezeAt.isBefore(request.oosStartAt)) {
+                    return "Legacy Candidate Bank training freeze must precede its exact OOS target timestamps."
+                }
+                val expectedTargets = request.expectedTargetDrawAts
+                if (expectedTargets.isEmpty() || expectedTargets.size > 10_000 ||
+                    expectedTargets != expectedTargets.distinct().sorted() ||
+                    expectedTargets.first() != request.oosStartAt ||
+                    expectedTargets.last() != request.oosEndAt
+                ) return "Legacy Candidate Bank must predeclare a unique chronological exact-instant target set."
+                val slot = product.drawSlots.single { it.slotId == request.drawSlot }
+                for (targetAt in expectedTargets) {
+                    val local = targetAt.atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                    if (!product.isScheduled(local.dayOfWeek, request.drawSlot) ||
+                        local.toLocalTime() != slot.windowStart
+                    ) return "Legacy Candidate Bank v1 targets must match its exact historical slot-start representation."
+                }
+            }
+            SESSION_FORMAT_VERSION -> {
+                if (request.expectedTargetDrawAts.isNotEmpty()) {
+                    return "Candidate Bank v2 cannot mix legacy target instants with session keys."
+                }
+                val sessions = request.expectedTargetSessions
+                if (sessions.isEmpty() || sessions.size > 10_000 ||
+                    sessions != sessions.distinct().sortedBy { it.targetLocalDate }
+                ) return "Candidate Bank v2 must predeclare unique chronological target sessions."
+                if (sessions.any {
+                        ThreeDigitTargetSessionKeyCodec.validate(it) != null ||
+                            it.productId != request.productId ||
+                            it.drawSlot != request.drawSlot
+                    }
+                ) return "Candidate Bank v2 contains an invalid, cross-product or cross-slot session key."
+                val first = sessions.first()
+                val last = sessions.last()
+                val expectedStart = first.targetLocalDate.atStartOfDay(
+                    java.time.ZoneId.of(ThreeDigitTargetSessionKeyCodec.ZONE_ID)
+                ).toInstant()
+                val expectedEnd = last.targetLocalDate.plusDays(1).atStartOfDay(
+                    java.time.ZoneId.of(ThreeDigitTargetSessionKeyCodec.ZONE_ID)
+                ).toInstant().minusMillis(1)
+                if (request.oosStartAt != expectedStart || request.oosEndAt != expectedEnd) {
+                    return "Candidate Bank v2 OOS range must derive from target session dates, not guessed draw timestamps."
+                }
+                val firstWindow = ThreeDigitTargetSessionKeyCodec.window(first)
+                if (!request.trainingFreezeAt.isBefore(firstWindow.windowStartAt)) {
+                    return "Candidate Bank v2 training freeze must precede the first target publication window."
+                }
+                if (request.oosStartAt.nano % 1_000_000 != 0 ||
+                    request.oosEndAt.nano % 1_000_000 != 0
+                ) return "Candidate Bank v2 date-range boundaries must use millisecond precision."
+            }
+            else -> return "Candidate bank format version is unsupported."
         }
         val expectedMethods = when (request.scope) {
             ThreeDigitTopTenForecastScope.SPECIAL_ONLY ->
@@ -278,7 +360,7 @@ object ThreeDigitCandidateBankCodec {
         ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use { output ->
                 output.writeInt(MAGIC)
-                output.writeInt(FORMAT_VERSION)
+                output.writeInt(bank.formatVersion)
                 output.writeUTF(bank.bankId)
                 output.writeUTF(bank.bankVersion)
                 output.writeUTF(bank.productId)
@@ -294,8 +376,18 @@ object ThreeDigitCandidateBankCodec {
                 writeInstant(output, bank.trainingFreezeAt)
                 writeInstant(output, bank.oosStartAt)
                 writeInstant(output, bank.oosEndAt)
-                output.writeInt(bank.expectedTargetDrawAts.size)
-                bank.expectedTargetDrawAts.forEach { writeInstant(output, it) }
+                if (bank.formatVersion == LEGACY_FORMAT_VERSION) {
+                    output.writeInt(bank.expectedTargetDrawAts.size)
+                    bank.expectedTargetDrawAts.forEach { writeInstant(output, it) }
+                } else {
+                    output.writeInt(bank.expectedTargetSessions.size)
+                    bank.expectedTargetSessions.forEach { session ->
+                        output.writeUTF(session.productId)
+                        output.writeUTF(session.targetLocalDate.toString())
+                        output.writeUTF(session.drawSlot)
+                        output.writeUTF(session.sessionKeySha256)
+                    }
+                }
                 output.writeInt(bank.candidates.size)
                 bank.candidates.forEach {
                     output.writeUTF(it.candidateId)
@@ -311,13 +403,15 @@ object ThreeDigitCandidateBankCodec {
         id, bank.bankVersion, bank.productId, bank.poolId, bank.drawSlot, bank.scope,
         bank.predictorId, bank.predictorVersion, bank.modelVersion, bank.scorePolicyVersion,
         bank.sourceCommitSha, bank.declaredAt, bank.trainingFreezeAt, bank.oosStartAt, bank.oosEndAt,
-        bank.expectedTargetDrawAts, bank.candidates
+        bank.expectedTargetDrawAts, bank.candidates,
+        bank.expectedTargetSessions, bank.formatVersion
     )
 
     private fun ThreeDigitCandidateBank.toRequest() = ThreeDigitCandidateBankRequest(
         bankVersion, productId, poolId, drawSlot, scope, predictorId, predictorVersion,
         modelVersion, scorePolicyVersion, sourceCommitSha, declaredAt, trainingFreezeAt,
-        oosStartAt, oosEndAt, expectedTargetDrawAts, candidates.map { it.methodId }
+        oosStartAt, oosEndAt, expectedTargetDrawAts, candidates.map { it.methodId },
+        expectedTargetSessions
     )
 
     private fun writeInstant(output: DataOutputStream, value: Instant) {
