@@ -330,9 +330,11 @@ class EvaluateG3CandidateBankSessionForecastsUseCase(
         if (journal.any { it is ForecastEvaluationReadResult.Invalid }) {
             return rejected("Shared Forecast Evaluation journal có record lỗi; fail-closed, không append.")
         }
-        // This exact token is persisted by EvaluateThreeDigitTopTenForecastUseCase and
-        // subsequently indexed by the read-only OOS inventory.
+        // The evaluator accepts the unprefixed token, then persists a scope-qualified
+        // version. Use that exact persisted form for idempotent replay/conflict checks.
         val evaluationVersion = G3SessionWorkflowContract.EVALUATION_VERSION
+        val persistedEvaluationVersion =
+            G3SessionWorkflowContract.persistedEvaluationVersion(bank.scope)
         val validEvaluations = journal.filterIsInstance<ForecastEvaluationReadResult.Valid>()
             .map { it.receipt }
         var evaluated = 0
@@ -409,7 +411,7 @@ class EvaluateG3CandidateBankSessionForecastsUseCase(
                 val exact = sameRunEvaluations.singleOrNull()?.let {
                     it.forecastReceiptSha256 == forecast.receiptSha256 &&
                         it.actualIdentity == actual.identity &&
-                        it.evaluationVersion == evaluationVersion
+                        it.evaluationVersion == persistedEvaluationVersion
                 } == true
                 if (exact) {
                     already++
@@ -454,4 +456,8 @@ object G3SessionWorkflowContract {
     const val MODEL_VERSION = "g3-shadow-model-v1"
     const val SCORE_POLICY_VERSION = "g3-top10-score-v1"
     const val EVALUATION_VERSION = "session-v1"
+
+    /** Exact version string written into the shared Evaluation journal for this scope. */
+    fun persistedEvaluationVersion(scope: ThreeDigitTopTenForecastScope): String =
+        "g3-top10-${scope.name.lowercase()}-$EVALUATION_VERSION"
 }

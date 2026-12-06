@@ -1028,7 +1028,7 @@ class ThreeDigitCandidateBankOosComparisonTest {
         assertEquals(1, first.summary.completedCount)
         assertEquals(0, first.summary.alreadyCompletedCount)
         assertEquals(
-            G3SessionWorkflowContract.EVALUATION_VERSION,
+            G3SessionWorkflowContract.persistedEvaluationVersion(bank.scope),
             evaluationStore.readAll()
                 .filterIsInstance<ForecastEvaluationReadResult.Valid>()
                 .single().receipt.evaluationVersion
@@ -1056,7 +1056,7 @@ class ThreeDigitCandidateBankOosComparisonTest {
             bankStore, forecastStore, evaluationStore
         ).execute()
         assertEquals(
-            G3SessionWorkflowContract.EVALUATION_VERSION,
+            G3SessionWorkflowContract.persistedEvaluationVersion(bank.scope),
             inventory.banks.single().evaluationVersionCoverage.single().evaluationVersion
         )
         assertTrue(inventory.banks.single().evaluationVersionCoverage.single().isComplete)
