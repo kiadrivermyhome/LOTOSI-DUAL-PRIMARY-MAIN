@@ -51,7 +51,8 @@ class MainActivity : ComponentActivity() {
                 app.container.p9NeuralTrainingAuditReport,
                 app.container.backupCoordinator,
                 app.container.backupRestoreCoordinator,
-                app.container.readG3OosInventory
+                app.container.readG3OosInventory,
+                app.container.runStoredG3CandidateBankOos
             )
         )[DashboardViewModel::class.java]
 
@@ -63,7 +64,10 @@ class MainActivity : ComponentActivity() {
             onCreateBackup = { requestBackupDestination() },
             onRestoreBackup = { requestBackupSource() },
             onAnalyzePairwiseOverlap = { viewModel.onEvent(DashboardUiEvent.AnalyzePairwiseOverlap) },
-            onAuditNeuralTraining = { viewModel.onEvent(DashboardUiEvent.AuditNeuralTraining) }
+            onAuditNeuralTraining = { viewModel.onEvent(DashboardUiEvent.AuditNeuralTraining) },
+            onRunStoredG3Oos = { bankId, evaluationVersion ->
+                viewModel.onEvent(DashboardUiEvent.RunStoredG3Oos(bankId, evaluationVersion))
+            }
         )
         setContentView(screen.root)
 

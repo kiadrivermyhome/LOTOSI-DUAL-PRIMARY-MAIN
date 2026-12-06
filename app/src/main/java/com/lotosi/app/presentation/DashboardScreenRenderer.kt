@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import java.util.Locale
 
 /**
  * Deep Navy / Sapphire dashboard shell.
@@ -26,7 +27,8 @@ internal class DashboardScreenRenderer(
     private val onCreateBackup: () -> Unit,
     private val onRestoreBackup: () -> Unit,
     private val onAnalyzePairwiseOverlap: () -> Unit,
-    private val onAuditNeuralTraining: () -> Unit
+    private val onAuditNeuralTraining: () -> Unit,
+    private val onRunStoredG3Oos: (String, String) -> Unit
 ) {
     private enum class Destination { HOME, ARCHIVE }
 
@@ -132,7 +134,8 @@ internal class DashboardScreenRenderer(
                 current.archive,
                 current.pairwiseOverlap,
                 current.neuralAudit,
-                current.g3OosInventory
+                current.g3OosInventory,
+                current.g3OosRun
             )
         }
         updateNavigationAppearance()
@@ -459,7 +462,8 @@ internal class DashboardScreenRenderer(
         archive: ArchiveOverviewUiState,
         pairwiseOverlap: PairwiseOverlapUiState,
         neuralAudit: NeuralAuditUiState,
-        g3OosInventory: G3OosInventoryUiState
+        g3OosInventory: G3OosInventoryUiState,
+        g3OosRun: G3OosRunUiState
     ) {
         addPageHeading(
             "KHO DỮ LIỆU",
@@ -805,7 +809,7 @@ internal class DashboardScreenRenderer(
 
         addSectionHeading(
             "KIỂM KÊ G3 CANDIDATE / FORECAST / EVALUATION",
-            "Chỉ đọc receipt đã lưu trên thiết bị. Không tạo forecast, đánh giá kết quả hoặc chạy OOS."
+            "Dùng receipt đã lưu trên thiết bị. Chỉ chạy OOS khi Candidate Bank và toàn bộ Forecast/Evaluation receipt khớp chính xác."
         )
         val g3Card = card()
         when {
@@ -907,6 +911,26 @@ internal class DashboardScreenRenderer(
                                             if (version.isComplete) successColor else warningColor
                                         )
                                     )
+                                    val selectedVersion = version.evaluationVersion
+                                    if (bank.isReadyForOos && version.isComplete && !selectedVersion.isNullOrBlank()) {
+                                        val runOosButton = Button(context).apply {
+                                            text = "CHẠY OOS SHADOW · " + versionLabel
+                                            isAllCaps = false
+                                            textSize = 11f
+                                            isEnabled = !g3OosRun.isRunning
+                                            setTextColor(primaryTextColor)
+                                            background = roundedDrawable(sapphireColor, borderColor, 12)
+                                            minHeight = dp(42)
+                                            setOnClickListener { onRunStoredG3Oos(bank.bankId, selectedVersion) }
+                                        }
+                                        g3Card.addView(
+                                            runOosButton,
+                                            LinearLayout.LayoutParams(
+                                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                                ViewGroup.LayoutParams.WRAP_CONTENT
+                                            ).apply { topMargin = dp(7) }
+                                        )
+                                    }
                                 }
                             }
                             g3Card.addView(
@@ -935,11 +959,49 @@ internal class DashboardScreenRenderer(
                 }
             }
         }
+        when {
+            g3OosRun.isRunning -> g3Card.addView(
+                styledText("ĐANG CHẠY OOS TỪ RECEIPT BẤT BIẾN ĐÃ LƯU...", 11f, warningColor, true)
+            )
+            g3OosRun.error != null -> g3Card.addView(
+                styledText(g3OosRun.error, 11f, errorColor, true)
+            )
+            g3OosRun.reportId != null -> {
+                g3Card.addView(
+                    styledText(
+                        "OOS REPORT " + g3OosRun.persistenceStatus + " · " +
+                            g3OosRun.targetDrawCount + " target · " + g3OosRun.evaluationVersion,
+                        11f, successColor, true
+                    )
+                )
+                g3Card.addView(styledText("Report ID: " + g3OosRun.reportId, 9f, mutedTextColor))
+                g3OosRun.candidateResults.forEach { candidate ->
+                    val pValue = candidate.holmAdjustedPValue?.let {
+                        " · Holm p=" + String.format(Locale.ROOT, "%.4f", it)
+                    }.orEmpty()
+                    g3Card.addView(
+                        styledText(
+                            candidate.methodId +
+                                " · mean " + String.format(Locale.ROOT, "%.4f", candidate.averageHitsPerTopTen) +
+                                " / baseline " + String.format(Locale.ROOT, "%.4f", candidate.averageBaselineExpectedHits) +
+                                " · Δ " + String.format(Locale.ROOT, "%+.4f", candidate.meanBaselineDelta) +
+                                " · n=" + candidate.sampleCount + pValue,
+                            10f, secondaryTextColor
+                        )
+                    )
+                }
+                g3Card.addView(
+                    styledText(
+                        g3OosRun.certificationStatus ?: "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED",
+                        10f, warningColor, true
+                    )
+                )
+            }
+        }
         g3Card.addView(
             styledText(
-                "ĐỦ RECEIPT chỉ xác nhận có một Evaluation version phủ kín mọi target; báo cáo vẫn là DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED.",
-                10f,
-                secondaryTextColor
+                "ĐỦ RECEIPT chỉ xác nhận tính đầy đủ của dữ liệu. Báo cáo OOS luôn DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED; không thay đổi model/weights và không bật Training/Promotion.",
+                10f, secondaryTextColor
             )
         )
         val refreshG3Button = Button(context).apply {

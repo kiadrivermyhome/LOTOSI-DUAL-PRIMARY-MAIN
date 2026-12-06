@@ -15,6 +15,14 @@ import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.P9NeuralAuditEntry
 import com.lotosi.app.domain.P9NeuralAuditStatus
 import com.lotosi.app.domain.P9NeuralTrainingAuditReport
+import com.lotosi.app.domain.P6OosStatisticalDiagnostics
+import com.lotosi.app.domain.P6OosStatisticalStatus
+import com.lotosi.app.domain.ThreeDigitCandidateBankCandidateResult
+import com.lotosi.app.domain.ThreeDigitCandidateBankDrawScore
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosReport
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosTargetReference
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunResult
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportWriteResult
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosBankInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosEvaluationVersionCoverage
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosInventory
@@ -298,6 +306,120 @@ class DashboardUiStateReducerTest {
             "Không kiểm kê được G3 OOS receipts: fixture inventory read failure",
             failed.g3OosInventory.error
         )
+    }
+
+    @Test
+    fun g3OosRunStateShowsRunningAndPersistsDescriptiveReportSummary() {
+        val bankId = "a".repeat(64)
+        val targetAt = Instant.parse("2026-12-01T11:00:00Z")
+        val started = reducer.g3OosRunStarted(reducer.initialState(), bankId, "g3-oos-v1")
+        assertTrue(started.g3OosRun.isRunning)
+        assertEquals(bankId, started.g3OosRun.bankId)
+        assertEquals("g3-oos-v1", started.g3OosRun.evaluationVersion)
+
+        val diagnostics = P6OosStatisticalDiagnostics(
+            sampleCount = 1,
+            meanBaselineDelta = 1.9,
+            movingBlockBootstrapLower95 = null,
+            movingBlockBootstrapUpper95 = null,
+            bootstrapIterations = 10_000,
+            bootstrapBlockLength = null,
+            neweyWestLag = null,
+            dieboldMarianoHacStatistic = null,
+            dieboldMarianoTwoSidedPValue = null,
+            ljungBoxLagCount = null,
+            ljungBoxQ = null,
+            ljungBoxPValue = null,
+            runsCount = null,
+            runsZStatistic = null,
+            runsTwoSidedPValue = null,
+            status = P6OosStatisticalStatus.INSUFFICIENT_SAMPLE
+        )
+        fun candidate(id: String, method: String) = ThreeDigitCandidateBankCandidateResult(
+            candidateId = id.repeat(64),
+            methodId = method,
+            targetDrawCount = 1,
+            averageHitsPerTopTen = 2.0,
+            averageBaselineExpectedHits = 0.1,
+            meanBaselineDelta = 1.9,
+            perDrawScores = listOf(
+                ThreeDigitCandidateBankDrawScore(
+                    targetDrawId = "target-1",
+                    targetDrawAt = targetAt,
+                    inputSnapshotId = "b".repeat(64),
+                    historyFingerprint = "c".repeat(64),
+                    actualCodeCount = 10,
+                    candidateHits = 2,
+                    baselineExpectedHits = 0.1,
+                    candidateMinusBaselineHits = 1.9
+                )
+            ),
+            diagnostics = diagnostics,
+            holmAdjustedPValue = null
+        )
+        val report = ThreeDigitCandidateBankOosReport(
+            reportId = "d".repeat(64),
+            bankId = bankId,
+            productId = "MAX_3D",
+            poolId = "MAX_3D_POOL",
+            drawSlot = "EVENING",
+            scope = ThreeDigitTopTenForecastScope.SPECIAL_ONLY,
+            trainingFreezeAt = targetAt.minusSeconds(3_600),
+            oosStartAt = targetAt,
+            oosEndAt = targetAt,
+            evaluationVersion = "g3-oos-v1",
+            candidateCount = 2,
+            familyWiseTestCount = 0,
+            targetDrawCount = 1,
+            targets = listOf(
+                ThreeDigitCandidateBankOosTargetReference(
+                    targetDrawId = "target-1",
+                    targetDrawAt = targetAt,
+                    forecastRunId = "forecast-run-1",
+                    forecastReceiptSha256 = "e".repeat(64),
+                    evaluationId = "f".repeat(64),
+                    inputSnapshotId = "b".repeat(64),
+                    historyFingerprint = "c".repeat(64),
+                    actualEvidenceSha256BySource = mapOf(
+                        "XSKT_COM_VN" to "1".repeat(64),
+                        "MINH_CHINH" to "2".repeat(64)
+                    )
+                )
+            ),
+            results = listOf(
+                candidate("1", "SPECIAL_ALL_HISTORY"),
+                candidate("2", "SPECIAL_RECENT_100")
+            ),
+            certificationStatus = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED"
+        )
+        val completed = reducer.g3OosRunCompleted(
+            started,
+            ThreeDigitCandidateBankOosRunResult.COMPLETED(
+                report,
+                ThreeDigitCandidateBankOosReportWriteResult.INSERTED
+            )
+        )
+        assertFalse(completed.g3OosRun.isRunning)
+        assertEquals(report.reportId, completed.g3OosRun.reportId)
+        assertEquals("INSERTED", completed.g3OosRun.persistenceStatus)
+        assertEquals(1, completed.g3OosRun.targetDrawCount)
+        assertEquals(2, completed.g3OosRun.candidateResults.size)
+        assertEquals(1.9, completed.g3OosRun.candidateResults.first().meanBaselineDelta, 1e-12)
+        assertEquals("INSUFFICIENT_SAMPLE", completed.g3OosRun.candidateResults.first().statisticalStatus)
+        assertEquals("DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED", completed.g3OosRun.certificationStatus)
+    }
+
+    @Test
+    fun g3OosRunRejectedStateDoesNotClaimReportWasWritten() {
+        val rejected = reducer.g3OosRunRejected(
+            reducer.initialState(),
+            "a".repeat(64),
+            "g3-oos-v1",
+            "fixture receipt mismatch"
+        )
+        assertFalse(rejected.g3OosRun.isRunning)
+        assertEquals(null, rejected.g3OosRun.reportId)
+        assertTrue(requireNotNull(rejected.g3OosRun.error).contains("fixture receipt mismatch"))
     }
 
     @Test

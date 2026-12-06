@@ -119,6 +119,28 @@ data class G3OosInventoryUiState(
 )
 
 
+data class G3OosCandidateResultUiState(
+    val methodId: String,
+    val averageHitsPerTopTen: Double,
+    val averageBaselineExpectedHits: Double,
+    val meanBaselineDelta: Double,
+    val sampleCount: Int,
+    val statisticalStatus: String,
+    val holmAdjustedPValue: Double?
+)
+
+data class G3OosRunUiState(
+    val isRunning: Boolean = false,
+    val bankId: String? = null,
+    val evaluationVersion: String? = null,
+    val reportId: String? = null,
+    val persistenceStatus: String? = null,
+    val targetDrawCount: Int = 0,
+    val certificationStatus: String? = null,
+    val candidateResults: List<G3OosCandidateResultUiState> = emptyList(),
+    val error: String? = null
+)
+
 data class DashboardUiState(
     val title: String = "LOTOSI",
     val products: List<ProductRowUiState> = emptyList(),
@@ -126,7 +148,8 @@ data class DashboardUiState(
     val updateAll: UpdateAllGamesUiState = UpdateAllGamesUiState(),
     val pairwiseOverlap: PairwiseOverlapUiState = PairwiseOverlapUiState(),
     val neuralAudit: NeuralAuditUiState = NeuralAuditUiState(),
-    val g3OosInventory: G3OosInventoryUiState = G3OosInventoryUiState()
+    val g3OosInventory: G3OosInventoryUiState = G3OosInventoryUiState(),
+    val g3OosRun: G3OosRunUiState = G3OosRunUiState()
 )
 
 data class VerificationSummary(

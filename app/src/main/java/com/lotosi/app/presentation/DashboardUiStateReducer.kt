@@ -7,6 +7,8 @@ import com.lotosi.app.domain.LatestDrawDiscoveryStatus
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.P9NeuralTrainingAuditReport
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosInventory
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunResult
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportWriteResult
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -233,6 +235,65 @@ internal class DashboardUiStateReducer(
                     (error.message ?: error.javaClass.simpleName)
             )
         )
+
+    fun g3OosRunStarted(
+        state: DashboardUiState,
+        bankId: String,
+        evaluationVersion: String
+    ): DashboardUiState = state.copy(
+        g3OosRun = G3OosRunUiState(
+            isRunning = true,
+            bankId = bankId,
+            evaluationVersion = evaluationVersion
+        )
+    )
+
+    fun g3OosRunCompleted(
+        state: DashboardUiState,
+        result: ThreeDigitCandidateBankOosRunResult.COMPLETED
+    ): DashboardUiState {
+        val report = result.report
+        val persistenceStatus = when (result.persistence) {
+            ThreeDigitCandidateBankOosReportWriteResult.INSERTED -> "INSERTED"
+            ThreeDigitCandidateBankOosReportWriteResult.ALREADY_IDENTICAL -> "ALREADY_IDENTICAL"
+            is ThreeDigitCandidateBankOosReportWriteResult.REJECTED -> "REJECTED"
+        }
+        return state.copy(
+            g3OosRun = G3OosRunUiState(
+                isRunning = false,
+                bankId = report.bankId,
+                evaluationVersion = report.evaluationVersion,
+                reportId = report.reportId,
+                persistenceStatus = persistenceStatus,
+                targetDrawCount = report.targetDrawCount,
+                certificationStatus = report.certificationStatus,
+                candidateResults = report.results.map { candidate ->
+                    G3OosCandidateResultUiState(
+                        methodId = candidate.methodId,
+                        averageHitsPerTopTen = candidate.averageHitsPerTopTen,
+                        averageBaselineExpectedHits = candidate.averageBaselineExpectedHits,
+                        meanBaselineDelta = candidate.meanBaselineDelta,
+                        sampleCount = candidate.diagnostics.sampleCount,
+                        statisticalStatus = candidate.diagnostics.status.name,
+                        holmAdjustedPValue = candidate.holmAdjustedPValue
+                    )
+                }
+            )
+        )
+    }
+
+    fun g3OosRunRejected(
+        state: DashboardUiState,
+        bankId: String,
+        evaluationVersion: String,
+        reason: String
+    ): DashboardUiState = state.copy(
+        g3OosRun = G3OosRunUiState(
+            bankId = bankId,
+            evaluationVersion = evaluationVersion,
+            error = "OOS G3 bị từ chối an toàn: $reason"
+        )
+    )
 
     fun updateRunFailed(state: DashboardUiState, error: Throwable): DashboardUiState =
         state.copy(

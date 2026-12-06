@@ -10,6 +10,7 @@ import com.lotosi.app.domain.BuildP9NeuralTrainingAuditReportUseCase
 import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
+import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
 import java.time.Clock
 
 class DashboardViewModelFactory(
@@ -21,7 +22,8 @@ class DashboardViewModelFactory(
     private val buildP9NeuralTrainingAuditReport: BuildP9NeuralTrainingAuditReportUseCase? = null,
     private val backupCoordinator: LOTOSIBackupCoordinator? = null,
     private val backupRestoreCoordinator: LOTOSIBackupRestoreCoordinator? = null,
-    private val readG3OosInventory: ReadThreeDigitCandidateBankOosInventoryUseCase? = null
+    private val readG3OosInventory: ReadThreeDigitCandidateBankOosInventoryUseCase? = null,
+    private val runStoredG3OosUseCase: RunStoredThreeDigitCandidateBankOosUseCase? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -37,7 +39,8 @@ class DashboardViewModelFactory(
             buildP9NeuralTrainingAuditReport,
             backupCoordinator,
             backupRestoreCoordinator,
-            readG3OosInventory
+            readG3OosInventory,
+            runStoredG3OosUseCase
         ) as T
     }
 }

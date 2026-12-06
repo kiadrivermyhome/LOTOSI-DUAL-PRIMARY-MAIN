@@ -20,6 +20,10 @@ import com.lotosi.app.domain.CanonicalPairwiseOverlapQuery
 import com.lotosi.app.domain.CanonicalPairwiseOverlapQueryResult
 import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
+import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunRequest
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunResult
+import com.lotosi.app.domain.P6OosStatisticalDiagnosticsCalculator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,12 +36,13 @@ class DashboardViewModel(
     getProductCatalog: GetProductCatalogUseCase,
     private val updateAllGamesRunner: UpdateAllGamesRunner,
     private val getDashboardArchiveOverview: GetDashboardArchiveOverviewUseCase,
-    clock: Clock = Clock.systemUTC(),
+    private val clock: Clock = Clock.systemUTC(),
     private val readCanonicalPairwiseOverlapHistory: ReadCanonicalPairwiseOverlapHistoryUseCase? = null,
     private val buildP9NeuralTrainingAuditReport: BuildP9NeuralTrainingAuditReportUseCase? = null,
     private val backupCoordinator: LOTOSIBackupCoordinator? = null,
     private val backupRestoreCoordinator: LOTOSIBackupRestoreCoordinator? = null,
-    private val readG3OosInventory: ReadThreeDigitCandidateBankOosInventoryUseCase? = null
+    private val readG3OosInventory: ReadThreeDigitCandidateBankOosInventoryUseCase? = null,
+    private val runStoredG3OosUseCase: RunStoredThreeDigitCandidateBankOosUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -71,6 +76,7 @@ class DashboardViewModel(
             DashboardUiEvent.UpdateAllGames -> updateAllGames()
             DashboardUiEvent.AnalyzePairwiseOverlap -> analyzePairwiseOverlap()
             DashboardUiEvent.AuditNeuralTraining -> auditNeuralTraining()
+            is DashboardUiEvent.RunStoredG3Oos -> runStoredG3Oos(event.bankId, event.evaluationVersion)
         }
     }
 
@@ -118,6 +124,72 @@ class DashboardViewModel(
                 }
             )
         }
+    }
+
+    /** Runs only when the current read-only inventory shows exact receipt coverage.
+     * The domain runner independently reloads and validates immutable journals before writing.
+     */
+    private fun runStoredG3Oos(bankId: String, evaluationVersion: String) {
+        if (_uiState.value.g3OosRun.isRunning) return
+        val bank = _uiState.value.g3OosInventory.banks.singleOrNull { it.bankId == bankId }
+        val eligibleVersion = bank?.evaluationVersions?.singleOrNull {
+            it.evaluationVersion == evaluationVersion && it.isComplete
+        }
+        if (bank == null || !bank.isReadyForOos || eligibleVersion == null || evaluationVersion.isBlank()) {
+            _uiState.value = stateReducer.g3OosRunRejected(
+                _uiState.value, bankId, evaluationVersion,
+                "Candidate Bank hoặc Evaluation version không còn đủ điều kiện theo kiểm kê hiện tại."
+            )
+            return
+        }
+        val useCase = runStoredG3OosUseCase
+        if (useCase == null) {
+            _uiState.value = stateReducer.g3OosRunRejected(
+                _uiState.value, bankId, evaluationVersion,
+                "Stored OOS runner chưa được cấu hình."
+            )
+            return
+        }
+
+        _uiState.value = stateReducer.g3OosRunStarted(_uiState.value, bankId, evaluationVersion)
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    useCase.execute(
+                        ThreeDigitCandidateBankOosRunRequest(
+                            bankId = bankId,
+                            evaluatedAt = clock.instant(),
+                            evaluationVersion = evaluationVersion,
+                            deterministicSeed = deterministicG3OosSeed(bankId, evaluationVersion),
+                            bootstrapIterations = P6OosStatisticalDiagnosticsCalculator.DEFAULT_BOOTSTRAP_ITERATIONS
+                        )
+                    )
+                }
+                _uiState.value = when (result) {
+                    is ThreeDigitCandidateBankOosRunResult.COMPLETED ->
+                        stateReducer.g3OosRunCompleted(_uiState.value, result)
+                    is ThreeDigitCandidateBankOosRunResult.REJECTED ->
+                        stateReducer.g3OosRunRejected(_uiState.value, bankId, evaluationVersion, result.reason)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.value = stateReducer.g3OosRunRejected(
+                    _uiState.value, bankId, evaluationVersion,
+                    error.message ?: error.javaClass.simpleName
+                )
+            }
+        }
+    }
+
+    private fun deterministicG3OosSeed(bankId: String, evaluationVersion: String): Long {
+        val input = (bankId + "\n" + evaluationVersion).toByteArray(Charsets.UTF_8)
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(input)
+        var seed = 0L
+        for (index in 0 until java.lang.Long.BYTES) {
+            seed = (seed shl 8) or (digest[index].toLong() and 0xffL)
+        }
+        return seed
     }
 
     private fun analyzePairwiseOverlap() {
