@@ -426,6 +426,9 @@ class CreateDatasetSnapshotUseCase(
                 if (observation.retrievedAt.isBefore(row.identity.drawAt)) {
                     return rejected("Snapshot evidence chronology predates the draw.")
                 }
+                if (observation.retrievedAt.isAfter(request.cutoffAt)) {
+                    return rejected("Snapshot evidence was retrieved after the requested cutoff.")
+                }
                 if (!observation.sha256.equals(sha256(stored.rawEvidence), ignoreCase = true)) {
                     return rejected("Snapshot raw evidence SHA-256 verification failed.")
                 }
