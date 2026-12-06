@@ -286,7 +286,7 @@ class ThreeDigitTopTenForecastUseCaseTest {
         val forecastStore = FileThreeDigitTopTenForecastRepository(temporaryFolder.newFolder("blocked-forecasts"))
         val evaluationStore = FileForecastEvaluationRepository(temporaryFolder.newFolder("blocked-evaluations"))
         forecastStore.append(forecast)
-        val pendingActual = actual(target, verification = VerificationStatus.PENDING.name)
+        val pendingActual = actual(target, verification = "FALSE")
         val useCase = EvaluateThreeDigitTopTenForecastUseCase(
             forecastStore, evaluationStore, canonicalReader(pendingActual)
         )
