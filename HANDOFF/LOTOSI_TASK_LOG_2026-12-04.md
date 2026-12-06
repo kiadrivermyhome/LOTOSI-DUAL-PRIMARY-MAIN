@@ -884,3 +884,12 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - Android API 35 SQLite instrumentation: IN PROGRESS at this checkpoint; artifact is not yet listed. Overall Android CI must remain IN PROGRESS / NOT ACCEPTED until API 35 and upload complete.
 - Current branch HEAD is documentation commit `e3795ef730ec9d4360027244b431411d51ca5709`; Clean Source Guard #47689414849 is SUCCESS on that exact HEAD. The Android CI run above tested code SHA `90ab259e`, not the later documentation HEAD.
 - No new branch, PR, algorithm or training changes.
+
+### Final observation checkpoint — 2026-12-07
+
+- Canonical HEAD at checkpoint: `cf2244050803ac56c71be0e1767bde148bd75b7f`.
+- Clean Source Guard #47689489107: SUCCESS on this exact HEAD.
+- Android CI #47688582171 remains attached to code SHA `90ab259eaba2017a26e6d6ae9ef804983f9f9e6f`; steps 15–20 PASS, step 21 Android API 35 SQLite instrumentation remains IN PROGRESS. No failures are reported, but no final result/artifact is available yet.
+- Attempt to retrieve active job logs returned GitHub `404 BlobNotFound`; this is a log-download limitation while the job is running, not a test failure. Artifact list for that run is still empty.
+- Do not promote the partial run to a complete CI PASS. Re-run/obtain full Android CI for the latest documentation HEAD after instrumentation outcome is known.
+- Current source inventory: 260 tree entries, 223 blobs, 88 production Kotlin files, 59 unit-test Kotlin files, 8 instrumentation Kotlin files.
