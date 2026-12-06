@@ -46,24 +46,46 @@ class ThreeDigitTopTenForecastUseCaseTest {
         (0 until 1000).map { index ->
             ThreeDigitProspectiveShadowCandidate(
                 code = index.toString().padStart(3, '0'),
-                score = 1000.0 - index,
-                totalOccurrenceCount = 1000 - index,
-                recent100OccurrenceCount = minOf(index % 100, 1000 - index)
+                score = 0.0,
+                totalOccurrenceCount = if (index < 240) 1 else 0,
+                recent100OccurrenceCount = if (index < 200) 1 else 0
             )
         }
 
-    private fun v32Ranking(): List<ThreeDigitV32ShadowCandidate> =
-        (0 until 1000).map { index ->
+    private fun v32Ranking(): List<ThreeDigitV32ShadowCandidate> {
+        val totalDenominator = 800.0 + 1000.0
+        val recent30Denominator = 100.0 + 1000.0
+        val recent100Denominator = totalDenominator
+        val recent300Denominator = totalDenominator
+        val decayedDenominator = 560.0 + 1000.0
+        return (0 until 1000).map { index ->
+            val total = when {
+                index < 200 -> 2
+                index < 600 -> 1
+                else -> 0
+            }
+            val recent30 = if (index < 100) 1 else 0
+            val recent100 = total
+            val recent300 = total
+            val decayed = total * 0.7
+            val overallRate = (total + 1.0) / totalDenominator
+            val recent30Rate = (recent30 + 1.0) / recent30Denominator
+            val recent100Rate = (recent100 + 1.0) / recent100Denominator
+            val recent300Rate = (recent300 + 1.0) / recent300Denominator
+            val decayedRate = (decayed + 1.0) / decayedDenominator
+            val score = 0.30 * overallRate + 0.20 * recent30Rate +
+                0.20 * recent100Rate + 0.10 * recent300Rate + 0.20 * decayedRate
             ThreeDigitV32ShadowCandidate(
                 code = index.toString().padStart(3, '0'),
-                score = 1000.0 - index,
-                totalCount = 1000 - index,
-                recent30Count = maxOf(0, 900 - index),
-                recent100Count = maxOf(0, 800 - index),
-                recent300Count = maxOf(0, 700 - index),
-                decayedWeight = maxOf(0.0, 600.0 - index)
+                score = score,
+                totalCount = total,
+                recent30Count = recent30,
+                recent100Count = recent100,
+                recent300Count = recent300,
+                decayedWeight = decayed
             )
         }
+    }
 
     private fun specialOutput(
         target: Target,
@@ -71,7 +93,22 @@ class ThreeDigitTopTenForecastUseCaseTest {
     ): ThreeDigitProspectiveShadowOutput {
         val latestAt = target.drawAt.minusSeconds(86_400)
         val methods = listOf("ALL_HISTORY", "RECENT_100", "BLEND_60_40", "ADAPTIVE").map { id ->
-            val full = ranking.map { it.copy() }
+            val full = ranking.map { candidate ->
+                val overallRate = candidate.totalOccurrenceCount / 120.0
+                val recentRate = candidate.recent100OccurrenceCount / 100.0
+                val score = when (id) {
+                    "ALL_HISTORY" -> overallRate
+                    "RECENT_100" -> recentRate
+                    "BLEND_60_40" -> 0.60 * overallRate + 0.40 * recentRate
+                    else -> 0.30 * overallRate + 0.30 * recentRate +
+                        0.40 * (0.60 * overallRate + 0.40 * recentRate)
+                }
+                candidate.copy(score = score)
+            }.sortedWith(
+                compareByDescending<ThreeDigitProspectiveShadowCandidate> { it.score }
+                    .thenByDescending { it.totalOccurrenceCount }
+                    .thenBy { it.code }
+            )
             ThreeDigitProspectiveShadowMethod(
                 methodId = id,
                 legacyLabel = id,
@@ -243,6 +280,18 @@ class ThreeDigitTopTenForecastUseCaseTest {
         assertEquals(3, first.methodDetails.last().matchedDigitsByPosition.size)
         assertEquals(4, first.receipt.tickets.size)
         assertEquals(1, evaluationStore.readAll().size)
+        val adaptiveDetails = first.methodDetails.last()
+        assertEquals(12, adaptiveDetails.codeExplanations.size)
+        assertEquals(
+            setOf(
+                ThreeDigitCodeOutcome.FALSE_POSITIVE,
+                ThreeDigitCodeOutcome.MISSED_ACTUAL
+            ),
+            adaptiveDetails.codeExplanations.map { it.outcome }.toSet()
+        )
+        adaptiveDetails.codeExplanations.forEach { explanation ->
+            assertEquals(explanation.preDrawScore, explanation.components.reconstructedScore, 1e-12)
+        }
 
         val replay = useCase.execute(
             forecast.forecastRunId,
@@ -277,6 +326,12 @@ class ThreeDigitTopTenForecastUseCaseTest {
 
         assertTrue(result.methodDetails.single().matchedCodes.contains("001"))
         assertTrue(result.receipt.tickets.single().matchedThreeDigitByPrizeGroup.containsKey("ALL_PRIZES_POOLED"))
+        val explanations = result.methodDetails.single().codeExplanations
+        assertEquals(ThreeDigitCodeOutcome.TRUE_POSITIVE,
+            explanations.single { it.code == "001" }.outcome)
+        explanations.forEach { explanation ->
+            assertEquals(explanation.preDrawScore, explanation.components.reconstructedScore, 1e-12)
+        }
     }
 
     @Test
