@@ -893,3 +893,15 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - Attempt to retrieve active job logs returned GitHub `404 BlobNotFound`; this is a log-download limitation while the job is running, not a test failure. Artifact list for that run is still empty.
 - Do not promote the partial run to a complete CI PASS. Re-run/obtain full Android CI for the latest documentation HEAD after instrumentation outcome is known.
 - Current source inventory: 260 tree entries, 223 blobs, 88 production Kotlin files, 59 unit-test Kotlin files, 8 instrumentation Kotlin files.
+
+### Final CI acceptance — Android run #47688582171
+
+- Exact tested code SHA: `90ab259eaba2017a26e6d6ae9ef804983f9f9e6f`; Android CI conclusion: SUCCESS.
+- Steps 15–22: Android 11+ platform gate PASS; Kotlin compile PASS; Unit Tests PASS; Debug APK build PASS; signing certificate PASS; KVM PASS; Android API 35 SQLite instrumentation PASS; artifact upload PASS.
+- Independently parsed test XML: 408/408 Unit Tests + 23/23 Android API 35 instrumentation = **431/431 PASS**; failures=0, errors=0, skipped=0; 59 unit XML suites.
+- Artifact ID `16004034755`, name `LOTOSI-Android-CI-Results`, size 3,166,948 bytes, 180 ZIP entries, CRC PASS.
+- Artifact SHA-256 `6038b7f514a57066baebcc9ae44cd6afa4bc36ee0fa28666758ac1a5149aa9cd`; independently calculated and matches GitHub artifact digest.
+- APK: `app-debug.apk`, 7,994,300 bytes, SHA-256 `754a432bd14fa11e05d5112b84af7915744f27d06e54887b362c9e10aa2a483f`.
+- Clean Source Guard #47689563174: SUCCESS on current documentation HEAD `dad8d690e5125b02170210d8e87adb3a1c8f1ee6`. The Android CI above tested code SHA `90ab259e`; later commits on main were documentation-only log updates.
+- Current branch inventory: `main` only; open PR count 0. Tree inventory: 260 entries, 223 blobs, 88 production Kotlin, 59 unit-test Kotlin, 8 Android instrumentation Kotlin files.
+- Physical-device install/update, owner app-private backup inspection, actual receipt counts and real stored G3 OOS: NOT RUN / UNKNOWN. CI fixtures do not count as production receipts. AI Training, checkpoint resume and Promotion remain DISABLED.
