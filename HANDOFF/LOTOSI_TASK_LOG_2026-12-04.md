@@ -860,3 +860,19 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - Dashboard has read-only G3 inventory and stored-OOS action. UI authoring entry points for Bank creation, Forecast freeze and post-publication Evaluation remain NOT WIRED; physical-device receipt inventory and real G3 OOS remain NOT RUN/UNKNOWN.
 - No production predictor/weights/training data/source policy/canonical history changes; Training/Promotion remain DISABLED.
 - Detailed acceptance: `HANDOFF/LOTOSI_G3_SESSION_OOS_REPORT_V2_CI_ACCEPTANCE_2026-12-07.md`.
+
+---
+
+## TASK RECORD — G3-SESSION-EVALUATION-IDEMPOTENCY-AND-CI-REPLAY-2026-12-07
+
+- Baseline source commit: `8d54ee56d06f3d05f1d9e238b05a1c2f1fe34118`; canonical branch remains `main`.
+- Failure source: Android CI #47688075499, job #146204066444, step 17 `Run unit tests including captured provider DOM contracts`. Kotlin compilation passed. Unit result: 408 tests completed, 1 failed.
+- Exact failing test: `ThreeDigitCandidateBankOosComparisonTest.sessionEvaluationIsIdempotentAndPersistsTheVersionIndexedByOosInventory`, assertion at line 1030.
+- Root cause confirmed from production code: `EvaluateThreeDigitTopTenForecastUseCase` accepts the scope-neutral evaluation version then persists `g3-top10-${forecast.scope.name.lowercase()}-${evaluationVersion}`. The session workflow compared the stored receipt to the unqualified input token, so a correct persisted receipt was incorrectly classified as a conflict on replay.
+- Corrective commit: `90ab259eaba2017a26e6d6ae9ef804983f9f9e6f`, message `fix(g3): align persisted evaluation version with OOS lineage`.
+- Correction: added `G3SessionWorkflowContract.persistedEvaluationVersion(scope)`; replay/conflict comparison now uses the exact scope-qualified persisted value; both regression assertions now expect that same value. No prediction formula, ranker, weights, candidate construction, history, schema, provider roster or training data changed.
+- Source verification on `90ab259e`: evaluator persistence expression and OOS inventory scope-qualified version both match the helper contract.
+- CI Android #47688582171 on exact commit `90ab259e`: Android 11+ gate PASS; Kotlin compile PASS; Unit Tests PASS; Debug APK build PASS; stable signing PASS; KVM PASS. Android API 35 SQLite instrumentation was still running at the time of this log entry. Do not mark the complete Android CI PASS until that step and artifact upload finish.
+- Clean Source Guard #47688582184: SUCCESS on the same exact commit `90ab259e`.
+- No PR opened; no additional branch created. Canonical main only.
+- Next: complete API 35 instrumentation/artifact review, then continue G3 physical-device acceptance and real stored OOS only after inspecting app-private receipts. P7 training/resume and Promotion remain DISABLED.
