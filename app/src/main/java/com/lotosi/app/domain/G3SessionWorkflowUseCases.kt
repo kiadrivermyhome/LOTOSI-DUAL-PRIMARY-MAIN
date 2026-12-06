@@ -129,15 +129,20 @@ class CreateG3SessionCandidateBankUseCase(
 
 /** Stable receipt IDs tie each frozen session to one immutable Bank manifest. */
 object G3SessionForecastIdentity {
-    fun forecastRunId(
+    fun runToken(
         bank: ThreeDigitCandidateBank,
         session: ThreeDigitTargetSessionKey
     ): String {
         require(bank.formatVersion == 2)
         require(session in bank.expectedTargetSessions)
-        val runToken = bank.bankId.take(16) + "-" + session.sessionKeySha256.take(16)
-        return "g3.${bank.productId}.${bank.scope.name}.$runToken"
+        return bank.bankId.take(16) + "-" + session.sessionKeySha256.take(16)
     }
+
+    fun forecastRunId(
+        bank: ThreeDigitCandidateBank,
+        session: ThreeDigitTargetSessionKey
+    ): String =
+        "g3.${bank.productId}.${bank.scope.name}.${runToken(bank, session)}"
 }
 
 /**
@@ -265,6 +270,7 @@ class FreezeG3CandidateBankSessionForecastsUseCase(
         val details = mutableListOf<String>()
         for (session in bank.expectedTargetSessions) {
             val context = ThreeDigitTopTenSessionForecastContext(
+                runToken = G3SessionForecastIdentity.runToken(bank, session),
                 forecastCreatedAt = now,
                 targetSessionKey = session,
                 modelVersion = bank.modelVersion,
