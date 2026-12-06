@@ -101,7 +101,8 @@ data class G3OosBankUiState(
     val orphanG3EvaluationCount: Int,
     val invalidJournalEntryCount: Int,
     val evaluationVersions: List<G3OosEvaluationVersionUiState>,
-    val isReadyForOos: Boolean
+    val isReadyForOos: Boolean,
+    val targetSessionLabels: List<String> = emptyList()
 )
 
 data class G3OosInventoryUiState(

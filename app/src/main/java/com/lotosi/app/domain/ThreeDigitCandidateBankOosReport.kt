@@ -38,6 +38,7 @@ interface ThreeDigitCandidateBankOosReportStore {
 object ThreeDigitCandidateBankOosReportCodec {
     private const val MAGIC = 0x4C54334F // LT3O
     private const val FORMAT_VERSION = 1
+    private const val SESSION_FORMAT_VERSION = 2
     const val MAX_REPORT_BYTES = 8 * 1024 * 1024
     private const val CERTIFICATION = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED"
     private val SHA256 = Regex("[a-f0-9]{64}")
@@ -51,6 +52,9 @@ object ThreeDigitCandidateBankOosReportCodec {
     }
 
     fun validate(report: ThreeDigitCandidateBankOosReport): String? {
+        if (report.formatVersion != FORMAT_VERSION && report.formatVersion != SESSION_FORMAT_VERSION) {
+            return "Candidate OOS report format version is unsupported."
+        }
         if (!report.reportId.matches(SHA256) || !report.bankId.matches(SHA256)) {
             return "Candidate OOS report identity is malformed."
         }
@@ -67,10 +71,35 @@ object ThreeDigitCandidateBankOosReportCodec {
         if (!report.evaluationVersion.matches(THREE_DIGIT_REPORT_VERSION)) {
             return "Candidate OOS report evaluation version is malformed."
         }
-        if (!report.trainingFreezeAt.isBefore(report.oosStartAt) ||
-            report.oosStartAt.isAfter(report.oosEndAt)
-        ) return "Candidate OOS report chronology is invalid."
+        if (report.oosStartAt.isAfter(report.oosEndAt)) {
+            return "Candidate OOS report chronology is invalid."
+        }
         val slot = product.drawSlots.single { it.slotId == report.drawSlot }
+        if (report.formatVersion == FORMAT_VERSION) {
+            if (!report.trainingFreezeAt.isBefore(report.oosStartAt)) {
+                return "Legacy Candidate OOS report freeze must precede its exact OOS range."
+            }
+        } else {
+            val keys = report.targets.mapNotNull { it.targetSessionKey }
+            if (keys.size != report.targetDrawCount ||
+                keys.map { it.targetLocalDate }.distinct().size != report.targetDrawCount ||
+                keys != keys.sortedBy { it.targetLocalDate } ||
+                keys.any {
+                    ThreeDigitTargetSessionKeyCodec.validate(it) != null ||
+                        it.productId != report.productId || it.drawSlot != report.drawSlot
+                }
+            ) return "Session Candidate OOS report has missing, duplicate or mismatched target-session keys."
+            val firstWindow = ThreeDigitTargetSessionKeyCodec.window(keys.first())
+            val expectedStart = keys.first().targetLocalDate.atStartOfDay(
+                java.time.ZoneId.of(ThreeDigitTargetSessionKeyCodec.ZONE_ID)
+            ).toInstant()
+            val expectedEnd = keys.last().targetLocalDate.plusDays(1).atStartOfDay(
+                java.time.ZoneId.of(ThreeDigitTargetSessionKeyCodec.ZONE_ID)
+            ).toInstant().minusMillis(1)
+            if (report.oosStartAt != expectedStart || report.oosEndAt != expectedEnd ||
+                !report.trainingFreezeAt.isBefore(firstWindow.windowStartAt)
+            ) return "Session Candidate OOS report date range/freeze does not match its predeclared sessions."
+        }
         if (report.certificationStatus != CERTIFICATION) {
             return "Candidate OOS report cannot claim certification or promotion."
         }
@@ -84,10 +113,15 @@ object ThreeDigitCandidateBankOosReportCodec {
         if (report.targetDrawCount !in 1..10_000 || report.targets.size != report.targetDrawCount) {
             return "Candidate OOS report target references are incomplete."
         }
-        val orderedTargets = report.targets.sortedBy { it.targetDrawAt }
+        val orderedTargets = if (report.formatVersion == FORMAT_VERSION) {
+            report.targets.sortedBy { it.targetDrawAt }
+        } else {
+            report.targets.sortedBy { requireNotNull(it.targetSessionKey).targetLocalDate }
+        }
         if (orderedTargets != report.targets ||
-            report.targets.first().targetDrawAt != report.oosStartAt ||
-            report.targets.last().targetDrawAt != report.oosEndAt
+            (report.formatVersion == FORMAT_VERSION &&
+                (report.targets.first().targetDrawAt != report.oosStartAt ||
+                    report.targets.last().targetDrawAt != report.oosEndAt))
         ) return "Candidate OOS report target references are not chronological or do not span the OOS window."
         if (report.targets.map { it.targetDrawAt }.distinct().size != report.targetDrawCount ||
             report.targets.map { it.targetDrawId }.distinct().size != report.targetDrawCount ||
@@ -106,10 +140,24 @@ object ThreeDigitCandidateBankOosReportCodec {
                 target.actualEvidenceSha256BySource.values.any { !it.matches(SHA256) } ||
                 target.targetDrawAt.nano % 1_000_000 != 0
             ) return "Candidate OOS report contains an invalid immutable receipt reference."
-            val localTarget = target.targetDrawAt.atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
-            if (!product.isScheduled(localTarget.dayOfWeek, report.drawSlot) ||
-                localTarget.toLocalTime() != slot.windowStart
-            ) return "Candidate OOS report target does not match the configured product/slot schedule."
+            if (report.formatVersion == FORMAT_VERSION) {
+                if (target.targetSessionKey != null) {
+                    return "Legacy Candidate OOS report cannot contain target-session keys."
+                }
+                val localTarget = target.targetDrawAt.atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                if (!product.isScheduled(localTarget.dayOfWeek, report.drawSlot) ||
+                    localTarget.toLocalTime() != slot.windowStart
+                ) return "Candidate OOS report target does not match the configured product/slot schedule."
+            } else {
+                val key = target.targetSessionKey
+                    ?: return "Session Candidate OOS report target is missing its session key."
+                if (key.productId != report.productId || key.drawSlot != report.drawSlot ||
+                    key.targetLocalDate != target.targetDrawAt.atZone(
+                        java.time.ZoneId.of(ThreeDigitTargetSessionKeyCodec.ZONE_ID)
+                    ).toLocalDate() ||
+                    ThreeDigitTargetSessionKeyCodec.validateActualTimestamp(key, target.targetDrawAt) != null
+                ) return "Candidate OOS actual identity is outside its exact predeclared publication session."
+            }
         }
         if (targetIds.isEmpty()) return "Candidate OOS report has no target identities."
 
@@ -245,7 +293,10 @@ object ThreeDigitCandidateBankOosReportCodec {
         }
         val report = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
             require(input.readInt() == MAGIC) { "Candidate OOS report magic is invalid." }
-            require(input.readInt() == FORMAT_VERSION) { "Candidate OOS report format is unsupported." }
+            val formatVersion = input.readInt()
+            require(formatVersion == FORMAT_VERSION || formatVersion == SESSION_FORMAT_VERSION) {
+                "Candidate OOS report format is unsupported."
+            }
             val reportId = input.readUTF()
             val bankId = input.readUTF()
             val productId = input.readUTF()
@@ -260,7 +311,7 @@ object ThreeDigitCandidateBankOosReportCodec {
             val familyWiseTestCount = input.readInt()
             val targetDrawCount = input.readInt()
             require(targetDrawCount in 1..10_000)
-            val targets = List(targetDrawCount) { readTarget(input) }
+            val targets = List(targetDrawCount) { readTarget(input, formatVersion) }
             require(candidateCount in 2..4)
             val results = List(candidateCount) { readResult(input, targetDrawCount) }
             val certification = input.readUTF()
@@ -268,7 +319,8 @@ object ThreeDigitCandidateBankOosReportCodec {
             ThreeDigitCandidateBankOosReport(
                 reportId, bankId, productId, poolId, drawSlot, scope,
                 trainingFreezeAt, oosStartAt, oosEndAt, evaluationVersion,
-                candidateCount, familyWiseTestCount, targetDrawCount, targets, results, certification
+                candidateCount, familyWiseTestCount, targetDrawCount, targets, results, certification,
+                formatVersion
             )
         }
         validate(report)?.let { error(it) }
@@ -282,7 +334,7 @@ object ThreeDigitCandidateBankOosReportCodec {
         ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use { output ->
                 output.writeInt(MAGIC)
-                output.writeInt(FORMAT_VERSION)
+                output.writeInt(report.formatVersion)
                 output.writeUTF(report.reportId)
                 output.writeUTF(report.bankId)
                 output.writeUTF(report.productId)
@@ -296,13 +348,24 @@ object ThreeDigitCandidateBankOosReportCodec {
                 output.writeInt(report.candidateCount)
                 output.writeInt(report.familyWiseTestCount)
                 output.writeInt(report.targetDrawCount)
-                report.targets.forEach { writeTarget(output, it) }
+                report.targets.forEach { writeTarget(output, it, report.formatVersion) }
                 report.results.forEach { writeResult(output, it) }
                 output.writeUTF(report.certificationStatus)
             }
         }.toByteArray()
 
-    private fun writeTarget(output: DataOutputStream, target: ThreeDigitCandidateBankOosTargetReference) {
+    private fun writeTarget(
+        output: DataOutputStream,
+        target: ThreeDigitCandidateBankOosTargetReference,
+        formatVersion: Int
+    ) {
+        if (formatVersion == SESSION_FORMAT_VERSION) {
+            val key = requireNotNull(target.targetSessionKey)
+            output.writeUTF(key.productId)
+            output.writeUTF(key.targetLocalDate.toString())
+            output.writeUTF(key.drawSlot)
+            output.writeUTF(key.sessionKeySha256)
+        }
         output.writeUTF(target.targetDrawId)
         writeInstant(output, target.targetDrawAt)
         output.writeUTF(target.forecastRunId)
@@ -318,7 +381,23 @@ object ThreeDigitCandidateBankOosReportCodec {
         }
     }
 
-    private fun readTarget(input: DataInputStream): ThreeDigitCandidateBankOosTargetReference {
+    private fun readTarget(
+        input: DataInputStream,
+        formatVersion: Int
+    ): ThreeDigitCandidateBankOosTargetReference {
+        val targetSessionKey = if (formatVersion == SESSION_FORMAT_VERSION) {
+            val productId = input.readUTF()
+            val date = java.time.LocalDate.parse(input.readUTF())
+            val slot = input.readUTF()
+            val digest = input.readUTF()
+            ThreeDigitTargetSessionKeyCodec.create(productId, date, slot).also {
+                require(it.sessionKeySha256 == digest) {
+                    "Candidate OOS report target-session digest is invalid."
+                }
+            }
+        } else {
+            null
+        }
         val drawId = input.readUTF()
         val drawAt = readInstant(input)
         val runId = input.readUTF()
@@ -334,7 +413,8 @@ object ThreeDigitCandidateBankOosReportCodec {
             require(evidence.put(source, input.readUTF()) == null)
         }
         return ThreeDigitCandidateBankOosTargetReference(
-            drawId, drawAt, runId, forecastSha, evaluationId, snapshotId, fingerprint, evidence
+            drawId, drawAt, runId, forecastSha, evaluationId, snapshotId, fingerprint, evidence,
+            targetSessionKey
         )
     }
 

@@ -874,6 +874,15 @@ internal class DashboardScreenRenderer(
                                 )
                             )
                         } else {
+                            if (bank.targetSessionLabels.isNotEmpty()) {
+                                g3Card.addView(
+                                    styledText(
+                                        "Phiên mục tiêu: " + bank.targetSessionLabels.take(6).joinToString(", "),
+                                        10f,
+                                        secondaryTextColor
+                                    )
+                                )
+                            }
                             g3Card.addView(
                                 styledText(
                                     "Target: ${bank.expectedTargetCount} · Forecast duy nhất: ${bank.uniqueForecastTargetCount} · thiếu Forecast: ${bank.missingForecastTargets.size} · Forecast trùng: ${bank.ambiguousForecastTargets.size}",

@@ -503,7 +503,8 @@ data class ThreeDigitCandidateBankOosTargetReference(
     val evaluationId: String,
     val inputSnapshotId: String,
     val historyFingerprint: String,
-    val actualEvidenceSha256BySource: Map<String, String>
+    val actualEvidenceSha256BySource: Map<String, String>,
+    val targetSessionKey: ThreeDigitTargetSessionKey? = null
 )
 
 data class ThreeDigitCandidateBankOosReport(
@@ -522,7 +523,8 @@ data class ThreeDigitCandidateBankOosReport(
     val targetDrawCount: Int,
     val targets: List<ThreeDigitCandidateBankOosTargetReference>,
     val results: List<ThreeDigitCandidateBankCandidateResult>,
-    val certificationStatus: String
+    val certificationStatus: String,
+    val formatVersion: Int = 1
 )
 
 sealed interface ThreeDigitCandidateBankOosResult {
@@ -551,14 +553,23 @@ class ThreeDigitCandidateBankOosComparisonUseCase {
         if (!request.evaluationVersion.matches(VERSION) ||
             request.bootstrapIterations !in 10_000..100_000
         ) return rejected("Candidate OOS evaluation version is invalid or bootstrap iterations are below 10000.")
+        val sessionMode = request.bank.expectedTargetSessions.isNotEmpty()
+        val firstSessionWindow = request.bank.expectedTargetSessions.firstOrNull()
+            ?.let(ThreeDigitTargetSessionKeyCodec::window)
         if (request.bank.declaredAt.isAfter(request.bank.trainingFreezeAt) ||
-            !request.bank.trainingFreezeAt.isBefore(request.bank.oosStartAt) ||
+            (sessionMode && (
+                firstSessionWindow == null ||
+                    !request.bank.trainingFreezeAt.isBefore(firstSessionWindow.windowStartAt)
+            )) ||
+            (!sessionMode && !request.bank.trainingFreezeAt.isBefore(request.bank.oosStartAt)) ||
             request.evaluatedAt.isBefore(request.bank.oosEndAt)
         ) return rejected("Candidate OOS chronology does not match its predeclared bank.")
 
-        if (request.forecasts.any { it.formatVersion != 2 || it.targetSessionKey != null }) {
-            return rejected("Legacy Candidate Bank OOS accepts Forecast v2 only; Forecast v3 must be joined by exact session key.")
-        }
+        if (request.forecasts.any {
+                if (sessionMode) it.formatVersion != 3 || it.targetSessionKey == null
+                else it.formatVersion != 2 || it.targetSessionKey != null
+            }
+        ) return rejected("Candidate Bank and Forecast receipt format versions cannot be mixed.")
         request.forecasts.forEach { forecast ->
             ThreeDigitTopTenForecastReceiptCodec.validate(forecast)?.let {
                 return rejected("Frozen candidate forecast failed integrity validation: " + it)
@@ -574,27 +585,73 @@ class ThreeDigitCandidateBankOosComparisonUseCase {
         ) return rejected("Candidate OOS contains duplicate forecast-run identities.")
 
         val evaluationsByRun = request.evaluations.associateBy { it.forecastRunId }
-        val orderedForecasts = request.forecasts.sortedWith(
-            compareBy<ThreeDigitTopTenForecastReceipt> { requireNotNull(it.targetDrawAt) }
-                .thenBy { requireNotNull(it.targetDrawId) }
-        )
-        if (orderedForecasts.map { requireNotNull(it.targetDrawId) }.distinct().size != orderedForecasts.size ||
-            orderedForecasts.map { requireNotNull(it.targetDrawAt) } != request.bank.expectedTargetDrawAts ||
-            orderedForecasts.any {
-                it.productId != request.bank.productId ||
-                    it.poolId != request.bank.poolId ||
-                    it.drawSlot != request.bank.drawSlot ||
-                    it.scope != request.bank.scope ||
-                    it.predictorId != request.bank.predictorId ||
-                    it.predictorVersion != request.bank.predictorVersion ||
-                    it.modelVersion != request.bank.modelVersion ||
-                    it.scorePolicyVersion != request.bank.scorePolicyVersion ||
-                    !it.inputCutoffAt.isBefore(requireNotNull(it.targetDrawAt)) ||
-                    requireNotNull(it.targetDrawAt).isBefore(request.bank.oosStartAt) ||
-                    requireNotNull(it.targetDrawAt).isAfter(request.bank.oosEndAt) ||
-                    it.methods.map { method -> method.methodId } != request.bank.candidates.map { c -> c.methodId }
+        val orderedForecasts: List<ThreeDigitTopTenForecastReceipt> = if (sessionMode) {
+            val expectedSessions = request.bank.expectedTargetSessions
+            val expectedSet = expectedSessions.toSet()
+            val bySession = request.forecasts.groupBy { it.targetSessionKey }
+            if (bySession.keys.any { it?.let { key -> key in expectedSet } != true }) {
+                return rejected("Forecast v3 contains an unplanned target session identity.")
             }
-        ) return rejected("Candidate OOS receipts differ from the predeclared product/scope/method family or OOS window.")
+            val missingSessions = expectedSessions.filter { bySession[it].isNullOrEmpty() }
+            if (missingSessions.isNotEmpty()) {
+                return rejected("Candidate OOS is missing Forecast v3 for predeclared sessions: " +
+                    missingSessions.joinToString { it.targetLocalDate.toString() + "/" + it.drawSlot })
+            }
+            val ambiguous = expectedSessions.firstOrNull { (bySession[it]?.size ?: 0) != 1 }
+            if (ambiguous != null) {
+                return rejected("A predeclared G3 target session has multiple Forecast v3 receipts.")
+            }
+            expectedSessions.map { bySession.getValue(it).single() }
+        } else {
+            request.forecasts.sortedWith(
+                compareBy<ThreeDigitTopTenForecastReceipt> { requireNotNull(it.targetDrawAt) }
+                    .thenBy { requireNotNull(it.targetDrawId) }
+            )
+        }
+        val invalidForecastIdentity = if (sessionMode) {
+            orderedForecasts.indices.any { index ->
+                val forecast = orderedForecasts[index]
+                val session = request.bank.expectedTargetSessions[index]
+                forecast.targetSessionKey != session ||
+                    forecast.targetDrawId != null || forecast.targetDrawAt != null ||
+                    forecast.productId != request.bank.productId ||
+                    forecast.poolId != request.bank.poolId ||
+                    forecast.drawSlot != request.bank.drawSlot ||
+                    forecast.scope != request.bank.scope ||
+                    forecast.predictorId != request.bank.predictorId ||
+                    forecast.predictorVersion != request.bank.predictorVersion ||
+                    forecast.modelVersion != request.bank.modelVersion ||
+                    forecast.scorePolicyVersion != request.bank.scorePolicyVersion ||
+                    !forecast.inputCutoffAt.isBefore(forecast.forecastCreatedAt) ||
+                    ThreeDigitTargetSessionKeyCodec.validatePreDrawFreeze(
+                        session, forecast.forecastCreatedAt
+                    ) != null ||
+                    forecast.methods.map { it.methodId } != request.bank.candidates.map { c -> c.methodId }
+            }
+        } else {
+            orderedForecasts.map { requireNotNull(it.targetDrawId) }.distinct().size != orderedForecasts.size ||
+                orderedForecasts.map { requireNotNull(it.targetDrawAt) } != request.bank.expectedTargetDrawAts ||
+                orderedForecasts.any {
+                    it.productId != request.bank.productId ||
+                        it.poolId != request.bank.poolId ||
+                        it.drawSlot != request.bank.drawSlot ||
+                        it.scope != request.bank.scope ||
+                        it.predictorId != request.bank.predictorId ||
+                        it.predictorVersion != request.bank.predictorVersion ||
+                        it.modelVersion != request.bank.modelVersion ||
+                        it.scorePolicyVersion != request.bank.scorePolicyVersion ||
+                        !it.inputCutoffAt.isBefore(requireNotNull(it.targetDrawAt)) ||
+                        requireNotNull(it.targetDrawAt).isBefore(request.bank.oosStartAt) ||
+                        requireNotNull(it.targetDrawAt).isAfter(request.bank.oosEndAt) ||
+                        it.methods.map { method -> method.methodId } != request.bank.candidates.map { c -> c.methodId }
+                }
+        }
+        if (invalidForecastIdentity) {
+            return rejected("Candidate OOS receipts differ from the predeclared product/scope/method family or target sessions.")
+        }
+        if (orderedForecasts.map { it.forecastRunId }.distinct().size != orderedForecasts.size) {
+            return rejected("Multiple predeclared targets resolve to the same forecast run ID.")
+        }
 
         val scoredByCandidate = request.bank.candidates.associate { it.candidateId to mutableListOf<ThreeDigitCandidateBankDrawScore>() }
         for (forecast in orderedForecasts) {
@@ -602,16 +659,29 @@ class ThreeDigitCandidateBankOosComparisonUseCase {
                 ?: return rejected("A frozen forecast has no exact linked evaluation receipt.")
             val actual = evaluation.actualPayload as? LotteryResultPayload.ThreeDigitDraw
                 ?: return rejected("Candidate OOS actual is not a three-digit prize payload.")
+            val targetLinkMismatch = if (sessionMode) {
+                val key = requireNotNull(forecast.targetSessionKey)
+                evaluation.actualIdentity.productId != key.productId ||
+                    evaluation.actualIdentity.drawSlot != key.drawSlot ||
+                    evaluation.actualIdentity.drawAt.atZone(
+                        java.time.ZoneId.of(ThreeDigitTargetSessionKeyCodec.ZONE_ID)
+                    ).toLocalDate() != key.targetLocalDate ||
+                    ThreeDigitTargetSessionKeyCodec.validateActualTimestamp(
+                        key, evaluation.actualIdentity.drawAt
+                    ) != null
+            } else {
+                evaluation.actualIdentity.drawId != requireNotNull(forecast.targetDrawId) ||
+                    evaluation.actualIdentity.drawAt != requireNotNull(forecast.targetDrawAt)
+            }
             if (evaluation.forecastReceiptSha256 != forecast.receiptSha256 ||
                 evaluation.actualIdentity.productId != forecast.productId ||
                 evaluation.actualIdentity.drawSlot != forecast.drawSlot ||
-                evaluation.actualIdentity.drawId != requireNotNull(forecast.targetDrawId) ||
-                evaluation.actualIdentity.drawAt != requireNotNull(forecast.targetDrawAt) ||
+                targetLinkMismatch ||
                 evaluation.evaluationVersion != request.evaluationVersion ||
-                evaluation.evaluatedAt.isBefore(requireNotNull(forecast.targetDrawAt)) ||
+                evaluation.evaluatedAt.isBefore(evaluation.actualIdentity.drawAt) ||
                 evaluation.evaluatedAt.isAfter(request.evaluatedAt) ||
                 actual.productId != forecast.productId
-            ) return rejected("Evaluation does not belong to its exact frozen G3 target.")
+            ) return rejected("Evaluation does not belong to its exact frozen G3 target/session.")
             val actualIntegrity = CanonicalDrawHistoryIntegrityValidator.validate(
                 identity = evaluation.actualIdentity,
                 poolId = request.bank.poolId,
@@ -656,8 +726,8 @@ class ThreeDigitCandidateBankOosComparisonUseCase {
                     return rejected("Candidate hit count does not reproduce from the exact scoped actual set.")
                 }
                 scoredByCandidate.getValue(candidate.candidateId) += ThreeDigitCandidateBankDrawScore(
-                    targetDrawId = requireNotNull(forecast.targetDrawId),
-                    targetDrawAt = requireNotNull(forecast.targetDrawAt),
+                    targetDrawId = evaluation.actualIdentity.drawId,
+                    targetDrawAt = evaluation.actualIdentity.drawAt,
                     inputSnapshotId = forecast.inputSnapshotId,
                     historyFingerprint = forecast.historyFingerprint,
                     actualCodeCount = actualCodes.size,
@@ -699,14 +769,15 @@ class ThreeDigitCandidateBankOosComparisonUseCase {
         val targetReferences = orderedForecasts.map { forecast ->
             val evaluation = requireNotNull(evaluationsByRun[forecast.forecastRunId])
             ThreeDigitCandidateBankOosTargetReference(
-                targetDrawId = requireNotNull(forecast.targetDrawId),
-                targetDrawAt = requireNotNull(forecast.targetDrawAt),
+                targetDrawId = evaluation.actualIdentity.drawId,
+                targetDrawAt = evaluation.actualIdentity.drawAt,
                 forecastRunId = forecast.forecastRunId,
                 forecastReceiptSha256 = forecast.receiptSha256,
                 evaluationId = evaluation.evaluationId,
                 inputSnapshotId = forecast.inputSnapshotId,
                 historyFingerprint = forecast.historyFingerprint,
-                actualEvidenceSha256BySource = evaluation.actualEvidenceSha256BySource.toSortedMap()
+                actualEvidenceSha256BySource = evaluation.actualEvidenceSha256BySource.toSortedMap(),
+                targetSessionKey = forecast.targetSessionKey
             )
         }
         val report = ThreeDigitCandidateBankOosReport(
@@ -726,7 +797,8 @@ class ThreeDigitCandidateBankOosComparisonUseCase {
                 targetDrawCount = orderedForecasts.size,
                 targets = targetReferences,
                 results = results,
-                certificationStatus = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED"
+                certificationStatus = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED",
+                formatVersion = if (sessionMode) 2 else 1
             )
         return ThreeDigitCandidateBankOosResult.COMPLETED(
             ThreeDigitCandidateBankOosReportCodec.withIdentity(report)

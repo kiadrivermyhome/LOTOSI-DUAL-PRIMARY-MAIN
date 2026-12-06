@@ -205,10 +205,18 @@ internal class DashboardUiStateReducer(
                     productId = bank.productId,
                     drawSlot = bank.drawSlot,
                     scope = bank.scope?.name,
-                    expectedTargetCount = bank.expectedTargetDrawAts.size,
+                    expectedTargetCount = bank.expectedTargetCount,
                     uniqueForecastTargetCount = bank.uniqueForecastTargetCount,
-                    missingForecastTargets = bank.missingForecastTargetAts.map { it.toString() },
-                    ambiguousForecastTargets = bank.ambiguousForecastTargetAts.map { it.toString() },
+                    missingForecastTargets = if (bank.expectedTargetSessions.isNotEmpty()) {
+                        bank.missingForecastSessions.map { it.targetLocalDate.toString() + "/" + it.drawSlot }
+                    } else {
+                        bank.missingForecastTargetAts.map { it.toString() }
+                    },
+                    ambiguousForecastTargets = if (bank.expectedTargetSessions.isNotEmpty()) {
+                        bank.ambiguousForecastSessions.map { it.targetLocalDate.toString() + "/" + it.drawSlot }
+                    } else {
+                        bank.ambiguousForecastTargetAts.map { it.toString() }
+                    },
                     orphanG3EvaluationCount = bank.orphanG3EvaluationCount,
                     invalidJournalEntryCount = bank.invalidJournalEntryCount,
                     evaluationVersions = bank.evaluationVersionCoverage.map { coverage ->
@@ -221,7 +229,10 @@ internal class DashboardUiStateReducer(
                             isComplete = coverage.isComplete
                         )
                     },
-                    isReadyForOos = bank.isReadyForOos
+                    isReadyForOos = bank.isReadyForOos,
+                    targetSessionLabels = bank.expectedTargetSessions.map {
+                        it.targetLocalDate.toString() + " · " + it.drawSlot
+                    }
                 )
             }
         )

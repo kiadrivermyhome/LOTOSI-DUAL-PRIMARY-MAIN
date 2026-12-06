@@ -297,6 +297,58 @@ class DashboardUiStateReducerTest {
         assertEquals("g3-oos-v1", loaded.g3OosInventory.banks.single().evaluationVersions.single().evaluationVersion)
     }
 
+
+    @Test
+    fun g3OosInventoryCountsSessionTargetsAndMapsTheirLabels() {
+        val firstDate = generateSequence(java.time.LocalDate.of(2026, 12, 7)) { it.plusDays(1) }
+            .first { com.lotosi.app.domain.LotteryProduct.MAX_3D.isScheduled(it.dayOfWeek, "EVENING") }
+        val secondDate = generateSequence(firstDate.plusDays(1)) { it.plusDays(1) }
+            .first { com.lotosi.app.domain.LotteryProduct.MAX_3D.isScheduled(it.dayOfWeek, "EVENING") }
+        val sessions = listOf(firstDate, secondDate).map {
+            com.lotosi.app.domain.ThreeDigitTargetSessionKeyCodec.create(
+                "MAX_3D", it, "EVENING"
+            )
+        }
+        val bank = ThreeDigitCandidateBankOosBankInventory(
+            bankId = "b".repeat(64),
+            isValid = true,
+            validationError = "OOS bị khóa: thiếu Forecast v3 cho một hoặc nhiều session.",
+            productId = "MAX_3D",
+            drawSlot = "EVENING",
+            scope = ThreeDigitTopTenForecastScope.SPECIAL_ONLY,
+            expectedTargetDrawAts = emptyList(),
+            uniqueForecastTargetCount = 0,
+            missingForecastTargetAts = emptyList(),
+            ambiguousForecastTargetAts = emptyList(),
+            orphanG3EvaluationCount = 0,
+            invalidJournalEntryCount = 0,
+            evaluationVersionCoverage = emptyList(),
+            expectedTargetSessions = sessions,
+            missingForecastSessions = sessions
+        )
+        val inventory = ThreeDigitCandidateBankOosInventory(
+            candidateBankFileCount = 1,
+            validCandidateBankCount = 1,
+            invalidCandidateBankCount = 0,
+            validForecastReceiptCount = 0,
+            invalidForecastReceiptCount = 0,
+            validEvaluationReceiptCount = 0,
+            invalidEvaluationReceiptCount = 0,
+            banks = listOf(bank)
+        )
+
+        val mapped = reducer.g3OosInventoryLoaded(reducer.initialState(), inventory)
+            .g3OosInventory.banks.single()
+
+        assertEquals(2, mapped.expectedTargetCount)
+        assertEquals(2, mapped.missingForecastTargets.size)
+        assertEquals(
+            sessions.map { it.targetLocalDate.toString() + " · " + it.drawSlot },
+            mapped.targetSessionLabels
+        )
+        assertFalse(mapped.isReadyForOos)
+    }
+
     @Test
     fun g3OosInventoryFailureIsVisibleAndDoesNotPretendThereAreZeroReceipts() {
         val loading = reducer.g3OosInventoryLoading(reducer.initialState())

@@ -325,6 +325,9 @@ class ThreeDigitCandidateBankOosComparisonTest {
         ).execute()
         val stored = inventory.banks.single()
         assertTrue(stored.isValid)
+        assertEquals(sessions.size, stored.expectedTargetCount)
+        assertEquals(sessions, stored.expectedTargetSessions)
+        assertEquals(sessions, stored.missingForecastSessions)
         assertFalse(stored.isReadyForOos)
         assertTrue(requireNotNull(stored.validationError).contains("Forecast v3"))
         assertTrue(reportStore.readAll().isEmpty())
@@ -845,5 +848,126 @@ class ThreeDigitCandidateBankOosComparisonTest {
         assertTrue(inventory.banks.isEmpty())
     }
 
+
+
+    @Test
+    fun sessionBankV2RunsForecastV3OosAndWritesReportV2WithExactActualIdentity() {
+        val first = target(from = LocalDate.of(2026, 12, 7))
+        val second = target(from = first.date.plusDays(1))
+        val sessions = listOf(first, second).map {
+            ThreeDigitTargetSessionKeyCodec.create(it.product.productId, it.date, "EVENING")
+        }
+        val firstWindow = ThreeDigitTargetSessionKeyCodec.window(sessions.first())
+        val oosStart = first.date.atStartOfDay(zone).toInstant()
+        val oosEnd = second.date.plusDays(1).atStartOfDay(zone).toInstant().minusMillis(1)
+        val bank = ThreeDigitCandidateBankCodec.create(
+            bankRequest(first).copy(
+                bankVersion = "bank-session-v2-oos",
+                declaredAt = firstWindow.windowStartAt.minusSeconds(7_200),
+                trainingFreezeAt = firstWindow.windowStartAt.minusSeconds(30),
+                oosStartAt = oosStart,
+                oosEndAt = oosEnd,
+                expectedTargetDrawAts = emptyList(),
+                expectedTargetSessions = sessions
+            )
+        )
+        val bankStore = FileThreeDigitCandidateBankRepository(
+            temporaryFolder.newFolder("session-oos-bank-store")
+        )
+        assertEquals(ThreeDigitCandidateBankWriteResult.INSERTED, bankStore.append(bank))
+
+        val forecastStore = FileThreeDigitTopTenForecastRepository(
+            temporaryFolder.newFolder("session-oos-forecast-store")
+        )
+        val evaluationStore = FileForecastEvaluationRepository(
+            temporaryFolder.newFolder("session-oos-evaluation-store")
+        )
+        val evaluationVersionToken = "candidate-session-oos-v2"
+        val evaluationVersion = "g3-top10-special_only-" + evaluationVersionToken
+        val prepared = sessions.mapIndexed { index, key ->
+            val target = if (index == 0) first else second
+            val context = ThreeDigitTopTenSessionForecastContext(
+                runToken = "session-oos-${index + 1}",
+                forecastCreatedAt = ThreeDigitTargetSessionKeyCodec.window(key).windowStartAt
+                    .minusSeconds(60),
+                targetSessionKey = key
+            )
+            val forecast = ThreeDigitTopTenForecastFactory.fromSpecialSession(
+                specialOutput(target), context
+            )
+            assertEquals(3, forecast.formatVersion)
+            assertEquals(null, forecast.targetDrawId)
+            assertEquals(null, forecast.targetDrawAt)
+            assertEquals(
+                ThreeDigitTopTenForecastWriteResult.INSERTED,
+                forecastStore.append(forecast)
+            )
+
+            val actualAt = ThreeDigitTargetSessionKeyCodec.window(key).windowStartAt
+                .plusSeconds(15 * 60)
+            val baseActual = actual(target)
+            val canonicalActual = baseActual.copy(
+                identity = baseActual.identity.copy(
+                    drawId = "session-actual-${index + 1}",
+                    drawAt = actualAt
+                )
+            )
+            val evaluated = EvaluateThreeDigitTopTenForecastUseCase(
+                forecastStore, evaluationStore, canonicalReader(canonicalActual)
+            ).execute(
+                forecast.forecastRunId,
+                canonicalActual,
+                evaluationVersionToken,
+                actualAt.plusSeconds(60)
+            ) as? ThreeDigitTopTenEvaluationResult.SCORED
+                ?: error("Session Forecast v3 did not produce a verified Evaluation receipt.")
+            Triple(forecast, evaluated.receipt, canonicalActual)
+        }
+
+        val reportStore = FileThreeDigitCandidateBankOosReportRepository(
+            temporaryFolder.newFolder("session-oos-report-store")
+        )
+        val runner = RunStoredThreeDigitCandidateBankOosUseCase(
+            bankStore,
+            forecastStore,
+            evaluationStore,
+            CompareAndPersistThreeDigitCandidateBankOosUseCase(reportStore)
+        )
+        val runResult = runner.execute(
+            ThreeDigitCandidateBankOosRunRequest(
+                bankId = bank.bankId,
+                evaluatedAt = oosEnd.plusSeconds(600),
+                evaluationVersion = evaluationVersion,
+                deterministicSeed = 9876L,
+                bootstrapIterations = 10_000
+            )
+        )
+        val completed = runResult as? ThreeDigitCandidateBankOosRunResult.COMPLETED
+            ?: error("Session Candidate Bank OOS rejected: " +
+                (runResult as? ThreeDigitCandidateBankOosRunResult.REJECTED)?.reason.orEmpty())
+
+        assertEquals(2, completed.report.formatVersion)
+        assertEquals(sessions, completed.report.targets.map { requireNotNull(it.targetSessionKey) })
+        assertEquals(prepared.map { it.third.identity.drawId },
+            completed.report.targets.map { it.targetDrawId })
+        assertEquals(prepared.map { it.third.identity.drawAt },
+            completed.report.targets.map { it.targetDrawAt })
+        assertEquals(prepared.map { it.second.evaluationId },
+            completed.report.targets.map { it.evaluationId })
+        val encoded = ThreeDigitCandidateBankOosReportCodec.encode(completed.report)
+        val decoded = ThreeDigitCandidateBankOosReportCodec.decode(encoded)
+        assertEquals(2, decoded.formatVersion)
+        assertEquals(sessions, decoded.targets.map { requireNotNull(it.targetSessionKey) })
+        assertTrue(encoded.contentEquals(ThreeDigitCandidateBankOosReportCodec.encode(decoded)))
+
+        val inventory = ReadThreeDigitCandidateBankOosInventoryUseCase(
+            bankStore, forecastStore, evaluationStore
+        ).execute()
+        val bankInventory = inventory.banks.single()
+        assertEquals(sessions.size, bankInventory.expectedTargetCount)
+        assertEquals(sessions.size, bankInventory.uniqueForecastTargetCount)
+        assertTrue(bankInventory.missingForecastSessions.isEmpty())
+        assertTrue(bankInventory.isReadyForOos)
+    }
 
 }
