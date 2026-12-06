@@ -121,6 +121,9 @@ object ThreeDigitTopTenForecastFactory {
         context: ThreeDigitTopTenForecastContext
     ): ThreeDigitTopTenForecastReceipt {
         require(output.mode == "SHADOW") { "Only SHADOW G3 output can be frozen." }
+        require(output.methods.all { it.candidates == it.completeRanking.take(10) }) {
+            "SPECIAL Top-10 candidates differ from the frozen full ranking."
+        }
         val methods = output.methods.map { method ->
             ThreeDigitTopTenMethodReceipt(
                 methodId = method.methodId,
@@ -166,6 +169,9 @@ object ThreeDigitTopTenForecastFactory {
         context: ThreeDigitTopTenForecastContext
     ): ThreeDigitTopTenForecastReceipt {
         require(output.mode == "SHADOW") { "Only SHADOW G3 output can be frozen." }
+        require(output.candidates == output.completeRanking.take(10)) {
+            "V3.2 Top-10 candidates differ from the frozen full ranking."
+        }
         val method = ThreeDigitTopTenMethodReceipt(
             methodId = "ADAPTIVE_FINAL",
             label = "V3.2 — all-prize pooled adaptive Top-10",
@@ -682,11 +688,12 @@ class EvaluateThreeDigitTopTenForecastUseCase(
                 return rejected("A frozen G3 method does not contain ten unique candidates.")
             }
             val predictedSet = topTen.toSet()
+            val rankingByCode = method.completeRanking.associateBy { it.code }
             val matched = topTen.filter { it in actualSet }
             val falsePositives = topTen.filter { it !in actualSet }
             val missed = actualCodes.filter { it !in predictedSet }.map { code ->
-                val ranked = method.completeRanking[code.toInt()]
-                if (ranked.code != code) return rejected("Frozen ranking cannot resolve missed actual code $code.")
+                val ranked = rankingByCode[code]
+                    ?: return rejected("Frozen ranking cannot resolve missed actual code $code.")
                 ThreeDigitMissedActualAttribution(
                     code, ranked.rank, ranked.score, ranked.totalOccurrenceCount,
                     ranked.recent100OccurrenceCount, ranked.recent30OccurrenceCount,
