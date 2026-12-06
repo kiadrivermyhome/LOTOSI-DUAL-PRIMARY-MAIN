@@ -1450,3 +1450,53 @@ Backward-compatibility boundary:
 - Android workflow `.github/workflows/main.yml` has a `workflow_dispatch` trigger, but the available GitHub action connection in this session exposes no workflow-dispatch operation. The push-only Clean Source Guard succeeded; Android CI path filters do not run on a change confined to that workflow file. Therefore latest Android CI evidence remains run `47688582171` on code SHA `90ab259eaba2017a26e6d6ae9ef804983f9f9e6f`, independently verified 431/431 PASS (408 unit + 23 API 35 instrumentation).
 - Latest logging commit: `2cb91b291b1477644984ff2c9c5b4716a198a8cf` (task log append). No application source changed during this audit.
 - Physical device install/update, real app-private backup, actual G3 receipts and real OOS remain UNKNOWN / NOT RUN. No synthetic or retroactive receipt is permitted. AI Training, checkpoint resume and Promotion remain DISABLED.
+
+
+---
+
+## CURRENT VERIFIED UPDATE — 2026-12-07 — Data pools, algorithm coverage and leakage guard
+
+### Data inventory
+
+- **5 logical pools**, all views over one canonical history; no duplicate draw tables:
+  - POWER_POOL / POWER_6_55
+  - MEGA_POOL / MEGA_6_45
+  - LOTTO_POOL / LOTTO_5_35 (DAY_13 and NIGHT_21 remain separate sessions)
+  - THREED_SHARED_POOL / MAX_3D
+  - MAX_3D_PRO_POOL / MAX_3D_PRO
+- Three A/B/C-enabled pools × three logical subsets = **9 ABC analysis subsets**; these are not separate persisted pools.
+- AppContainer wires **14 durable persistence components**, plus one logical pool view and one planned Model Registry. The architecture registry has 16 descriptors total. Actual on-device record/file counts remain UNKNOWN until a fresh app-private backup is inspected.
+- Removed unsupported `3D_PLUS` pool alias. It was not a catalog product or valid management route; historical records were not migrated or deleted.
+
+### Corrections accepted into source
+
+- Pool registry/test now requires every catalog product to appear in exactly one pool.
+- Architecture topology/test now represents the 14 current durable stores (including the shared Evaluation journal and G3/P6 report stores) and correctly leaves Model Registry unimplemented.
+- Snapshot creation now rejects source evidence whose raw observation `retrievedAt` is later than the declared snapshot cutoff. Evidence exactly at cutoff remains valid.
+- Regression coverage added for post-cutoff evidence rejection and inclusive cutoff equality.
+
+### Actual algorithm/model state
+
+- Five product-level model IDs are routing metadata, not five active model runtimes.
+- Three predictive SHADOW engine families exist: six-number online logistic; 3D V3.2 all-prize; 3D prospective SPECIAL. SPECIAL exposes four candidates (`ALL_HISTORY`, `RECENT_100`, `BLEND_60_40`, `ADAPTIVE`); V3.2 freezes one `ADAPTIVE_FINAL`. Monte Carlo is a random-control baseline, not a predictive learner.
+- No dedicated Lotto 5/35 predictor is present. There is no complete production forecast path for all five products.
+- Existing chronological replay/adaptive weights are not an end-to-end learner consuming prior immutable Forecast Evaluation receipts. Per-draw evaluation is persisted, but no feedback-replay learner, production neural trainer, actual checkpoint decoder/resume, or Model Registry/Champion activation exists.
+- Numeric and G3 per-draw outcomes share one authoritative `forecast-evaluations/` journal. Do not create a second feedback journal; G3 forecast receipts remain a separate typed format because their target/method semantics differ.
+- Statistical OOS foundations already include hypergeometric baselines, Moving Block Bootstrap, Newey–West/HAC, Ljung–Box, runs, Holm, Welford/Bessel correction and Student-t diagnostics.
+
+### Exact GitHub validation
+
+- Clean Source Guard #47691520262: **SUCCESS** on code SHA `43b845c97110c33b212094747b2b427c647bc1b8`.
+- Android CI #47691520254 on that exact SHA was **IN PROGRESS** at the time of this update: Android 11+ minimum-platform gate PASS; Kotlin compile PASS; Unit Tests running; APK/signing/API 35 instrumentation not yet completed. No overall PASS claim until completed.
+- Source tree: 260 entries / 223 blobs / 88 production Kotlin / 59 unit-test Kotlin / 8 instrumentation Kotlin.
+- Canonical branch remains `main` only; 0 open PRs.
+
+### Next work sequence
+
+1. Build a read-only feedback replay dataset from the existing shared Evaluation journal joined to exact frozen Forecast receipts and canonical TRUE actuals; enforce hash, identity, provenance, uniqueness and strict-prior cutoff. No duplicate feedback database.
+2. Implement a per-product/slot/scope Model Registry and explicit Candidate metadata; keep Lotto's two slots and Max 3D / Max 3D Pro separate.
+3. Connect source-backed SHADOW engines to a common evaluation contract only where output semantics match; do not invent six-number ticket construction or mix V3.2 and SPECIAL.
+4. Add an approved Lotto 5/35 predictor/baseline before claiming five-product forecast coverage.
+5. Define model-specific runtime, typed checkpoint/resume state and controlled Challenger updates only after evaluation gates. AI Training, checkpoint resume and Promotion stay DISABLED.
+
+No predictor formula/weights, training inputs, canonical history, source roster/quorum or production forecast behavior were changed by this update.
