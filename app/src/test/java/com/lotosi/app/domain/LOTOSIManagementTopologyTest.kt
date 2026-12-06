@@ -41,6 +41,22 @@ class LOTOSIManagementTopologyTest {
     }
 
     @Test
+    fun max3dPlusAliasUsesMax3dModelWhileProKeepsIndependentModelAndPool() {
+        val max3d = supervisor.route(identity("MAX_3D", "EVENING"))
+        val max3dPro = supervisor.route(identity("MAX_3D_PRO", "EVENING"))
+
+        assertNotNull(max3d)
+        assertNotNull(max3dPro)
+        assertEquals("AI_MAX3D", max3d?.modelId)
+        assertEquals("AI_MAX3D_PRO", max3dPro?.modelId)
+        assertEquals(max3d?.managerId, max3dPro?.managerId)
+        assertFalse(max3d?.poolId == max3dPro?.poolId)
+        assertFalse(max3d?.modelId == max3dPro?.modelId)
+        assertEquals("THREED_SHARED_POOL", max3d?.poolId)
+        assertEquals("MAX_3D_PRO_POOL", max3dPro?.poolId)
+    }
+
+    @Test
     fun routesUseTheCanonicalProductPools() {
         assertEquals("POWER_POOL", supervisor.route(identity("POWER_6_55", "EVENING"))?.poolId)
         assertEquals("MEGA_POOL", supervisor.route(identity("MEGA_6_45", "EVENING"))?.poolId)
