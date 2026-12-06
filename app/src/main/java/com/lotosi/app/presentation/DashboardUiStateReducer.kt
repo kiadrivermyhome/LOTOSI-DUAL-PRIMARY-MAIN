@@ -6,6 +6,7 @@ import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.P9NeuralTrainingAuditReport
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosInventory
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -172,6 +173,63 @@ internal class DashboardUiStateReducer(
             neuralAudit = state.neuralAudit.copy(
                 isLoading = false,
                 error = "Không kiểm toán được P9: " +
+                    (error.message ?: error.javaClass.simpleName)
+            )
+        )
+
+    fun g3OosInventoryLoading(state: DashboardUiState): DashboardUiState =
+        state.copy(g3OosInventory = state.g3OosInventory.copy(isLoading = true, error = null))
+
+    fun g3OosInventoryLoaded(
+        state: DashboardUiState,
+        inventory: ThreeDigitCandidateBankOosInventory
+    ): DashboardUiState = state.copy(
+        g3OosInventory = G3OosInventoryUiState(
+            isLoading = false,
+            hasRun = true,
+            candidateBankFileCount = inventory.candidateBankFileCount,
+            validCandidateBankCount = inventory.validCandidateBankCount,
+            invalidCandidateBankCount = inventory.invalidCandidateBankCount,
+            validForecastReceiptCount = inventory.validForecastReceiptCount,
+            invalidForecastReceiptCount = inventory.invalidForecastReceiptCount,
+            validEvaluationReceiptCount = inventory.validEvaluationReceiptCount,
+            invalidEvaluationReceiptCount = inventory.invalidEvaluationReceiptCount,
+            banks = inventory.banks.map { bank ->
+                G3OosBankUiState(
+                    bankId = bank.bankId,
+                    isValid = bank.isValid,
+                    validationError = bank.validationError,
+                    productId = bank.productId,
+                    drawSlot = bank.drawSlot,
+                    scope = bank.scope?.name,
+                    expectedTargetCount = bank.expectedTargetDrawAts.size,
+                    uniqueForecastTargetCount = bank.uniqueForecastTargetCount,
+                    missingForecastTargets = bank.missingForecastTargetAts.map { it.toString() },
+                    ambiguousForecastTargets = bank.ambiguousForecastTargetAts.map { it.toString() },
+                    orphanG3EvaluationCount = bank.orphanG3EvaluationCount,
+                    invalidJournalEntryCount = bank.invalidJournalEntryCount,
+                    evaluationVersions = bank.evaluationVersionCoverage.map { coverage ->
+                        G3OosEvaluationVersionUiState(
+                            evaluationVersion = coverage.evaluationVersion,
+                            coveredTargetCount = coverage.coveredTargetCount,
+                            missingTargetCount = coverage.missingTargetCount,
+                            ambiguousTargetCount = coverage.ambiguousTargetCount,
+                            mismatchedTargetCount = coverage.mismatchedTargetCount,
+                            isComplete = coverage.isComplete
+                        )
+                    },
+                    isReadyForOos = bank.isReadyForOos
+                )
+            }
+        )
+    )
+
+    fun g3OosInventoryFailed(state: DashboardUiState, error: Throwable): DashboardUiState =
+        state.copy(
+            g3OosInventory = state.g3OosInventory.copy(
+                isLoading = false,
+                hasRun = true,
+                error = "Không kiểm kê được G3 OOS receipts: " +
                     (error.message ?: error.javaClass.simpleName)
             )
         )

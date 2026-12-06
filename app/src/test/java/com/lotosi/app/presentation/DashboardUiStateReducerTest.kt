@@ -15,6 +15,10 @@ import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.P9NeuralAuditEntry
 import com.lotosi.app.domain.P9NeuralAuditStatus
 import com.lotosi.app.domain.P9NeuralTrainingAuditReport
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosBankInventory
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosEvaluationVersionCoverage
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosInventory
+import com.lotosi.app.domain.ThreeDigitTopTenForecastScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -233,6 +237,67 @@ class DashboardUiStateReducerTest {
         val failed = reducer.neuralAuditFailed(loading, IllegalStateException("fixture read error"))
         assertFalse(failed.neuralAudit.isLoading)
         assertEquals("Không kiểm toán được P9: fixture read error", failed.neuralAudit.error)
+    }
+
+    @Test
+    fun g3OosInventoryMapsReceiptCountsAndReadinessWithoutPromotionClaims() {
+        val loading = reducer.g3OosInventoryLoading(reducer.initialState())
+        assertTrue(loading.g3OosInventory.isLoading)
+        assertFalse(loading.g3OosInventory.hasRun)
+
+        val inventory = ThreeDigitCandidateBankOosInventory(
+            candidateBankFileCount = 1,
+            validCandidateBankCount = 1,
+            invalidCandidateBankCount = 0,
+            validForecastReceiptCount = 1,
+            invalidForecastReceiptCount = 0,
+            validEvaluationReceiptCount = 1,
+            invalidEvaluationReceiptCount = 0,
+            banks = listOf(
+                ThreeDigitCandidateBankOosBankInventory(
+                    bankId = "a".repeat(64),
+                    isValid = true,
+                    validationError = null,
+                    productId = "MAX_3D",
+                    drawSlot = "EVENING",
+                    scope = ThreeDigitTopTenForecastScope.SPECIAL_ONLY,
+                    expectedTargetDrawAts = listOf(now),
+                    uniqueForecastTargetCount = 1,
+                    missingForecastTargetAts = emptyList(),
+                    ambiguousForecastTargetAts = emptyList(),
+                    orphanG3EvaluationCount = 0,
+                    invalidJournalEntryCount = 0,
+                    evaluationVersionCoverage = listOf(
+                        ThreeDigitCandidateBankOosEvaluationVersionCoverage(
+                            "g3-oos-v1", 1, 0, 0, 0
+                        )
+                    )
+                )
+            )
+        )
+        val loaded = reducer.g3OosInventoryLoaded(loading, inventory)
+        assertFalse(loaded.g3OosInventory.isLoading)
+        assertTrue(loaded.g3OosInventory.hasRun)
+        assertEquals(1, loaded.g3OosInventory.validCandidateBankCount)
+        assertEquals(1, loaded.g3OosInventory.validForecastReceiptCount)
+        assertEquals(1, loaded.g3OosInventory.validEvaluationReceiptCount)
+        assertTrue(loaded.g3OosInventory.banks.single().isReadyForOos)
+        assertEquals("g3-oos-v1", loaded.g3OosInventory.banks.single().evaluationVersions.single().evaluationVersion)
+    }
+
+    @Test
+    fun g3OosInventoryFailureIsVisibleAndDoesNotPretendThereAreZeroReceipts() {
+        val loading = reducer.g3OosInventoryLoading(reducer.initialState())
+        val failed = reducer.g3OosInventoryFailed(
+            loading,
+            IllegalStateException("fixture inventory read failure")
+        )
+        assertFalse(failed.g3OosInventory.isLoading)
+        assertTrue(failed.g3OosInventory.hasRun)
+        assertEquals(
+            "Không kiểm kê được G3 OOS receipts: fixture inventory read failure",
+            failed.g3OosInventory.error
+        )
     }
 
     @Test

@@ -19,6 +19,7 @@ import com.lotosi.app.domain.CanonicalPairOverlapCategory
 import com.lotosi.app.domain.CanonicalPairwiseOverlapQuery
 import com.lotosi.app.domain.CanonicalPairwiseOverlapQueryResult
 import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
+import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +36,8 @@ class DashboardViewModel(
     private val readCanonicalPairwiseOverlapHistory: ReadCanonicalPairwiseOverlapHistoryUseCase? = null,
     private val buildP9NeuralTrainingAuditReport: BuildP9NeuralTrainingAuditReportUseCase? = null,
     private val backupCoordinator: LOTOSIBackupCoordinator? = null,
-    private val backupRestoreCoordinator: LOTOSIBackupRestoreCoordinator? = null
+    private val backupRestoreCoordinator: LOTOSIBackupRestoreCoordinator? = null,
+    private val readG3OosInventory: ReadThreeDigitCandidateBankOosInventoryUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -74,6 +76,7 @@ class DashboardViewModel(
 
     private fun refreshArchive() {
         _uiState.value = stateReducer.archiveLoading(_uiState.value)
+        refreshG3OosInventory()
         viewModelScope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
@@ -86,6 +89,32 @@ class DashboardViewModel(
                 },
                 onFailure = { error ->
                     stateReducer.archiveFailed(_uiState.value, error)
+                }
+            )
+        }
+    }
+
+    /** Reads immutable G3 journals only; this does not start OOS or change stored data. */
+    private fun refreshG3OosInventory() {
+        val useCase = readG3OosInventory
+        if (useCase == null) {
+            _uiState.value = stateReducer.g3OosInventoryFailed(
+                _uiState.value,
+                IllegalStateException("G3 OOS receipt inventory is not configured.")
+            )
+            return
+        }
+        _uiState.value = stateReducer.g3OosInventoryLoading(_uiState.value)
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { useCase.execute() }
+            }
+            _uiState.value = result.fold(
+                onSuccess = { inventory ->
+                    stateReducer.g3OosInventoryLoaded(_uiState.value, inventory)
+                },
+                onFailure = { error ->
+                    stateReducer.g3OosInventoryFailed(_uiState.value, error)
                 }
             )
         }

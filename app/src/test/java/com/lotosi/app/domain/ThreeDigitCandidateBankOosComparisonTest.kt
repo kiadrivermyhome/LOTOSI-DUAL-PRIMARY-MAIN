@@ -463,6 +463,7 @@ class ThreeDigitCandidateBankOosComparisonTest {
         val bank: ThreeDigitCandidateBank,
         val prepared: Prepared,
         val forecastDirectory: File,
+        val bankStore: FileThreeDigitCandidateBankRepository,
         val forecastStore: FileThreeDigitTopTenForecastRepository,
         val evaluationStore: FileForecastEvaluationRepository,
         val runner: RunStoredThreeDigitCandidateBankOosUseCase,
@@ -511,6 +512,7 @@ class ThreeDigitCandidateBankOosComparisonTest {
             bank = created.bank,
             prepared = prepared,
             forecastDirectory = forecastDirectory,
+            bankStore = bankStore,
             forecastStore = forecastStore,
             evaluationStore = evaluationStore,
             runner = runner,
@@ -616,5 +618,84 @@ class ThreeDigitCandidateBankOosComparisonTest {
                 .reason.contains("at least 10000")
         )
     }
+
+    @Test
+    fun readOnlyOosInventoryRecognizesExactCompleteStoredReceiptCoverage() {
+        val fixture = storedRunnerFixture("inventory-complete")
+        val inventory = ReadThreeDigitCandidateBankOosInventoryUseCase(
+            fixture.bankStore,
+            fixture.forecastStore,
+            fixture.evaluationStore
+        ).execute()
+
+        assertEquals(1, inventory.candidateBankFileCount)
+        assertEquals(1, inventory.validCandidateBankCount)
+        assertEquals(0, inventory.invalidCandidateBankCount)
+        assertEquals(1, inventory.validForecastReceiptCount)
+        assertEquals(1, inventory.validEvaluationReceiptCount)
+        val bank = inventory.banks.single()
+        assertEquals(fixture.bank.bankId, bank.bankId)
+        assertEquals(1, bank.expectedTargetDrawAts.size)
+        assertEquals(1, bank.uniqueForecastTargetCount)
+        assertTrue(bank.isReadyForOos)
+        assertEquals(
+            "g3-top10-special_only-candidate-oos-v1",
+            bank.evaluationVersionCoverage.single().evaluationVersion
+        )
+        assertTrue(bank.evaluationVersionCoverage.single().isComplete)
+    }
+
+    @Test
+    fun readOnlyOosInventorySeparatesMissingAndAmbiguousForecastsAndCorruptJournals() {
+        val missing = storedRunnerFixture("inventory-missing", persistForecast = false)
+        val missingInventory = ReadThreeDigitCandidateBankOosInventoryUseCase(
+            missing.bankStore,
+            missing.forecastStore,
+            missing.evaluationStore
+        ).execute()
+        val missingBank = missingInventory.banks.single()
+        assertFalse(missingBank.isReadyForOos)
+        assertEquals(1, missingBank.missingForecastTargetAts.size)
+        assertEquals(1, missingBank.orphanG3EvaluationCount)
+
+        val ambiguous = storedRunnerFixture("inventory-ambiguous")
+        val duplicate = prepare(ambiguous.target, "inventory-ambiguous-duplicate")
+        assertEquals(
+            ThreeDigitTopTenForecastWriteResult.INSERTED,
+            ambiguous.forecastStore.append(duplicate.forecast)
+        )
+        val ambiguousInventory = ReadThreeDigitCandidateBankOosInventoryUseCase(
+            ambiguous.bankStore,
+            ambiguous.forecastStore,
+            ambiguous.evaluationStore
+        ).execute()
+        val ambiguousBank = ambiguousInventory.banks.single()
+        assertFalse(ambiguousBank.isReadyForOos)
+        assertEquals(1, ambiguousBank.ambiguousForecastTargetAts.size)
+
+        val corrupt = storedRunnerFixture("inventory-corrupt-journal")
+        File(corrupt.forecastDirectory, "corrupt.g3forecast").writeBytes(byteArrayOf(1, 2, 3))
+        val corruptInventory = ReadThreeDigitCandidateBankOosInventoryUseCase(
+            corrupt.bankStore,
+            corrupt.forecastStore,
+            corrupt.evaluationStore
+        ).execute()
+        assertEquals(1, corruptInventory.invalidForecastReceiptCount)
+        assertFalse(corruptInventory.banks.single().isReadyForOos)
+        assertEquals(1, corruptInventory.banks.single().invalidJournalEntryCount)
+    }
+
+    @Test
+    fun readOnlyOosInventoryReportsNoBanksWithoutCreatingAny() {
+        val inventory = ReadThreeDigitCandidateBankOosInventoryUseCase(
+            FileThreeDigitCandidateBankRepository(temporaryFolder.newFolder("inventory-empty-banks")),
+            FileThreeDigitTopTenForecastRepository(temporaryFolder.newFolder("inventory-empty-forecasts")),
+            FileForecastEvaluationRepository(temporaryFolder.newFolder("inventory-empty-evaluations"))
+        ).execute()
+        assertEquals(0, inventory.candidateBankFileCount)
+        assertEquals(0, inventory.validCandidateBankCount)
+        assertTrue(inventory.banks.isEmpty())
+    }
+
 
 }

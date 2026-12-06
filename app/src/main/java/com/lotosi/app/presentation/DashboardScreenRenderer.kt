@@ -131,7 +131,8 @@ internal class DashboardScreenRenderer(
             Destination.ARCHIVE -> renderArchive(
                 current.archive,
                 current.pairwiseOverlap,
-                current.neuralAudit
+                current.neuralAudit,
+                current.g3OosInventory
             )
         }
         updateNavigationAppearance()
@@ -457,7 +458,8 @@ internal class DashboardScreenRenderer(
     private fun renderArchive(
         archive: ArchiveOverviewUiState,
         pairwiseOverlap: PairwiseOverlapUiState,
-        neuralAudit: NeuralAuditUiState
+        neuralAudit: NeuralAuditUiState,
+        g3OosInventory: G3OosInventoryUiState
     ) {
         addPageHeading(
             "KHO DỮ LIỆU",
@@ -800,6 +802,163 @@ internal class DashboardScreenRenderer(
             ).apply { topMargin = dp(10) }
         )
         addCard(neuralAuditCard)
+
+        addSectionHeading(
+            "KIỂM KÊ G3 CANDIDATE / FORECAST / EVALUATION",
+            "Chỉ đọc receipt đã lưu trên thiết bị. Không tạo forecast, đánh giá kết quả hoặc chạy OOS."
+        )
+        val g3Card = card()
+        when {
+            g3OosInventory.isLoading -> g3Card.addView(
+                styledText("ĐANG KIỂM KÊ G3 RECEIPTS...", 12f, warningColor, true)
+            )
+            g3OosInventory.error != null -> g3Card.addView(
+                styledText(g3OosInventory.error, 11f, errorColor)
+            )
+            g3OosInventory.hasRun -> {
+                g3Card.addView(
+                    styledText(
+                        "Candidate Bank: ${g3OosInventory.validCandidateBankCount} hợp lệ / ${g3OosInventory.candidateBankFileCount} tệp · lỗi ${g3OosInventory.invalidCandidateBankCount}",
+                        11f,
+                        primaryTextColor,
+                        true
+                    )
+                )
+                g3Card.addView(
+                    styledText(
+                        "Forecast: ${g3OosInventory.validForecastReceiptCount} hợp lệ · lỗi ${g3OosInventory.invalidForecastReceiptCount}",
+                        11f,
+                        secondaryTextColor
+                    )
+                )
+                g3Card.addView(
+                    styledText(
+                        "Evaluation: ${g3OosInventory.validEvaluationReceiptCount} hợp lệ · lỗi ${g3OosInventory.invalidEvaluationReceiptCount}",
+                        11f,
+                        secondaryTextColor
+                    )
+                )
+                if (g3OosInventory.banks.isEmpty()) {
+                    g3Card.addView(
+                        styledText(
+                            "CHƯA CÓ CANDIDATE BANK TRÊN THIẾT BỊ. Chưa thể chạy OOS từ dữ liệu hiện có.",
+                            11f,
+                            warningColor,
+                            true
+                        )
+                    )
+                } else {
+                    g3OosInventory.banks.take(10).forEach { bank ->
+                        g3Card.addView(
+                            styledText(
+                                (bank.productId ?: "BANK KHÔNG HỢP LỆ") +
+                                    " · " + bank.drawSlot.orEmpty() +
+                                    " · " + bank.scope.orEmpty(),
+                                11f,
+                                cyanColor,
+                                true
+                            )
+                        )
+                        if (!bank.isValid) {
+                            g3Card.addView(
+                                styledText(
+                                    "BANK lỗi: ${bank.validationError ?: "không rõ nguyên nhân"}",
+                                    10f,
+                                    errorColor
+                                )
+                            )
+                        } else {
+                            g3Card.addView(
+                                styledText(
+                                    "Target: ${bank.expectedTargetCount} · Forecast duy nhất: ${bank.uniqueForecastTargetCount} · thiếu Forecast: ${bank.missingForecastTargets.size} · Forecast trùng: ${bank.ambiguousForecastTargets.size}",
+                                    10f,
+                                    secondaryTextColor
+                                )
+                            )
+                            if (bank.orphanG3EvaluationCount > 0) {
+                                g3Card.addView(
+                                    styledText(
+                                        "Evaluation mồ côi: ${bank.orphanG3EvaluationCount}",
+                                        10f,
+                                        warningColor
+                                    )
+                                )
+                            }
+                            if (bank.invalidJournalEntryCount > 0) {
+                                g3Card.addView(
+                                    styledText(
+                                        "Receipt hỏng trong journal: ${bank.invalidJournalEntryCount}",
+                                        10f,
+                                        errorColor
+                                    )
+                                )
+                            }
+                            if (bank.evaluationVersions.isEmpty()) {
+                                g3Card.addView(
+                                    styledText("Chưa có Evaluation G3 khớp Forecast.", 10f, warningColor)
+                                )
+                            } else {
+                                bank.evaluationVersions.forEach { version ->
+                                    val versionLabel = version.evaluationVersion ?: "KHÔNG CÓ VERSION"
+                                    g3Card.addView(
+                                        styledText(
+                                            "Eval $versionLabel · khớp ${version.coveredTargetCount}/${bank.expectedTargetCount} · thiếu ${version.missingTargetCount} · trùng ${version.ambiguousTargetCount} · sai lineage ${version.mismatchedTargetCount}",
+                                            10f,
+                                            if (version.isComplete) successColor else warningColor
+                                        )
+                                    )
+                                }
+                            }
+                            g3Card.addView(
+                                styledText(
+                                    if (bank.isReadyForOos) {
+                                        "ĐỦ RECEIPT CHO OOS · chưa phải chứng nhận thống kê/promotion"
+                                    } else {
+                                        "CHƯA ĐỦ RECEIPT CHO OOS"
+                                    },
+                                    10f,
+                                    if (bank.isReadyForOos) successColor else warningColor,
+                                    true
+                                )
+                            )
+                        }
+                    }
+                    if (g3OosInventory.banks.size > 10) {
+                        g3Card.addView(
+                            styledText(
+                                "Hiển thị 10 / ${g3OosInventory.banks.size} Candidate Bank.",
+                                10f,
+                                mutedTextColor
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        g3Card.addView(
+            styledText(
+                "ĐỦ RECEIPT chỉ xác nhận có một Evaluation version phủ kín mọi target; báo cáo vẫn là DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED.",
+                10f,
+                secondaryTextColor
+            )
+        )
+        val refreshG3Button = Button(context).apply {
+            text = "KIỂM KÊ LẠI RECEIPT G3"
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(primaryTextColor)
+            background = roundedDrawable(elevatedColor, borderColor, 14)
+            minHeight = dp(46)
+            setOnClickListener { onRefreshArchive() }
+        }
+        g3Card.addView(
+            refreshG3Button,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(9) }
+        )
+        addCard(g3Card)
 
         addSectionHeading(
             "LỊCH SỬ KỲ QUAY",

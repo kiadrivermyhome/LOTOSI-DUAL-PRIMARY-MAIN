@@ -35,6 +35,7 @@ import com.lotosi.app.domain.EvaluateThreeDigitTopTenForecastUseCase
 import com.lotosi.app.domain.CreateThreeDigitCandidateBankUseCase
 import com.lotosi.app.domain.CompareAndPersistThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
+import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
 import com.lotosi.app.domain.FreezeThreeDigitTopTenForecastUseCase
 import com.lotosi.app.domain.ThreeDigitTopTenForecastStore
 import com.lotosi.app.domain.RollingForecastOosEvaluationUseCase
@@ -106,6 +107,12 @@ class AppContainer(context: Context) {
         g3TopTenForecastRepository,
         forecastEvaluationRepository,
         compareAndPersistG3CandidateBankOos
+    )
+    // Read-only inventory for the Archive screen; no receipts are created or modified.
+    val readG3OosInventory = ReadThreeDigitCandidateBankOosInventoryUseCase(
+        g3CandidateBankRepository,
+        g3TopTenForecastRepository,
+        forecastEvaluationRepository
     )
     val evaluateForecastAgainstCanonicalDraw = EvaluateForecastAgainstCanonicalDrawUseCase()
     val rollingForecastOosEvaluation = RollingForecastOosEvaluationUseCase(

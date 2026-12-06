@@ -78,13 +78,55 @@ data class UpdateAllGamesUiState(
     val summary: String = "Chưa chạy cập nhật."
 )
 
+data class G3OosEvaluationVersionUiState(
+    val evaluationVersion: String?,
+    val coveredTargetCount: Int,
+    val missingTargetCount: Int,
+    val ambiguousTargetCount: Int,
+    val mismatchedTargetCount: Int,
+    val isComplete: Boolean
+)
+
+data class G3OosBankUiState(
+    val bankId: String,
+    val isValid: Boolean,
+    val validationError: String?,
+    val productId: String?,
+    val drawSlot: String?,
+    val scope: String?,
+    val expectedTargetCount: Int,
+    val uniqueForecastTargetCount: Int,
+    val missingForecastTargets: List<String>,
+    val ambiguousForecastTargets: List<String>,
+    val orphanG3EvaluationCount: Int,
+    val invalidJournalEntryCount: Int,
+    val evaluationVersions: List<G3OosEvaluationVersionUiState>,
+    val isReadyForOos: Boolean
+)
+
+data class G3OosInventoryUiState(
+    val isLoading: Boolean = true,
+    val hasRun: Boolean = false,
+    val candidateBankFileCount: Int = 0,
+    val validCandidateBankCount: Int = 0,
+    val invalidCandidateBankCount: Int = 0,
+    val validForecastReceiptCount: Int = 0,
+    val invalidForecastReceiptCount: Int = 0,
+    val validEvaluationReceiptCount: Int = 0,
+    val invalidEvaluationReceiptCount: Int = 0,
+    val banks: List<G3OosBankUiState> = emptyList(),
+    val error: String? = null
+)
+
+
 data class DashboardUiState(
     val title: String = "LOTOSI",
     val products: List<ProductRowUiState> = emptyList(),
     val archive: ArchiveOverviewUiState = ArchiveOverviewUiState(),
     val updateAll: UpdateAllGamesUiState = UpdateAllGamesUiState(),
     val pairwiseOverlap: PairwiseOverlapUiState = PairwiseOverlapUiState(),
-    val neuralAudit: NeuralAuditUiState = NeuralAuditUiState()
+    val neuralAudit: NeuralAuditUiState = NeuralAuditUiState(),
+    val g3OosInventory: G3OosInventoryUiState = G3OosInventoryUiState()
 )
 
 data class VerificationSummary(

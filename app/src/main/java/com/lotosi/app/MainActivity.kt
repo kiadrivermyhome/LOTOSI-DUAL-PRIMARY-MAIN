@@ -50,7 +50,8 @@ class MainActivity : ComponentActivity() {
                 app.container.readCanonicalPairwiseOverlapHistory,
                 app.container.p9NeuralTrainingAuditReport,
                 app.container.backupCoordinator,
-                app.container.backupRestoreCoordinator
+                app.container.backupRestoreCoordinator,
+                app.container.readG3OosInventory
             )
         )[DashboardViewModel::class.java]
 
