@@ -135,9 +135,10 @@ class ReadThreeDigitCandidateBankOosInventoryUseCase(
                 forecast.poolId == bank.poolId &&
                 forecast.drawSlot == bank.drawSlot &&
                 forecast.scope == bank.scope &&
-                forecast.targetDrawAt in targetSet
+                forecast.formatVersion == 2 &&
+                forecast.targetDrawAt?.let { it in targetSet } == true
         }
-        val forecastsByTarget = relevantForecasts.groupBy { it.targetDrawAt }
+        val forecastsByTarget = relevantForecasts.groupBy { requireNotNull(it.targetDrawAt) }
         val missingForecasts = targets.filter { forecastsByTarget[it].isNullOrEmpty() }
         val ambiguousForecasts = targets.filter { (forecastsByTarget[it]?.size ?: 0) > 1 }
         val uniqueForecasts = targets.mapNotNull { targetAt ->
@@ -184,11 +185,11 @@ class ReadThreeDigitCandidateBankOosInventoryUseCase(
                         evaluation.forecastReceiptSha256 == forecast.receiptSha256 &&
                             evaluation.actualIdentity.productId == forecast.productId &&
                             evaluation.actualIdentity.drawSlot == forecast.drawSlot &&
-                            evaluation.actualIdentity.drawId == forecast.targetDrawId &&
-                            evaluation.actualIdentity.drawAt == forecast.targetDrawAt &&
+                            evaluation.actualIdentity.drawId == requireNotNull(forecast.targetDrawId) &&
+                            evaluation.actualIdentity.drawAt == requireNotNull(forecast.targetDrawAt) &&
                             evaluation.actualPayload.productId == forecast.productId &&
                             evaluation.actualEvidenceSha256BySource.isNotEmpty() &&
-                            !evaluation.evaluatedAt.isBefore(forecast.targetDrawAt)
+                            !evaluation.evaluatedAt.isBefore(requireNotNull(forecast.targetDrawAt))
                     }
                     when {
                         exactMatches.size > 1 -> ambiguous++

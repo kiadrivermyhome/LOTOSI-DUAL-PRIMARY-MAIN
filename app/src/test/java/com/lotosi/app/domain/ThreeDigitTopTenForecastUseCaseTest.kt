@@ -437,4 +437,109 @@ class ThreeDigitTopTenForecastUseCaseTest {
         assertTrue(rejected is ThreeDigitTopTenEvaluationResult.REJECTED)
         assertTrue(evaluationStore.readAll().isEmpty())
     }
+
+    @Test
+    fun sessionForecastV3RoundTripsWithoutGuessingActualIdentityAndEvaluatesInsideWindow() {
+        val target = target()
+        val key = ThreeDigitTargetSessionKeyCodec.create(
+            target.product.productId, target.date, "EVENING"
+        )
+        val context = ThreeDigitTopTenSessionForecastContext(
+            runToken = "session-v3-001",
+            forecastCreatedAt = target.drawAt.minusSeconds(60),
+            targetSessionKey = key
+        )
+        val frozen = ThreeDigitTopTenForecastFactory.fromSpecialSession(
+            specialOutput(target), context
+        )
+
+        assertEquals(3, frozen.formatVersion)
+        assertEquals(key, frozen.targetSessionKey)
+        assertEquals(null, frozen.targetDrawId)
+        assertEquals(null, frozen.targetDrawAt)
+
+        val bytes = ThreeDigitTopTenForecastReceiptCodec.encode(frozen)
+        val decoded = ThreeDigitTopTenForecastReceiptCodec.decode(bytes)
+        assertEquals(3, decoded.formatVersion)
+        assertEquals(key, decoded.targetSessionKey)
+        assertEquals(null, decoded.targetDrawId)
+        assertEquals(null, decoded.targetDrawAt)
+        assertEquals(frozen.receiptSha256, decoded.receiptSha256)
+        assertTrue(bytes.contentEquals(ThreeDigitTopTenForecastReceiptCodec.encode(decoded)))
+
+        val forecastStore = FileThreeDigitTopTenForecastRepository(
+            temporaryFolder.newFolder("session-v3-forecasts")
+        )
+        val evaluationStore = FileForecastEvaluationRepository(
+            temporaryFolder.newFolder("session-v3-evaluations")
+        )
+        assertEquals(ThreeDigitTopTenForecastWriteResult.INSERTED, forecastStore.append(frozen))
+
+        val actualAt = target.drawAt.plusSeconds(15 * 60)
+        val baseActual = actual(target)
+        val canonicalActual = baseActual.copy(
+            identity = baseActual.identity.copy(
+                drawId = "session-actual-${target.date}",
+                drawAt = actualAt
+            )
+        )
+        val result = EvaluateThreeDigitTopTenForecastUseCase(
+            forecastStore, evaluationStore, canonicalReader(canonicalActual)
+        ).execute(
+            frozen.forecastRunId,
+            canonicalActual,
+            "evaluation-v3-session",
+            actualAt.plusSeconds(60)
+        )
+
+        assertTrue(result is ThreeDigitTopTenEvaluationResult.SCORED)
+        val scored = result as ThreeDigitTopTenEvaluationResult.SCORED
+        assertEquals("session-actual-${target.date}", scored.receipt.actualIdentity.drawId)
+        assertEquals(actualAt, scored.receipt.actualIdentity.drawAt)
+        assertEquals(frozen.receiptSha256, scored.receipt.forecastReceiptSha256)
+    }
+
+    @Test
+    fun sessionForecastV3RejectsActualOutsideConfiguredPublicationWindow() {
+        val target = target()
+        val key = ThreeDigitTargetSessionKeyCodec.create(
+            target.product.productId, target.date, "EVENING"
+        )
+        val frozen = ThreeDigitTopTenForecastFactory.fromV32Session(
+            v32Output(target),
+            ThreeDigitTopTenSessionForecastContext(
+                runToken = "session-v3-outside",
+                forecastCreatedAt = target.drawAt.minusSeconds(60),
+                targetSessionKey = key
+            )
+        )
+        val slot = target.product.drawSlots.single { it.slotId == "EVENING" }
+        val outsideAt = target.date.atTime(slot.windowEnd).plusSeconds(1)
+            .atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant()
+        val baseActual = actual(target)
+        val canonicalActual = baseActual.copy(
+            identity = baseActual.identity.copy(
+                drawId = "outside-${target.date}",
+                drawAt = outsideAt
+            )
+        )
+        val forecastStore = FileThreeDigitTopTenForecastRepository(
+            temporaryFolder.newFolder("session-v3-outside-forecasts")
+        )
+        val evaluationStore = FileForecastEvaluationRepository(
+            temporaryFolder.newFolder("session-v3-outside-evaluations")
+        )
+        assertEquals(ThreeDigitTopTenForecastWriteResult.INSERTED, forecastStore.append(frozen))
+        val rejected = EvaluateThreeDigitTopTenForecastUseCase(
+            forecastStore, evaluationStore, canonicalReader(canonicalActual)
+        ).execute(
+            frozen.forecastRunId,
+            canonicalActual,
+            "evaluation-v3-session",
+            outsideAt.plusSeconds(60)
+        )
+        assertTrue(rejected is ThreeDigitTopTenEvaluationResult.REJECTED)
+        assertTrue(evaluationStore.readAll().isEmpty())
+    }
+
 }

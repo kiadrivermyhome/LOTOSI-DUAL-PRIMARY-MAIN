@@ -80,9 +80,10 @@ class RunStoredThreeDigitCandidateBankOosUseCase(
                     forecast.poolId == bank.poolId &&
                     forecast.drawSlot == bank.drawSlot &&
                     forecast.scope == bank.scope &&
-                    forecast.targetDrawAt in expectedTargets
+                    forecast.formatVersion == 2 &&
+                    forecast.targetDrawAt?.let { it in expectedTargets } == true
             }
-        val forecastsByTarget = applicableForecasts.groupBy { it.targetDrawAt }
+        val forecastsByTarget = applicableForecasts.groupBy { requireNotNull(it.targetDrawAt) }
         val ambiguousTarget = forecastsByTarget.entries.firstOrNull { it.value.size != 1 }
         if (ambiguousTarget != null) {
             return rejected(
@@ -142,9 +143,9 @@ class RunStoredThreeDigitCandidateBankOosUseCase(
             if (evaluation.forecastReceiptSha256 != forecast.receiptSha256 ||
                 evaluation.actualIdentity.productId != forecast.productId ||
                 evaluation.actualIdentity.drawSlot != forecast.drawSlot ||
-                evaluation.actualIdentity.drawId != forecast.targetDrawId ||
-                evaluation.actualIdentity.drawAt != forecast.targetDrawAt ||
-                evaluation.evaluatedAt.isBefore(forecast.targetDrawAt)
+                evaluation.actualIdentity.drawId != requireNotNull(forecast.targetDrawId) ||
+                evaluation.actualIdentity.drawAt != requireNotNull(forecast.targetDrawAt) ||
+                evaluation.evaluatedAt.isBefore(requireNotNull(forecast.targetDrawAt))
             ) {
                 return rejected(
                     "Evaluation receipt does not match the exact frozen Forecast receipt and actual draw identity."

@@ -44,6 +44,14 @@ data class ThreeDigitTopTenForecastContext(
     val scorePolicyVersion: String = "g3-top10-score-v1"
 )
 
+data class ThreeDigitTopTenSessionForecastContext(
+    val runToken: String,
+    val forecastCreatedAt: Instant,
+    val targetSessionKey: ThreeDigitTargetSessionKey,
+    val modelVersion: String = "g3-shadow-model-v1",
+    val scorePolicyVersion: String = "g3-top10-score-v1"
+)
+
 data class ThreeDigitTopTenForecastReceiptRequest(
     val forecastRunId: String,
     val forecastCreatedAt: Instant,
@@ -51,8 +59,8 @@ data class ThreeDigitTopTenForecastReceiptRequest(
     val poolId: String,
     val drawSlot: String,
     val targetDrawDate: LocalDate,
-    val targetDrawId: String,
-    val targetDrawAt: Instant,
+    val targetDrawId: String?,
+    val targetDrawAt: Instant?,
     val inputCutoffAt: Instant,
     val inputSnapshotId: String,
     val historyFingerprint: String,
@@ -67,7 +75,9 @@ data class ThreeDigitTopTenForecastReceiptRequest(
     val developmentTargetCount: Int,
     val developmentMethodHits: List<Int>,
     val adaptiveMethodWeights: List<Double>,
-    val methods: List<ThreeDigitTopTenMethodReceipt>
+    val methods: List<ThreeDigitTopTenMethodReceipt>,
+    val targetSessionKey: ThreeDigitTargetSessionKey? = null,
+    val formatVersion: Int = 2
 )
 
 class ThreeDigitTopTenForecastReceipt internal constructor(
@@ -77,8 +87,8 @@ class ThreeDigitTopTenForecastReceipt internal constructor(
     val poolId: String,
     val drawSlot: String,
     val targetDrawDate: LocalDate,
-    val targetDrawId: String,
-    val targetDrawAt: Instant,
+    val targetDrawId: String?,
+    val targetDrawAt: Instant?,
     val inputCutoffAt: Instant,
     val inputSnapshotId: String,
     val historyFingerprint: String,
@@ -93,7 +103,9 @@ class ThreeDigitTopTenForecastReceipt internal constructor(
     val developmentMethodHits: List<Int>,
     val adaptiveMethodWeights: List<Double>,
     methods: List<ThreeDigitTopTenMethodReceipt>,
-    val receiptSha256: String
+    val receiptSha256: String,
+    val targetSessionKey: ThreeDigitTargetSessionKey? = null,
+    internal val formatVersion: Int = 2
 ) {
     val methods: List<ThreeDigitTopTenMethodReceipt> = methods.map { method ->
         method.copy(completeRanking = method.completeRanking.toList())
@@ -216,6 +228,115 @@ object ThreeDigitTopTenForecastFactory {
         )
     }
 
+    fun fromSpecialSession(
+        output: ThreeDigitProspectiveShadowOutput,
+        context: ThreeDigitTopTenSessionForecastContext
+    ): ThreeDigitTopTenForecastReceipt {
+        require(output.mode == "SHADOW") { "Only SHADOW G3 output can be frozen." }
+        require(output.methods.all { it.candidates == it.completeRanking.take(10) }) {
+            "SPECIAL Top-10 candidates differ from the frozen full ranking."
+        }
+        val key = context.targetSessionKey
+        require(key.productId == output.productId && key.drawSlot == output.drawSlot) {
+            "G3 SPECIAL forecast product/slot differs from its target session."
+        }
+        val methods = output.methods.map { method ->
+            ThreeDigitTopTenMethodReceipt(
+                methodId = method.methodId,
+                label = method.legacyLabel,
+                completeRanking = method.completeRanking.mapIndexed { index, candidate ->
+                    ThreeDigitRankedCode(
+                        index + 1, candidate.code, candidate.score,
+                        candidate.totalOccurrenceCount, null,
+                        candidate.recent100OccurrenceCount, null, null
+                    )
+                }
+            )
+        }
+        return ThreeDigitTopTenForecastReceiptCodec.create(
+            ThreeDigitTopTenForecastReceiptRequest(
+                forecastRunId = forecastRunId(output.productId, ThreeDigitTopTenForecastScope.SPECIAL_ONLY, context.runToken),
+                forecastCreatedAt = context.forecastCreatedAt,
+                productId = output.productId,
+                poolId = output.poolId,
+                drawSlot = output.drawSlot,
+                targetDrawDate = key.targetLocalDate,
+                targetDrawId = null,
+                targetDrawAt = null,
+                inputCutoffAt = output.inputCutoffAt,
+                inputSnapshotId = output.inputSnapshotId,
+                historyFingerprint = output.historyFingerprint,
+                scope = ThreeDigitTopTenForecastScope.SPECIAL_ONLY,
+                v32NonUniformAt05 = null,
+                predictorId = output.predictorId,
+                predictorVersion = output.predictorVersion,
+                modelVersion = context.modelVersion,
+                scorePolicyVersion = context.scorePolicyVersion,
+                trainingDrawCount = output.trainingDrawCount,
+                developmentTargetCount = output.developmentTargetCount,
+                developmentMethodHits = output.developmentMethodHits,
+                adaptiveMethodWeights = output.adaptiveMethodWeights,
+                methods = methods,
+                targetSessionKey = key,
+                formatVersion = 3
+            )
+        )
+    }
+
+    fun fromV32Session(
+        output: ThreeDigitV32ShadowOutput,
+        context: ThreeDigitTopTenSessionForecastContext
+    ): ThreeDigitTopTenForecastReceipt {
+        require(output.mode == "SHADOW") { "Only SHADOW G3 output can be frozen." }
+        require(output.candidates == output.completeRanking.take(10)) {
+            "V3.2 Top-10 candidates differ from the frozen full ranking."
+        }
+        val key = context.targetSessionKey
+        require(key.productId == output.productId && key.drawSlot == output.drawSlot) {
+            "G3 V3.2 forecast product/slot differs from its target session."
+        }
+        val method = ThreeDigitTopTenMethodReceipt(
+            methodId = "ADAPTIVE_FINAL",
+            label = "V3.2 — all-prize pooled adaptive Top-10",
+            completeRanking = output.completeRanking.mapIndexed { index, candidate ->
+                ThreeDigitRankedCode(
+                    index + 1, candidate.code, candidate.score,
+                    candidate.totalCount, candidate.recent30Count,
+                    candidate.recent100Count, candidate.recent300Count,
+                    candidate.decayedWeight
+                )
+            }
+        )
+        return ThreeDigitTopTenForecastReceiptCodec.create(
+            ThreeDigitTopTenForecastReceiptRequest(
+                forecastRunId = forecastRunId(output.productId, ThreeDigitTopTenForecastScope.V32_ALL_PRIZES, context.runToken),
+                forecastCreatedAt = context.forecastCreatedAt,
+                productId = output.productId,
+                poolId = output.poolId,
+                drawSlot = output.drawSlot,
+                targetDrawDate = key.targetLocalDate,
+                targetDrawId = null,
+                targetDrawAt = null,
+                inputCutoffAt = output.inputCutoffAt,
+                inputSnapshotId = output.inputSnapshotId,
+                historyFingerprint = output.historyFingerprint,
+                scope = ThreeDigitTopTenForecastScope.V32_ALL_PRIZES,
+                v32NonUniformAt05 = output.nonUniformAt05,
+                predictorId = output.predictorId,
+                predictorVersion = output.predictorVersion,
+                modelVersion = context.modelVersion,
+                scorePolicyVersion = context.scorePolicyVersion,
+                trainingDrawCount = output.trainingDrawCount,
+                developmentTargetCount = output.backtestDrawCount,
+                developmentMethodHits = output.methodHits,
+                adaptiveMethodWeights = output.adaptiveMethodWeights,
+                methods = listOf(method),
+                targetSessionKey = key,
+                formatVersion = 3
+            )
+        )
+    }
+
     private fun forecastRunId(
         productId: String,
         scope: ThreeDigitTopTenForecastScope,
@@ -231,6 +352,7 @@ object ThreeDigitTopTenForecastFactory {
 object ThreeDigitTopTenForecastReceiptCodec {
     private const val MAGIC = 0x4C543354
     private const val FORMAT_VERSION = 2
+    private const val SESSION_FORMAT_VERSION = 3
     const val MAX_RECEIPT_BYTES = 32 * 1024 * 1024
     private val SHA256 = Regex("[a-f0-9]{64}")
     private val RUN_ID = Regex("g3\\.[A-Z0-9_]+\\.(V32_ALL_PRIZES|SPECIAL_ONLY)\\.[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -265,15 +387,41 @@ object ThreeDigitTopTenForecastReceiptCodec {
         require(bytes.isNotEmpty() && bytes.size <= MAX_RECEIPT_BYTES) { "G3 receipt file size is invalid." }
         val request = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
             require(input.readInt() == MAGIC) { "G3 receipt magic is invalid." }
-            require(input.readInt() == FORMAT_VERSION) { "G3 receipt version is unsupported." }
+            val formatVersion = input.readInt()
+            require(formatVersion == FORMAT_VERSION || formatVersion == SESSION_FORMAT_VERSION) {
+                "G3 receipt version is unsupported."
+            }
             val runId = input.readUTF()
             val createdAt = readInstant(input)
             val productId = input.readUTF()
             val poolId = input.readUTF()
             val slot = input.readUTF()
             val targetDate = LocalDate.ofEpochDay(input.readLong())
-            val targetId = input.readUTF()
-            val targetAt = readInstant(input)
+            val targetId: String?
+            val targetAt: Instant?
+            val targetSessionKey: ThreeDigitTargetSessionKey?
+            if (formatVersion == FORMAT_VERSION) {
+                targetId = input.readUTF()
+                targetAt = readInstant(input)
+                targetSessionKey = null
+            } else {
+                val sessionProductId = input.readUTF()
+                val sessionDate = LocalDate.parse(input.readUTF())
+                val sessionSlot = input.readUTF()
+                val sessionDigest = input.readUTF()
+                val key = ThreeDigitTargetSessionKeyCodec.create(
+                    sessionProductId, sessionDate, sessionSlot
+                )
+                require(key.sessionKeySha256 == sessionDigest) {
+                    "G3 receipt target-session digest is invalid."
+                }
+                require(sessionDate == targetDate) {
+                    "G3 receipt target-session date differs from its target date."
+                }
+                targetId = null
+                targetAt = null
+                targetSessionKey = key
+            }
             val cutoff = readInstant(input)
             val snapshotId = input.readUTF()
             val fingerprint = input.readUTF()
@@ -312,7 +460,7 @@ object ThreeDigitTopTenForecastReceiptCodec {
                 runId, createdAt, productId, poolId, slot, targetDate, targetId,
                 targetAt, cutoff, snapshotId, fingerprint, scope, v32NonUniformAt05, predictorId,
                 predictorVersion, modelVersion, scorePolicyVersion, trainingCount,
-                developmentCount, hits, weights, methods
+                developmentCount, hits, weights, methods, targetSessionKey, formatVersion
             )
         }
         val receipt = create(request)
@@ -329,7 +477,26 @@ object ThreeDigitTopTenForecastReceiptCodec {
         if (!request.inputSnapshotId.matches(SHA256) || !request.historyFingerprint.matches(SHA256)) {
             return "G3 snapshot or history fingerprint is malformed."
         }
-        if (request.targetDrawId.isBlank() || request.targetDrawId.length > 128) return "G3 target draw ID is invalid."
+        when (request.formatVersion) {
+            FORMAT_VERSION -> {
+                if (request.targetDrawId.isNullOrBlank() || request.targetDrawId.length > 128 ||
+                    request.targetDrawAt == null || request.targetSessionKey != null
+                ) return "Legacy G3 Forecast v2 requires exact target draw ID/time and no session key."
+            }
+            SESSION_FORMAT_VERSION -> {
+                if (request.targetDrawId != null || request.targetDrawAt != null ||
+                    request.targetSessionKey == null
+                ) return "G3 Forecast v3 must contain a target session key and no guessed actual draw ID/time."
+                ThreeDigitTargetSessionKeyCodec.validate(request.targetSessionKey)?.let {
+                    return "G3 target session is invalid: " + it
+                }
+                if (request.targetSessionKey.productId != request.productId ||
+                    request.targetSessionKey.targetLocalDate != request.targetDrawDate ||
+                    request.targetSessionKey.drawSlot != request.drawSlot
+                ) return "G3 target session differs from the forecast product/date/slot."
+            }
+            else -> return "G3 receipt format version is unsupported."
+        }
         if (!request.predictorId.matches(VERSION) || !request.predictorVersion.matches(VERSION) ||
             !request.modelVersion.matches(VERSION) || !request.scorePolicyVersion.matches(VERSION)
         ) return "G3 predictor/model/score-policy identity is malformed."
@@ -362,11 +529,21 @@ object ThreeDigitTopTenForecastReceiptCodec {
             !product.isScheduled(request.targetDrawDate.dayOfWeek, request.drawSlot)
         ) return "G3 target date is not scheduled."
         val slot = product.drawSlots.single { it.slotId == request.drawSlot }
-        val scheduledAt = request.targetDrawDate.atTime(slot.windowStart).atZone(ZONE).toInstant()
-        if (request.targetDrawAt != scheduledAt) return "G3 target instant differs from configured schedule."
-        if (!request.forecastCreatedAt.isBefore(request.targetDrawAt) ||
-            request.inputCutoffAt.isAfter(request.forecastCreatedAt)
-        ) return "G3 forecast violates pre-draw chronology."
+        if (request.formatVersion == FORMAT_VERSION) {
+            val scheduledAt = request.targetDrawDate.atTime(slot.windowStart).atZone(ZONE).toInstant()
+            if (request.targetDrawAt != scheduledAt) return "G3 target instant differs from configured schedule."
+            if (!request.forecastCreatedAt.isBefore(requireNotNull(request.targetDrawAt))) {
+                return "G3 forecast v2 violates pre-draw chronology."
+            }
+        } else {
+            val key = requireNotNull(request.targetSessionKey)
+            ThreeDigitTargetSessionKeyCodec.validatePreDrawFreeze(key, request.forecastCreatedAt)?.let {
+                return "G3 forecast v3 violates pre-draw chronology: " + it
+            }
+        }
+        if (request.inputCutoffAt.isAfter(request.forecastCreatedAt)) {
+            return "G3 input cutoff is after forecast creation."
+        }
         if (request.trainingDrawCount < 1 || request.developmentTargetCount < 0) return "G3 training/development counts are invalid."
         if (request.adaptiveMethodWeights.size != 3 ||
             request.adaptiveMethodWeights.any { !it.isFinite() || it < 0.0 } ||
@@ -458,15 +635,23 @@ object ThreeDigitTopTenForecastReceiptCodec {
         ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use { out ->
                 out.writeInt(MAGIC)
-                out.writeInt(FORMAT_VERSION)
+                out.writeInt(receipt.formatVersion)
                 out.writeUTF(receipt.forecastRunId)
                 writeInstant(out, receipt.forecastCreatedAt)
                 out.writeUTF(receipt.productId)
                 out.writeUTF(receipt.poolId)
                 out.writeUTF(receipt.drawSlot)
                 out.writeLong(receipt.targetDrawDate.toEpochDay())
-                out.writeUTF(receipt.targetDrawId)
-                writeInstant(out, receipt.targetDrawAt)
+                if (receipt.formatVersion == FORMAT_VERSION) {
+                    out.writeUTF(requireNotNull(receipt.targetDrawId))
+                    writeInstant(out, requireNotNull(receipt.targetDrawAt))
+                } else {
+                    val key = requireNotNull(receipt.targetSessionKey)
+                    out.writeUTF(key.productId)
+                    out.writeUTF(key.targetLocalDate.toString())
+                    out.writeUTF(key.drawSlot)
+                    out.writeUTF(key.sessionKeySha256)
+                }
                 writeInstant(out, receipt.inputCutoffAt)
                 out.writeUTF(receipt.inputSnapshotId)
                 out.writeUTF(receipt.historyFingerprint)
@@ -509,7 +694,7 @@ object ThreeDigitTopTenForecastReceiptCodec {
             inputSnapshotId, historyFingerprint, scope, v32NonUniformAt05, predictorId,
             predictorVersion, modelVersion, scorePolicyVersion,
             trainingDrawCount, developmentTargetCount, developmentMethodHits,
-            adaptiveMethodWeights, methods
+            adaptiveMethodWeights, methods, targetSessionKey, formatVersion
         )
 
     private fun ThreeDigitTopTenForecastReceiptRequest.toReceipt(digest: String) =
@@ -519,7 +704,7 @@ object ThreeDigitTopTenForecastReceiptCodec {
             inputSnapshotId, historyFingerprint, scope, v32NonUniformAt05, predictorId,
             predictorVersion, modelVersion, scorePolicyVersion,
             trainingDrawCount, developmentTargetCount, developmentMethodHits,
-            adaptiveMethodWeights, methods, digest
+            adaptiveMethodWeights, methods, digest, targetSessionKey, formatVersion
         )
 
     private fun writeInstant(out: DataOutputStream, value: Instant) {
@@ -592,6 +777,61 @@ class FreezeThreeDigitTopTenForecastUseCase(
             ?: return rejected("The exact G3 V3.2 input snapshot is missing or invalid.")
         val receipt = runCatching { ThreeDigitTopTenForecastFactory.fromV32(output, context) }
             .getOrElse { return rejected(it.message ?: "G3 V3.2 receipt creation failed.") }
+        return persist(receipt)
+    }
+
+    fun freezeSpecialSession(
+        output: ThreeDigitProspectiveShadowOutput,
+        context: ThreeDigitTopTenSessionForecastContext
+    ): ThreeDigitTopTenFreezeResult {
+        if (output.mode != "SHADOW") return rejected("Only G3 SHADOW output may be frozen.")
+        val key = context.targetSessionKey
+        if (key.productId != output.productId || key.drawSlot != output.drawSlot) {
+            return rejected("G3 SPECIAL output product/slot differs from its target session.")
+        }
+        ThreeDigitTargetSessionKeyCodec.validatePreDrawFreeze(key, context.forecastCreatedAt)?.let {
+            return rejected(it)
+        }
+        val snapshot = verifiedSnapshot(output.inputSnapshotId, output.productId, output.poolId,
+            output.drawSlot, output.inputCutoffAt, output.historyFingerprint)
+            ?: return rejected("The exact G3 SPECIAL input snapshot is missing or invalid.")
+        val window = ThreeDigitTargetSessionKeyCodec.window(key)
+        val latest = snapshot.draws.lastOrNull()?.identity
+            ?: return rejected("G3 SPECIAL input snapshot has no source draws.")
+        if (latest.drawId != output.sourceLatestDrawId || latest.drawAt != output.sourceLatestDrawAt) {
+            return rejected("G3 SPECIAL output differs from its input snapshot.")
+        }
+        if (!latest.drawAt.isBefore(window.windowStartAt) ||
+            !snapshot.cutoffAt.isBefore(window.windowStartAt)
+        ) return rejected("G3 SPECIAL snapshot/cutoff is not fully pre-window.")
+        val receipt = runCatching { ThreeDigitTopTenForecastFactory.fromSpecialSession(output, context) }
+            .getOrElse { return rejected(it.message ?: "G3 SPECIAL Forecast v3 creation failed.") }
+        return persist(receipt)
+    }
+
+    fun freezeV32Session(
+        output: ThreeDigitV32ShadowOutput,
+        context: ThreeDigitTopTenSessionForecastContext
+    ): ThreeDigitTopTenFreezeResult {
+        if (output.mode != "SHADOW") return rejected("Only G3 SHADOW output may be frozen.")
+        val key = context.targetSessionKey
+        if (key.productId != output.productId || key.drawSlot != output.drawSlot) {
+            return rejected("G3 V3.2 output product/slot differs from its target session.")
+        }
+        ThreeDigitTargetSessionKeyCodec.validatePreDrawFreeze(key, context.forecastCreatedAt)?.let {
+            return rejected(it)
+        }
+        val snapshot = verifiedSnapshot(output.inputSnapshotId, output.productId, output.poolId,
+            output.drawSlot, output.inputCutoffAt, output.historyFingerprint)
+            ?: return rejected("The exact G3 V3.2 input snapshot is missing or invalid.")
+        val window = ThreeDigitTargetSessionKeyCodec.window(key)
+        val latest = snapshot.draws.lastOrNull()?.identity
+            ?: return rejected("G3 V3.2 input snapshot has no source draws.")
+        if (!latest.drawAt.isBefore(window.windowStartAt) ||
+            !snapshot.cutoffAt.isBefore(window.windowStartAt)
+        ) return rejected("G3 V3.2 snapshot/cutoff is not fully pre-window.")
+        val receipt = runCatching { ThreeDigitTopTenForecastFactory.fromV32Session(output, context) }
+            .getOrElse { return rejected(it.message ?: "G3 V3.2 Forecast v3 creation failed.") }
         return persist(receipt)
     }
 
@@ -710,11 +950,24 @@ class EvaluateThreeDigitTopTenForecastUseCase(
         }
         if (!evaluationVersion.matches(EVALUATION_VERSION)) return rejected("G3 evaluation version is malformed.")
         if (evaluatedAt.isBefore(actual.identity.drawAt)) return rejected("G3 evaluation cannot precede the target draw.")
+        val targetIdentityMismatch = when (forecast.formatVersion) {
+            2 -> actual.identity.drawAt != forecast.targetDrawAt ||
+                actual.identity.drawId != forecast.targetDrawId
+            3 -> {
+                val key = forecast.targetSessionKey
+                key == null ||
+                    key.productId != actual.identity.productId ||
+                    key.drawSlot != actual.identity.drawSlot ||
+                    key.targetLocalDate != forecast.targetDrawDate ||
+                    ThreeDigitTargetSessionKeyCodec.validateActualTimestamp(key, actual.identity.drawAt) != null
+            }
+            else -> true
+        }
         if (actual.identity.productId != forecast.productId || actual.poolId != forecast.poolId ||
-            actual.identity.drawSlot != forecast.drawSlot || actual.identity.drawAt != forecast.targetDrawAt ||
-            actual.identity.drawId != forecast.targetDrawId ||
-            actual.identity.drawAt.atZone(ZONE).toLocalDate() != forecast.targetDrawDate
-        ) return rejected("Canonical actual result does not match the exact frozen G3 target identity.")
+            actual.identity.drawSlot != forecast.drawSlot ||
+            actual.identity.drawAt.atZone(ZONE).toLocalDate() != forecast.targetDrawDate ||
+            targetIdentityMismatch
+        ) return rejected("Canonical actual result does not match the frozen G3 target/session identity.")
         if (actual.verificationStatus != VerificationStatus.TRUE.name) return rejected("G3 evaluation requires a canonical TRUE result.")
         if (CanonicalDrawHistoryIntegrityValidator.validate(
                 actual.identity, actual.poolId, actual.payload, actual.verificationStatus,
