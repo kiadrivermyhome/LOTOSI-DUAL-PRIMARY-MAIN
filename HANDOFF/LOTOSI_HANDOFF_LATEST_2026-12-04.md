@@ -1403,3 +1403,16 @@ Backward-compatibility boundary:
 6. Keep real-device receipt inspection and real G3 OOS execution as separate physical-device gates.
 
 **Acceptance decision:** G3 session-mode storage, evaluation linkage, stored OOS and report v2 are CI-accepted on `d922db89725296f96f46add08467f6991edc3929`. Dashboard authoring entry points and physical-device validation remain OPEN.
+
+---
+
+# G3 SESSION EVALUATION IDEMPOTENCY — CURRENT STATUS 2026-12-07
+
+- Current source commit: `90ab259eaba2017a26e6d6ae9ef804983f9f9e6f` on canonical `main`.
+- Corrected the session Evaluation replay version mismatch: writer persists a scope-qualified version and the G3 session workflow now compares against that exact representation via `G3SessionWorkflowContract.persistedEvaluationVersion(scope)`.
+- Regression assertions now verify the stored version and the read-only OOS inventory coverage against the same contract.
+- Android CI #47688582171 on the exact commit: Android 11+ gate PASS, Kotlin compile PASS, Unit Tests PASS, Debug APK build PASS, stable debug signing PASS, KVM PASS. Android API 35 SQLite instrumentation was IN PROGRESS at the last check. Do not mark complete until instrumentation and artifact upload PASS.
+- Clean Source Guard #47688582184: SUCCESS on exact commit.
+- No PR or additional branch. `main` remains the only source tree.
+- No predictor, algorithm, weights, training data, provider/quorum, canonical history or production-pipeline changes. AI Training, checkpoint resume and Promotion remain DISABLED.
+- Remaining physical gates: install/update on Android 11+ without clearing app data; export and inspect the actual app-private backup/Forecast/Evaluation/evidence receipts; only then run and accept real stored G3 OOS. Current status: NOT RUN / UNKNOWN.
