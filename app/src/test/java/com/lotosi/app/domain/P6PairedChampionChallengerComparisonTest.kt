@@ -1,6 +1,7 @@
 package com.lotosi.app.domain
 
 import com.lotosi.app.data.PrimarySource
+import com.lotosi.app.data.FileP6PairedChampionChallengerReportRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -158,6 +159,65 @@ class P6PairedChampionChallengerComparisonTest {
         assertTrue(studentT.lowerBound <= studentT.mean)
         assertTrue(studentT.upperBound >= studentT.mean)
         assertEquals(0.95, studentT.confidenceLevel, 1e-12)
+    }
+
+    @Test
+    fun compareAndPersistWritesImmutableAggregateReportAndReplayIsIdempotent() {
+        val request = request()
+        val repository = FileP6PairedChampionChallengerReportRepository(
+            temporaryFolder.newFolder("p6-paired-report-store")
+        )
+        val useCase = CompareAndPersistP6PairedChampionChallengerUseCase(
+            P6PairedChampionChallengerComparisonUseCase(),
+            repository
+        )
+
+        val first = useCase.execute(request) as P6PairedChampionChallengerPersistenceResult.COMPLETED
+        assertEquals(P6PairedReportWriteResult.INSERTED, first.persistence)
+        assertEquals(null, P6PairedChampionChallengerReportCodec.validate(first.report))
+        assertEquals(first.report, repository.read(first.report.reportId))
+        assertEquals(1, repository.readAll().size)
+
+        val replay = useCase.execute(request) as P6PairedChampionChallengerPersistenceResult.COMPLETED
+        assertEquals(P6PairedReportWriteResult.ALREADY_IDENTICAL, replay.persistence)
+        assertEquals(first.report.reportId, replay.report.reportId)
+        assertEquals(1, repository.readAll().size)
+    }
+
+    @Test
+    fun pairedReportCodecRoundTripsStudentTAndDetectsTampering() {
+        val outcome = P6PairedChampionChallengerComparisonUseCase().execute(request())
+            as P6PairedChampionChallengerResult.COMPLETED
+        val report = P6PairedChampionChallengerReportCodec.withIdentity(outcome.report)
+        val encoded = P6PairedChampionChallengerReportCodec.encode(report)
+        val decoded = P6PairedChampionChallengerReportCodec.decode(encoded)
+
+        assertEquals(report, decoded)
+        assertEquals(report.reportId, decoded.reportId)
+        assertTrue(decoded.results.single().studentTAudit != null)
+        val tampered = encoded.copyOf().also { it[it.lastIndex - 1] = (it[it.lastIndex - 1].toInt() xor 0x01).toByte() }
+        assertTrue(runCatching { P6PairedChampionChallengerReportCodec.decode(tampered) }.isFailure)
+    }
+
+    @Test
+    fun pairedReportStoreRejectsDifferentImmutableResultForSameComparisonIdentity() {
+        val request = request()
+        val outcome = P6PairedChampionChallengerComparisonUseCase().execute(request)
+            as P6PairedChampionChallengerResult.COMPLETED
+        val repository = FileP6PairedChampionChallengerReportRepository(
+            temporaryFolder.newFolder("p6-paired-report-semantic-conflict")
+        )
+        val first = P6PairedChampionChallengerReportCodec.withIdentity(outcome.report)
+        assertEquals(P6PairedReportWriteResult.INSERTED, repository.append(first))
+
+        val alteredResult = first.results.single().copy(
+            challengerAverageHitsPerTicket = first.results.single().challengerAverageHitsPerTicket + 0.01,
+            meanHitsDeltaPerTicket = first.results.single().meanHitsDeltaPerTicket + 0.01
+        )
+        val conflictingDraft = first.copy(reportId = "", results = listOf(alteredResult))
+        val conflict = P6PairedChampionChallengerReportCodec.withIdentity(conflictingDraft)
+        assertTrue(repository.append(conflict) is P6PairedReportWriteResult.REJECTED)
+        assertEquals(1, repository.readAll().size)
     }
 
     @Test

@@ -9,6 +9,7 @@ import com.lotosi.app.data.FileForecastEvaluationRepository
 import com.lotosi.app.data.FileThreeDigitTopTenForecastRepository
 import com.lotosi.app.data.FileThreeDigitCandidateBankRepository
 import com.lotosi.app.data.FileThreeDigitCandidateBankOosReportRepository
+import com.lotosi.app.data.FileP6PairedChampionChallengerReportRepository
 import com.lotosi.app.data.LOTOSIBackupCoordinator
 import com.lotosi.app.data.LOTOSIBackupRestoreCoordinator
 import com.lotosi.app.data.FileImmutableEvidenceRepository
@@ -36,6 +37,8 @@ import com.lotosi.app.domain.CreateThreeDigitCandidateBankUseCase
 import com.lotosi.app.domain.CompareAndPersistThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
+import com.lotosi.app.domain.P6PairedChampionChallengerComparisonUseCase
+import com.lotosi.app.domain.CompareAndPersistP6PairedChampionChallengerUseCase
 import com.lotosi.app.domain.FreezeThreeDigitTopTenForecastUseCase
 import com.lotosi.app.domain.ThreeDigitTopTenForecastStore
 import com.lotosi.app.domain.RollingForecastOosEvaluationUseCase
@@ -114,6 +117,16 @@ class AppContainer(context: Context) {
         g3TopTenForecastRepository,
         forecastEvaluationRepository
     )
+    // P6 aggregate Champion–Challenger reports are stored separately from per-target
+    // Evaluation receipts; this journal is passive until a validated comparison is supplied.
+    val p6PairedReportRepository = FileP6PairedChampionChallengerReportRepository(
+        java.io.File(context.filesDir, "p6-paired-champion-reports")
+    )
+    val compareAndPersistP6PairedChampionChallenger =
+        CompareAndPersistP6PairedChampionChallengerUseCase(
+            P6PairedChampionChallengerComparisonUseCase(),
+            p6PairedReportRepository
+        )
     val evaluateForecastAgainstCanonicalDraw = EvaluateForecastAgainstCanonicalDrawUseCase()
     val rollingForecastOosEvaluation = RollingForecastOosEvaluationUseCase(
         evaluateForecastAgainstCanonicalDraw,

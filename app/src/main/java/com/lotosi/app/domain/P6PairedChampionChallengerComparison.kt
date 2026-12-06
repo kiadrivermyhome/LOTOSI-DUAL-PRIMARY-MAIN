@@ -50,6 +50,7 @@ data class P6PairedChallengerResult(
 )
 
 data class P6PairedChampionChallengerReport(
+    val reportId: String = "",
     val productId: String,
     val drawSlot: String,
     val championTrackId: String,
