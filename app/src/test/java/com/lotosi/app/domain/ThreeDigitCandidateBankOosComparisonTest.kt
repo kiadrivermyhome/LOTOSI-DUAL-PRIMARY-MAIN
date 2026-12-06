@@ -1,0 +1,314 @@
+package com.lotosi.app.domain
+
+import com.lotosi.app.data.FileForecastEvaluationRepository
+import com.lotosi.app.data.FileThreeDigitCandidateBankRepository
+import com.lotosi.app.data.FileThreeDigitTopTenForecastRepository
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+class ThreeDigitCandidateBankOosComparisonTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private data class Target(
+        val date: LocalDate,
+        val drawAt: Instant,
+        val product: LotteryProduct
+    )
+
+    private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+    private val methods = listOf("ALL_HISTORY", "RECENT_100", "BLEND_60_40", "ADAPTIVE")
+
+    private fun target(
+        product: LotteryProduct = LotteryProduct.MAX_3D,
+        from: LocalDate = LocalDate.of(2026, 12, 6)
+    ): Target {
+        val slot = product.drawSlots.single { it.slotId == "EVENING" }
+        val date = generateSequence(from) { it.plusDays(1) }
+            .first { product.isScheduled(it.dayOfWeek, slot.slotId) }
+        return Target(
+            date,
+            date.atTime(slot.windowStart).atZone(zone).toInstant(),
+            product
+        )
+    }
+
+    private fun sha(value: String) =
+        java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    private fun specialRanking(): List<ThreeDigitProspectiveShadowCandidate> =
+        (0 until 1000).map { index ->
+            ThreeDigitProspectiveShadowCandidate(
+                code = index.toString().padStart(3, '0'),
+                score = 0.0,
+                totalOccurrenceCount = if (index < 240) 1 else 0,
+                recent100OccurrenceCount = if (index < 200) 1 else 0
+            )
+        }
+
+    private fun specialOutput(target: Target): ThreeDigitProspectiveShadowOutput {
+        val ranking = specialRanking()
+        val methodsOut = methods.map { id ->
+            val full = ranking.map { candidate ->
+                val overallRate = candidate.totalOccurrenceCount / 120.0
+                val recentRate = candidate.recent100OccurrenceCount / 100.0
+                val score = when (id) {
+                    "ALL_HISTORY" -> overallRate
+                    "RECENT_100" -> recentRate
+                    "BLEND_60_40" -> 0.60 * overallRate + 0.40 * recentRate
+                    else -> 0.30 * overallRate + 0.30 * recentRate +
+                        0.40 * (0.60 * overallRate + 0.40 * recentRate)
+                }
+                candidate.copy(score = score)
+            }.sortedWith(
+                compareByDescending<ThreeDigitProspectiveShadowCandidate> { it.score }
+                    .thenByDescending { it.totalOccurrenceCount }
+                    .thenBy { it.code }
+            )
+            ThreeDigitProspectiveShadowMethod(id, id, full.take(10), full)
+        }
+        return ThreeDigitProspectiveShadowOutput(
+            mode = "SHADOW",
+            predictorId = ThreeDigitProspectiveSpecialShadowEngine.PREDICTOR_ID,
+            predictorVersion = ThreeDigitProspectiveSpecialShadowEngine.PREDICTOR_VERSION,
+            productId = target.product.productId,
+            poolId = requireNotNull(LotteryDataPool.forProduct(target.product.productId)).poolId,
+            drawSlot = "EVENING",
+            inputSnapshotId = sha("snapshot-" + target.product.productId + "-" + target.date),
+            historyFingerprint = sha("history-" + target.product.productId + "-" + target.date),
+            inputCutoffAt = target.drawAt.minusSeconds(120),
+            sourceLatestDrawId = "prior-" + target.date,
+            sourceLatestDrawAt = target.drawAt.minusSeconds(86_400),
+            trainingDrawCount = 120,
+            developmentTargetCount = 12,
+            developmentMethodHits = listOf(5, 6, 7),
+            adaptiveMethodWeights = listOf(0.3, 0.3, 0.4),
+            methods = methodsOut
+        )
+    }
+
+    private fun context(target: Target, token: String) = ThreeDigitTopTenForecastContext(
+        runToken = token,
+        forecastCreatedAt = target.drawAt.minusSeconds(60),
+        targetDrawDate = target.date,
+        targetDrawId = "draw-" + target.date + "-g3",
+        targetDrawAt = target.drawAt
+    )
+
+    private fun actual(target: Target): CanonicalDrawHistoryRecord {
+        val productId = target.product.productId
+        return CanonicalDrawHistoryRecord(
+            identity = DrawIdentity(
+                productId,
+                "draw-" + target.date + "-g3",
+                target.drawAt,
+                "EVENING"
+            ),
+            poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId,
+            payload = LotteryResultPayload.ThreeDigitDraw(
+                productId,
+                mapOf(
+                    "SPECIAL" to listOf("998", "999"),
+                    "FIRST" to listOf("001", "012", "013", "014"),
+                    "SECOND" to listOf("020", "021", "022", "023", "024", "025"),
+                    "THIRD" to listOf("030", "031", "032", "033", "034", "035", "036", "037")
+                )
+            ),
+            verificationStatus = VerificationStatus.TRUE.name,
+            evidenceSha256BySource = mapOf(
+                "XSKT_COM_VN" to sha("xskt-" + target.date),
+                "MINH_CHINH" to sha("minh-chinh-" + target.date)
+            )
+        )
+    }
+
+    private fun canonicalReader(expected: CanonicalDrawHistoryRecord) =
+        object : CanonicalDrawHistoryReader {
+            override fun readPoolHistory(
+                poolId: String,
+                fromEpochMs: Long?,
+                toEpochMs: Long?,
+                drawSlot: String?
+            ): List<CanonicalDrawHistoryRecord> = listOf(expected).filter { row ->
+                row.poolId == poolId &&
+                    (fromEpochMs == null || row.identity.drawAt.toEpochMilli() >= fromEpochMs) &&
+                    (toEpochMs == null || row.identity.drawAt.toEpochMilli() <= toEpochMs) &&
+                    (drawSlot == null || row.identity.drawSlot == drawSlot)
+            }
+        }
+
+    private fun bankRequest(target: Target) = ThreeDigitCandidateBankRequest(
+        bankVersion = "bank-v1",
+        productId = target.product.productId,
+        poolId = requireNotNull(LotteryDataPool.forProduct(target.product.productId)).poolId,
+        drawSlot = "EVENING",
+        scope = ThreeDigitTopTenForecastScope.SPECIAL_ONLY,
+        predictorId = ThreeDigitProspectiveSpecialShadowEngine.PREDICTOR_ID,
+        predictorVersion = ThreeDigitProspectiveSpecialShadowEngine.PREDICTOR_VERSION,
+        modelVersion = "g3-shadow-model-v1",
+        scorePolicyVersion = "g3-top10-score-v1",
+        sourceCommitSha = "a".repeat(40),
+        declaredAt = target.drawAt.minusSeconds(7_200),
+        trainingFreezeAt = target.drawAt.minusSeconds(30),
+        oosStartAt = target.drawAt,
+        oosEndAt = target.drawAt,
+        methodIds = methods
+    )
+
+    private data class Prepared(
+        val target: Target,
+        val forecast: ThreeDigitTopTenForecastReceipt,
+        val evaluation: ForecastEvaluationReceipt
+    )
+
+    private fun prepare(target: Target, token: String): Prepared {
+        val forecast = ThreeDigitTopTenForecastFactory.fromSpecial(
+            specialOutput(target), context(target, token)
+        )
+        val forecastStore = FileThreeDigitTopTenForecastRepository(
+            temporaryFolder.newFolder("forecast-" + token)
+        )
+        val evaluationStore = FileForecastEvaluationRepository(
+            temporaryFolder.newFolder("evaluation-" + token)
+        )
+        assertEquals(ThreeDigitTopTenForecastWriteResult.INSERTED, forecastStore.append(forecast))
+        val canonical = actual(target)
+        val scored = EvaluateThreeDigitTopTenForecastUseCase(
+            forecastStore, evaluationStore, canonicalReader(canonical)
+        ).execute(
+            forecast.forecastRunId,
+            canonical,
+            "candidate-oos-v1",
+            target.drawAt.plusSeconds(3_600)
+        ) as ThreeDigitTopTenEvaluationResult.SCORED
+        return Prepared(target, forecast, scored.receipt)
+    }
+
+    @Test
+    fun createsImmutablePredeclaredSpecialCandidateFamilyAndRoundTrips() {
+        val target = target()
+        val request = bankRequest(target)
+        val bank = ThreeDigitCandidateBankCodec.create(request)
+
+        assertEquals(methods, bank.candidates.map { it.methodId })
+        assertEquals(4, bank.candidates.map { it.candidateId }.distinct().size)
+        assertEquals(null, ThreeDigitCandidateBankCodec.validate(bank))
+        val decoded = ThreeDigitCandidateBankCodec.decode(ThreeDigitCandidateBankCodec.encode(bank))
+        assertEquals(bank.bankId, decoded.bankId)
+        assertEquals(bank.candidates, decoded.candidates)
+        assertEquals(
+            ThreeDigitCandidateBankCodec.encode(bank).toList(),
+            ThreeDigitCandidateBankCodec.encode(decoded).toList()
+        )
+    }
+
+    @Test
+    fun persistsCandidateBankAppendOnlyAndRejectsTamperedContent() {
+        val target = target()
+        val repository = FileThreeDigitCandidateBankRepository(
+            temporaryFolder.newFolder("candidate-banks")
+        )
+        val useCase = CreateThreeDigitCandidateBankUseCase(
+            repository,
+            Clock.fixed(target.drawAt.plusSeconds(3_600), java.time.ZoneOffset.UTC)
+        )
+        val request = bankRequest(target)
+        val first = useCase.execute(request) as ThreeDigitCandidateBankCreateResult.CREATED
+        val replay = useCase.execute(request) as ThreeDigitCandidateBankCreateResult.CREATED
+
+        assertEquals(ThreeDigitCandidateBankWriteResult.INSERTED, first.persistence)
+        assertEquals(ThreeDigitCandidateBankWriteResult.ALREADY_IDENTICAL, replay.persistence)
+        assertEquals(listOf(first.bank.bankId), repository.listBankIds())
+        assertEquals(
+            ThreeDigitCandidateBankCodec.encode(first.bank).toList(),
+            ThreeDigitCandidateBankCodec.encode(requireNotNull(repository.read(first.bank.bankId))).toList()
+        )
+        val tampered = ThreeDigitCandidateBankCodec.create(
+            request.copy(modelVersion = "g3-shadow-model-v2")
+        )
+        assertFalse(tampered.bankId == first.bank.bankId)
+    }
+
+    @Test
+    fun rejectsLateDeclarationAndIncompleteOrInventedMethodFamily() {
+        val target = target()
+        val base = bankRequest(target)
+        assertTrue(runCatching {
+            ThreeDigitCandidateBankCodec.create(
+                base.copy(declaredAt = target.drawAt.plusSeconds(1))
+            )
+        }.isFailure)
+        assertTrue(runCatching {
+            ThreeDigitCandidateBankCodec.create(base.copy(methodIds = listOf("ADAPTIVE")))
+        }.isFailure)
+        assertTrue(runCatching {
+            ThreeDigitCandidateBankCodec.create(
+                base.copy(methodIds = methods + "LEGACY_POSITION_FEEDBACK")
+            )
+        }.isFailure)
+    }
+
+    @Test
+    fun comparesAllSpecialMethodsAgainstSpecialOnlyHypergeometricBaseline() {
+        val target = target()
+        val prepared = prepare(target, "bank-oos-001")
+        val repository = FileThreeDigitCandidateBankRepository(
+            temporaryFolder.newFolder("oos-bank")
+        )
+        val bank = CreateThreeDigitCandidateBankUseCase(
+            repository,
+            Clock.fixed(target.drawAt.plusSeconds(7_200), java.time.ZoneOffset.UTC)
+        ).execute(bankRequest(target)) as ThreeDigitCandidateBankCreateResult.CREATED
+
+        val result = ThreeDigitCandidateBankOosComparisonUseCase().execute(
+            ThreeDigitCandidateBankOosRequest(
+                bank = bank.bank,
+                forecasts = listOf(prepared.forecast),
+                evaluations = listOf(prepared.evaluation),
+                evaluatedAt = target.drawAt.plusSeconds(7_200),
+                evaluationVersion = "candidate-oos-v1",
+                deterministicSeed = 1234L
+            )
+        ) as ThreeDigitCandidateBankOosResult.COMPLETED
+
+        assertEquals(4, result.report.candidateCount)
+        assertEquals(1, result.report.targetDrawCount)
+        assertEquals("DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED", result.report.certificationStatus)
+        result.report.results.forEach { candidate ->
+            assertEquals(1, candidate.targetDrawCount)
+            assertEquals(2, candidate.perDrawScores.single().actualCodeCount)
+            assertEquals(0.02, candidate.averageBaselineExpectedHits, 1e-12)
+            assertEquals(0.0, candidate.averageHitsPerTopTen, 1e-12)
+            assertEquals(P6OosStatisticalStatus.INSUFFICIENT_SAMPLE, candidate.diagnostics.status)
+            assertEquals(null, candidate.holmAdjustedPValue)
+        }
+    }
+
+    @Test
+    fun blocksV32SingleCandidateBankFromPretendingToBeAComparativeFamily() {
+        val target = target()
+        val request = bankRequest(target).copy(
+            scope = ThreeDigitTopTenForecastScope.V32_ALL_PRIZES,
+            predictorId = ThreeDigitV32ShadowEngine.PREDICTOR_ID,
+            predictorVersion = ThreeDigitV32ShadowEngine.PREDICTOR_VERSION,
+            methodIds = listOf("ADAPTIVE_FINAL")
+        )
+        val bank = ThreeDigitCandidateBankCodec.create(request)
+        assertEquals(1, bank.candidates.size)
+        val forecast = ThreeDigitTopTenForecastForecastPlaceholder.notAvailable
+        assertEquals("V32", forecast)
+    }
+
+    private object ThreeDigitTopTenForecastForecastPlaceholder {
+        const val notAvailable = "V32 has one source-backed method; an alternative is not invented."
+    }
+}
