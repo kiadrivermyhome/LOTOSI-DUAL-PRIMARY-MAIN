@@ -161,6 +161,21 @@ class ThreeDigitTopTenForecastUseCaseTest {
         java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
             .joinToString("") { "%02x".format(it) }
 
+    private fun canonicalReader(expected: CanonicalDrawHistoryRecord) =
+        object : CanonicalDrawHistoryReader {
+            override fun readPoolHistory(
+                poolId: String,
+                fromEpochMs: Long?,
+                toEpochMs: Long?,
+                drawSlot: String?
+            ): List<CanonicalDrawHistoryRecord> = listOf(expected).filter { row ->
+                row.poolId == poolId &&
+                    (fromEpochMs == null || row.identity.drawAt.toEpochMilli() >= fromEpochMs) &&
+                    (toEpochMs == null || row.identity.drawAt.toEpochMilli() <= toEpochMs) &&
+                    (drawSlot == null || row.identity.drawSlot == drawSlot)
+            }
+        }
+
     @Test
     fun specialFactoryAndCodecPreserveTopTenAndFullZeroPaddedRanking() {
         val target = target()
@@ -206,11 +221,14 @@ class ThreeDigitTopTenForecastUseCaseTest {
         val forecastStore = FileThreeDigitTopTenForecastRepository(temporaryFolder.newFolder("special-forecasts"))
         val evaluationStore = FileForecastEvaluationRepository(temporaryFolder.newFolder("shared-evaluations"))
         assertEquals(ThreeDigitTopTenForecastWriteResult.INSERTED, forecastStore.append(forecast))
-        val useCase = EvaluateThreeDigitTopTenForecastUseCase(forecastStore, evaluationStore)
+        val canonicalActual = actual(target)
+        val useCase = EvaluateThreeDigitTopTenForecastUseCase(
+            forecastStore, evaluationStore, canonicalReader(canonicalActual)
+        )
 
         val first = useCase.execute(
             forecast.forecastRunId,
-            actual(target),
+            canonicalActual,
             "evaluation-v1",
             target.drawAt.plusSeconds(3600)
         ) as ThreeDigitTopTenEvaluationResult.SCORED
@@ -222,7 +240,7 @@ class ThreeDigitTopTenForecastUseCaseTest {
 
         val replay = useCase.execute(
             forecast.forecastRunId,
-            actual(target),
+            canonicalActual,
             "evaluation-v1",
             target.drawAt.plusSeconds(3600)
         ) as ThreeDigitTopTenEvaluationResult.SCORED
@@ -241,10 +259,12 @@ class ThreeDigitTopTenForecastUseCaseTest {
         val evaluationStore = FileForecastEvaluationRepository(temporaryFolder.newFolder("pooled-evaluations"))
         forecastStore.append(forecast)
 
-        val result = EvaluateThreeDigitTopTenForecastUseCase(forecastStore, evaluationStore)
-            .execute(
+        val canonicalActual = actual(target)
+        val result = EvaluateThreeDigitTopTenForecastUseCase(
+            forecastStore, evaluationStore, canonicalReader(canonicalActual)
+        ).execute(
                 forecast.forecastRunId,
-                actual(target),
+                canonicalActual,
                 "evaluation-v1",
                 target.drawAt.plusSeconds(3600)
             ) as ThreeDigitTopTenEvaluationResult.SCORED
@@ -260,11 +280,14 @@ class ThreeDigitTopTenForecastUseCaseTest {
         val forecastStore = FileThreeDigitTopTenForecastRepository(temporaryFolder.newFolder("blocked-forecasts"))
         val evaluationStore = FileForecastEvaluationRepository(temporaryFolder.newFolder("blocked-evaluations"))
         forecastStore.append(forecast)
-        val useCase = EvaluateThreeDigitTopTenForecastUseCase(forecastStore, evaluationStore)
+        val pendingActual = actual(target, verification = VerificationStatus.PENDING.name)
+        val useCase = EvaluateThreeDigitTopTenForecastUseCase(
+            forecastStore, evaluationStore, canonicalReader(pendingActual)
+        )
 
         val pending = useCase.execute(
             forecast.forecastRunId,
-            actual(target, verification = VerificationStatus.PENDING.name),
+            pendingActual,
             "evaluation-v1",
             target.drawAt.plusSeconds(60)
         )
