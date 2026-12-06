@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -315,6 +316,16 @@ class ThreeDigitCandidateBankOosComparisonTest {
             result.report.copy(reportId = "", results = changedStats)
         )
         assertTrue(reportRepository.append(conflicting) is ThreeDigitCandidateBankOosReportWriteResult.REJECTED)
+
+        val reportFile = java.io.File(reportDirectory, result.report.reportId + ".oos-report")
+        val tamperedBytes = reportFile.readBytes()
+        tamperedBytes[tamperedBytes.lastIndex] =
+            (tamperedBytes.last().toInt() xor 0x01).toByte()
+        reportFile.writeBytes(tamperedBytes)
+        assertNull(reportRepository.read(result.report.reportId))
+        assertTrue(
+            reportRepository.append(result.report) is ThreeDigitCandidateBankOosReportWriteResult.REJECTED
+        )
 
         assertEquals(4, result.report.candidateCount)
         assertEquals(1, result.report.targetDrawCount)
