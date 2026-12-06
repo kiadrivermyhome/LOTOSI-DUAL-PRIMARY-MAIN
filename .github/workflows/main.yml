@@ -31,6 +31,14 @@ jobs:
         with:
           ref: main
 
+      - name: Capture exact checked-out source commit for immutable Bank provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+          echo "LOTOSI_SOURCE_COMMIT=$commit" >> "$GITHUB_ENV"
+          echo "LOTOSI source provenance commit: $commit"
+
       - name: Require canonical Android source tree
         shell: bash
         run: |

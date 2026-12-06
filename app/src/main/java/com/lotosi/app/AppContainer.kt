@@ -34,6 +34,9 @@ import com.lotosi.app.domain.ForecastEvaluationStore
 import com.lotosi.app.domain.EvaluateForecastAgainstCanonicalDrawUseCase
 import com.lotosi.app.domain.EvaluateThreeDigitTopTenForecastUseCase
 import com.lotosi.app.domain.CreateThreeDigitCandidateBankUseCase
+import com.lotosi.app.domain.CreateG3SessionCandidateBankUseCase
+import com.lotosi.app.domain.FreezeG3CandidateBankSessionForecastsUseCase
+import com.lotosi.app.domain.EvaluateG3CandidateBankSessionForecastsUseCase
 import com.lotosi.app.domain.CompareAndPersistThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
@@ -98,6 +101,11 @@ class AppContainer(context: Context) {
     val createG3CandidateBank = CreateThreeDigitCandidateBankUseCase(
         g3CandidateBankRepository,
         clock
+    )
+    val createG3SessionCandidateBank = CreateG3SessionCandidateBankUseCase(
+        createG3CandidateBank,
+        clock,
+        BuildConfig.SOURCE_COMMIT_SHA
     )
     val g3CandidateBankOosReportRepository = FileThreeDigitCandidateBankOosReportRepository(
         java.io.File(context.filesDir, "g3-candidate-oos-reports")
@@ -164,6 +172,23 @@ class AppContainer(context: Context) {
         immutableEvidenceRepository,
         datasetSnapshotRepository,
         readCanonicalPoolHistory
+    )
+    val freezeG3CandidateBankForecasts = FreezeG3CandidateBankSessionForecastsUseCase(
+        g3CandidateBankRepository,
+        createDatasetSnapshot,
+        datasetSnapshotRepository,
+        immutableEvidenceRepository,
+        g3TopTenForecastRepository,
+        freezeG3TopTenForecast,
+        clock
+    )
+    val evaluateG3CandidateBankForecasts = EvaluateG3CandidateBankSessionForecastsUseCase(
+        g3CandidateBankRepository,
+        g3TopTenForecastRepository,
+        forecastEvaluationRepository,
+        canonicalDrawHistoryRepository,
+        evaluateG3TopTenForecast,
+        clock
     )
     // Semantic catalogs are persisted independently from generated feature vectors.
     val featureSemanticCatalogRepository = FileFeatureSemanticCatalogRepository(

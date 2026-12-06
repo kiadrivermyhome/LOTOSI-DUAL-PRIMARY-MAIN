@@ -1,6 +1,7 @@
 package com.lotosi.app.presentation
 
 import android.content.Context
+import android.app.AlertDialog
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -10,11 +11,18 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ArrayAdapter
+import android.widget.EditText
+import android.widget.Spinner
+import android.widget.Toast
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import java.util.Locale
+import java.time.LocalDate
+import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.ThreeDigitTopTenForecastScope
 
 /**
  * Deep Navy / Sapphire dashboard shell.
@@ -28,7 +36,10 @@ internal class DashboardScreenRenderer(
     private val onRestoreBackup: () -> Unit,
     private val onAnalyzePairwiseOverlap: () -> Unit,
     private val onAuditNeuralTraining: () -> Unit,
-    private val onRunStoredG3Oos: (String, String) -> Unit
+    private val onRunStoredG3Oos: (String, String) -> Unit,
+    private val onCreateG3CandidateBank: (String, ThreeDigitTopTenForecastScope, LocalDate, LocalDate) -> Unit = { _, _, _, _ -> },
+    private val onFreezeG3Forecasts: (String) -> Unit = {},
+    private val onEvaluateG3Actuals: (String) -> Unit = {}
 ) {
     private enum class Destination { HOME, ARCHIVE }
 
@@ -137,7 +148,9 @@ internal class DashboardScreenRenderer(
                 current.g3OosInventory,
                 current.g3OosRun,
                 current.g3OosReports,
-                current.p6PairedReports
+                current.p6PairedReports,
+                current.g3WorkflowMessage,
+                current.g3WorkflowRunning
             )
         }
         updateNavigationAppearance()
@@ -460,6 +473,86 @@ internal class DashboardScreenRenderer(
         }
     }
 
+
+    private fun showCreateG3CandidateBankDialog() {
+        val products = listOf(LotteryProduct.MAX_3D, LotteryProduct.MAX_3D_PRO)
+        val scopes = ThreeDigitTopTenForecastScope.entries
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        val productSpinner = Spinner(context).apply {
+            adapter = ArrayAdapter(
+                context,
+                android.R.layout.simple_spinner_dropdown_item,
+                products.map { it.displayName }
+            )
+        }
+        val scopeSpinner = Spinner(context).apply {
+            adapter = ArrayAdapter(
+                context,
+                android.R.layout.simple_spinner_dropdown_item,
+                scopes.map {
+                    when (it) {
+                        ThreeDigitTopTenForecastScope.SPECIAL_ONLY -> "SPECIAL_ONLY · 4 phương pháp"
+                        ThreeDigitTopTenForecastScope.V32_ALL_PRIZES -> "V32_ALL_PRIZES · ADAPTIVE_FINAL"
+                    }
+                }
+            )
+        }
+        val startDate = EditText(context).apply {
+            hint = "Ngày bắt đầu · YYYY-MM-DD"
+            setSingleLine(true)
+            textSize = 14f
+        }
+        val endDate = EditText(context).apply {
+            hint = "Ngày kết thúc · YYYY-MM-DD"
+            setSingleLine(true)
+            textSize = 14f
+        }
+        panel.addView(styledText("SẢN PHẨM", 10f, mutedTextColor, true))
+        panel.addView(productSpinner)
+        panel.addView(styledText("PHẠM VI", 10f, mutedTextColor, true))
+        panel.addView(scopeSpinner)
+        panel.addView(startDate)
+        panel.addView(endDate)
+        panel.addView(
+            styledText(
+                "Ứng dụng chỉ tạo các phiên đúng lịch sản phẩm. Không nhập số dự báo hoặc tự chọn phương pháp. Bank chỉ được khai báo khi phiên đầu tiên còn ở tương lai.",
+                10f,
+                secondaryTextColor
+            )
+        )
+        val dialog = AlertDialog.Builder(context)
+            .setTitle("KHAI BÁO G3 CANDIDATE BANK V2")
+            .setView(panel)
+            .setNegativeButton("HỦY", null)
+            .setPositiveButton("KHAI BÁO", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val start = runCatching { LocalDate.parse(startDate.text.toString().trim()) }.getOrNull()
+                val end = runCatching { LocalDate.parse(endDate.text.toString().trim()) }.getOrNull()
+                if (start == null || end == null) {
+                    Toast.makeText(context, "Ngày phải theo định dạng YYYY-MM-DD.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                if (end.isBefore(start)) {
+                    Toast.makeText(context, "Ngày kết thúc không được trước ngày bắt đầu.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                onCreateG3CandidateBank(
+                    products[productSpinner.selectedItemPosition].productId,
+                    scopes[scopeSpinner.selectedItemPosition],
+                    start,
+                    end
+                )
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
     private fun renderArchive(
         archive: ArchiveOverviewUiState,
         pairwiseOverlap: PairwiseOverlapUiState,
@@ -467,7 +560,9 @@ internal class DashboardScreenRenderer(
         g3OosInventory: G3OosInventoryUiState,
         g3OosRun: G3OosRunUiState,
         g3OosReports: G3OosReportInventoryUiState,
-        p6PairedReports: P6PairedReportInventoryUiState
+        p6PairedReports: P6PairedReportInventoryUiState,
+        g3WorkflowMessage: String?,
+        g3WorkflowRunning: Boolean
     ) {
         addPageHeading(
             "KHO DỮ LIỆU",
@@ -816,6 +911,27 @@ internal class DashboardScreenRenderer(
             "Dùng receipt đã lưu trên thiết bị. Chỉ chạy OOS khi Candidate Bank và toàn bộ Forecast/Evaluation receipt khớp chính xác."
         )
         val g3Card = card()
+        val g3CreateBankButton = Button(context).apply {
+            text = if (g3WorkflowRunning) "ĐANG XỬ LÝ G3..." else "KHAI BÁO CANDIDATE BANK V2"
+            isEnabled = !g3WorkflowRunning
+            isAllCaps = false
+            textSize = 12f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(primaryTextColor)
+            background = roundedDrawable(sapphireColor, cyanColor, 14)
+            minHeight = dp(48)
+            setOnClickListener { showCreateG3CandidateBankDialog() }
+        }
+        g3Card.addView(
+            g3CreateBankButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        )
+        g3WorkflowMessage?.let {
+            g3Card.addView(styledText(it, 10f, if (it.contains("TỪ CHỐI") || it.contains("LỖI")) errorColor else secondaryTextColor))
+        }
         when {
             g3OosInventory.isLoading -> g3Card.addView(
                 styledText("ĐANG KIỂM KÊ G3 RECEIPTS...", 12f, warningColor, true)
@@ -897,6 +1013,40 @@ internal class DashboardScreenRenderer(
                                     styledText("OOS bị khóa: $readinessBlock", 10f, warningColor, true)
                                 )
                             }
+                            val freezeForecastButton = Button(context).apply {
+                                text = "ĐÓNG BĂNG FORECAST TRƯỚC PHIÊN"
+                                isEnabled = !g3WorkflowRunning && !g3OosRun.isRunning && !bank.isReadyForOos
+                                isAllCaps = false
+                                textSize = 10f
+                                setTextColor(primaryTextColor)
+                                background = roundedDrawable(elevatedColor, borderColor, 12)
+                                minHeight = dp(42)
+                                setOnClickListener { onFreezeG3Forecasts(bank.bankId) }
+                            }
+                            g3Card.addView(
+                                freezeForecastButton,
+                                LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { topMargin = dp(7) }
+                            )
+                            val evaluateActualsButton = Button(context).apply {
+                                text = "EVALUATION TỪ CANONICAL TRUE"
+                                isEnabled = !g3WorkflowRunning && !g3OosRun.isRunning
+                                isAllCaps = false
+                                textSize = 10f
+                                setTextColor(primaryTextColor)
+                                background = roundedDrawable(elevatedColor, cyanColor, 12)
+                                minHeight = dp(42)
+                                setOnClickListener { onEvaluateG3Actuals(bank.bankId) }
+                            }
+                            g3Card.addView(
+                                evaluateActualsButton,
+                                LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { topMargin = dp(7) }
+                            )
                             if (bank.orphanG3EvaluationCount > 0) {
                                 g3Card.addView(
                                     styledText(

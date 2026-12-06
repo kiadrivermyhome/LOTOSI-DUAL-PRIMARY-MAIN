@@ -23,6 +23,11 @@ import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
 import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.ReadP6PairedReportInventoryUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosReportInventoryUseCase
+import com.lotosi.app.domain.CreateG3SessionCandidateBankUseCase
+import com.lotosi.app.domain.FreezeG3CandidateBankSessionForecastsUseCase
+import com.lotosi.app.domain.EvaluateG3CandidateBankSessionForecastsUseCase
+import com.lotosi.app.domain.G3SessionBankDeclarationRequest
+import com.lotosi.app.domain.G3SessionWorkflowResult
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunRequest
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunResult
 import com.lotosi.app.domain.P6OosStatisticalDiagnosticsCalculator
@@ -46,7 +51,10 @@ class DashboardViewModel(
     private val readG3OosInventory: ReadThreeDigitCandidateBankOosInventoryUseCase? = null,
     private val runStoredG3OosUseCase: RunStoredThreeDigitCandidateBankOosUseCase? = null,
     private val readP6PairedReportInventory: ReadP6PairedReportInventoryUseCase? = null,
-    private val readG3OosReportInventory: ReadThreeDigitCandidateBankOosReportInventoryUseCase? = null
+    private val readG3OosReportInventory: ReadThreeDigitCandidateBankOosReportInventoryUseCase? = null,
+    private val createG3SessionCandidateBank: CreateG3SessionCandidateBankUseCase? = null,
+    private val freezeG3CandidateBankForecasts: FreezeG3CandidateBankSessionForecastsUseCase? = null,
+    private val evaluateG3CandidateBankForecasts: EvaluateG3CandidateBankSessionForecastsUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -80,6 +88,15 @@ class DashboardViewModel(
             DashboardUiEvent.UpdateAllGames -> updateAllGames()
             DashboardUiEvent.AnalyzePairwiseOverlap -> analyzePairwiseOverlap()
             DashboardUiEvent.AuditNeuralTraining -> auditNeuralTraining()
+            is DashboardUiEvent.DeclareG3CandidateBank -> declareG3CandidateBank(event)
+            is DashboardUiEvent.FreezeG3Forecasts -> runG3SessionWorkflow(
+                "ĐÓNG BĂNG FORECAST G3",
+                freezeG3CandidateBankForecasts?.let { useCase -> { useCase.execute(event.bankId) } }
+            )
+            is DashboardUiEvent.EvaluateG3Actuals -> runG3SessionWorkflow(
+                "EVALUATION G3 TỪ CANONICAL TRUE",
+                evaluateG3CandidateBankForecasts?.let { useCase -> { useCase.execute(event.bankId) } }
+            )
             is DashboardUiEvent.RunStoredG3Oos -> runStoredG3Oos(event.bankId, event.evaluationVersion)
         }
     }
@@ -181,6 +198,95 @@ class DashboardViewModel(
                     stateReducer.g3OosInventoryFailed(_uiState.value, error)
                 }
             )
+        }
+    }
+
+    private fun declareG3CandidateBank(event: DashboardUiEvent.DeclareG3CandidateBank) {
+        if (_uiState.value.g3WorkflowRunning) return
+        val useCase = createG3SessionCandidateBank
+        if (useCase == null) {
+            _uiState.value = _uiState.value.copy(
+                g3WorkflowRunning = false,
+                g3WorkflowMessage = "Create G3 Candidate Bank use case chưa được cấu hình."
+            )
+            return
+        }
+        _uiState.value = _uiState.value.copy(
+            g3WorkflowRunning = true,
+            g3WorkflowMessage = "ĐANG KHAI BÁO CANDIDATE BANK V2..."
+        )
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    useCase.execute(
+                        G3SessionBankDeclarationRequest(
+                            productId = event.productId,
+                            scope = event.scope,
+                            startDate = event.startDate,
+                            endDate = event.endDate
+                        )
+                    )
+                }
+                val message = when (result) {
+                    is com.lotosi.app.domain.ThreeDigitCandidateBankCreateResult.CREATED ->
+                        "ĐÃ KHAI BÁO BANK V2 · ${result.bank.expectedTargetSessions.size} phiên · ID ${result.bank.bankId}"
+                    is com.lotosi.app.domain.ThreeDigitCandidateBankCreateResult.REJECTED ->
+                        "KHÔNG KHAI BÁO BANK: ${result.reason}"
+                }
+                _uiState.value = _uiState.value.copy(
+                    g3WorkflowRunning = false,
+                    g3WorkflowMessage = message
+                )
+                if (result is com.lotosi.app.domain.ThreeDigitCandidateBankCreateResult.CREATED) {
+                    refreshArchive()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    g3WorkflowRunning = false,
+                    g3WorkflowMessage = "KHAI BÁO BANK THẤT BẠI: ${error.message ?: error.javaClass.simpleName}"
+                )
+            }
+        }
+    }
+
+    private fun runG3SessionWorkflow(
+        label: String,
+        action: (() -> G3SessionWorkflowResult)?
+    ) {
+        if (_uiState.value.g3WorkflowRunning) return
+        if (action == null) {
+            _uiState.value = _uiState.value.copy(
+                g3WorkflowRunning = false,
+                g3WorkflowMessage = "$label: use case chưa được cấu hình."
+            )
+            return
+        }
+        _uiState.value = _uiState.value.copy(
+            g3WorkflowRunning = true,
+            g3WorkflowMessage = "$label · ĐANG XỬ LÝ..."
+        )
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { action() }
+                val message = when (result) {
+                    is G3SessionWorkflowResult.COMPLETED -> result.summary.toDisplayText()
+                    is G3SessionWorkflowResult.REJECTED -> "$label · TỪ CHỐI: ${result.reason}"
+                }
+                _uiState.value = _uiState.value.copy(
+                    g3WorkflowRunning = false,
+                    g3WorkflowMessage = message
+                )
+                refreshArchive()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    g3WorkflowRunning = false,
+                    g3WorkflowMessage = "$label · LỖI: ${error.message ?: error.javaClass.simpleName}"
+                )
+            }
         }
     }
 

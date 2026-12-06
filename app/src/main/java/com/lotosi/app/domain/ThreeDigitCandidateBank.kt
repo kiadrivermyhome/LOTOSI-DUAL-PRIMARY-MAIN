@@ -132,6 +132,15 @@ object ThreeDigitCandidateBankCodec {
         return copyWithId(draft, id)
     }
 
+    /** Canonical method family for each source-backed G3 scope. */
+    fun supportedMethodIds(scope: ThreeDigitTopTenForecastScope): List<String> =
+        when (scope) {
+            ThreeDigitTopTenForecastScope.SPECIAL_ONLY ->
+                listOf("ALL_HISTORY", "RECENT_100", "BLEND_60_40", "ADAPTIVE")
+            ThreeDigitTopTenForecastScope.V32_ALL_PRIZES ->
+                listOf("ADAPTIVE_FINAL")
+        }
+
     fun validate(bank: ThreeDigitCandidateBank): String? {
         if (!bank.bankId.matches(SHA256)) return "Candidate bank identity is malformed."
         val request = bank.toRequest()
@@ -328,13 +337,7 @@ object ThreeDigitCandidateBankCodec {
             }
             else -> return "Candidate bank format version is unsupported."
         }
-        val expectedMethods = when (request.scope) {
-            ThreeDigitTopTenForecastScope.SPECIAL_ONLY ->
-                listOf("ALL_HISTORY", "RECENT_100", "BLEND_60_40", "ADAPTIVE")
-            ThreeDigitTopTenForecastScope.V32_ALL_PRIZES ->
-                listOf("ADAPTIVE_FINAL")
-        }
-        if (request.methodIds != expectedMethods) {
+        if (request.methodIds != supportedMethodIds(request.scope)) {
             return "Candidate bank must include the complete source-defined method family in canonical order."
         }
         return null

@@ -5,6 +5,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val lotosiSourceCommit = providers.gradleProperty("lotosiSourceCommit").orNull
+    ?: System.getenv("LOTOSI_SOURCE_COMMIT")
+    ?: System.getenv("GITHUB_SHA")
+    ?: "UNAVAILABLE"
+
 val sharedDebugKeystoreBase64 = rootProject.file(".ci/signing/lotosi-debug.keystore.b64")
 val sharedDebugKeystoreFile = layout.buildDirectory.file("signing/lotosi-debug.keystore").get().asFile
 val prepareSharedDebugKeystore = tasks.register("prepareSharedDebugKeystore") {
@@ -40,12 +45,17 @@ android {
         }
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = "com.lotosi.app"
         minSdk = 30
         targetSdk = 35
         versionCode = 2
         versionName = "1.0.1"
+        buildConfigField("String", "SOURCE_COMMIT_SHA", "\"$lotosiSourceCommit\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

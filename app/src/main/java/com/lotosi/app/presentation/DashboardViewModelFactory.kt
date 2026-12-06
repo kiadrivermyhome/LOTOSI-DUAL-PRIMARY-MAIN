@@ -13,6 +13,9 @@ import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
 import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.ReadP6PairedReportInventoryUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosReportInventoryUseCase
+import com.lotosi.app.domain.CreateG3SessionCandidateBankUseCase
+import com.lotosi.app.domain.FreezeG3CandidateBankSessionForecastsUseCase
+import com.lotosi.app.domain.EvaluateG3CandidateBankSessionForecastsUseCase
 import java.time.Clock
 
 class DashboardViewModelFactory(
@@ -27,7 +30,10 @@ class DashboardViewModelFactory(
     private val readG3OosInventory: ReadThreeDigitCandidateBankOosInventoryUseCase? = null,
     private val runStoredG3OosUseCase: RunStoredThreeDigitCandidateBankOosUseCase? = null,
     private val readP6PairedReportInventory: ReadP6PairedReportInventoryUseCase? = null,
-    private val readG3OosReportInventory: ReadThreeDigitCandidateBankOosReportInventoryUseCase? = null
+    private val readG3OosReportInventory: ReadThreeDigitCandidateBankOosReportInventoryUseCase? = null,
+    private val createG3SessionCandidateBank: CreateG3SessionCandidateBankUseCase? = null,
+    private val freezeG3CandidateBankForecasts: FreezeG3CandidateBankSessionForecastsUseCase? = null,
+    private val evaluateG3CandidateBankForecasts: EvaluateG3CandidateBankSessionForecastsUseCase? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -46,7 +52,10 @@ class DashboardViewModelFactory(
             readG3OosInventory,
             runStoredG3OosUseCase,
             readP6PairedReportInventory,
-            readG3OosReportInventory
+            readG3OosReportInventory,
+            createG3SessionCandidateBank,
+            freezeG3CandidateBankForecasts,
+            evaluateG3CandidateBankForecasts
         ) as T
     }
 }

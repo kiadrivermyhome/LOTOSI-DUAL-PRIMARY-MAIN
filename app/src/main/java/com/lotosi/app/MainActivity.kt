@@ -54,7 +54,10 @@ class MainActivity : ComponentActivity() {
                 app.container.readG3OosInventory,
                 app.container.runStoredG3CandidateBankOos,
                 app.container.readP6PairedReportInventory,
-                app.container.readG3OosReportInventory
+                app.container.readG3OosReportInventory,
+                app.container.createG3SessionCandidateBank,
+                app.container.freezeG3CandidateBankForecasts,
+                app.container.evaluateG3CandidateBankForecasts
             )
         )[DashboardViewModel::class.java]
 
@@ -69,6 +72,15 @@ class MainActivity : ComponentActivity() {
             onAuditNeuralTraining = { viewModel.onEvent(DashboardUiEvent.AuditNeuralTraining) },
             onRunStoredG3Oos = { bankId, evaluationVersion ->
                 viewModel.onEvent(DashboardUiEvent.RunStoredG3Oos(bankId, evaluationVersion))
+            },
+            onCreateG3CandidateBank = { productId, scope, startDate, endDate ->
+                viewModel.onEvent(DashboardUiEvent.DeclareG3CandidateBank(productId, scope, startDate, endDate))
+            },
+            onFreezeG3Forecasts = { bankId ->
+                viewModel.onEvent(DashboardUiEvent.FreezeG3Forecasts(bankId))
+            },
+            onEvaluateG3Actuals = { bankId ->
+                viewModel.onEvent(DashboardUiEvent.EvaluateG3Actuals(bankId))
             }
         )
         setContentView(screen.root)

@@ -244,7 +244,9 @@ data class DashboardUiState(
     val g3OosInventory: G3OosInventoryUiState = G3OosInventoryUiState(),
     val g3OosRun: G3OosRunUiState = G3OosRunUiState(),
     val g3OosReports: G3OosReportInventoryUiState = G3OosReportInventoryUiState(),
-    val p6PairedReports: P6PairedReportInventoryUiState = P6PairedReportInventoryUiState()
+    val p6PairedReports: P6PairedReportInventoryUiState = P6PairedReportInventoryUiState(),
+    val g3WorkflowRunning: Boolean = false,
+    val g3WorkflowMessage: String? = null
 )
 
 data class VerificationSummary(
