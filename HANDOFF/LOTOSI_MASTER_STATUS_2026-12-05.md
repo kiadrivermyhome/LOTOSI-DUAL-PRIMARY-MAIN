@@ -257,3 +257,11 @@ The isolated source-matched G2/G3 calculation cores are now **CI-ACCEPTED IN SHA
 - Clean Source Guard #47688582184: PASS on exact current HEAD.
 - Main-only discipline retained; no open PR/new branch. No algorithm, weights, training data or Promotion changes.
 - Physical-device G3 receipt verification and real stored OOS remain NOT RUN / UNKNOWN pending app-private backup inspection.
+
+## Final verification checkpoint — 2026-12-07
+
+- HEAD `cf2244050803ac56c71be0e1767bde148bd75b7f`; Clean Source Guard #47689489107 PASS on exact HEAD.
+- Android CI #47688582171 tested code SHA `90ab259eaba2017a26e6d6ae9ef804983f9f9e6f`: Unit Tests, Kotlin compile, Android 11+ gate, APK build, signing and KVM PASS; Android API 35 SQLite instrumentation still IN PROGRESS at latest read.
+- Active job log download returned 404 BlobNotFound and no artifact is yet listed. Full CI acceptance: PENDING, not PASS.
+- Tree counts at checkpoint: 260 entries / 223 blobs / 88 production Kotlin / 59 unit-test Kotlin / 8 Android instrumentation Kotlin.
+- No extra branch/PR; main only. Physical-device evidence inspection and real G3 OOS remain NOT RUN.
