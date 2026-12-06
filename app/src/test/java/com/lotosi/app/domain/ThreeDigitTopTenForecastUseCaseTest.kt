@@ -1,0 +1,285 @@
+package com.lotosi.app.domain
+
+import com.lotosi.app.data.FileForecastEvaluationRepository
+import com.lotosi.app.data.FileThreeDigitTopTenForecastRepository
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+class ThreeDigitTopTenForecastUseCaseTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private data class Target(
+        val date: LocalDate,
+        val drawAt: Instant,
+        val product: LotteryProduct
+    )
+
+    private fun target(product: LotteryProduct = LotteryProduct.MAX_3D): Target {
+        val slot = product.drawSlots.single { it.slotId == "EVENING" }
+        val date = generateSequence(LocalDate.of(2026, 12, 6)) { it.plusDays(1) }
+            .first { product.isScheduled(it.dayOfWeek, slot.slotId) }
+        return Target(
+            date,
+            date.atTime(slot.windowStart).atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant(),
+            product
+        )
+    }
+
+    private fun context(target: Target, token: String = "run-001") =
+        ThreeDigitTopTenForecastContext(
+            runToken = token,
+            forecastCreatedAt = target.drawAt.minusSeconds(60),
+            targetDrawDate = target.date,
+            targetDrawId = "draw-" + target.date + "-g3",
+            targetDrawAt = target.drawAt
+        )
+
+    private fun specialRanking(): List<ThreeDigitProspectiveShadowCandidate> =
+        (0 until 1000).map { index ->
+            ThreeDigitProspectiveShadowCandidate(
+                code = index.toString().padStart(3, '0'),
+                score = 1000.0 - index,
+                totalOccurrenceCount = 1000 - index,
+                recent100OccurrenceCount = index % 100
+            )
+        }
+
+    private fun v32Ranking(): List<ThreeDigitV32ShadowCandidate> =
+        (0 until 1000).map { index ->
+            ThreeDigitV32ShadowCandidate(
+                code = index.toString().padStart(3, '0'),
+                score = 1000.0 - index,
+                totalCount = 1000 - index,
+                recent30Count = 900 - index,
+                recent100Count = 800 - index,
+                recent300Count = 700 - index,
+                decayedWeight = 600.0 - index
+            )
+        }
+
+    private fun specialOutput(
+        target: Target,
+        ranking: List<ThreeDigitProspectiveShadowCandidate> = specialRanking()
+    ): ThreeDigitProspectiveShadowOutput {
+        val latestAt = target.drawAt.minusSeconds(86_400)
+        val methods = listOf("ALL_HISTORY", "RECENT_100", "BLEND_60_40", "ADAPTIVE").map { id ->
+            val full = ranking.map { it.copy() }
+            ThreeDigitProspectiveShadowMethod(
+                methodId = id,
+                legacyLabel = id,
+                candidates = full.take(10),
+                completeRanking = full
+            )
+        }
+        return ThreeDigitProspectiveShadowOutput(
+            mode = "SHADOW",
+            predictorId = ThreeDigitProspectiveSpecialShadowEngine.PREDICTOR_ID,
+            predictorVersion = ThreeDigitProspectiveSpecialShadowEngine.PREDICTOR_VERSION,
+            productId = target.product.productId,
+            poolId = requireNotNull(LotteryDataPool.forProduct(target.product.productId)).poolId,
+            drawSlot = "EVENING",
+            inputSnapshotId = sha("snapshot-" + target.product.productId),
+            historyFingerprint = sha("history-" + target.product.productId),
+            inputCutoffAt = target.drawAt.minusSeconds(120),
+            sourceLatestDrawId = "prior-" + target.date,
+            sourceLatestDrawAt = latestAt,
+            trainingDrawCount = 120,
+            developmentTargetCount = 12,
+            developmentMethodHits = listOf(5, 6, 7),
+            adaptiveMethodWeights = listOf(0.3, 0.3, 0.4),
+            methods = methods
+        )
+    }
+
+    private fun v32Output(
+        target: Target,
+        ranking: List<ThreeDigitV32ShadowCandidate> = v32Ranking()
+    ): ThreeDigitV32ShadowOutput =
+        ThreeDigitV32ShadowOutput(
+            mode = "SHADOW",
+            predictorId = ThreeDigitV32ShadowEngine.PREDICTOR_ID,
+            predictorVersion = ThreeDigitV32ShadowEngine.PREDICTOR_VERSION,
+            productId = target.product.productId,
+            poolId = requireNotNull(LotteryDataPool.forProduct(target.product.productId)).poolId,
+            drawSlot = "EVENING",
+            inputSnapshotId = sha("v32-snapshot-" + target.product.productId),
+            historyFingerprint = sha("v32-history-" + target.product.productId),
+            inputCutoffAt = target.drawAt.minusSeconds(120),
+            trainingDrawCount = 60,
+            backtestDrawCount = 8,
+            methodHits = listOf(4, 5, 6),
+            methodTested = listOf(8, 8, 8),
+            adaptiveMethodWeights = listOf(0.25, 0.35, 0.40),
+            expectedPerCode = 1.2,
+            chiSquare = 1000.0,
+            chiSquareDegreesOfFreedom = 999,
+            chiSquareCriticalValue95 = 1074.0,
+            chiSquareApplicable = true,
+            nonUniformAt05 = false,
+            candidates = ranking.take(10),
+            completeRanking = ranking
+        )
+
+    private fun actual(target: Target, verification: String = VerificationStatus.TRUE.name): CanonicalDrawHistoryRecord {
+        val productId = target.product.productId
+        val poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId
+        val payload = LotteryResultPayload.ThreeDigitDraw(
+            productId,
+            mapOf(
+                "SPECIAL" to listOf("998", "999"),
+                "FIRST" to listOf("001", "012", "013", "014"),
+                "SECOND" to listOf("020", "021", "022", "023", "024", "025"),
+                "THIRD" to listOf("030", "031", "032", "033", "034", "035", "036", "037")
+            )
+        )
+        return CanonicalDrawHistoryRecord(
+            identity = DrawIdentity(
+                productId,
+                "draw-" + target.date + "-g3",
+                target.drawAt,
+                "EVENING"
+            ),
+            poolId = poolId,
+            payload = payload,
+            verificationStatus = verification,
+            evidenceSha256BySource = mapOf(
+                "XSKT_COM_VN" to sha("xskt-" + target.date),
+                "MINH_CHINH" to sha("minh-chinh-" + target.date)
+            )
+        )
+    }
+
+    private fun sha(value: String) =
+        java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    @Test
+    fun specialFactoryAndCodecPreserveTopTenAndFullZeroPaddedRanking() {
+        val target = target()
+        val receipt = ThreeDigitTopTenForecastFactory.fromSpecial(
+            specialOutput(target),
+            context(target)
+        )
+
+        assertEquals(ThreeDigitTopTenForecastScope.SPECIAL_ONLY, receipt.scope)
+        assertTrue(receipt.forecastRunId.startsWith("g3.MAX_3D.SPECIAL_ONLY."))
+        assertEquals(4, receipt.methods.size)
+        assertEquals((0..9).map { it.toString().padStart(3, '0') },
+            receipt.methods.first().topTen.map { it.code })
+        assertEquals("000", receipt.methods.first().completeRanking.first().code)
+        assertEquals(1000, receipt.methods.first().completeRanking.size)
+
+        val decoded = ThreeDigitTopTenForecastReceiptCodec.decode(
+            ThreeDigitTopTenForecastReceiptCodec.encode(receipt)
+        )
+        assertEquals(receipt.receiptSha256, decoded.receiptSha256)
+        assertEquals(receipt.methods, decoded.methods)
+    }
+
+    @Test
+    fun v32FactoryProducesOnePooledAdaptiveTrackAndKeepsProductsDistinct() {
+        val max3d = target(LotteryProduct.MAX_3D)
+        val max3dPro = target(LotteryProduct.MAX_3D_PRO)
+        val v32 = ThreeDigitTopTenForecastFactory.fromV32(v32Output(max3d), context(max3d))
+        val pro = ThreeDigitTopTenForecastFactory.fromV32(v32Output(max3dPro), context(max3dPro, "run-002"))
+
+        assertEquals(ThreeDigitTopTenForecastScope.V32_ALL_PRIZES, v32.scope)
+        assertEquals(listOf("ADAPTIVE_FINAL"), v32.methods.map { it.methodId })
+        assertEquals(1000, v32.methods.single().completeRanking.size)
+        assertTrue(v32.forecastRunId.contains("MAX_3D.V32_ALL_PRIZES"))
+        assertTrue(pro.forecastRunId.contains("MAX_3D_PRO.V32_ALL_PRIZES"))
+        assertFalse(v32.productId == pro.productId)
+    }
+
+    @Test
+    fun specialEvaluationIgnoresOtherPrizeGroupsAndWritesSharedEvaluationOnce() {
+        val target = target()
+        val forecast = ThreeDigitTopTenForecastFactory.fromSpecial(specialOutput(target), context(target))
+        val forecastStore = FileThreeDigitTopTenForecastRepository(temporaryFolder.newFolder("special-forecasts"))
+        val evaluationStore = FileForecastEvaluationRepository(temporaryFolder.newFolder("shared-evaluations"))
+        assertEquals(ThreeDigitTopTenForecastWriteResult.INSERTED, forecastStore.append(forecast))
+        val useCase = EvaluateThreeDigitTopTenForecastUseCase(forecastStore, evaluationStore)
+
+        val first = useCase.execute(
+            forecast.forecastRunId,
+            actual(target),
+            "evaluation-v1",
+            target.drawAt.plusSeconds(3600)
+        ) as ThreeDigitTopTenEvaluationResult.SCORED
+
+        assertTrue(first.methodDetails.first().matchedCodes.isEmpty())
+        assertEquals(setOf("998", "999"), first.methodDetails.first().missedActuals.map { it.code }.toSet())
+        assertEquals(4, first.receipt.tickets.size)
+        assertEquals(1, evaluationStore.readAll().size)
+
+        val replay = useCase.execute(
+            forecast.forecastRunId,
+            actual(target),
+            "evaluation-v1",
+            target.drawAt.plusSeconds(3600)
+        ) as ThreeDigitTopTenEvaluationResult.SCORED
+        assertEquals(ForecastEvaluationWriteResult.ALREADY_IDENTICAL, replay.persistence)
+        assertEquals(1, evaluationStore.readAll().size)
+    }
+
+    @Test
+    fun pooledV32EvaluationIncludesCodesFromAllPrizeGroups() {
+        val target = target()
+        val forecast = ThreeDigitTopTenForecastFactory.fromV32(
+            v32Output(target),
+            context(target, "pooled-001")
+        )
+        val forecastStore = FileThreeDigitTopTenForecastRepository(temporaryFolder.newFolder("pooled-forecasts"))
+        val evaluationStore = FileForecastEvaluationRepository(temporaryFolder.newFolder("pooled-evaluations"))
+        forecastStore.append(forecast)
+
+        val result = EvaluateThreeDigitTopTenForecastUseCase(forecastStore, evaluationStore)
+            .execute(
+                forecast.forecastRunId,
+                actual(target),
+                "evaluation-v1",
+                target.drawAt.plusSeconds(3600)
+            ) as ThreeDigitTopTenEvaluationResult.SCORED
+
+        assertTrue(result.methodDetails.single().matchedCodes.contains("001"))
+        assertTrue(result.receipt.tickets.single().matchedThreeDigitByPrizeGroup.containsKey("ALL_PRIZES_POOLED"))
+    }
+
+    @Test
+    fun unverifiedOrMismatchedTargetCannotCreateEvaluation() {
+        val target = target()
+        val forecast = ThreeDigitTopTenForecastFactory.fromSpecial(specialOutput(target), context(target))
+        val forecastStore = FileThreeDigitTopTenForecastRepository(temporaryFolder.newFolder("blocked-forecasts"))
+        val evaluationStore = FileForecastEvaluationRepository(temporaryFolder.newFolder("blocked-evaluations"))
+        forecastStore.append(forecast)
+        val useCase = EvaluateThreeDigitTopTenForecastUseCase(forecastStore, evaluationStore)
+
+        val pending = useCase.execute(
+            forecast.forecastRunId,
+            actual(target, verification = VerificationStatus.PENDING.name),
+            "evaluation-v1",
+            target.drawAt.plusSeconds(60)
+        )
+        assertTrue(pending is ThreeDigitTopTenEvaluationResult.REJECTED)
+        assertTrue(evaluationStore.readAll().isEmpty())
+
+        val baseActual = actual(target)
+        val mismatched = baseActual.copy(identity = baseActual.identity.copy(drawId = "another-draw-id"))
+        val rejected = useCase.execute(
+            forecast.forecastRunId,
+            mismatched,
+            "evaluation-v1",
+            target.drawAt.plusSeconds(60)
+        )
+        assertTrue(rejected is ThreeDigitTopTenEvaluationResult.REJECTED)
+        assertTrue(evaluationStore.readAll().isEmpty())
+    }
+}
