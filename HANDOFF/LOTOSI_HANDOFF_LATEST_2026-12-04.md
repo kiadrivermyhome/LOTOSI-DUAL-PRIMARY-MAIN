@@ -1099,3 +1099,46 @@ Use the correction in [LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.
 ## Installable artifact from the accepted commit
 - `LOTOSI-debug-3543567.apk` — 7,712,224 bytes; SHA-256 `8c42a47ecb544d2b5d2ea34d954de20c7b0d3ba6fd99ac037ff40026f3144d31`.
 - Install as an update only; do not uninstall or clear application data.
+
+
+---
+
+# CURRENT VERIFIED STATE — 2026-12-06 — P6 PAIRED STATISTICS EXTENSION
+
+## Exact source commit and CI acceptance
+- Code HEAD: `171ccfbcac8ea6c0e025fed85c4c6edb2796f3be`.
+- Android CI [#47644700068](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47644700068): **SUCCESS** on the exact code HEAD.
+- Clean Source Guard [#47644700059](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47644700059): **SUCCESS** on the same exact code HEAD.
+- All Android CI steps 1–21 completed successfully: source-tree gate; JDK/Gradle/SDK; current approved-provider capture retrieval and SHA-256 parser-fixture verification; operational source scan; Android API 30+ minimum; Kotlin compilation; Unit Tests; Debug APK; signing certificate; Android API 35 SQLite instrumentation; artifact upload.
+- Independently parsed artifact XML: **372 Unit Tests + 23 Android API 35 instrumentation = 395/395 PASS**; failures=0, errors=0, skipped=0; 56 JUnit suites.
+- Focused suite counts: P6OosStatisticalDiagnosticsTest 5/5; P6PairedChampionChallengerComparisonTest 7/7; P6StudentTStatisticalAuditTest 6/6. The new paired-comparison Student-t interval is descriptive and does not select or promote a Champion.
+- Artifact ID `15985837350`, 3,069,097 bytes, 174 archive entries, CRC PASS; SHA-256 `2c0a5431ccd4f9a7b8eb4b9aa7c07beee49138ab21747252e1fa9a5917939f75`, matching GitHub artifact digest.
+- APK from this exact commit: 7,724,108 bytes; SHA-256 `bdfd3f0f820a40a512ef48670c620ba614557b21f8d3bbc6de87a0899fe54df9`; extracted as `LOTOSI-debug-171ccfb.apk`. CI stable debug signing-certificate verification passed.
+- Current tree at code commit: 247 entries, 210 blobs, 82 production Kotlin source files, 56 unit-test Kotlin files, 8 Android instrumentation Kotlin files, 5 workflow YAML files.
+
+## Statistical extension
+- Added `P6OnlineSampleMoments` using Welford's online recurrence. Inferential sample variance uses Bessel correction (n−1); population variance is exposed separately.
+- Added Student-t two-sided critical values via regularized incomplete beta evaluation and a 95% paired-mean interval.
+- The paired Champion–Challenger report now contains the optional Student-t interval over same-target per-draw differences, independently from the existing Newey–West/HAC and Moving Block Bootstrap outputs.
+- Reference critical-value tests cover df=1,2,10,30,100; numerical stability test uses a large-offset low-variance sample; invalid/non-finite input and single-sample conditions are covered.
+- This is a diagnostic addition only. It does not change forecast scoring, candidate ranking, model weights, production history, training inputs, or promotion decisions. CI acceptance establishes software implementation and test parity, not statistical independence assumptions or model predictive skill.
+
+## G3 target-time identity audit — OPEN DESIGN GATE
+- `SOURCE_POLICY.md` states that 18:00–18:30 is a published draw window, not proof of an exact draw timestamp, and requires preservation of the source-published actual timestamp when available.
+- Current G3 bank, forecast-receipt, evaluator, inventory, OOS runner and report validators use the slot `windowStart` (18:00) as though it were the actual immutable target timestamp. That can reject a valid source result published at another time inside the window or silently encode a false exact time.
+- Do not create new live Candidate Banks or freeze new G3 forecasts until a versioned target-session identity contract is reviewed. It must distinguish: (a) pre-draw session key = product + local target date + slot; (b) configured publication window; and (c) actual source-published draw timestamp/ID, bound only after the result exists. Preserve backward decode/migration for existing immutable bank/forecast/report files; do not rewrite existing records.
+- G3 stored OOS execution UI remains CI-accepted but real OOS execution remains blocked pending actual device backup receipt inventory and a fully covered, unambiguous qualifying bank.
+
+## Non-phone work still open
+1. Versioned G3 target-session identity and backward-compatible receipt/bank/report migration tests.
+2. Connect missing explicit G3 bank declaration, pre-draw forecast freeze and post-result exact TRUE evaluation entry points only after the time-identity contract is approved.
+3. Complete D5 semantic catalog/read-write/schema/migration audits without inventing feature formulas.
+4. Complete P6 immutable paired Champion–Challenger report storage and deterministic read-back/tamper tests.
+5. Complete P7 model-runtime/checkpoint format and resume architecture audit without enabling training or promotion.
+6. Repository branch remains unprotected (`main.protected=false` at last verified query). Owner/admin must enable required CI checks, prohibit force-push and branch deletion; no administrative permission is available in the current connection.
+
+## Explicit state boundary
+- G3 real OOS: NOT RUN; device-private receipt counts remain UNKNOWN.
+- G5 statistical extension: Student-t/Welford added and CI accepted; broader calibration and multiplicity review remain open.
+- P6 paired comparison: in-memory descriptive report; immutable aggregate journal not yet implemented.
+- AI Training, checkpoint resume activation and Promotion remain DISABLED.
