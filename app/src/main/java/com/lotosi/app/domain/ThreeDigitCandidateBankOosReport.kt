@@ -132,16 +132,23 @@ object ThreeDigitCandidateBankOosReportCodec {
                     draw.targetDrawAt != target.targetDrawAt ||
                     draw.inputSnapshotId != target.inputSnapshotId ||
                     draw.historyFingerprint != target.historyFingerprint ||
-                    draw.actualCodeCount !in 1..100 ||
-                    draw.candidateHits !in 0..10 ||
+                    draw.actualCodeCount !in 1..100
+                ) return "Candidate OOS per-target score does not match its immutable target reference."
+                val exactBaselineExpectedHits = HypergeometricBaselineCalculator.calculate(
+                    populationSize = 1000,
+                    predictedNumberCount = 10,
+                    actualNumberCount = draw.actualCodeCount
+                ).expectedHits
+                if (draw.candidateHits !in 0..10 ||
+                    draw.candidateHits > draw.actualCodeCount ||
                     !draw.baselineExpectedHits.isFinite() ||
-                    draw.baselineExpectedHits !in 0.0..10.0 ||
+                    kotlin.math.abs(draw.baselineExpectedHits - exactBaselineExpectedHits) > 1e-12 ||
                     !draw.candidateMinusBaselineHits.isFinite() ||
                     kotlin.math.abs(
                         draw.candidateMinusBaselineHits -
                             (draw.candidateHits - draw.baselineExpectedHits)
                     ) > 1e-12
-                ) return "Candidate OOS per-target score does not match its immutable target reference."
+                ) return "Candidate OOS hits or hypergeometric baseline do not reproduce from the exact scoped actual set."
                 hitsSum += draw.candidateHits
                 baselineSum += draw.baselineExpectedHits
                 deltaSum += draw.candidateMinusBaselineHits
@@ -159,7 +166,7 @@ object ThreeDigitCandidateBankOosReportCodec {
                 return "Candidate OOS Holm-adjusted p-value is invalid."
             }
             val diagnostics = result.diagnostics
-            if (diagnostics.bootstrapIterations !in 100..100_000 ||
+            if (diagnostics.bootstrapIterations !in 10_000..100_000 ||
                 diagnostics.status == P6OosStatisticalStatus.INSUFFICIENT_SAMPLE &&
                 report.targetDrawCount >= P6OosStatisticalDiagnosticsCalculator.MIN_INFERENTIAL_DRAWS
             ) return "Candidate OOS bootstrap configuration/status is invalid."
@@ -184,6 +191,40 @@ object ThreeDigitCandidateBankOosReportCodec {
             if (report.targetDrawCount < P6OosStatisticalDiagnosticsCalculator.MIN_INFERENTIAL_DRAWS &&
                 diagnostics.status != P6OosStatisticalStatus.INSUFFICIENT_SAMPLE
             ) return "Candidate OOS report cannot infer statistical significance from an insufficient sample."
+        }
+        val validPValues = report.results.mapNotNull { result ->
+            result.diagnostics.dieboldMarianoTwoSidedPValue?.let { result.candidateId to it }
+        }.toMap()
+        if (report.familyWiseTestCount != validPValues.size) {
+            return "Candidate OOS family-wise test count differs from its valid inferential p-value family."
+        }
+        val expectedHolm = P6OosStatisticalDiagnosticsCalculator.holmBonferroniAdjustedPValues(
+            validPValues
+        )
+        report.results.forEach { result ->
+            val expectedAdjusted = expectedHolm[result.candidateId]
+            if (expectedAdjusted == null && result.holmAdjustedPValue != null ||
+                expectedAdjusted != null && (
+                    result.holmAdjustedPValue == null ||
+                        kotlin.math.abs(result.holmAdjustedPValue - expectedAdjusted) > 1e-12
+                    )
+            ) return "Candidate OOS Holm adjustment does not reproduce from the predeclared test family."
+            if (result.diagnostics.status == P6OosStatisticalStatus.INSUFFICIENT_SAMPLE) {
+                val diagnostics = result.diagnostics
+                if (diagnostics.movingBlockBootstrapLower95 != null ||
+                    diagnostics.movingBlockBootstrapUpper95 != null ||
+                    diagnostics.neweyWestLag != null ||
+                    diagnostics.dieboldMarianoHacStatistic != null ||
+                    diagnostics.dieboldMarianoTwoSidedPValue != null ||
+                    diagnostics.ljungBoxLagCount != null ||
+                    diagnostics.ljungBoxQ != null ||
+                    diagnostics.ljungBoxPValue != null ||
+                    diagnostics.runsCount != null ||
+                    diagnostics.runsZStatistic != null ||
+                    diagnostics.runsTwoSidedPValue != null ||
+                    result.holmAdjustedPValue != null
+                ) return "Candidate OOS insufficient samples cannot carry inferential statistics or adjusted p-values."
+            }
         }
         if (sha256(encodeContent(report.copy(reportId = ""))) != report.reportId) {
             return "Candidate OOS report digest does not match its immutable content."

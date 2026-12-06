@@ -452,8 +452,8 @@ class ThreeDigitCandidateBankOosComparisonUseCase {
             return rejected("Candidate OOS requires matching non-empty forecast and evaluation receipt sets.")
         }
         if (!request.evaluationVersion.matches(VERSION) ||
-            request.bootstrapIterations !in 100..100_000
-        ) return rejected("Candidate OOS evaluation version or bootstrap configuration is invalid.")
+            request.bootstrapIterations !in 10_000..100_000
+        ) return rejected("Candidate OOS evaluation version is invalid or bootstrap iterations are below 10000.")
         if (request.bank.declaredAt.isAfter(request.bank.trainingFreezeAt) ||
             !request.bank.trainingFreezeAt.isBefore(request.bank.oosStartAt) ||
             request.evaluatedAt.isBefore(request.bank.oosEndAt)

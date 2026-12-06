@@ -34,6 +34,7 @@ import com.lotosi.app.domain.EvaluateForecastAgainstCanonicalDrawUseCase
 import com.lotosi.app.domain.EvaluateThreeDigitTopTenForecastUseCase
 import com.lotosi.app.domain.CreateThreeDigitCandidateBankUseCase
 import com.lotosi.app.domain.CompareAndPersistThreeDigitCandidateBankOosUseCase
+import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.FreezeThreeDigitTopTenForecastUseCase
 import com.lotosi.app.domain.ThreeDigitTopTenForecastStore
 import com.lotosi.app.domain.RollingForecastOosEvaluationUseCase
@@ -97,6 +98,14 @@ class AppContainer(context: Context) {
     )
     val compareAndPersistG3CandidateBankOos = CompareAndPersistThreeDigitCandidateBankOosUseCase(
         g3CandidateBankOosReportRepository
+    )
+    // Explicit OOS runs read immutable Forecast/Evaluation journals only; they do not
+    // create draws, forecasts, evaluations, alter weights or enable production training.
+    val runStoredG3CandidateBankOos = RunStoredThreeDigitCandidateBankOosUseCase(
+        g3CandidateBankRepository,
+        g3TopTenForecastRepository,
+        forecastEvaluationRepository,
+        compareAndPersistG3CandidateBankOos
     )
     val evaluateForecastAgainstCanonicalDraw = EvaluateForecastAgainstCanonicalDrawUseCase()
     val rollingForecastOosEvaluation = RollingForecastOosEvaluationUseCase(

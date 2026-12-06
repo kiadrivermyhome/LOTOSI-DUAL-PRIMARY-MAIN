@@ -295,6 +295,14 @@ class ThreeDigitCandidateBankOosComparisonTest {
             evaluationVersion = "g3-top10-special_only-candidate-oos-v1",
             deterministicSeed = 1234L
         )
+        val lowBootstrap = ThreeDigitCandidateBankOosComparisonUseCase().execute(
+            request.copy(bootstrapIterations = 9_999)
+        )
+        assertTrue(lowBootstrap is ThreeDigitCandidateBankOosResult.REJECTED)
+        assertTrue(
+            (lowBootstrap as ThreeDigitCandidateBankOosResult.REJECTED)
+                .reason.contains("10000")
+        )
         val useCase = CompareAndPersistThreeDigitCandidateBankOosUseCase(reportRepository)
         val result = useCase.execute(request) as ThreeDigitCandidateBankOosPersistResult.COMPLETED
         val replay = useCase.execute(request) as ThreeDigitCandidateBankOosPersistResult.COMPLETED
@@ -310,6 +318,16 @@ class ThreeDigitCandidateBankOosComparisonTest {
         assertEquals(1, result.report.targets.size)
         assertEquals(prepared.evaluation.evaluationId, result.report.targets.single().evaluationId)
         assertEquals(prepared.forecast.receiptSha256, result.report.targets.single().forecastReceiptSha256)
+
+        val belowMinimumBootstrapReport = ThreeDigitCandidateBankOosReportCodec.withIdentity(
+            result.report.copy(
+                reportId = "",
+                results = result.report.results.map { candidate ->
+                    candidate.copy(diagnostics = candidate.diagnostics.copy(bootstrapIterations = 9_999))
+                }
+            )
+        )
+        assertTrue(ThreeDigitCandidateBankOosReportCodec.validate(belowMinimumBootstrapReport) != null)
 
         val changedStats = result.report.results.map { candidate ->
             candidate.copy(diagnostics = candidate.diagnostics.copy(
