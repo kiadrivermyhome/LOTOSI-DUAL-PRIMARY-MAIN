@@ -163,6 +163,7 @@ class ThreeDigitCandidateBankOosComparisonTest {
         trainingFreezeAt = target.drawAt.minusSeconds(30),
         oosStartAt = target.drawAt,
         oosEndAt = target.drawAt,
+        expectedTargetDrawAts = listOf(target.drawAt),
         methodIds = methods
     )
 
