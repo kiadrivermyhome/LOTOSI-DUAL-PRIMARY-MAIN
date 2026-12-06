@@ -14,8 +14,20 @@ class LotteryDataPoolTest {
 
     @Test fun threeDigitProductsRouteToSeparateOrSharedPoolsAsSpecified() {
         assertEquals(LotteryDataPool.THREED_SHARED_POOL, LotteryDataPool.forProduct("MAX_3D"))
-        assertEquals(LotteryDataPool.THREED_SHARED_POOL, LotteryDataPool.forProduct("3D_PLUS"))
+        assertNull(LotteryDataPool.forProduct("3D_PLUS"))
         assertEquals(LotteryDataPool.MAX_3D_PRO_POOL, LotteryDataPool.forProduct("MAX_3D_PRO"))
+    }
+
+    @Test fun everyCatalogProductBelongsToExactlyOneCanonicalPool() {
+        val catalogIds = LotteryProduct.entries.map { it.productId }.toSet()
+        val routedIds = LotteryDataPool.entries.flatMap { it.supportedProductIds }
+
+        assertEquals(5, LotteryDataPool.entries.size)
+        assertEquals(catalogIds, routedIds.toSet())
+        assertEquals(routedIds.size, routedIds.distinct().size)
+        assertEquals(LotteryDataPool.THREED_SHARED_POOL, LotteryDataPool.forProduct("MAX_3D"))
+        assertEquals(LotteryDataPool.MAX_3D_PRO_POOL, LotteryDataPool.forProduct("MAX_3D_PRO"))
+        assertNull(LotteryDataPool.forProduct("3D_PLUS"))
     }
 
     @Test fun unknownProductDoesNotRouteIntoAnyPool() {
