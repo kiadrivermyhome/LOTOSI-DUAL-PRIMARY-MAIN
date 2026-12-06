@@ -275,7 +275,7 @@ class ThreeDigitCandidateBankOosComparisonTest {
                 forecasts = listOf(prepared.forecast),
                 evaluations = listOf(prepared.evaluation),
                 evaluatedAt = target.drawAt.plusSeconds(7_200),
-                evaluationVersion = "candidate-oos-v1",
+                evaluationVersion = "g3-top10-special_only-candidate-oos-v1",
                 deterministicSeed = 1234L
             )
         ) as ThreeDigitCandidateBankOosResult.COMPLETED
