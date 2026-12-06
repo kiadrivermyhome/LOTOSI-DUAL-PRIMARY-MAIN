@@ -245,3 +245,15 @@ The isolated source-matched G2/G3 calculation cores are now **CI-ACCEPTED IN SHA
 - Legacy algorithm parity tests demonstrate source-behavior parity on fixtures, not measured forecasting superiority. No real-world OOS evidence currently justifies promoting the old positional learner.
 - AI Training, checkpoint resume activation and Promotion remain **DISABLED**. Existing predictor formulas/weights, historic inputs, production path and data are unchanged.
 - Details: `HANDOFF/LOTOSI_DUPLICATE_TASK_AUDIT_2026-12-05.md` and `HANDOFF/LOTOSI_FORECAST_FEEDBACK_LEARNING_AND_CHAMPION_SELECTION_2026-12-05.md`.
+
+---
+
+## G3 session Evaluation / replay — 2026-12-07 (latest addendum)
+
+- Current code head: `90ab259eaba2017a26e6d6ae9ef804983f9f9e6f` on canonical `main`.
+- Failure #47688075499 was isolated to one regression assertion: production persisted a scope-qualified evaluation version, while the test expected the unqualified input token.
+- Fixed in `90ab259e`: centralized the persisted version format in `G3SessionWorkflowContract.persistedEvaluationVersion(scope)`; replay deduplication compares the exact persisted version and regression assertions follow the writer's contract.
+- Android CI #47688582171: Android 11+ gate, Kotlin compile, Unit Tests, Debug APK build, stable signing and KVM PASS. API 35 SQLite instrumentation remains IN PROGRESS; complete CI acceptance is pending.
+- Clean Source Guard #47688582184: PASS on exact current HEAD.
+- Main-only discipline retained; no open PR/new branch. No algorithm, weights, training data or Promotion changes.
+- Physical-device G3 receipt verification and real stored OOS remain NOT RUN / UNKNOWN pending app-private backup inspection.
