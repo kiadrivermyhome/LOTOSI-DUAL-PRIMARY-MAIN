@@ -106,7 +106,8 @@ class DatasetSnapshotUseCaseTest {
     }
 
     private inner class MemoryEvidenceStore(
-        rows: List<CanonicalDrawHistoryRecord>
+        rows: List<CanonicalDrawHistoryRecord>,
+        private val retrievalOffsetSeconds: Long = 60L
     ) : SourceEvidenceStore {
         private val records = linkedMapOf<String, StoredSourceEvidence>()
 
@@ -120,7 +121,7 @@ class DatasetSnapshotUseCaseTest {
                         source = source,
                         identity = row.identity,
                         normalizedResult = normalized,
-                        retrievedAt = row.identity.drawAt.plusSeconds(60),
+                        retrievedAt = row.identity.drawAt.plusSeconds(retrievalOffsetSeconds),
                         parserVersion = "snapshot-test-v1",
                         sha256 = sha256(raw)
                     )
@@ -360,4 +361,41 @@ class DatasetSnapshotUseCaseTest {
             )
         }.isSuccess)
     }
+
+    @Test
+    fun evidenceRetrievedAfterSnapshotCutoffIsRejected() {
+        val row = powerRow("late-evidence", "2026-12-01T11:00:00Z")
+        val lateEvidence = MemoryEvidenceStore(
+            listOf(row),
+            retrievalOffsetSeconds = 5L * 24L * 60L * 60L
+        )
+        val result = useCase(
+            rows = listOf(row),
+            evidenceStore = lateEvidence
+        ).execute(CreateDatasetSnapshotRequest("POWER_6_55", cutoff))
+
+        assertTrue(
+            "Evidence retrieved after the snapshot cutoff must not enter a historical snapshot: $result",
+            result is DatasetSnapshotCreateResult.REJECTED
+        )
+    }
+
+    @Test
+    fun evidenceRetrievedExactlyAtSnapshotCutoffIsAllowed() {
+        val row = powerRow("cutoff-evidence", "2026-12-01T11:00:00Z")
+        val atCutoff = MemoryEvidenceStore(
+            listOf(row),
+            retrievalOffsetSeconds = 3L * 24L * 60L * 60L
+        )
+        val result = useCase(
+            rows = listOf(row),
+            evidenceStore = atCutoff
+        ).execute(CreateDatasetSnapshotRequest("POWER_6_55", cutoff))
+
+        assertTrue(
+            "Evidence retrieved exactly at the inclusive cutoff should be accepted: $result",
+            result is DatasetSnapshotCreateResult.CREATED
+        )
+    }
+
 }
