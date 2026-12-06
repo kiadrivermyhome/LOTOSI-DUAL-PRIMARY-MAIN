@@ -700,10 +700,18 @@ class EvaluateThreeDigitTopTenForecastUseCase(
                     ranked.recent300OccurrenceCount, ranked.decayedWeight
                 )
             }
-            val matchedDigits = (0..2).map { position ->
-                topTen.map { it[position].toString() }.distinct()
-                    .filter { digit -> actualCodes.any { it[position].toString() == digit } }
-                    .sorted()
+            // The four SPECIAL ranking methods produce four score diagnostics, but
+            // only ADAPTIVE contributes one positional-feedback event per target.
+            val matchedDigits = if (
+                method.methodId == "ADAPTIVE" || method.methodId == "ADAPTIVE_FINAL"
+            ) {
+                (0..2).map { position ->
+                    topTen.map { it[position].toString() }.distinct()
+                        .filter { digit -> actualCodes.any { it[position].toString() == digit } }
+                        .sorted()
+                }
+            } else {
+                emptyList()
             }
             details += ThreeDigitTopTenMethodEvaluation(
                 method.methodId, topTen, matched, falsePositives, missed, matchedDigits
