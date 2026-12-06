@@ -4,7 +4,7 @@
 **Repository:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`  
 **Canonical branch:** `main` only  
 **Audited application-code HEAD:** `2a74edb55023780cc9405e784cad5ac7d63231d6`  
-**Current main HEAD:** `5a0e07e03a8133ab7d11695077a2258080038fc0` (audit-document update only)  
+**Current application code after that HEAD:** unchanged; later commits on `main` update this audit document only.  
 **Scope:** current production dependency-injection and source-to-call-path review. This document distinguishes a registered service from a service actually invoked by the app.
 
 ## 1. Executive answer
@@ -26,7 +26,7 @@ A Kotlin class, repository, dependency-injection property or passing unit test d
 | HEAD | `f9b2bad7dd93929f51fa30df9c8f114b0efcf5b8` |
 | Branch inventory | Exactly `main` |
 | Branch protection | `main.protected=false`; required checks/ruleset are not enabled |
-| Git tree | 261 entries |
+| Git tree at current audit HEAD | 261 entries |
 | Kotlin production files | 88 |
 | Kotlin unit-test files | 59 |
 | Kotlin instrumentation-test files | 8 |
