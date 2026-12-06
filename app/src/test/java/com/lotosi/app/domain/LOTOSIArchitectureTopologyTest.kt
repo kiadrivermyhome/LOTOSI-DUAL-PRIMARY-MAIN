@@ -54,7 +54,13 @@ class LOTOSIArchitectureTopologyTest {
         assertEquals(LOTOSIArchitectureImplementationStatus.NOT_IMPLEMENTED,
             topology.storage("MODEL_REGISTRY")?.implementationStatus)
         assertEquals(LOTOSIArchitectureImplementationStatus.NOT_IMPLEMENTED,
-            topology.storage("EVALUATION_OOS_REPORTS")?.implementationStatus)
+            topology.storage("MODEL_REGISTRY")?.implementationStatus)
+        assertEquals(LOTOSIArchitectureImplementationStatus.IMPLEMENTED,
+            topology.storage("FORECAST_EVALUATIONS")?.implementationStatus)
+        assertEquals(LOTOSIArchitectureImplementationStatus.IMPLEMENTED,
+            topology.storage("G3_OOS_REPORTS")?.implementationStatus)
+        assertEquals(LOTOSIArchitectureImplementationStatus.IMPLEMENTED,
+            topology.storage("P6_PAIRED_REPORTS")?.implementationStatus)
     }
 
     @Test
