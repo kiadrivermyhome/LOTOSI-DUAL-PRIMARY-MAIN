@@ -2,6 +2,7 @@ package com.lotosi.app.domain
 
 import com.lotosi.app.data.PrimarySource
 import com.lotosi.app.data.FileP6PairedChampionChallengerReportRepository
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -262,6 +263,26 @@ class P6PairedChampionChallengerComparisonTest {
         assertEquals(1, decoded.formatVersion)
         assertEquals(legacy, decoded)
         assertTrue(P6PairedChampionChallengerReportCodec.encode(decoded).contentEquals(bytes))
+    }
+
+    @Test
+    fun readOnlyPairedReportInventorySeparatesValidAndCorruptJournalEntries() {
+        val directory = temporaryFolder.newFolder("p6-read-only-inventory")
+        val store = FileP6PairedChampionChallengerReportRepository(directory)
+        val comparison = P6PairedChampionChallengerComparisonUseCase().execute(request())
+            as P6PairedChampionChallengerResult.COMPLETED
+        val report = P6PairedChampionChallengerReportCodec.withIdentity(comparison.report)
+        assertEquals(P6PairedReportWriteResult.INSERTED, store.append(report))
+        File(directory, "broken.p6-paired-report").writeText("not-a-report")
+
+        val inventory = ReadP6PairedReportInventoryUseCase(store).execute()
+        assertEquals(2, inventory.totalFileCount)
+        assertEquals(1, inventory.validReportCount)
+        assertEquals(1, inventory.invalidReportCount)
+        assertEquals(report.reportId, inventory.reports.single().reportId)
+        assertEquals(1, inventory.reports.single().results.size)
+        assertEquals("DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED", inventory.reports.single().certificationStatus)
+        assertTrue(inventory.invalidEntries.single().reason.isNotBlank())
     }
 
     @Test

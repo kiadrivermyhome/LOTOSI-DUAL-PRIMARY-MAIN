@@ -11,6 +11,7 @@ import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
 import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
+import com.lotosi.app.domain.ReadP6PairedReportInventoryUseCase
 import java.time.Clock
 
 class DashboardViewModelFactory(
@@ -23,7 +24,8 @@ class DashboardViewModelFactory(
     private val backupCoordinator: LOTOSIBackupCoordinator? = null,
     private val backupRestoreCoordinator: LOTOSIBackupRestoreCoordinator? = null,
     private val readG3OosInventory: ReadThreeDigitCandidateBankOosInventoryUseCase? = null,
-    private val runStoredG3OosUseCase: RunStoredThreeDigitCandidateBankOosUseCase? = null
+    private val runStoredG3OosUseCase: RunStoredThreeDigitCandidateBankOosUseCase? = null,
+    private val readP6PairedReportInventory: ReadP6PairedReportInventoryUseCase? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -40,7 +42,8 @@ class DashboardViewModelFactory(
             backupCoordinator,
             backupRestoreCoordinator,
             readG3OosInventory,
-            runStoredG3OosUseCase
+            runStoredG3OosUseCase,
+            readP6PairedReportInventory
         ) as T
     }
 }

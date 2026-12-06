@@ -6,6 +6,7 @@ import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.P9NeuralTrainingAuditReport
+import com.lotosi.app.domain.P6PairedReportInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunResult
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportWriteResult
@@ -235,6 +236,76 @@ internal class DashboardUiStateReducer(
                     (error.message ?: error.javaClass.simpleName)
             )
         )
+
+    fun p6PairedReportInventoryLoading(state: DashboardUiState): DashboardUiState =
+        state.copy(
+            p6PairedReports = state.p6PairedReports.copy(isLoading = true, error = null)
+        )
+
+    fun p6PairedReportInventoryLoaded(
+        state: DashboardUiState,
+        inventory: P6PairedReportInventory
+    ): DashboardUiState = state.copy(
+        p6PairedReports = P6PairedReportInventoryUiState(
+            isLoading = false,
+            hasRun = true,
+            totalFileCount = inventory.totalFileCount,
+            validReportCount = inventory.validReportCount,
+            invalidReportCount = inventory.invalidReportCount,
+            reports = inventory.reports.map { report ->
+                P6PairedReportUiState(
+                    reportId = report.reportId,
+                    formatVersion = report.formatVersion,
+                    productId = report.productId,
+                    drawSlot = report.drawSlot,
+                    championTrackId = report.championTrackId,
+                    championPredictorVersion = report.championPredictorVersion,
+                    championModelVersion = report.championModelVersion,
+                    scorePolicyVersion = report.scorePolicyVersion,
+                    oosRange = formatEpochMillis(report.oosStartAt.toEpochMilli()) +
+                        " → " + formatEpochMillis(report.oosEndAt.toEpochMilli()),
+                    evaluatedAt = report.evaluatedAt?.let { formatEpochMillis(it.toEpochMilli()) }
+                        ?: "Legacy v1 · chưa lưu evaluatedAt",
+                    evaluationVersion = report.evaluationVersion,
+                    targetDrawCount = report.targetDrawCount,
+                    challengerCount = report.challengerCount,
+                    familyWiseTestCount = report.familyWiseTestCount,
+                    certificationStatus = report.certificationStatus,
+                    results = report.results.map { result ->
+                        P6PairedChallengerUiState(
+                            challengerTrackId = result.challengerTrackId,
+                            challengerPredictorVersion = result.challengerPredictorVersion,
+                            challengerModelVersion = result.challengerModelVersion,
+                            drawCount = result.drawCount,
+                            ticketBudgetPerDraw = result.ticketBudgetPerDraw,
+                            championAverageHitsPerTicket = result.championAverageHitsPerTicket,
+                            challengerAverageHitsPerTicket = result.challengerAverageHitsPerTicket,
+                            meanHitsDeltaPerTicket = result.meanHitsDeltaPerTicket,
+                            statisticalStatus = result.statisticalStatus,
+                            studentTLower95 = result.studentTLower95,
+                            studentTUpper95 = result.studentTUpper95,
+                            holmAdjustedPValue = result.holmAdjustedPValue
+                        )
+                    }
+                )
+            },
+            invalidEntries = inventory.invalidEntries.map {
+                P6PairedInvalidEntryUiState(it.storageKey, it.reason)
+            }
+        )
+    )
+
+    fun p6PairedReportInventoryFailed(
+        state: DashboardUiState,
+        error: Throwable
+    ): DashboardUiState = state.copy(
+        p6PairedReports = state.p6PairedReports.copy(
+            isLoading = false,
+            hasRun = true,
+            error = "Không kiểm kê được P6 paired reports: " +
+                (error.message ?: error.javaClass.simpleName)
+        )
+    )
 
     fun g3OosRunStarted(
         state: DashboardUiState,

@@ -52,7 +52,8 @@ class MainActivity : ComponentActivity() {
                 app.container.backupCoordinator,
                 app.container.backupRestoreCoordinator,
                 app.container.readG3OosInventory,
-                app.container.runStoredG3CandidateBankOos
+                app.container.runStoredG3CandidateBankOos,
+                app.container.readP6PairedReportInventory
             )
         )[DashboardViewModel::class.java]
 

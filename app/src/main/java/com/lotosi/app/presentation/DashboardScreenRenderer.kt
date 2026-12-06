@@ -135,7 +135,8 @@ internal class DashboardScreenRenderer(
                 current.pairwiseOverlap,
                 current.neuralAudit,
                 current.g3OosInventory,
-                current.g3OosRun
+                current.g3OosRun,
+                current.p6PairedReports
             )
         }
         updateNavigationAppearance()
@@ -463,7 +464,8 @@ internal class DashboardScreenRenderer(
         pairwiseOverlap: PairwiseOverlapUiState,
         neuralAudit: NeuralAuditUiState,
         g3OosInventory: G3OosInventoryUiState,
-        g3OosRun: G3OosRunUiState
+        g3OosRun: G3OosRunUiState,
+        p6PairedReports: P6PairedReportInventoryUiState
     ) {
         addPageHeading(
             "KHO DỮ LIỆU",
@@ -1021,6 +1023,91 @@ internal class DashboardScreenRenderer(
             ).apply { topMargin = dp(9) }
         )
         addCard(g3Card)
+
+        val p6Card = card()
+        p6Card.addView(styledText("P6 · BÁO CÁO PAIRED CHAMPION–CHALLENGER", 12f, cyanColor, true))
+        when {
+            p6PairedReports.isLoading ->
+                p6Card.addView(styledText("ĐANG ĐỌC P6 REPORT JOURNAL...", 11f, secondaryTextColor))
+            p6PairedReports.error != null ->
+                p6Card.addView(styledText(p6PairedReports.error, 11f, errorColor, true))
+            !p6PairedReports.hasRun ->
+                p6Card.addView(styledText("CHƯA KIỂM KÊ P6 REPORT JOURNAL.", 11f, secondaryTextColor))
+            else -> {
+                p6Card.addView(styledText(
+                    "FILE ${p6PairedReports.totalFileCount} · HỢP LỆ ${p6PairedReports.validReportCount} · LỖI ${p6PairedReports.invalidReportCount}",
+                    10f,
+                    if (p6PairedReports.invalidReportCount == 0) successColor else warningColor,
+                    true
+                ))
+                if (p6PairedReports.reports.isEmpty()) {
+                    p6Card.addView(styledText("CHƯA CÓ P6 PAIRED REPORT ĐÃ LƯU.", 11f, secondaryTextColor))
+                }
+                p6PairedReports.reports.take(10).forEachIndexed { index, report ->
+                    p6Card.addView(styledText(
+                        (index + 1).toString() + ". " + report.productId + " · " +
+                            report.drawSlot + " · FORMAT v" + report.formatVersion,
+                        11f, primaryTextColor, true
+                    ))
+                    p6Card.addView(styledText(
+                        "Champion: " + report.championTrackId + " · " +
+                            report.championPredictorVersion + " · Model " + report.championModelVersion,
+                        10f, secondaryTextColor
+                    ))
+                    p6Card.addView(styledText(
+                        "OOS: " + report.oosRange + " · " + report.targetDrawCount +
+                            " target · Eval " + report.evaluationVersion,
+                        10f, mutedTextColor
+                    ))
+                    p6Card.addView(styledText(
+                        "Đánh giá: " + report.evaluatedAt + " · " +
+                            report.challengerCount + " Challenger · " +
+                            report.familyWiseTestCount + " kiểm định",
+                        10f, mutedTextColor
+                    ))
+                    report.results.forEach { result ->
+                        val interval = if (result.studentTLower95 != null && result.studentTUpper95 != null) {
+                            " · t95 [" +
+                                String.format(Locale.ROOT, "%.3f", result.studentTLower95) + ", " +
+                                String.format(Locale.ROOT, "%.3f", result.studentTUpper95) + "]"
+                        } else " · t95: N/A"
+                        val holm = result.holmAdjustedPValue?.let {
+                            " · Holm p=" + String.format(Locale.ROOT, "%.4f", it)
+                        } ?: " · Holm p: N/A"
+                        p6Card.addView(styledText(
+                            result.challengerTrackId + " · Δ " +
+                                String.format(Locale.ROOT, "%+.3f", result.meanHitsDeltaPerTicket) +
+                                " hit/vé · Champion " +
+                                String.format(Locale.ROOT, "%.3f", result.championAverageHitsPerTicket) +
+                                " · Challenger " +
+                                String.format(Locale.ROOT, "%.3f", result.challengerAverageHitsPerTicket) +
+                                " · n=" + result.drawCount + interval + holm +
+                                " · " + result.statisticalStatus,
+                            10f, secondaryTextColor
+                        ))
+                    }
+                    p6Card.addView(styledText(report.certificationStatus, 9f, warningColor, true))
+                    p6Card.addView(divider())
+                }
+                if (p6PairedReports.reports.size > 10) {
+                    p6Card.addView(styledText(
+                        "Hiển thị 10 / ${p6PairedReports.reports.size} báo cáo P6.",
+                        10f, mutedTextColor
+                    ))
+                }
+                p6PairedReports.invalidEntries.take(5).forEach { invalid ->
+                    p6Card.addView(styledText(
+                        "REPORT LỖI " + invalid.storageKey + " · " + invalid.reason,
+                        9f, errorColor
+                    ))
+                }
+            }
+        }
+        p6Card.addView(styledText(
+            "Kho này chỉ đọc báo cáo đã lưu. Không chạy lại so sánh, không chọn Champion, không đổi weights và không kích hoạt Training/Promotion.",
+            10f, secondaryTextColor
+        ))
+        addCard(p6Card)
 
         addSectionHeading(
             "LỊCH SỬ KỲ QUAY",

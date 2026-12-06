@@ -21,6 +21,7 @@ import com.lotosi.app.domain.CanonicalPairwiseOverlapQueryResult
 import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
 import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
+import com.lotosi.app.domain.ReadP6PairedReportInventoryUseCase
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunRequest
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunResult
 import com.lotosi.app.domain.P6OosStatisticalDiagnosticsCalculator
@@ -42,7 +43,8 @@ class DashboardViewModel(
     private val backupCoordinator: LOTOSIBackupCoordinator? = null,
     private val backupRestoreCoordinator: LOTOSIBackupRestoreCoordinator? = null,
     private val readG3OosInventory: ReadThreeDigitCandidateBankOosInventoryUseCase? = null,
-    private val runStoredG3OosUseCase: RunStoredThreeDigitCandidateBankOosUseCase? = null
+    private val runStoredG3OosUseCase: RunStoredThreeDigitCandidateBankOosUseCase? = null,
+    private val readP6PairedReportInventory: ReadP6PairedReportInventoryUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -83,6 +85,7 @@ class DashboardViewModel(
     private fun refreshArchive() {
         _uiState.value = stateReducer.archiveLoading(_uiState.value)
         refreshG3OosInventory()
+        refreshP6PairedReportInventory()
         viewModelScope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
@@ -95,6 +98,32 @@ class DashboardViewModel(
                 },
                 onFailure = { error ->
                     stateReducer.archiveFailed(_uiState.value, error)
+                }
+            )
+        }
+    }
+
+    /** Reads immutable P6 reports only; does not execute a comparison or mutate a journal. */
+    private fun refreshP6PairedReportInventory() {
+        val useCase = readP6PairedReportInventory
+        if (useCase == null) {
+            _uiState.value = stateReducer.p6PairedReportInventoryFailed(
+                _uiState.value,
+                IllegalStateException("P6 paired report inventory is not configured.")
+            )
+            return
+        }
+        _uiState.value = stateReducer.p6PairedReportInventoryLoading(_uiState.value)
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { useCase.execute() }
+            }
+            _uiState.value = result.fold(
+                onSuccess = { inventory ->
+                    stateReducer.p6PairedReportInventoryLoaded(_uiState.value, inventory)
+                },
+                onFailure = { error ->
+                    stateReducer.p6PairedReportInventoryFailed(_uiState.value, error)
                 }
             )
         }

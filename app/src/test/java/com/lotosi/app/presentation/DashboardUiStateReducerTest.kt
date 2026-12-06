@@ -16,6 +16,10 @@ import com.lotosi.app.domain.P9NeuralAuditEntry
 import com.lotosi.app.domain.P9NeuralAuditStatus
 import com.lotosi.app.domain.P9NeuralTrainingAuditReport
 import com.lotosi.app.domain.P6OosStatisticalDiagnostics
+import com.lotosi.app.domain.P6PairedReportInventory
+import com.lotosi.app.domain.P6PairedReportSummary
+import com.lotosi.app.domain.P6PairedInvalidReportEntry
+import com.lotosi.app.domain.P6PairedReportChallengerSummary
 import com.lotosi.app.domain.P6OosStatisticalStatus
 import com.lotosi.app.domain.ThreeDigitCandidateBankCandidateResult
 import com.lotosi.app.domain.ThreeDigitCandidateBankDrawScore
@@ -420,6 +424,75 @@ class DashboardUiStateReducerTest {
         assertFalse(rejected.g3OosRun.isRunning)
         assertEquals(null, rejected.g3OosRun.reportId)
         assertTrue(requireNotNull(rejected.g3OosRun.error).contains("fixture receipt mismatch"))
+    }
+
+    @Test
+    fun p6PairedReportInventoryMapsValidSummaryAndInvalidJournalCount() {
+        val inventory = P6PairedReportInventory(
+            totalFileCount = 2,
+            validReportCount = 1,
+            invalidEntries = listOf(P6PairedInvalidReportEntry("broken", "digest mismatch")),
+            reports = listOf(
+                P6PairedReportSummary(
+                    reportId = "a".repeat(64),
+                    formatVersion = 2,
+                    productId = "MEGA_6_45",
+                    drawSlot = "EVENING",
+                    championTrackId = "champion",
+                    championPredictorVersion = "v1",
+                    championModelVersion = "m1",
+                    scorePolicyVersion = "score-v1",
+                    oosStartAt = Instant.parse("2026-12-06T11:00:00Z"),
+                    oosEndAt = Instant.parse("2026-12-27T11:00:00Z"),
+                    evaluatedAt = Instant.parse("2026-12-28T12:00:00Z"),
+                    evaluationVersion = "paired-oos-v1",
+                    challengerCount = 1,
+                    familyWiseTestCount = 1,
+                    targetDrawCount = 4,
+                    certificationStatus = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED",
+                    results = listOf(
+                        P6PairedReportChallengerSummary(
+                            challengerTrackId = "challenger-a",
+                            challengerPredictorId = "predictor-a",
+                            challengerPredictorVersion = "v2",
+                            challengerModelVersion = "model-a",
+                            drawCount = 4,
+                            ticketBudgetPerDraw = 2,
+                            championAverageHitsPerTicket = 1.2,
+                            challengerAverageHitsPerTicket = 1.5,
+                            meanHitsDeltaPerTicket = 0.3,
+                            statisticalStatus = "INSUFFICIENT_SAMPLE",
+                            studentTLower95 = -0.4,
+                            studentTUpper95 = 1.0,
+                            holmAdjustedPValue = 0.75
+                        )
+                    )
+                )
+            )
+        )
+        val loaded = reducer.p6PairedReportInventoryLoaded(reducer.initialState(), inventory)
+        assertFalse(loaded.p6PairedReports.isLoading)
+        assertTrue(loaded.p6PairedReports.hasRun)
+        assertEquals(2, loaded.p6PairedReports.totalFileCount)
+        assertEquals(1, loaded.p6PairedReports.validReportCount)
+        assertEquals(1, loaded.p6PairedReports.invalidReportCount)
+        assertEquals("a".repeat(64), loaded.p6PairedReports.reports.single().reportId)
+        assertEquals("champion", loaded.p6PairedReports.reports.single().championTrackId)
+        assertEquals(0.3, loaded.p6PairedReports.reports.single().results.single().meanHitsDeltaPerTicket, 1e-12)
+        assertEquals(-0.4, loaded.p6PairedReports.reports.single().results.single().studentTLower95!!, 1e-12)
+        assertEquals(0.75, loaded.p6PairedReports.reports.single().results.single().holmAdjustedPValue!!, 1e-12)
+        assertEquals("DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED", loaded.p6PairedReports.reports.single().certificationStatus)
+    }
+
+    @Test
+    fun p6PairedReportInventoryFailureDoesNotClaimAnEmptyValidJournal() {
+        val failed = reducer.p6PairedReportInventoryFailed(
+            reducer.initialState(),
+            IllegalStateException("journal unavailable")
+        )
+        assertFalse(failed.p6PairedReports.isLoading)
+        assertTrue(failed.p6PairedReports.hasRun)
+        assertTrue(requireNotNull(failed.p6PairedReports.error).contains("journal unavailable"))
     }
 
     @Test

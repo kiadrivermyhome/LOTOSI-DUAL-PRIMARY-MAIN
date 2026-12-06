@@ -141,6 +141,56 @@ data class G3OosRunUiState(
     val error: String? = null
 )
 
+data class P6PairedChallengerUiState(
+    val challengerTrackId: String,
+    val challengerPredictorVersion: String,
+    val challengerModelVersion: String,
+    val drawCount: Int,
+    val ticketBudgetPerDraw: Int,
+    val championAverageHitsPerTicket: Double,
+    val challengerAverageHitsPerTicket: Double,
+    val meanHitsDeltaPerTicket: Double,
+    val statisticalStatus: String,
+    val studentTLower95: Double?,
+    val studentTUpper95: Double?,
+    val holmAdjustedPValue: Double?
+)
+
+data class P6PairedReportUiState(
+    val reportId: String,
+    val formatVersion: Int,
+    val productId: String,
+    val drawSlot: String,
+    val championTrackId: String,
+    val championPredictorVersion: String,
+    val championModelVersion: String,
+    val scorePolicyVersion: String,
+    val oosRange: String,
+    val evaluatedAt: String,
+    val evaluationVersion: String,
+    val targetDrawCount: Int,
+    val challengerCount: Int,
+    val familyWiseTestCount: Int,
+    val certificationStatus: String,
+    val results: List<P6PairedChallengerUiState>
+)
+
+data class P6PairedInvalidEntryUiState(
+    val storageKey: String,
+    val reason: String
+)
+
+data class P6PairedReportInventoryUiState(
+    val isLoading: Boolean = true,
+    val hasRun: Boolean = false,
+    val totalFileCount: Int = 0,
+    val validReportCount: Int = 0,
+    val invalidReportCount: Int = 0,
+    val reports: List<P6PairedReportUiState> = emptyList(),
+    val invalidEntries: List<P6PairedInvalidEntryUiState> = emptyList(),
+    val error: String? = null
+)
+
 data class DashboardUiState(
     val title: String = "LOTOSI",
     val products: List<ProductRowUiState> = emptyList(),
@@ -149,7 +199,8 @@ data class DashboardUiState(
     val pairwiseOverlap: PairwiseOverlapUiState = PairwiseOverlapUiState(),
     val neuralAudit: NeuralAuditUiState = NeuralAuditUiState(),
     val g3OosInventory: G3OosInventoryUiState = G3OosInventoryUiState(),
-    val g3OosRun: G3OosRunUiState = G3OosRunUiState()
+    val g3OosRun: G3OosRunUiState = G3OosRunUiState(),
+    val p6PairedReports: P6PairedReportInventoryUiState = P6PairedReportInventoryUiState()
 )
 
 data class VerificationSummary(

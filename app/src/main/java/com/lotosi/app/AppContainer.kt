@@ -39,6 +39,7 @@ import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
 import com.lotosi.app.domain.P6PairedChampionChallengerComparisonUseCase
 import com.lotosi.app.domain.CompareAndPersistP6PairedChampionChallengerUseCase
+import com.lotosi.app.domain.ReadP6PairedReportInventoryUseCase
 import com.lotosi.app.domain.FreezeThreeDigitTopTenForecastUseCase
 import com.lotosi.app.domain.ThreeDigitTopTenForecastStore
 import com.lotosi.app.domain.RollingForecastOosEvaluationUseCase
@@ -127,6 +128,10 @@ class AppContainer(context: Context) {
             P6PairedChampionChallengerComparisonUseCase(),
             p6PairedReportRepository
         )
+    // Read-only Archive inventory; no comparison is executed and no report is mutated.
+    val readP6PairedReportInventory = ReadP6PairedReportInventoryUseCase(
+        p6PairedReportRepository
+    )
     val evaluateForecastAgainstCanonicalDraw = EvaluateForecastAgainstCanonicalDrawUseCase()
     val rollingForecastOosEvaluation = RollingForecastOosEvaluationUseCase(
         evaluateForecastAgainstCanonicalDraw,
