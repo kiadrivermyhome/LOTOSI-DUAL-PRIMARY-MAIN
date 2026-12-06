@@ -46,7 +46,7 @@ enum class LotteryProduct(
     ),
     MAX_3D(
         "MAX_3D",
-        "Max 3D",
+        "Max 3D / Max 3D+",
         LocalDate.of(2019, 4, 20),
         LocalDate.of(2019, 4, 22),
         null,
