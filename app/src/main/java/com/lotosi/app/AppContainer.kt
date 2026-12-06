@@ -7,6 +7,7 @@ import com.lotosi.app.data.FileFeatureSemanticCatalogRepository
 import com.lotosi.app.data.FileForecastReceiptRepository
 import com.lotosi.app.data.FileForecastEvaluationRepository
 import com.lotosi.app.data.FileThreeDigitTopTenForecastRepository
+import com.lotosi.app.data.FileThreeDigitCandidateBankRepository
 import com.lotosi.app.data.LOTOSIBackupCoordinator
 import com.lotosi.app.data.LOTOSIBackupRestoreCoordinator
 import com.lotosi.app.data.FileImmutableEvidenceRepository
@@ -30,6 +31,7 @@ import com.lotosi.app.domain.ForecastReceiptStore
 import com.lotosi.app.domain.ForecastEvaluationStore
 import com.lotosi.app.domain.EvaluateForecastAgainstCanonicalDrawUseCase
 import com.lotosi.app.domain.EvaluateThreeDigitTopTenForecastUseCase
+import com.lotosi.app.domain.CreateThreeDigitCandidateBankUseCase
 import com.lotosi.app.domain.FreezeThreeDigitTopTenForecastUseCase
 import com.lotosi.app.domain.ThreeDigitTopTenForecastStore
 import com.lotosi.app.domain.RollingForecastOosEvaluationUseCase
@@ -78,6 +80,15 @@ class AppContainer(context: Context) {
         g3TopTenForecastRepository,
         forecastEvaluationRepository,
         canonicalDrawHistoryRepository
+    )
+    // Predeclared G3 method families are stored independently from forecast/evaluation outcomes.
+    // Creating a bank is an explicit manifest operation; it does not run candidates or promote a model.
+    val g3CandidateBankRepository = FileThreeDigitCandidateBankRepository(
+        java.io.File(context.filesDir, "g3-candidate-banks")
+    )
+    val createG3CandidateBank = CreateThreeDigitCandidateBankUseCase(
+        g3CandidateBankRepository,
+        clock
     )
     val evaluateForecastAgainstCanonicalDraw = EvaluateForecastAgainstCanonicalDrawUseCase()
     val rollingForecastOosEvaluation = RollingForecastOosEvaluationUseCase(
