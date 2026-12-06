@@ -58,7 +58,8 @@ class MainActivity : ComponentActivity() {
                 app.container.createG3SessionCandidateBank,
                 app.container.freezeG3CandidateBankForecasts,
                 app.container.evaluateG3CandidateBankForecasts,
-                app.container.runSixNumberShadowDiagnostic
+                app.container.runSixNumberShadowDiagnostic,
+                app.container.inspectFeatureStoreInventory
             )
         )[DashboardViewModel::class.java]
 
@@ -85,6 +86,9 @@ class MainActivity : ComponentActivity() {
             },
             onRunSixNumberShadowDiagnostic = { productId ->
                 viewModel.onEvent(DashboardUiEvent.RunSixNumberShadowDiagnostic(productId))
+            },
+            onAuditFeatureStore = {
+                viewModel.onEvent(DashboardUiEvent.AuditFeatureStore)
             }
         )
         setContentView(screen.root)

@@ -221,6 +221,76 @@ class DashboardUiStateReducerTest {
     }
 
     @Test
+    fun featureStoreInventoryMapsApprovalAndBuildReadinessWithoutMutatingStores() {
+        val loading = reducer.featureStoreInventoryLoading(reducer.initialState())
+        assertTrue(loading.featureStoreInventory.isLoading)
+
+        val report = com.lotosi.app.domain.FeatureStoreInventoryReport(
+            catalogFileCount = 2,
+            readableCatalogCount = 1,
+            unresolvedCatalogCount = 1,
+            fullyApprovedCatalogCount = 1,
+            buildReadyCatalogCount = 0,
+            artifactFileCount = 3,
+            validArtifactCount = 2,
+            invalidArtifactCount = 1,
+            registeredCalculatorCount = 0,
+            duplicateCalculatorIdentityCount = 0,
+            catalogs = listOf(
+                com.lotosi.app.domain.FeatureCatalogInventoryEntry(
+                    catalogId = "a".repeat(64),
+                    productId = "MEGA_6_45",
+                    drawSlot = "EVENING",
+                    catalogVersion = "catalog-v1",
+                    definitionCount = 2,
+                    approvedDefinitionCount = 2,
+                    missingCalculatorFormulaCount = 2,
+                    isFullyApproved = true,
+                    isBuildReady = false
+                )
+            ),
+            artifacts = listOf(
+                com.lotosi.app.domain.FeatureArtifactInventoryEntry(
+                    artifactId = "b".repeat(64),
+                    productId = "MEGA_6_45",
+                    drawSlot = "EVENING",
+                    schemaVersion = "feature-v1",
+                    isValid = true,
+                    detail = null
+                ),
+                com.lotosi.app.domain.FeatureArtifactInventoryEntry(
+                    artifactId = "c".repeat(64),
+                    productId = null,
+                    drawSlot = null,
+                    schemaVersion = null,
+                    isValid = false,
+                    detail = "fixture corrupt"
+                )
+            )
+        )
+
+        val loaded = reducer.featureStoreInventoryLoaded(loading, report)
+        assertFalse(loaded.featureStoreInventory.isLoading)
+        assertTrue(loaded.featureStoreInventory.hasRun)
+        assertEquals(2, loaded.featureStoreInventory.catalogFileCount)
+        assertEquals(1, loaded.featureStoreInventory.readableCatalogCount)
+        assertEquals(1, loaded.featureStoreInventory.unresolvedCatalogCount)
+        assertEquals(1, loaded.featureStoreInventory.fullyApprovedCatalogCount)
+        assertEquals(0, loaded.featureStoreInventory.buildReadyCatalogCount)
+        assertEquals(3, loaded.featureStoreInventory.artifactFileCount)
+        assertEquals(2, loaded.featureStoreInventory.validArtifactCount)
+        assertEquals(1, loaded.featureStoreInventory.invalidArtifactCount)
+        assertEquals(2, loaded.featureStoreInventory.catalogs.single().missingCalculatorFormulaCount)
+
+        val failed = reducer.featureStoreInventoryFailed(loading, IllegalStateException("fixture error"))
+        assertFalse(failed.featureStoreInventory.isLoading)
+        assertEquals(
+            "Không kiểm toán được P3 Feature Store: fixture error",
+            failed.featureStoreInventory.error
+        )
+    }
+
+    @Test
     fun neuralAuditMapsReadOnlyReceiptAndCheckpointIntegritySummary() {
         val loading = reducer.neuralAuditLoading(reducer.initialState())
         assertTrue(loading.neuralAudit.isLoading)

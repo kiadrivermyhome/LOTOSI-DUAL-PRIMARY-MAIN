@@ -49,6 +49,45 @@ data class PairwiseOverlapUiState(
     val error: String? = null
 )
 
+data class FeatureCatalogInventoryUiState(
+    val catalogId: String,
+    val productId: String,
+    val drawSlot: String,
+    val catalogVersion: String,
+    val definitionCount: Int,
+    val approvedDefinitionCount: Int,
+    val missingCalculatorFormulaCount: Int,
+    val isFullyApproved: Boolean,
+    val isBuildReady: Boolean
+)
+
+data class FeatureArtifactInventoryUiState(
+    val artifactId: String,
+    val productId: String?,
+    val drawSlot: String?,
+    val schemaVersion: String?,
+    val isValid: Boolean,
+    val detail: String?
+)
+
+data class FeatureStoreInventoryUiState(
+    val isLoading: Boolean = false,
+    val hasRun: Boolean = false,
+    val catalogFileCount: Int = 0,
+    val readableCatalogCount: Int = 0,
+    val unresolvedCatalogCount: Int = 0,
+    val fullyApprovedCatalogCount: Int = 0,
+    val buildReadyCatalogCount: Int = 0,
+    val artifactFileCount: Int = 0,
+    val validArtifactCount: Int = 0,
+    val invalidArtifactCount: Int = 0,
+    val registeredCalculatorCount: Int = 0,
+    val duplicateCalculatorIdentityCount: Int = 0,
+    val catalogs: List<FeatureCatalogInventoryUiState> = emptyList(),
+    val artifacts: List<FeatureArtifactInventoryUiState> = emptyList(),
+    val error: String? = null
+)
+
 data class NeuralAuditEntryUiState(
     val runId: String?,
     val checkpointId: String?,
@@ -259,6 +298,7 @@ data class DashboardUiState(
     val updateAll: UpdateAllGamesUiState = UpdateAllGamesUiState(),
     val pairwiseOverlap: PairwiseOverlapUiState = PairwiseOverlapUiState(),
     val neuralAudit: NeuralAuditUiState = NeuralAuditUiState(),
+    val featureStoreInventory: FeatureStoreInventoryUiState = FeatureStoreInventoryUiState(),
     val sixNumberShadow: SixNumberShadowUiState = SixNumberShadowUiState(),
     val g3OosInventory: G3OosInventoryUiState = G3OosInventoryUiState(),
     val g3OosRun: G3OosRunUiState = G3OosRunUiState(),

@@ -34,6 +34,7 @@ import com.lotosi.app.domain.P6OosStatisticalDiagnosticsCalculator
 import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
 import com.lotosi.app.domain.SixNumberShadowDiagnosticRequest
 import com.lotosi.app.domain.SixNumberShadowDiagnosticResult
+import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +60,8 @@ class DashboardViewModel(
     private val createG3SessionCandidateBank: CreateG3SessionCandidateBankUseCase? = null,
     private val freezeG3CandidateBankForecasts: FreezeG3CandidateBankSessionForecastsUseCase? = null,
     private val evaluateG3CandidateBankForecasts: EvaluateG3CandidateBankSessionForecastsUseCase? = null,
-    private val runSixNumberShadowDiagnosticUseCase: RunSixNumberShadowDiagnosticUseCase? = null
+    private val runSixNumberShadowDiagnosticUseCase: RunSixNumberShadowDiagnosticUseCase? = null,
+    private val inspectFeatureStoreInventoryUseCase: InspectFeatureStoreInventoryUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -93,6 +95,7 @@ class DashboardViewModel(
             DashboardUiEvent.UpdateAllGames -> updateAllGames()
             DashboardUiEvent.AnalyzePairwiseOverlap -> analyzePairwiseOverlap()
             DashboardUiEvent.AuditNeuralTraining -> auditNeuralTraining()
+            DashboardUiEvent.AuditFeatureStore -> auditFeatureStore()
             is DashboardUiEvent.RunSixNumberShadowDiagnostic ->
                 runSixNumberShadowDiagnostic(event.productId)
             is DashboardUiEvent.DeclareG3CandidateBank -> declareG3CandidateBank(event)
@@ -477,6 +480,29 @@ class DashboardViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 _uiState.value = stateReducer.pairwiseFailed(_uiState.value, error)
+            }
+        }
+    }
+
+    private fun auditFeatureStore() {
+        if (_uiState.value.featureStoreInventory.isLoading) return
+        val useCase = inspectFeatureStoreInventoryUseCase
+        if (useCase == null) {
+            _uiState.value = stateReducer.featureStoreInventoryFailed(
+                _uiState.value,
+                IllegalStateException("P3 Feature Store inventory is not configured.")
+            )
+            return
+        }
+        _uiState.value = stateReducer.featureStoreInventoryLoading(_uiState.value)
+        viewModelScope.launch {
+            try {
+                val report = withContext(Dispatchers.IO) { useCase.execute() }
+                _uiState.value = stateReducer.featureStoreInventoryLoaded(_uiState.value, report)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.value = stateReducer.featureStoreInventoryFailed(_uiState.value, error)
             }
         }
     }

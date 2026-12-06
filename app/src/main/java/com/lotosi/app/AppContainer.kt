@@ -60,6 +60,8 @@ import com.lotosi.app.domain.ReadCanonicalPoolHistoryUseCase
 import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
 import com.lotosi.app.domain.ReadValidatedFeatureDatasetUseCase
 import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
+import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
+import com.lotosi.app.domain.FeatureValueCalculator
 import java.time.Clock
 import java.time.ZoneId
 
@@ -229,6 +231,16 @@ class AppContainer(context: Context) {
     val createSnapshotAndBuildFeatureDataset = CreateSnapshotAndBuildFeatureDatasetUseCase(
         createDatasetSnapshot,
         buildPersistFeatureDataset
+    )
+    // No production feature formulas/calculators have been approved yet.
+    // Keep this registry empty; P3 inventory reports that blocker explicitly.
+    private val approvedProductionFeatureCalculators: List<FeatureValueCalculator> = emptyList()
+    val inspectFeatureStoreInventory = InspectFeatureStoreInventoryUseCase(
+        catalogStore = featureSemanticCatalogRepository,
+        artifactStore = featureArtifactRepository,
+        snapshotStore = datasetSnapshotRepository,
+        featureDatasetReader = readValidatedFeatureDataset,
+        calculators = approvedProductionFeatureCalculators
     )
     val neuralCheckpointRepository = FileNeuralCheckpointRepository(
         java.io.File(context.filesDir, "neural-checkpoints")

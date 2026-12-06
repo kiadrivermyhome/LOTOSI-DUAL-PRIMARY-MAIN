@@ -6,6 +6,7 @@ import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.P9NeuralTrainingAuditReport
+import com.lotosi.app.domain.FeatureStoreInventoryReport
 import com.lotosi.app.domain.P6PairedReportInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosInventory
@@ -171,6 +172,62 @@ internal class DashboardUiStateReducer(
             }
         )
     )
+
+    fun featureStoreInventoryLoading(state: DashboardUiState): DashboardUiState =
+        state.copy(featureStoreInventory = state.featureStoreInventory.copy(isLoading = true, error = null))
+
+    fun featureStoreInventoryLoaded(
+        state: DashboardUiState,
+        report: FeatureStoreInventoryReport
+    ): DashboardUiState = state.copy(
+        featureStoreInventory = FeatureStoreInventoryUiState(
+            isLoading = false,
+            hasRun = true,
+            catalogFileCount = report.catalogFileCount,
+            readableCatalogCount = report.readableCatalogCount,
+            unresolvedCatalogCount = report.unresolvedCatalogCount,
+            fullyApprovedCatalogCount = report.fullyApprovedCatalogCount,
+            buildReadyCatalogCount = report.buildReadyCatalogCount,
+            artifactFileCount = report.artifactFileCount,
+            validArtifactCount = report.validArtifactCount,
+            invalidArtifactCount = report.invalidArtifactCount,
+            registeredCalculatorCount = report.registeredCalculatorCount,
+            duplicateCalculatorIdentityCount = report.duplicateCalculatorIdentityCount,
+            catalogs = report.catalogs.map {
+                FeatureCatalogInventoryUiState(
+                    catalogId = it.catalogId,
+                    productId = it.productId,
+                    drawSlot = it.drawSlot,
+                    catalogVersion = it.catalogVersion,
+                    definitionCount = it.definitionCount,
+                    approvedDefinitionCount = it.approvedDefinitionCount,
+                    missingCalculatorFormulaCount = it.missingCalculatorFormulaCount,
+                    isFullyApproved = it.isFullyApproved,
+                    isBuildReady = it.isBuildReady
+                )
+            },
+            artifacts = report.artifacts.map {
+                FeatureArtifactInventoryUiState(
+                    artifactId = it.artifactId,
+                    productId = it.productId,
+                    drawSlot = it.drawSlot,
+                    schemaVersion = it.schemaVersion,
+                    isValid = it.isValid,
+                    detail = it.detail
+                )
+            }
+        )
+    )
+
+    fun featureStoreInventoryFailed(state: DashboardUiState, error: Throwable): DashboardUiState =
+        state.copy(
+            featureStoreInventory = state.featureStoreInventory.copy(
+                isLoading = false,
+                hasRun = true,
+                error = "Không kiểm toán được P3 Feature Store: " +
+                    (error.message ?: error.javaClass.simpleName)
+            )
+        )
 
     fun neuralAuditFailed(state: DashboardUiState, error: Throwable): DashboardUiState =
         state.copy(

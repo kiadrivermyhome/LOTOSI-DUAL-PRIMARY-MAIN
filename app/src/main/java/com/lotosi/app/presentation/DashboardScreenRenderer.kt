@@ -40,7 +40,8 @@ internal class DashboardScreenRenderer(
     private val onCreateG3CandidateBank: (String, ThreeDigitTopTenForecastScope, LocalDate, LocalDate) -> Unit = { _, _, _, _ -> },
     private val onFreezeG3Forecasts: (String) -> Unit = {},
     private val onEvaluateG3Actuals: (String) -> Unit = {},
-    private val onRunSixNumberShadowDiagnostic: (String) -> Unit = {}
+    private val onRunSixNumberShadowDiagnostic: (String) -> Unit = {},
+    private val onAuditFeatureStore: () -> Unit = {}
 ) {
     private enum class Destination { HOME, ARCHIVE }
 
@@ -150,6 +151,7 @@ internal class DashboardScreenRenderer(
                 current.g3OosRun,
                 current.g3OosReports,
                 current.p6PairedReports,
+                current.featureStoreInventory,
                 current.g3WorkflowMessage,
                 current.g3WorkflowRunning
             )
@@ -671,6 +673,7 @@ internal class DashboardScreenRenderer(
         g3OosRun: G3OosRunUiState,
         g3OosReports: G3OosReportInventoryUiState,
         p6PairedReports: P6PairedReportInventoryUiState,
+        featureStoreInventory: FeatureStoreInventoryUiState,
         g3WorkflowMessage: String?,
         g3WorkflowRunning: Boolean
     ) {
@@ -901,6 +904,149 @@ internal class DashboardScreenRenderer(
             ).apply { topMargin = dp(10) }
         )
         addCard(pairwiseCard)
+
+        addSectionHeading(
+            "P3 · FEATURE STORE READINESS",
+            "Kiểm tra semantic catalog, approval evidence, calculator mapping và artifact lineage. Chỉ đọc, không tạo feature hoặc chạy training."
+        )
+        val p3Card = card()
+        when {
+            featureStoreInventory.isLoading -> p3Card.addView(
+                styledText("ĐANG KIỂM TRA FEATURE STORE...", 11f, warningColor, true)
+            )
+            featureStoreInventory.error != null -> p3Card.addView(
+                styledText(featureStoreInventory.error, 11f, errorColor, true)
+            )
+            featureStoreInventory.hasRun -> {
+                p3Card.addView(
+                    styledText(
+                        "CATALOG FILES ${featureStoreInventory.catalogFileCount} · ĐỌC ĐƯỢC ${featureStoreInventory.readableCatalogCount} · CHƯA ĐỐI CHIẾU SCHEMA ${featureStoreInventory.unresolvedCatalogCount}",
+                        10f,
+                        primaryTextColor,
+                        true
+                    )
+                )
+                p3Card.addView(
+                    styledText(
+                        "APPROVED ${featureStoreInventory.fullyApprovedCatalogCount} · BUILD-READY ${featureStoreInventory.buildReadyCatalogCount}",
+                        11f,
+                        if (featureStoreInventory.buildReadyCatalogCount > 0) successColor else warningColor,
+                        true
+                    )
+                )
+                p3Card.addView(
+                    styledText(
+                        "ARTIFACT FILES ${featureStoreInventory.artifactFileCount} · VALID ${featureStoreInventory.validArtifactCount} · INVALID ${featureStoreInventory.invalidArtifactCount}",
+                        10f,
+                        if (featureStoreInventory.invalidArtifactCount == 0) successColor else errorColor
+                    )
+                )
+                p3Card.addView(
+                    styledText(
+                        "CALCULATORS ${featureStoreInventory.registeredCalculatorCount} · ID TRÙNG ${featureStoreInventory.duplicateCalculatorIdentityCount}",
+                        10f,
+                        secondaryTextColor
+                    )
+                )
+                if (featureStoreInventory.catalogs.isEmpty()) {
+                    p3Card.addView(
+                        styledText(
+                            if (featureStoreInventory.catalogFileCount == 0) {
+                                "CHƯA CÓ SEMANTIC CATALOG TRÊN THIẾT BỊ."
+                            } else {
+                                "Có catalog nhưng chưa có schema từ artifact hợp lệ để đọc/đối chiếu. Không tự đánh dấu Approved."
+                            },
+                            10f,
+                            warningColor
+                        )
+                    )
+                } else {
+                    featureStoreInventory.catalogs.take(10).forEach { catalog ->
+                        p3Card.addView(
+                            styledText(
+                                "${catalog.productId} · ${catalog.drawSlot} · ${catalog.catalogVersion}",
+                                11f,
+                                cyanColor,
+                                true
+                            )
+                        )
+                        p3Card.addView(
+                            styledText(
+                                "Fields ${catalog.definitionCount} · Approved ${catalog.approvedDefinitionCount}/${catalog.definitionCount} · thiếu calculator ${catalog.missingCalculatorFormulaCount}",
+                                10f,
+                                secondaryTextColor
+                            )
+                        )
+                        p3Card.addView(
+                            styledText(
+                                when {
+                                    catalog.isBuildReady -> "BUILD-READY — schema/catalog/calculators khớp"
+                                    catalog.isFullyApproved -> "APPROVED nhưng calculator chưa đầy đủ"
+                                    else -> "DRAFT / CHƯA ĐỦ APPROVAL — BUILD BỊ KHÓA"
+                                },
+                                10f,
+                                if (catalog.isBuildReady) successColor else warningColor,
+                                true
+                            )
+                        )
+                    }
+                    if (featureStoreInventory.catalogs.size > 10) {
+                        p3Card.addView(
+                            styledText(
+                                "Hiển thị 10 / ${featureStoreInventory.catalogs.size} catalog đọc được.",
+                                9f,
+                                mutedTextColor
+                            )
+                        )
+                    }
+                }
+                featureStoreInventory.artifacts.filter { !it.isValid }.take(5).forEach { artifact ->
+                    p3Card.addView(
+                        styledText(
+                            "ARTIFACT LỖI ${artifact.artifactId.take(16)} · ${artifact.detail}",
+                            9f,
+                            errorColor
+                        )
+                    )
+                }
+                p3Card.addView(
+                    styledText(
+                        "Catalog không ghép được schema được tính là unresolved, không được tính Approved. P3 audit chỉ kiểm tra tồn tại/lineage; không chứng minh công thức có giá trị dự báo.",
+                        10f,
+                        secondaryTextColor
+                    )
+                )
+            }
+            else -> p3Card.addView(
+                styledText(
+                    "Chưa chạy P3 inventory. Kiểm tra này không ghi dữ liệu và không kích hoạt builder.",
+                    10f,
+                    secondaryTextColor
+                )
+            )
+        }
+        val p3Button = Button(context).apply {
+            text = if (featureStoreInventory.isLoading) "ĐANG KIỂM TRA P3..." else "KIỂM TRA FEATURE STORE (P3)"
+            isEnabled = !featureStoreInventory.isLoading
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(primaryTextColor)
+            background = roundedDrawable(
+                if (isEnabled) sapphireColor else elevatedColor,
+                borderColor,
+                14
+            )
+            minHeight = dp(46)
+            setOnClickListener { onAuditFeatureStore() }
+        }
+        p3Card.addView(
+            p3Button,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(9) }
+        )
+        addCard(p3Card)
 
         addSectionHeading(
             "KIỂM TOÁN RECEIPT / CHECKPOINT (P9)",
