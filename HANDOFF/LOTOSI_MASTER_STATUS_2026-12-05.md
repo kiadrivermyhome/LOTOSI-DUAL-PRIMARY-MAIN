@@ -265,3 +265,12 @@ The isolated source-matched G2/G3 calculation cores are now **CI-ACCEPTED IN SHA
 - Active job log download returned 404 BlobNotFound and no artifact is yet listed. Full CI acceptance: PENDING, not PASS.
 - Tree counts at checkpoint: 260 entries / 223 blobs / 88 production Kotlin / 59 unit-test Kotlin / 8 Android instrumentation Kotlin.
 - No extra branch/PR; main only. Physical-device evidence inspection and real G3 OOS remain NOT RUN.
+
+## G3 Evaluation replay — final CI acceptance
+
+- Code tested: `90ab259eaba2017a26e6d6ae9ef804983f9f9e6f`; Android CI #47688582171 SUCCESS.
+- 408 Unit + 23 Android API 35 instrumentation = 431/431 PASS; failures/errors/skips=0.
+- Artifact #16004034755; 3,166,948 bytes; 180 ZIP entries; CRC PASS; SHA-256 `6038b7f514a57066baebcc9ae44cd6afa4bc36ee0fa28666758ac1a5149aa9cd`, matches GitHub digest.
+- APK 7,994,300 bytes; SHA-256 `754a432bd14fa11e05d5112b84af7915744f27d06e54887b362c9e10aa2a483f`.
+- Current main HEAD `dad8d690e5125b02170210d8e87adb3a1c8f1ee6`; Clean Source Guard #47689563174 SUCCESS on this exact HEAD. Android code run was on the earlier code SHA; intervening main commits contain documentation/task-log updates only.
+- Branches: main only. Open PRs: 0. Device-private backup and real G3 OOS remain NOT RUN / UNKNOWN. Training/resume/Promotion remain DISABLED.
