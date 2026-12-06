@@ -7,6 +7,7 @@ import com.lotosi.app.domain.LatestDrawDiscoveryStatus
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.P9NeuralTrainingAuditReport
 import com.lotosi.app.domain.P6PairedReportInventory
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunResult
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportWriteResult
@@ -247,6 +248,65 @@ internal class DashboardUiStateReducer(
                     (error.message ?: error.javaClass.simpleName)
             )
         )
+
+    fun g3OosReportInventoryLoading(state: DashboardUiState): DashboardUiState =
+        state.copy(g3OosReports = state.g3OosReports.copy(isLoading = true, error = null))
+
+    fun g3OosReportInventoryLoaded(
+        state: DashboardUiState,
+        inventory: ThreeDigitCandidateBankOosReportInventory
+    ): DashboardUiState = state.copy(
+        g3OosReports = G3OosReportInventoryUiState(
+            isLoading = false,
+            hasRun = true,
+            totalFileCount = inventory.totalFileCount,
+            validReportCount = inventory.validReportCount,
+            invalidReportCount = inventory.invalidReportCount,
+            reports = inventory.reports.map { report ->
+                G3OosReportUiState(
+                    reportId = report.reportId,
+                    formatVersion = report.formatVersion,
+                    bankId = report.bankId,
+                    productId = report.productId,
+                    drawSlot = report.drawSlot,
+                    scope = report.scope,
+                    oosRange = formatEpochMillis(report.oosStartAt.toEpochMilli()) +
+                        " → " + formatEpochMillis(report.oosEndAt.toEpochMilli()),
+                    evaluationVersion = report.evaluationVersion,
+                    targetDrawCount = report.targetDrawCount,
+                    candidateCount = report.candidateCount,
+                    familyWiseTestCount = report.familyWiseTestCount,
+                    certificationStatus = report.certificationStatus,
+                    results = report.results.map { result ->
+                        G3OosReportCandidateUiState(
+                            methodId = result.methodId,
+                            sampleCount = result.sampleCount,
+                            averageHitsPerTopTen = result.averageHitsPerTopTen,
+                            averageBaselineExpectedHits = result.averageBaselineExpectedHits,
+                            meanBaselineDelta = result.meanBaselineDelta,
+                            statisticalStatus = result.statisticalStatus,
+                            holmAdjustedPValue = result.holmAdjustedPValue
+                        )
+                    }
+                )
+            },
+            invalidEntries = inventory.invalidEntries.map {
+                G3OosInvalidReportUiState(it.storageKey, it.reason)
+            }
+        )
+    )
+
+    fun g3OosReportInventoryFailed(
+        state: DashboardUiState,
+        error: Throwable
+    ): DashboardUiState = state.copy(
+        g3OosReports = state.g3OosReports.copy(
+            isLoading = false,
+            hasRun = true,
+            error = "Không kiểm kê được G3 OOS reports: " +
+                (error.message ?: error.javaClass.simpleName)
+        )
+    )
 
     fun p6PairedReportInventoryLoading(state: DashboardUiState): DashboardUiState =
         state.copy(

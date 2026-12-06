@@ -20,6 +20,10 @@ import com.lotosi.app.domain.P6PairedReportInventory
 import com.lotosi.app.domain.P6PairedReportSummary
 import com.lotosi.app.domain.P6PairedInvalidReportEntry
 import com.lotosi.app.domain.P6PairedReportChallengerSummary
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportInventory
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosInvalidReportEntry
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportSummary
+import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportCandidateSummary
 import com.lotosi.app.domain.P6OosStatisticalStatus
 import com.lotosi.app.domain.ThreeDigitCandidateBankCandidateResult
 import com.lotosi.app.domain.ThreeDigitCandidateBankDrawScore
@@ -476,6 +480,71 @@ class DashboardUiStateReducerTest {
         assertFalse(rejected.g3OosRun.isRunning)
         assertEquals(null, rejected.g3OosRun.reportId)
         assertTrue(requireNotNull(rejected.g3OosRun.error).contains("fixture receipt mismatch"))
+    }
+
+    @Test
+    fun g3OosReportInventoryMapsSessionReportAndCorruptJournalEntry() {
+        val inventory = ThreeDigitCandidateBankOosReportInventory(
+            totalFileCount = 2,
+            validReportCount = 1,
+            invalidEntries = listOf(
+                ThreeDigitCandidateBankOosInvalidReportEntry("broken", "digest mismatch")
+            ),
+            reports = listOf(
+                ThreeDigitCandidateBankOosReportSummary(
+                    reportId = "a".repeat(64),
+                    formatVersion = 2,
+                    bankId = "b".repeat(64),
+                    productId = "MAX_3D",
+                    drawSlot = "EVENING",
+                    scope = "SPECIAL_ONLY",
+                    oosStartAt = Instant.parse("2026-12-07T17:00:00Z"),
+                    oosEndAt = Instant.parse("2026-12-08T16:59:59.999Z"),
+                    evaluationVersion = "g3-top10-special_only-v1",
+                    targetDrawCount = 3,
+                    candidateCount = 4,
+                    familyWiseTestCount = 0,
+                    certificationStatus = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED",
+                    results = listOf(
+                        ThreeDigitCandidateBankOosReportCandidateSummary(
+                            methodId = "ALL_HISTORY",
+                            sampleCount = 3,
+                            averageHitsPerTopTen = 0.7,
+                            averageBaselineExpectedHits = 0.5,
+                            meanBaselineDelta = 0.2,
+                            statisticalStatus = "INSUFFICIENT_SAMPLE",
+                            holmAdjustedPValue = null
+                        )
+                    )
+                )
+            )
+        )
+
+        val loaded = reducer.g3OosReportInventoryLoaded(reducer.initialState(), inventory)
+
+        assertFalse(loaded.g3OosReports.isLoading)
+        assertTrue(loaded.g3OosReports.hasRun)
+        assertEquals(2, loaded.g3OosReports.totalFileCount)
+        assertEquals(1, loaded.g3OosReports.validReportCount)
+        assertEquals(1, loaded.g3OosReports.invalidReportCount)
+        assertEquals("a".repeat(64), loaded.g3OosReports.reports.single().reportId)
+        assertEquals("MAX_3D", loaded.g3OosReports.reports.single().productId)
+        assertEquals(3, loaded.g3OosReports.reports.single().targetDrawCount)
+        assertEquals(0.2, loaded.g3OosReports.reports.single().results.single().meanBaselineDelta, 1e-12)
+        assertEquals(null, loaded.g3OosReports.reports.single().results.single().holmAdjustedPValue)
+        assertEquals("DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED",
+            loaded.g3OosReports.reports.single().certificationStatus)
+    }
+
+    @Test
+    fun g3OosReportInventoryFailureDoesNotClaimAnEmptyJournal() {
+        val failed = reducer.g3OosReportInventoryFailed(
+            reducer.initialState(),
+            IllegalStateException("journal unavailable")
+        )
+        assertFalse(failed.g3OosReports.isLoading)
+        assertTrue(failed.g3OosReports.hasRun)
+        assertTrue(requireNotNull(failed.g3OosReports.error).contains("journal unavailable"))
     }
 
     @Test

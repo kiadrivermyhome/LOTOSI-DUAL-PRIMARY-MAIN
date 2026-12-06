@@ -37,6 +37,7 @@ import com.lotosi.app.domain.CreateThreeDigitCandidateBankUseCase
 import com.lotosi.app.domain.CompareAndPersistThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
+import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosReportInventoryUseCase
 import com.lotosi.app.domain.P6PairedChampionChallengerComparisonUseCase
 import com.lotosi.app.domain.CompareAndPersistP6PairedChampionChallengerUseCase
 import com.lotosi.app.domain.ReadP6PairedReportInventoryUseCase
@@ -102,6 +103,10 @@ class AppContainer(context: Context) {
         java.io.File(context.filesDir, "g3-candidate-oos-reports")
     )
     val compareAndPersistG3CandidateBankOos = CompareAndPersistThreeDigitCandidateBankOosUseCase(
+        g3CandidateBankOosReportRepository
+    )
+    // Read-only G3 report history; this never reruns OOS or rewrites report files.
+    val readG3OosReportInventory = ReadThreeDigitCandidateBankOosReportInventoryUseCase(
         g3CandidateBankOosReportRepository
     )
     // Explicit OOS runs read immutable Forecast/Evaluation journals only; they do not

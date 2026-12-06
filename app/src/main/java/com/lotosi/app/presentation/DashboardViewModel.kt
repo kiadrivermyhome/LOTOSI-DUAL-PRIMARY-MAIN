@@ -22,6 +22,7 @@ import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
 import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.ReadP6PairedReportInventoryUseCase
+import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosReportInventoryUseCase
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunRequest
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunResult
 import com.lotosi.app.domain.P6OosStatisticalDiagnosticsCalculator
@@ -44,7 +45,8 @@ class DashboardViewModel(
     private val backupRestoreCoordinator: LOTOSIBackupRestoreCoordinator? = null,
     private val readG3OosInventory: ReadThreeDigitCandidateBankOosInventoryUseCase? = null,
     private val runStoredG3OosUseCase: RunStoredThreeDigitCandidateBankOosUseCase? = null,
-    private val readP6PairedReportInventory: ReadP6PairedReportInventoryUseCase? = null
+    private val readP6PairedReportInventory: ReadP6PairedReportInventoryUseCase? = null,
+    private val readG3OosReportInventory: ReadThreeDigitCandidateBankOosReportInventoryUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -85,6 +87,7 @@ class DashboardViewModel(
     private fun refreshArchive() {
         _uiState.value = stateReducer.archiveLoading(_uiState.value)
         refreshG3OosInventory()
+        refreshG3OosReportInventory()
         refreshP6PairedReportInventory()
         viewModelScope.launch {
             val result = runCatching {
@@ -98,6 +101,32 @@ class DashboardViewModel(
                 },
                 onFailure = { error ->
                     stateReducer.archiveFailed(_uiState.value, error)
+                }
+            )
+        }
+    }
+
+    /** Reads immutable G3 OOS reports only; never reruns OOS or mutates a report. */
+    private fun refreshG3OosReportInventory() {
+        val useCase = readG3OosReportInventory
+        if (useCase == null) {
+            _uiState.value = stateReducer.g3OosReportInventoryFailed(
+                _uiState.value,
+                IllegalStateException("G3 OOS report inventory is not configured.")
+            )
+            return
+        }
+        _uiState.value = stateReducer.g3OosReportInventoryLoading(_uiState.value)
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { useCase.execute() }
+            }
+            _uiState.value = result.fold(
+                onSuccess = { inventory ->
+                    stateReducer.g3OosReportInventoryLoaded(_uiState.value, inventory)
+                },
+                onFailure = { error ->
+                    stateReducer.g3OosReportInventoryFailed(_uiState.value, error)
                 }
             )
         }

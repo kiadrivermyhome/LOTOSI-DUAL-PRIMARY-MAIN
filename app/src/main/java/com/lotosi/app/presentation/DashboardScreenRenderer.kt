@@ -136,6 +136,7 @@ internal class DashboardScreenRenderer(
                 current.neuralAudit,
                 current.g3OosInventory,
                 current.g3OosRun,
+                current.g3OosReports,
                 current.p6PairedReports
             )
         }
@@ -465,6 +466,7 @@ internal class DashboardScreenRenderer(
         neuralAudit: NeuralAuditUiState,
         g3OosInventory: G3OosInventoryUiState,
         g3OosRun: G3OosRunUiState,
+        g3OosReports: G3OosReportInventoryUiState,
         p6PairedReports: P6PairedReportInventoryUiState
     ) {
         addPageHeading(
@@ -1037,6 +1039,76 @@ internal class DashboardScreenRenderer(
             ).apply { topMargin = dp(9) }
         )
         addCard(g3Card)
+
+        val g3ReportsCard = card()
+        g3ReportsCard.addView(styledText("G3 · LỊCH SỬ OOS REPORT", 12f, cyanColor, true))
+        when {
+            g3OosReports.isLoading ->
+                g3ReportsCard.addView(styledText("ĐANG ĐỌC G3 OOS REPORT JOURNAL...", 11f, secondaryTextColor))
+            g3OosReports.error != null ->
+                g3ReportsCard.addView(styledText(g3OosReports.error, 11f, errorColor, true))
+            !g3OosReports.hasRun ->
+                g3ReportsCard.addView(styledText("CHƯA KIỂM KÊ G3 OOS REPORT JOURNAL.", 11f, secondaryTextColor))
+            else -> {
+                g3ReportsCard.addView(styledText(
+                    "FILE ${g3OosReports.totalFileCount} · HỢP LỆ ${g3OosReports.validReportCount} · LỖI ${g3OosReports.invalidReportCount}",
+                    10f,
+                    if (g3OosReports.invalidReportCount == 0) successColor else warningColor,
+                    true
+                ))
+                if (g3OosReports.reports.isEmpty()) {
+                    g3ReportsCard.addView(styledText("CHƯA CÓ G3 OOS REPORT ĐÃ LƯU.", 11f, secondaryTextColor))
+                }
+                g3OosReports.reports.take(10).forEachIndexed { index, report ->
+                    g3ReportsCard.addView(styledText(
+                        (index + 1).toString() + ". " + report.productId + " · " +
+                            report.drawSlot + " · " + report.scope + " · FORMAT v" + report.formatVersion,
+                        11f, primaryTextColor, true
+                    ))
+                    g3ReportsCard.addView(styledText(
+                        "Bank " + report.bankId.take(12) + "… · " + report.targetDrawCount +
+                            " target · " + report.candidateCount + " candidate · Eval " + report.evaluationVersion,
+                        10f, secondaryTextColor
+                    ))
+                    g3ReportsCard.addView(styledText(
+                        "OOS: " + report.oosRange + " · " + report.familyWiseTestCount + " kiểm định gia đình",
+                        10f, mutedTextColor
+                    ))
+                    report.results.forEach { result ->
+                        val holm = result.holmAdjustedPValue?.let {
+                            " · Holm p=" + String.format(Locale.ROOT, "%.4f", it)
+                        } ?: " · Holm p: N/A"
+                        g3ReportsCard.addView(styledText(
+                            result.methodId +
+                                " · mean " + String.format(Locale.ROOT, "%.3f", result.averageHitsPerTopTen) +
+                                " / baseline " + String.format(Locale.ROOT, "%.3f", result.averageBaselineExpectedHits) +
+                                " · Δ " + String.format(Locale.ROOT, "%+.3f", result.meanBaselineDelta) +
+                                " · n=" + result.sampleCount + holm + " · " + result.statisticalStatus,
+                            10f, secondaryTextColor
+                        ))
+                    }
+                    g3ReportsCard.addView(styledText(report.certificationStatus, 9f, warningColor, true))
+                    g3ReportsCard.addView(divider())
+                }
+                if (g3OosReports.reports.size > 10) {
+                    g3ReportsCard.addView(styledText(
+                        "Hiển thị 10 / ${g3OosReports.reports.size} báo cáo G3.",
+                        10f, mutedTextColor
+                    ))
+                }
+                g3OosReports.invalidEntries.take(5).forEach { invalid ->
+                    g3ReportsCard.addView(styledText(
+                        "REPORT LỖI " + invalid.storageKey + " · " + invalid.reason,
+                        9f, errorColor
+                    ))
+                }
+            }
+        }
+        g3ReportsCard.addView(styledText(
+            "Kho G3 chỉ đọc report bất biến đã lưu. Không chạy lại OOS, không sửa kết quả, không chọn Champion và không bật Training/Promotion.",
+            10f, secondaryTextColor
+        ))
+        addCard(g3ReportsCard)
 
         val p6Card = card()
         p6Card.addView(styledText("P6 · BÁO CÁO PAIRED CHAMPION–CHALLENGER", 12f, cyanColor, true))

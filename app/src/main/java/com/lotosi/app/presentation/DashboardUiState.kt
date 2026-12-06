@@ -142,6 +142,48 @@ data class G3OosRunUiState(
     val error: String? = null
 )
 
+data class G3OosReportCandidateUiState(
+    val methodId: String,
+    val sampleCount: Int,
+    val averageHitsPerTopTen: Double,
+    val averageBaselineExpectedHits: Double,
+    val meanBaselineDelta: Double,
+    val statisticalStatus: String,
+    val holmAdjustedPValue: Double?
+)
+
+data class G3OosReportUiState(
+    val reportId: String,
+    val formatVersion: Int,
+    val bankId: String,
+    val productId: String,
+    val drawSlot: String,
+    val scope: String,
+    val oosRange: String,
+    val evaluationVersion: String,
+    val targetDrawCount: Int,
+    val candidateCount: Int,
+    val familyWiseTestCount: Int,
+    val certificationStatus: String,
+    val results: List<G3OosReportCandidateUiState>
+)
+
+data class G3OosInvalidReportUiState(
+    val storageKey: String,
+    val reason: String
+)
+
+data class G3OosReportInventoryUiState(
+    val isLoading: Boolean = true,
+    val hasRun: Boolean = false,
+    val totalFileCount: Int = 0,
+    val validReportCount: Int = 0,
+    val invalidReportCount: Int = 0,
+    val reports: List<G3OosReportUiState> = emptyList(),
+    val invalidEntries: List<G3OosInvalidReportUiState> = emptyList(),
+    val error: String? = null
+)
+
 data class P6PairedChallengerUiState(
     val challengerTrackId: String,
     val challengerPredictorVersion: String,
@@ -201,6 +243,7 @@ data class DashboardUiState(
     val neuralAudit: NeuralAuditUiState = NeuralAuditUiState(),
     val g3OosInventory: G3OosInventoryUiState = G3OosInventoryUiState(),
     val g3OosRun: G3OosRunUiState = G3OosRunUiState(),
+    val g3OosReports: G3OosReportInventoryUiState = G3OosReportInventoryUiState(),
     val p6PairedReports: P6PairedReportInventoryUiState = P6PairedReportInventoryUiState()
 )
 
