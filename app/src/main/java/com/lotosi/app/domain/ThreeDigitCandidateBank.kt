@@ -541,9 +541,6 @@ sealed interface ThreeDigitCandidateBankOosResult {
 class ThreeDigitCandidateBankOosComparisonUseCase {
     fun execute(request: ThreeDigitCandidateBankOosRequest): ThreeDigitCandidateBankOosResult {
         ThreeDigitCandidateBankCodec.validate(request.bank)?.let { return rejected(it) }
-        if (request.bank.expectedTargetSessions.isNotEmpty()) {
-            return rejected("Session-mode Candidate Bank v2 requires the session-bound G3 OOS workflow.")
-        }
         if (request.bank.candidates.size < 2) {
             return rejected("A candidate family needs at least two source-backed alternatives; no method will be invented.")
         }
@@ -647,7 +644,7 @@ class ThreeDigitCandidateBankOosComparisonUseCase {
                 }
         }
         if (invalidForecastIdentity) {
-            return rejected("Candidate OOS receipts differ from the predeclared product/scope/method family or target sessions.")
+            return rejected("Candidate OOS receipts differ from the predeclared product/scope/method family or OOS window or target sessions.")
         }
         if (orderedForecasts.map { it.forecastRunId }.distinct().size != orderedForecasts.size) {
             return rejected("Multiple predeclared targets resolve to the same forecast run ID.")
