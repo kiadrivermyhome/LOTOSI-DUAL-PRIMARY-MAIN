@@ -186,14 +186,19 @@ class ThreeDigitCandidateBankOosComparisonTest {
         )
         assertEquals(ThreeDigitTopTenForecastWriteResult.INSERTED, forecastStore.append(forecast))
         val canonical = actual(target)
-        val scored = EvaluateThreeDigitTopTenForecastUseCase(
+        val evaluationResult = EvaluateThreeDigitTopTenForecastUseCase(
             forecastStore, evaluationStore, canonicalReader(canonical)
         ).execute(
             forecast.forecastRunId,
             canonical,
-            "g3-top10-special_only-candidate-oos-v1",
+            "candidate-oos-v1",
             target.drawAt.plusSeconds(3_600)
-        ) as ThreeDigitTopTenEvaluationResult.SCORED
+        )
+        val scored = evaluationResult as? ThreeDigitTopTenEvaluationResult.SCORED
+            ?: error(
+                "G3 evaluation fixture rejected: " +
+                    (evaluationResult as? ThreeDigitTopTenEvaluationResult.REJECTED)?.reason.orEmpty()
+            )
         return Prepared(target, forecast, scored.receipt)
     }
 
