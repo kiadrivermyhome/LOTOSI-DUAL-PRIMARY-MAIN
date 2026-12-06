@@ -4,12 +4,17 @@ import com.lotosi.app.data.PrimarySource
 import com.lotosi.app.data.FileP6PairedChampionChallengerReportRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
 class P6PairedChampionChallengerComparisonTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
     private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
     private val trainingFreeze = Instant.parse("2026-12-05T07:00:00Z")
     private val evaluationVersion = "paired-oos-v1"
@@ -210,9 +215,10 @@ class P6PairedChampionChallengerComparisonTest {
         val first = P6PairedChampionChallengerReportCodec.withIdentity(outcome.report)
         assertEquals(P6PairedReportWriteResult.INSERTED, repository.append(first))
 
+        // A model version mutation under the same track/comparison identity must not
+        // create a second aggregate report for the same immutable OOS target family.
         val alteredResult = first.results.single().copy(
-            challengerAverageHitsPerTicket = first.results.single().challengerAverageHitsPerTicket + 0.01,
-            meanHitsDeltaPerTicket = first.results.single().meanHitsDeltaPerTicket + 0.01
+            challengerPredictorVersion = "challenger-a-v2"
         )
         val conflictingDraft = first.copy(reportId = "", results = listOf(alteredResult))
         val conflict = P6PairedChampionChallengerReportCodec.withIdentity(conflictingDraft)
