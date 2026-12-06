@@ -630,12 +630,47 @@ data class ThreeDigitMissedActualAttribution(
     val decayedWeight: Double?
 )
 
+enum class ThreeDigitCodeOutcome {
+    TRUE_POSITIVE,
+    FALSE_POSITIVE,
+    MISSED_ACTUAL
+}
+
+/** Additive contributions to the exact frozen pre-draw score. */
+data class ThreeDigitScoreComponentAttribution(
+    val overall: Double?,
+    val recent30: Double?,
+    val recent100: Double?,
+    val recent300: Double?,
+    val decayed: Double?,
+    val reconstructedScore: Double
+)
+
+data class ThreeDigitCodeExplanation(
+    val code: String,
+    val outcome: ThreeDigitCodeOutcome,
+    val preDrawRank: Int,
+    val preDrawScore: Double,
+    val totalOccurrenceCount: Int,
+    val recent30OccurrenceCount: Int?,
+    val recent100OccurrenceCount: Int?,
+    val recent300OccurrenceCount: Int?,
+    val decayedWeight: Double?,
+    val overallRate: Double?,
+    val recent30Rate: Double?,
+    val recent100Rate: Double?,
+    val recent300Rate: Double?,
+    val decayedRate: Double?,
+    val components: ThreeDigitScoreComponentAttribution
+)
+
 data class ThreeDigitTopTenMethodEvaluation(
     val methodId: String,
     val topTen: List<String>,
     val matchedCodes: List<String>,
     val falsePositiveCodes: List<String>,
     val missedActuals: List<ThreeDigitMissedActualAttribution>,
+    val codeExplanations: List<ThreeDigitCodeExplanation>,
     val matchedDigitsByPosition: List<List<String>>
 )
 
@@ -647,6 +682,8 @@ sealed interface ThreeDigitTopTenEvaluationResult {
     ) : ThreeDigitTopTenEvaluationResult
     data class REJECTED(val reason: String) : ThreeDigitTopTenEvaluationResult
 }
+
+private const val G3_SCORE_REPLAY_TOLERANCE = 1e-12
 
 class EvaluateThreeDigitTopTenForecastUseCase(
     private val forecastStore: ThreeDigitTopTenForecastStore,
@@ -715,6 +752,20 @@ class EvaluateThreeDigitTopTenForecastUseCase(
                     ranked.recent300OccurrenceCount, ranked.decayedWeight
                 )
             }
+            val explanations = runCatching {
+                (predictedSet + actualSet).sorted().map { code ->
+                    val ranked = rankingByCode[code]
+                        ?: error("Frozen ranking cannot explain code $code.")
+                    val outcome = when {
+                        code in predictedSet && code in actualSet -> ThreeDigitCodeOutcome.TRUE_POSITIVE
+                        code in predictedSet -> ThreeDigitCodeOutcome.FALSE_POSITIVE
+                        else -> ThreeDigitCodeOutcome.MISSED_ACTUAL
+                    }
+                    explainCode(forecast, method, ranked, outcome)
+                }
+            }.getOrElse {
+                return rejected(it.message ?: "G3 pre-draw factor explanation failed.")
+            }
             // The four SPECIAL ranking methods produce four score diagnostics, but
             // only ADAPTIVE contributes one positional-feedback event per target.
             val matchedDigits = if (
@@ -729,7 +780,8 @@ class EvaluateThreeDigitTopTenForecastUseCase(
                 emptyList()
             }
             details += ThreeDigitTopTenMethodEvaluation(
-                method.methodId, topTen, matched, falsePositives, missed, matchedDigits
+                method.methodId, topTen, matched, falsePositives, missed,
+                explanations, matchedDigits
             )
             ForecastTicketEvaluation(
                 rank = index + 1,
@@ -778,6 +830,154 @@ class EvaluateThreeDigitTopTenForecastUseCase(
             }
             is ForecastEvaluationWriteResult.REJECTED -> rejected(saved.reason)
         }
+    }
+
+
+    private fun explainCode(
+        forecast: ThreeDigitTopTenForecastReceipt,
+        method: ThreeDigitTopTenMethodReceipt,
+        ranked: ThreeDigitRankedCode,
+        outcome: ThreeDigitCodeOutcome
+    ): ThreeDigitCodeExplanation = when (forecast.scope) {
+        ThreeDigitTopTenForecastScope.SPECIAL_ONLY -> explainSpecialCode(forecast, method, ranked, outcome)
+        ThreeDigitTopTenForecastScope.V32_ALL_PRIZES -> explainV32Code(forecast, method, ranked, outcome)
+    }
+
+    private fun explainSpecialCode(
+        forecast: ThreeDigitTopTenForecastReceipt,
+        method: ThreeDigitTopTenMethodReceipt,
+        ranked: ThreeDigitRankedCode,
+        outcome: ThreeDigitCodeOutcome
+    ): ThreeDigitCodeExplanation {
+        val overallRate = ranked.totalOccurrenceCount.toDouble() / forecast.trainingDrawCount
+        val recentDenominator = minOf(100, forecast.trainingDrawCount)
+        val recent100 = requireNotNull(ranked.recent100OccurrenceCount)
+        val recent100Rate = recent100.toDouble() / recentDenominator
+        val weights = forecast.adaptiveMethodWeights
+        val overallContribution: Double
+        val recent100Contribution: Double
+        when (method.methodId) {
+            "ALL_HISTORY" -> {
+                overallContribution = overallRate
+                recent100Contribution = 0.0
+            }
+            "RECENT_100" -> {
+                overallContribution = 0.0
+                recent100Contribution = recent100Rate
+            }
+            "BLEND_60_40" -> {
+                overallContribution = 0.60 * overallRate
+                recent100Contribution = 0.40 * recent100Rate
+            }
+            "ADAPTIVE" -> {
+                overallContribution = weights[0] * overallRate + weights[2] * 0.60 * overallRate
+                recent100Contribution = weights[1] * recent100Rate + weights[2] * 0.40 * recent100Rate
+            }
+            else -> error("Unsupported SPECIAL score method: " + method.methodId)
+        }
+        val reconstructed = overallContribution + recent100Contribution
+        require(kotlin.math.abs(reconstructed - ranked.score) <= G3_SCORE_REPLAY_TOLERANCE) {
+            "SPECIAL score replay mismatch for " + ranked.code +
+                ": frozen=" + ranked.score + ", reconstructed=" + reconstructed
+        }
+        return ThreeDigitCodeExplanation(
+            code = ranked.code,
+            outcome = outcome,
+            preDrawRank = ranked.rank,
+            preDrawScore = ranked.score,
+            totalOccurrenceCount = ranked.totalOccurrenceCount,
+            recent30OccurrenceCount = null,
+            recent100OccurrenceCount = recent100,
+            recent300OccurrenceCount = null,
+            decayedWeight = null,
+            overallRate = overallRate,
+            recent30Rate = null,
+            recent100Rate = recent100Rate,
+            recent300Rate = null,
+            decayedRate = null,
+            components = ThreeDigitScoreComponentAttribution(
+                overallContribution, null, recent100Contribution, null, null, reconstructed
+            )
+        )
+    }
+
+    private fun explainV32Code(
+        forecast: ThreeDigitTopTenForecastReceipt,
+        method: ThreeDigitTopTenMethodReceipt,
+        ranked: ThreeDigitRankedCode,
+        outcome: ThreeDigitCodeOutcome
+    ): ThreeDigitCodeExplanation {
+        require(method.methodId == "ADAPTIVE_FINAL") {
+            "V3.2 explanation received an unexpected method: " + method.methodId
+        }
+        val ranking = method.completeRanking
+        val priorMass = CODE_COUNT.toDouble()
+        val overallDenominator = ranking.sumOf { it.totalOccurrenceCount }.toDouble() + priorMass
+        val recent30Denominator = ranking.sumOf { requireNotNull(it.recent30OccurrenceCount) }.toDouble() + priorMass
+        val recent100Denominator = ranking.sumOf { requireNotNull(it.recent100OccurrenceCount) }.toDouble() + priorMass
+        val recent300Denominator = ranking.sumOf { requireNotNull(it.recent300OccurrenceCount) }.toDouble() + priorMass
+        val decayedDenominator = ranking.sumOf { requireNotNull(it.decayedWeight) } + priorMass
+        val overall = (ranked.totalOccurrenceCount + 1.0) / overallDenominator
+        val recent30Count = requireNotNull(ranked.recent30OccurrenceCount)
+        val recent100Count = requireNotNull(ranked.recent100OccurrenceCount)
+        val recent300Count = requireNotNull(ranked.recent300OccurrenceCount)
+        val decayedWeight = requireNotNull(ranked.decayedWeight)
+        val recent30 = (recent30Count + 1.0) / recent30Denominator
+        val recent100 = (recent100Count + 1.0) / recent100Denominator
+        val recent300 = (recent300Count + 1.0) / recent300Denominator
+        val decayed = (decayedWeight + 1.0) / decayedDenominator
+        val weights = forecast.adaptiveMethodWeights
+        val blendedOverall = 0.30 * overall
+        val blendedRecent30 = 0.20 * recent30
+        val blendedRecent100 = 0.20 * recent100
+        val blendedRecent300 = 0.10 * recent300
+        val blendedDecay = 0.20 * decayed
+        val overallContribution: Double
+        val recent30Contribution: Double
+        val recent100Contribution: Double
+        val recent300Contribution: Double
+        val decayedContribution: Double
+        if (requireNotNull(forecast.v32NonUniformAt05)) {
+            overallContribution = 0.50 * blendedOverall +
+                0.50 * (weights[0] * overall + weights[2] * 0.60 * overall)
+            recent30Contribution = 0.50 * blendedRecent30
+            recent100Contribution = 0.50 * blendedRecent100 +
+                0.50 * (weights[1] * recent100 + weights[2] * 0.40 * recent100)
+            recent300Contribution = 0.50 * blendedRecent300
+            decayedContribution = 0.50 * blendedDecay
+        } else {
+            overallContribution = blendedOverall
+            recent30Contribution = blendedRecent30
+            recent100Contribution = blendedRecent100
+            recent300Contribution = blendedRecent300
+            decayedContribution = blendedDecay
+        }
+        val reconstructed = overallContribution + recent30Contribution +
+            recent100Contribution + recent300Contribution + decayedContribution
+        require(kotlin.math.abs(reconstructed - ranked.score) <= G3_SCORE_REPLAY_TOLERANCE) {
+            "V3.2 score replay mismatch for " + ranked.code +
+                ": frozen=" + ranked.score + ", reconstructed=" + reconstructed
+        }
+        return ThreeDigitCodeExplanation(
+            code = ranked.code,
+            outcome = outcome,
+            preDrawRank = ranked.rank,
+            preDrawScore = ranked.score,
+            totalOccurrenceCount = ranked.totalOccurrenceCount,
+            recent30OccurrenceCount = recent30Count,
+            recent100OccurrenceCount = recent100Count,
+            recent300OccurrenceCount = recent300Count,
+            decayedWeight = decayedWeight,
+            overallRate = overall,
+            recent30Rate = recent30,
+            recent100Rate = recent100,
+            recent300Rate = recent300,
+            decayedRate = decayed,
+            components = ThreeDigitScoreComponentAttribution(
+                overallContribution, recent30Contribution, recent100Contribution,
+                recent300Contribution, decayedContribution, reconstructed
+            )
+        )
     }
 
     private fun rejected(reason: String) = ThreeDigitTopTenEvaluationResult.REJECTED(reason)
