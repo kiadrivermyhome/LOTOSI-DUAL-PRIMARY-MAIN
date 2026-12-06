@@ -304,6 +304,40 @@ class ThreeDigitCandidateBankOosComparisonTest {
     }
 
     @Test
+    fun acceptsRollingOosSnapshotsThatAdvanceButRemainStrictlyBeforeEachTarget() {
+        val firstTarget = target()
+        val secondTarget = target(from = firstTarget.date.plusDays(1))
+        val first = prepare(firstTarget, "bank-oos-rolling-001")
+        val second = prepare(secondTarget, "bank-oos-rolling-002")
+        assertTrue(second.forecast.inputCutoffAt.isAfter(firstTarget.drawAt))
+
+        val request = bankRequest(firstTarget).copy(
+            oosEndAt = secondTarget.drawAt,
+            expectedTargetDrawAts = listOf(firstTarget.drawAt, secondTarget.drawAt)
+        )
+        val bank = ThreeDigitCandidateBankCodec.create(request)
+        val result = ThreeDigitCandidateBankOosComparisonUseCase().execute(
+            ThreeDigitCandidateBankOosRequest(
+                bank = bank,
+                forecasts = listOf(first.forecast, second.forecast),
+                evaluations = listOf(first.evaluation, second.evaluation),
+                evaluatedAt = secondTarget.drawAt.plusSeconds(7_200),
+                evaluationVersion = "g3-top10-special_only-candidate-oos-v1",
+                deterministicSeed = 20261206L
+            )
+        ) as ThreeDigitCandidateBankOosResult.COMPLETED
+
+        assertEquals(2, result.report.targetDrawCount)
+        result.report.results.forEach { candidate ->
+            assertEquals(2, candidate.targetDrawCount)
+            assertEquals(
+                listOf(firstTarget.drawAt, secondTarget.drawAt),
+                candidate.perDrawScores.map { it.targetDrawAt }
+            )
+        }
+    }
+
+    @Test
     fun rejectsOosBatchThatOmitsAPredeclaredTargetDraw() {
         val firstTarget = target()
         val secondTarget = target(from = firstTarget.date.plusDays(1))
