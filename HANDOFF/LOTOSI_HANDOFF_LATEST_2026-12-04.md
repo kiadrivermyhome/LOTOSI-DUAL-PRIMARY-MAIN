@@ -1142,3 +1142,66 @@ Use the correction in [LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.
 - G5 statistical extension: Student-t/Welford added and CI accepted; broader calibration and multiplicity review remain open.
 - P6 paired comparison: in-memory descriptive report; immutable aggregate journal not yet implemented.
 - AI Training, checkpoint resume activation and Promotion remain DISABLED.
+
+
+---
+
+# CURRENT VERIFIED STATE — 2026-12-06 — P6 PAIRED JOURNAL AND G3 SESSION DESIGN
+
+## Canonical source / repository
+- Private repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`; exactly one branch, `main`.
+- Current HEAD is documentation commit `48cf83170273609d2a25a2cd1ef447b4e9d80f55`.
+- Current tree: 251 entries / 214 blobs; 84 production Kotlin files, 56 unit-test Kotlin files, 8 instrumentation Kotlin files; 30 HANDOFF Markdown files.
+- No extra branch, alternate source tree or parallel baseline was created.
+- Code under validation remains commit `fbc80627d9a9a2f49730b2d000053f390f9a1406`; subsequent commits `ef9d7634...` and `48cf831...` add audit/specification documents only.
+
+## P6 immutable paired Champion–Challenger report journal
+
+### Implementation
+- Added `P6PairedChampionChallengerReportCodec`, with SHA-256 content identity, typed binary format v1, strict product/slot/chronology/target-set/budget/aggregate/statistical validation and round-trip validation.
+- Added `FileP6PairedChampionChallengerReportRepository` under `p6-paired-champion-reports/`: append-only atomic write, fsync, content-address lookup, semantic-duplicate rejection, corrupt-journal fail-closed behavior, deterministic read-back.
+- Added `CompareAndPersistP6PairedChampionChallengerUseCase`: runs the existing paired comparator first and persists only a validated descriptive report.
+- Registered the repository and use case in `AppContainer`. It is passive; no automatic comparison runs and no Champion, predictor, weight or Training state is changed.
+- Added tests for immutable write/read-back, replay idempotency, codec round-trip and tamper detection, and semantic duplicate rejection.
+
+### Exact CI acceptance still pending
+- First attempt on commit `2aa54373b81ad490e44a52428a573530ae3331f6`: Android CI #47647663221 failed only at test compilation because the new test class had not declared a JUnit `TemporaryFolder` rule. Production Kotlin compilation had passed; APK/instrumentation were skipped by fail-fast CI.
+- Correction on code commit `fbc80627d9a9a2f49730b2d000053f390f9a1406`: added the missing JUnit rule and corrected the semantic-conflict fixture. The corrected commit then passed Android 11+ verification, Kotlin compile, Unit Tests, Debug APK build and stable signing-certificate verification.
+- Android API 35 SQLite instrumentation in run [#47647939087](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47647939087) was still **IN PROGRESS** at the latest check; artifact upload and full CI SUCCESS are not yet confirmed.
+- Clean Source Guard #47647939073 on exact code commit `fbc8062...`: SUCCESS.
+- Clean Source Guard #47648368879 on D5 audit doc commit `ef9d7634...`: SUCCESS.
+- Clean Source Guard for latest G3 session specification commit `48cf831...`, run #47648778393: IN PROGRESS at latest check.
+- Do not call P6 aggregate persistence CI-ACCEPTED or issue a new APK until Android CI #47647939087 concludes SUCCESS and its XML / APK artifact are independently checked.
+
+### P6 follow-up before broad acceptance
+- The current report stores paired draw ID/time, input snapshot ID/fingerprint, scores and diagnostics, but not yet the exact Champion/Challenger Forecast run IDs, forecast receipt SHA-256s, Evaluation IDs and per-target actual evidence SHA-256 map. Add these links before relying on the aggregate report as a full independent replay manifest.
+- The paired request currently accepts bootstrap iterations as low as 100 and a test fixture uses 1,000, although the project statistical requirement is a minimum 10,000 iterations for MBB/Stationary Bootstrap. Tighten paired OOS request/report validation to 10,000–100,000 and add rejection coverage below 10,000. The low-iteration direct statistical calculator test is a numerical unit test and is not a production OOS acceptance configuration.
+- Report remains `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`; no Champion selection, training or promotion is authorized.
+
+## D5 storage / read-write / migration audit
+- Full audit: [LOTOSI_D5_STORAGE_READ_WRITE_MIGRATION_AUDIT_2026-12-06.md](LOTOSI_D5_STORAGE_READ_WRITE_MIGRATION_AUDIT_2026-12-06.md).
+- Confirms the typed stores and their `filesDir` paths, AppContainer registrations, Dashboard caller gaps, single authoritative shared Evaluation journal, disabled legacy untyped Feature Artifact writer, backup coverage and restore-to-empty protection.
+- Feature Catalog / builder infrastructure exists, but no production semantic formulas/calculators are approved. Do not invent frequency/density/heavy-light/gap feature formulas.
+- No device backup was available for this audit; app-private receipt counts and lineage remain UNKNOWN, not zero.
+- No in-place migration is implemented or approved. Future migrations require a version-specific decoder/encoder, staging, cross-store reference verification, read-back and retained original backup.
+
+## G3 target-session identity / migration specification
+- Specification: [LOTOSI_G3_TARGET_SESSION_IDENTITY_AND_MIGRATION_SPEC_2026-12-06.md](LOTOSI_G3_TARGET_SESSION_IDENTITY_AND_MIGRATION_SPEC_2026-12-06.md).
+- It separates pre-draw session identity (product + local date + slot) from actual source draw ID and source-published timestamp.
+- Defines versioned Candidate Bank v2, Forecast v3 and OOS Report v2 concepts while preserving Bank v1 / Forecast legacy / Report v1 as immutable legacy fixed-instant records.
+- Requires mixed-format rejection, exact session/evidence links, source timestamp inside the policy window and no retroactive freeze.
+- This is a design specification only; implementation and tests have not been completed. Do not create new G3 Banks or session-mode Forecasts until the full versioned codec/migration test matrix and exact CI gates pass. Existing legacy receipt inventory and stored OOS action remain available.
+- A real G3 OOS run is still blocked on actual device backup receipt inspection and complete, unambiguous, predeclared Forecast/Evaluation coverage.
+
+## Governance and remaining non-phone work
+1. Finish P6 report receipt/evidence lineage links and enforce minimum 10,000 bootstrap iterations; test replay, tamper, duplicate and old-format compatibility; pass exact Android CI and Clean Source Guard.
+2. Implement the G3 session key and format-specific decoders/encoders, then update Bank creation, pre-draw freeze, Evaluation, Inventory, stored OOS and Report under strict legacy/session format separation.
+3. Finish P6 immutable report integration caller and UI only after the repository and lineage contract are accepted; do not fabricate Forecast/Evaluation tracks.
+4. Continue D5 semantic catalog and feature-flow audits without registering unapproved production formulas.
+5. Complete P7 model-runtime/checkpoint format audit; keep trainer/checkpoint resume disabled.
+6. Repository branch protection last verified false. Owner/admin must require Android CI and Clean Source Guard, prohibit force-push and deletion of `main`; current GitHub integration does not expose repository-admin write permission.
+
+## Physical-device-only gates (not performed by repository CI)
+- Confirm the accepted APK is installed on Android 11+ without clearing existing data.
+- Export the app-private LOTOSI backup and inspect real device receipts, SQLite and evidence references.
+- Only then run a real qualifying stored G3 OOS.
