@@ -4,7 +4,7 @@ import java.time.Instant
 
 enum class P9NeuralAuditStatus {
     VERIFIED_SUCCESS,
-    VERIFIED_RESUMABLE_CHECKPOINT,
+    VERIFIED_CHECKPOINT_LINEAGE,
     FAILED_WITHOUT_CHECKPOINT,
     SUCCESS_WITHOUT_CHECKPOINT,
     CHECKPOINT_MISSING_OR_INVALID,
@@ -36,14 +36,14 @@ data class P9NeuralTrainingAuditReport(
     val verifiedCheckpointCount: Int
         get() = entries.count {
             it.status == P9NeuralAuditStatus.VERIFIED_SUCCESS ||
-                it.status == P9NeuralAuditStatus.VERIFIED_RESUMABLE_CHECKPOINT
+                it.status == P9NeuralAuditStatus.VERIFIED_CHECKPOINT_LINEAGE
         }
 
     val problemCount: Int
         get() = entries.count {
             it.status !in setOf(
                 P9NeuralAuditStatus.VERIFIED_SUCCESS,
-                P9NeuralAuditStatus.VERIFIED_RESUMABLE_CHECKPOINT,
+                P9NeuralAuditStatus.VERIFIED_CHECKPOINT_LINEAGE,
                 P9NeuralAuditStatus.FAILED_WITHOUT_CHECKPOINT,
                 P9NeuralAuditStatus.LEGACY_FEATURE_LINEAGE_UNAVAILABLE
             )
@@ -213,7 +213,7 @@ class BuildP9NeuralTrainingAuditReportUseCase(
                         P9NeuralAuditStatus.LEGACY_FEATURE_LINEAGE_UNAVAILABLE
                     receipt.status == TrainingReceiptStatus.SUCCEEDED ->
                         P9NeuralAuditStatus.VERIFIED_SUCCESS
-                    else -> P9NeuralAuditStatus.VERIFIED_RESUMABLE_CHECKPOINT
+                    else -> P9NeuralAuditStatus.VERIFIED_CHECKPOINT_LINEAGE
                 },
                 detail = if (receipt.featureArtifactId == null || receipt.featureSchemaId == null) {
                     "Legacy receipt/checkpoint core lineage verified; Feature Store IDs were not captured by this historical format."

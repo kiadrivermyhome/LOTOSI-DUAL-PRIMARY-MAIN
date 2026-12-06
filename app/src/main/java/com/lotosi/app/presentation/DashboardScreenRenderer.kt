@@ -851,7 +851,7 @@ internal class DashboardScreenRenderer(
                                     if (identity.isBlank()) "" else " · $identity",
                                 10f,
                                 if (entry.status == "VERIFIED_SUCCESS" ||
-                                    entry.status == "VERIFIED_RESUMABLE_CHECKPOINT"
+                                    entry.status == "VERIFIED_CHECKPOINT_LINEAGE"
                                 ) successColor else warningColor,
                                 true
                             )

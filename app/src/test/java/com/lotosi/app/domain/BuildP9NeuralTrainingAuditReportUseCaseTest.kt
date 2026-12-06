@@ -258,7 +258,7 @@ class BuildP9NeuralTrainingAuditReportUseCaseTest {
 
         val report = useCase(receipts, checkpoints, value, feature.store).execute()
 
-        assertEquals(P9NeuralAuditStatus.VERIFIED_RESUMABLE_CHECKPOINT, report.entries.single().status)
+        assertEquals(P9NeuralAuditStatus.VERIFIED_CHECKPOINT_LINEAGE, report.entries.single().status)
         assertEquals(1, report.verifiedCheckpointCount)
         assertFalse(report.hasIntegrityProblems)
     }
