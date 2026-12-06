@@ -843,3 +843,20 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - No production Kotlin or tests changed. No branches or parallel source trees created. AI Training, checkpoint resume activation and Promotion remain DISABLED.
 - Updated handoff records: `LOTOSI_FORECAST_FEEDBACK_LEARNING_AND_CHAMPION_SELECTION_2026-12-05.md`, `LOTOSI_G3_FEEDBACK_LEARNING_ROTATION_CONTRACT_2026-12-06.md`, `LOTOSI_DUPLICATE_TASK_AUDIT_2026-12-05.md`, and `LOTOSI_MASTER_STATUS_2026-12-05.md`.
 - CI: documentation-only change; no application test PASS is claimed. Source Guard result on the new documentation commit must be checked before declaring documentation acceptance.
+
+
+---
+
+## TASK RECORD — G3-SESSION-BOUND-OOS-CI-ACCEPTANCE-2026-12-07
+
+- Accepted code HEAD: `d922db89725296f96f46add08467f6991edc3929`.
+- Android CI #47682237611: SUCCESS; 398 Unit + 23 Android API 35 instrumentation = 421/421 PASS; failures/errors/skips=0.
+- Clean Source Guard #47682237610: SUCCESS on exact code HEAD.
+- Artifact #16001583544: 3,131,767 bytes, 176 ZIP entries, CRC PASS, SHA-256 `75395f7b0ea3de072f3b5cfdcdc55c748ab61a532c1c9df3f65f25930f739b03`.
+- APK 7,896,236 bytes, SHA-256 `8d80fa6d15949bc468f2a3d97c936cb9a64235f430fa794d05a27d210e31dcfe`.
+- Implemented and CI-accepted: G3 target session key, Candidate Bank v2, Forecast Receipt v3, shared Evaluation actual identity binding, session-aware stored OOS, OOS Report v2, Inventory target-session count/labels.
+- Backward compatibility: Bank v1, Forecast v2 and Report v1 retain legacy encodings; no in-place migration or mixed-format joins.
+- Corrective history: #47681385275 3 test failures; #47681822157 1 fixture timing failure; fixed by `0c03175f` and `d922db89`; final exact CI accepted the latter.
+- Dashboard has read-only G3 inventory and stored-OOS action. UI authoring entry points for Bank creation, Forecast freeze and post-publication Evaluation remain NOT WIRED; physical-device receipt inventory and real G3 OOS remain NOT RUN/UNKNOWN.
+- No production predictor/weights/training data/source policy/canonical history changes; Training/Promotion remain DISABLED.
+- Detailed acceptance: `HANDOFF/LOTOSI_G3_SESSION_OOS_REPORT_V2_CI_ACCEPTANCE_2026-12-07.md`.
