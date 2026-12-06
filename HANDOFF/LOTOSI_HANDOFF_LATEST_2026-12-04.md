@@ -1500,3 +1500,13 @@ Backward-compatibility boundary:
 5. Define model-specific runtime, typed checkpoint/resume state and controlled Challenger updates only after evaluation gates. AI Training, checkpoint resume and Promotion stay DISABLED.
 
 No predictor formula/weights, training inputs, canonical history, source roster/quorum or production forecast behavior were changed by this update.
+
+
+## Product identity correction — Max 3D / Max 3D+ — 2026-12-07
+
+- Owner clarification: **MAX 3D and MAX 3D+ are one and the same game**, not two products. `MAX_3D` is the only product ID; the user-facing catalog label is now `Max 3D / Max 3D+`.
+- They share exactly one logical data pool `THREED_SHARED_POOL` and one product model route `AI_MAX3D`. The string `3D_PLUS` is not a second catalog product, pool member, model ID, forecast track or training track.
+- **Max 3D Pro remains independent**: product `MAX_3D_PRO`, pool `MAX_3D_PRO_POOL`, model route `AI_MAX3D_PRO`. No Max 3D/Max 3D Pro history, feature data, forecast receipts or model state may cross.
+- Each actual product retains its own pool + model identity. A plus sign in the Max 3D display name does not create another training track.
+- Regression tests now assert the single catalog identity/label, single shared pool, and distinct Max 3D vs Max 3D Pro model/pool routes.
+- This is a catalog/routing clarification only. No draw schedule, predictor equation, weights, historical results, training data, source/quorum policy or production training state changed. AI Training, neural checkpoint resume and Promotion remain DISABLED.
