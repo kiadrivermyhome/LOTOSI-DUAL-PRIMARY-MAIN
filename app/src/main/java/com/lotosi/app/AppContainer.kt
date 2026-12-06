@@ -6,6 +6,7 @@ import com.lotosi.app.data.FileFeatureArtifactRepository
 import com.lotosi.app.data.FileFeatureSemanticCatalogRepository
 import com.lotosi.app.data.FileForecastReceiptRepository
 import com.lotosi.app.data.FileForecastEvaluationRepository
+import com.lotosi.app.data.FileThreeDigitTopTenForecastRepository
 import com.lotosi.app.data.LOTOSIBackupCoordinator
 import com.lotosi.app.data.LOTOSIBackupRestoreCoordinator
 import com.lotosi.app.data.FileImmutableEvidenceRepository
@@ -28,6 +29,9 @@ import com.lotosi.app.domain.DeterministicFeatureDatasetBuilder
 import com.lotosi.app.domain.ForecastReceiptStore
 import com.lotosi.app.domain.ForecastEvaluationStore
 import com.lotosi.app.domain.EvaluateForecastAgainstCanonicalDrawUseCase
+import com.lotosi.app.domain.EvaluateThreeDigitTopTenForecastUseCase
+import com.lotosi.app.domain.FreezeThreeDigitTopTenForecastUseCase
+import com.lotosi.app.domain.ThreeDigitTopTenForecastStore
 import com.lotosi.app.domain.RollingForecastOosEvaluationUseCase
 import com.lotosi.app.domain.FreezeForecastReceiptUseCase
 import com.lotosi.app.domain.CreateDatasetSnapshotUseCase
@@ -65,6 +69,15 @@ class AppContainer(context: Context) {
     val forecastEvaluationRepository: ForecastEvaluationStore = FileForecastEvaluationRepository(
         java.io.File(context.filesDir, "forecast-evaluations")
     )
+    // G3 Top-10 forecasts have their own typed pre-draw receipt; their outcome
+    // is written to the shared ForecastEvaluationStore above, never a second journal.
+    val g3TopTenForecastRepository: ThreeDigitTopTenForecastStore = FileThreeDigitTopTenForecastRepository(
+        java.io.File(context.filesDir, "g3-top10-forecast-receipts")
+    )
+    val evaluateG3TopTenForecast = EvaluateThreeDigitTopTenForecastUseCase(
+        g3TopTenForecastRepository,
+        forecastEvaluationRepository
+    )
     val evaluateForecastAgainstCanonicalDraw = EvaluateForecastAgainstCanonicalDrawUseCase()
     val rollingForecastOosEvaluation = RollingForecastOosEvaluationUseCase(
         evaluateForecastAgainstCanonicalDraw,
@@ -81,6 +94,11 @@ class AppContainer(context: Context) {
     )
     val datasetSnapshotRepository = FileDatasetSnapshotRepository(
         java.io.File(context.filesDir, "dataset-snapshots")
+    )
+    // Passive pre-draw freeze boundary for the isolated G3 Top-10 SHADOW tracks.
+    val freezeG3TopTenForecast = FreezeThreeDigitTopTenForecastUseCase(
+        datasetSnapshotRepository,
+        g3TopTenForecastRepository
     )
     val createDatasetSnapshot = CreateDatasetSnapshotUseCase(
         canonicalDrawHistoryRepository,
