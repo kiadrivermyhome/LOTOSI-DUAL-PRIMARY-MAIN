@@ -15,7 +15,9 @@ data class ThreeDigitProspectiveShadowCandidate(
 data class ThreeDigitProspectiveShadowMethod(
     val methodId: String,
     val legacyLabel: String,
-    val candidates: List<ThreeDigitProspectiveShadowCandidate>
+    val candidates: List<ThreeDigitProspectiveShadowCandidate>,
+    /** Complete frozen 000–999 order for later missed-actual attribution. */
+    val completeRanking: List<ThreeDigitProspectiveShadowCandidate> = candidates
 )
 
 data class ThreeDigitProspectiveShadowOutput(
@@ -238,10 +240,8 @@ object ThreeDigitProspectiveSpecialShadowEngine {
         score: (Int) -> Double,
         counts: IntArray,
         recentCounts: IntArray
-    ) = ThreeDigitProspectiveShadowMethod(
-        methodId = methodId,
-        legacyLabel = legacyLabel,
-        candidates = topTen(score, counts, recentCounts).map { code ->
+    ): ThreeDigitProspectiveShadowMethod {
+        val completeRanking = rankAll(score, counts, recentCounts).map { code ->
             ThreeDigitProspectiveShadowCandidate(
                 code = code.toString().padStart(3, '0'),
                 score = score(code),
@@ -249,9 +249,21 @@ object ThreeDigitProspectiveSpecialShadowEngine {
                 recent100OccurrenceCount = recentCounts[code]
             )
         }
-    )
+        return ThreeDigitProspectiveShadowMethod(
+            methodId = methodId,
+            legacyLabel = legacyLabel,
+            candidates = completeRanking.take(10),
+            completeRanking = completeRanking
+        )
+    }
 
     private fun topTen(
+        score: (Int) -> Double,
+        counts: IntArray,
+        recentCounts: IntArray
+    ): List<Int> = rankAll(score, counts, recentCounts).take(10)
+
+    private fun rankAll(
         score: (Int) -> Double,
         counts: IntArray,
         recentCounts: IntArray
@@ -263,7 +275,6 @@ object ThreeDigitProspectiveSpecialShadowEngine {
                     .thenByDescending { counts[it] }
                     .thenBy { it }
             )
-            .take(10)
     }
 
     private fun rejected(reason: String) = ThreeDigitProspectiveShadowResult.REJECTED(reason)
