@@ -40,7 +40,11 @@ data class ForecastEvaluationReceipt(
     val evaluationVersion: String,
     val evaluatedAt: Instant,
     val tickets: List<ForecastTicketEvaluation>,
-    val baseline: HypergeometricBaseline?
+    val baseline: HypergeometricBaseline?,
+    /** G3-specific analysis is embedded in this same authoritative evaluation record. */
+    val threeDigitTopTenDiagnostics: ThreeDigitTopTenEvaluationDiagnostics? = null,
+    /** Preserves legacy v1 bytes when an old on-device receipt is read back. */
+    internal val formatVersion: Int = 2
 )
 
 sealed interface ForecastEvaluationWriteResult {
@@ -217,7 +221,7 @@ class EvaluateForecastAgainstCanonicalDrawUseCase {
 /** Canonical, content-addressed evaluation receipt codec. */
 object ForecastEvaluationCodec {
     private const val MAGIC = 0x4C544556 // LTEV
-    private const val VERSION = 1
+    private const val VERSION = 2
     const val MAX_EVALUATION_BYTES = 8 * 1024 * 1024
     private val SHA256 = Regex("[a-f0-9]{64}")
 
@@ -234,10 +238,19 @@ object ForecastEvaluationCodec {
         if (receipt.forecastRunId.isBlank() || receipt.evaluationVersion.isBlank()) {
             return "Forecast evaluation parent/version identity is missing."
         }
+        if (receipt.formatVersion !in 1..VERSION) return "Forecast evaluation format version is unsupported."
+        if (receipt.formatVersion == 1 && receipt.threeDigitTopTenDiagnostics != null) {
+            return "Legacy v1 evaluation cannot carry a v2 G3 diagnostics extension."
+        }
         if (receipt.actualPayload.productId != receipt.actualIdentity.productId ||
             receipt.tickets.isEmpty() || receipt.tickets.map { it.rank } !=
             (1..receipt.tickets.size).toList()
         ) return "Forecast evaluation ticket or target identity is invalid."
+        receipt.threeDigitTopTenDiagnostics?.let { diagnostics ->
+            ThreeDigitTopTenEvaluationDiagnosticsCodec.validate(
+                diagnostics, receipt.actualPayload, receipt.tickets
+            )?.let { return "G3 diagnostics extension is invalid: " + it }
+        }
         if (receipt.actualEvidenceSha256BySource.isEmpty() ||
             receipt.actualEvidenceSha256BySource.values.any { !it.matches(SHA256) }
         ) return "Forecast evaluation evidence lineage is invalid."
@@ -259,7 +272,8 @@ object ForecastEvaluationCodec {
         require(bytes.isNotEmpty() && bytes.size <= MAX_EVALUATION_BYTES)
         val decoded = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
             require(input.readInt() == MAGIC)
-            require(input.readInt() == VERSION)
+            val formatVersion = input.readInt()
+            require(formatVersion in 1..VERSION)
             val runId = input.readUTF()
             val forecastSha = input.readUTF()
             val identity = DrawIdentity(
@@ -314,6 +328,15 @@ object ForecastEvaluationCodec {
                 }
                 HypergeometricBaseline(population, predicted, actual, distribution, expected)
             } else null
+            val g3Diagnostics = if (formatVersion >= 2 && input.readBoolean()) {
+                val diagnosticsSize = input.readInt()
+                require(diagnosticsSize in 1..ThreeDigitTopTenEvaluationDiagnosticsCodec.MAX_DIAGNOSTICS_BYTES)
+                val diagnosticsBytes = ByteArray(diagnosticsSize)
+                input.readFully(diagnosticsBytes)
+                ThreeDigitTopTenEvaluationDiagnosticsCodec.decode(
+                    diagnosticsBytes, payload, tickets
+                )
+            } else null
             require(input.read() == -1)
             ForecastEvaluationReceipt(
                 evaluationId = "",
@@ -325,7 +348,9 @@ object ForecastEvaluationCodec {
                 evaluationVersion = evaluationVersion,
                 evaluatedAt = evaluatedAt,
                 tickets = tickets,
-                baseline = baseline
+                baseline = baseline,
+                threeDigitTopTenDiagnostics = g3Diagnostics,
+                formatVersion = formatVersion
             )
         }
         val receipt = withIdentity(decoded)
@@ -339,7 +364,7 @@ object ForecastEvaluationCodec {
         ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use { output ->
                 output.writeInt(MAGIC)
-                output.writeInt(VERSION)
+                output.writeInt(receipt.formatVersion)
                 output.writeUTF(receipt.forecastRunId)
                 output.writeUTF(receipt.forecastReceiptSha256)
                 output.writeUTF(receipt.actualIdentity.productId)
@@ -380,6 +405,17 @@ object ForecastEvaluationCodec {
                     distribution.forEach { (hits, probability) ->
                         output.writeInt(hits)
                         output.writeLong(java.lang.Double.doubleToLongBits(probability))
+                    }
+                }
+                if (receipt.formatVersion >= 2) {
+                    val diagnostics = receipt.threeDigitTopTenDiagnostics
+                    output.writeBoolean(diagnostics != null)
+                    if (diagnostics != null) {
+                        val encoded = ThreeDigitTopTenEvaluationDiagnosticsCodec.encode(
+                            diagnostics, receipt.actualPayload, receipt.tickets
+                        )
+                        output.writeInt(encoded.size)
+                        output.write(encoded)
                     }
                 }
             }
