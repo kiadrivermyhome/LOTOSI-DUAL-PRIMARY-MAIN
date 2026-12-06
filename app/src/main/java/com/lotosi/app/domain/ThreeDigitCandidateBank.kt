@@ -386,10 +386,7 @@ data class ThreeDigitCandidateBankDrawScore(
     val actualCodeCount: Int,
     val candidateHits: Int,
     val baselineExpectedHits: Double,
-    val candidateMinusBaselineHits: Double,
-    val matchedCodes: List<String>,
-    val falsePositiveCount: Int,
-    val missedActualCount: Int
+    val candidateMinusBaselineHits: Double
 )
 
 data class ThreeDigitCandidateBankCandidateResult(
@@ -402,6 +399,17 @@ data class ThreeDigitCandidateBankCandidateResult(
     val perDrawScores: List<ThreeDigitCandidateBankDrawScore>,
     val diagnostics: P6OosStatisticalDiagnostics,
     val holmAdjustedPValue: Double?
+)
+
+data class ThreeDigitCandidateBankOosTargetReference(
+    val targetDrawId: String,
+    val targetDrawAt: Instant,
+    val forecastRunId: String,
+    val forecastReceiptSha256: String,
+    val evaluationId: String,
+    val inputSnapshotId: String,
+    val historyFingerprint: String,
+    val actualEvidenceSha256BySource: Map<String, String>
 )
 
 data class ThreeDigitCandidateBankOosReport(
@@ -418,6 +426,7 @@ data class ThreeDigitCandidateBankOosReport(
     val candidateCount: Int,
     val familyWiseTestCount: Int,
     val targetDrawCount: Int,
+    val targets: List<ThreeDigitCandidateBankOosTargetReference>,
     val results: List<ThreeDigitCandidateBankCandidateResult>,
     val certificationStatus: String
 )
@@ -554,10 +563,7 @@ class ThreeDigitCandidateBankOosComparisonUseCase {
                     actualCodeCount = actualCodes.size,
                     candidateHits = matched.size,
                     baselineExpectedHits = baseline.expectedHits,
-                    candidateMinusBaselineHits = matched.size - baseline.expectedHits,
-                    matchedCodes = matched,
-                    falsePositiveCount = evaluationMethod.falsePositiveCodes.size,
-                    missedActualCount = evaluationMethod.missedActuals.size
+                    candidateMinusBaselineHits = matched.size - baseline.expectedHits
                 )
             }
         }
@@ -590,10 +596,23 @@ class ThreeDigitCandidateBankOosComparisonUseCase {
         }.toMap()
         val adjusted = P6OosStatisticalDiagnosticsCalculator.holmBonferroniAdjustedPValues(pValues)
         val results = rawResults.map { it.copy(holmAdjustedPValue = adjusted[it.candidateId]) }
-        val reportId = reportId(request.bank.bankId, request.evaluationVersion, orderedForecasts, request.evaluations)
-        return ThreeDigitCandidateBankOosResult.COMPLETED(
-            ThreeDigitCandidateBankOosReport(
-                reportId = reportId,
+        val evaluationsByRun = request.evaluations.associateBy { it.forecastRunId }
+        val targetReferences = orderedForecasts.map { forecast ->
+            val evaluation = requireNotNull(evaluationsByRun[forecast.forecastRunId])
+            ThreeDigitCandidateBankOosTargetReference(
+                targetDrawId = forecast.targetDrawId,
+                targetDrawAt = forecast.targetDrawAt,
+                forecastRunId = forecast.forecastRunId,
+                forecastReceiptSha256 = forecast.receiptSha256,
+                evaluationId = evaluation.evaluationId,
+                inputSnapshotId = forecast.inputSnapshotId,
+                historyFingerprint = forecast.historyFingerprint,
+                actualEvidenceSha256BySource = evaluation.actualEvidenceSha256BySource.toSortedMap()
+            )
+        }
+        val report = ThreeDigitCandidateBankOosReport(
+                reportId = "",
+
                 bankId = request.bank.bankId,
                 productId = request.bank.productId,
                 poolId = request.bank.poolId,
@@ -606,32 +625,13 @@ class ThreeDigitCandidateBankOosComparisonUseCase {
                 candidateCount = results.size,
                 familyWiseTestCount = adjusted.size,
                 targetDrawCount = orderedForecasts.size,
+                targets = targetReferences,
                 results = results,
                 certificationStatus = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED"
             )
+        return ThreeDigitCandidateBankOosResult.COMPLETED(
+            ThreeDigitCandidateBankOosReportCodec.withIdentity(report)
         )
-    }
-
-    private fun reportId(
-        bankId: String,
-        evaluationVersion: String,
-        forecasts: List<ThreeDigitTopTenForecastReceipt>,
-        evaluations: List<ForecastEvaluationReceipt>
-    ): String {
-        val evaluationsByRun = evaluations.associateBy { it.forecastRunId }
-        val bytes = ByteArrayOutputStream().also { buffer ->
-            DataOutputStream(buffer).use { output ->
-                output.writeUTF(bankId)
-                output.writeUTF(evaluationVersion)
-                forecasts.forEach { forecast ->
-                    output.writeUTF(forecast.forecastRunId)
-                    output.writeUTF(forecast.receiptSha256)
-                    output.writeUTF(requireNotNull(evaluationsByRun[forecast.forecastRunId]).evaluationId)
-                }
-            }
-        }.toByteArray()
-        return MessageDigest.getInstance("SHA-256").digest(bytes)
-            .joinToString("") { "%02x".format(it) }
     }
 
     private fun rejected(reason: String) = ThreeDigitCandidateBankOosResult.REJECTED(reason)
