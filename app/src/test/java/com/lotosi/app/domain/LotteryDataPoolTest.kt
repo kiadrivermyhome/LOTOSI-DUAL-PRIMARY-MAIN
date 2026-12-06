@@ -12,6 +12,16 @@ class LotteryDataPoolTest {
         assertEquals(LotteryDataPool.LOTTO_POOL, LotteryDataPool.forProduct("LOTTO_5_35"))
     }
 
+    @Test fun max3dAndMax3dPlusAreOneCatalogProductAndShareOnePoolAndModelIdentity() {
+        assertEquals("MAX_3D", LotteryProduct.MAX_3D.productId)
+        assertEquals("Max 3D / Max 3D+", LotteryProduct.MAX_3D.displayName)
+        assertEquals(1, LotteryProduct.entries.count { it.productId == "MAX_3D" })
+        assertNull(LotteryProduct.entries.singleOrNull { it.productId == "3D_PLUS" })
+        assertEquals(setOf("MAX_3D"), LotteryDataPool.THREED_SHARED_POOL.supportedProductIds)
+        assertEquals(LotteryDataPool.THREED_SHARED_POOL, LotteryDataPool.forProduct("MAX_3D"))
+        assertNull(LotteryDataPool.forProduct("3D_PLUS"))
+    }
+
     @Test fun threeDigitProductsRouteToSeparateOrSharedPoolsAsSpecified() {
         assertEquals(LotteryDataPool.THREED_SHARED_POOL, LotteryDataPool.forProduct("MAX_3D"))
         assertNull(LotteryDataPool.forProduct("3D_PLUS"))
