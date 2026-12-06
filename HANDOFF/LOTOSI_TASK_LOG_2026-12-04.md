@@ -933,3 +933,64 @@ The visible `XÁC MINH LẠI VÀ CẬP NHẬT LỊCH SỬ` button is still prese
 - Source audit disposition: G3 UI wiring is now present in current source; no new UI source change needed in this pass. Real on-device receipt counts and prospective G3 OOS remain UNKNOWN / NOT RUN pending a real LOTOSI app backup. No test fixtures are treated as device receipts.
 - No algorithm, formula, weights, training inputs, provider roster/quorum, canonical history, or production pipeline changed. AI Training, checkpoint resume and Promotion remain DISABLED.
 - Repository branch inventory remains `main` only; open PRs: 0.
+
+
+### TASK AUDIT — 2026-12-07 — Pool/store inventory, algorithm coverage, duplicate-path and cutoff-leakage fix
+
+**Canonical source baseline:** `main` code commit `43b845c97110c33b212094747b2b427c647bc1b8`  
+**Scope:** source-level audit and fail-closed correction; no production predictor, formula/weights, historical data or training state changed.
+
+#### 1. Data inventory, counted without conflating logical pools and storage
+
+- Logical data pools: **5**
+  - `POWER_POOL` → `POWER_6_55`
+  - `MEGA_POOL` → `MEGA_6_45`
+  - `LOTTO_POOL` → `LOTTO_5_35`; `DAY_13` and `NIGHT_21` remain separate snapshot/session identities
+  - `THREED_SHARED_POOL` → `MAX_3D`
+  - `MAX_3D_PRO_POOL` → `MAX_3D_PRO`
+- Three numeric pools expose 3 A/B/C logical subsets each: **9 analysis subsets**, not separate persisted pools.
+- AppContainer wires **14 durable persistence components** (12 file-backed store directories + canonical SQLite history/audit + SharedPreferences draw-sync checkpoint). The 14 consist of raw evidence, canonical history, sync checkpoints, dataset snapshots, feature semantic catalog, feature artifacts, numeric forecast receipts, shared Evaluation receipts, G3 Candidate Banks, G3 Top-10 Forecast receipts, G3 OOS reports, P6 paired reports, neural checkpoints and training receipts.
+- Architecture registry now lists 14 durable components + 1 logical-view descriptor + 1 planned/unimplemented Model Registry = 16 descriptors. Physical device files/record counts remain UNKNOWN without the current app-private backup; repository code cannot prove actual stored row/file counts.
+
+#### 2. Defects corrected
+
+- Removed the orphan `3D_PLUS` alias from `THREED_SHARED_POOL`. It was not in the five-product catalog and did not have a management route; `MAX_3D_PRO` already has its own pool. Historical stored bytes are not migrated or deleted.
+- Added a regression contract that the union of pool product IDs equals the five-product catalog exactly once, and unknown/legacy `3D_PLUS` does not route.
+- Reconciled `LOTOSIArchitectureTopology` with the repositories actually instantiated in `AppContainer`. Evaluation and G3/P6 OOS report stores are now represented as implemented storage; Model Registry remains NOT_IMPLEMENTED.
+- Closed a historical snapshot evidence-time leakage gap: `CreateDatasetSnapshotUseCase` already checked draw time against cutoff, but did not bound raw-source `retrievedAt` by that cutoff. It now rejects evidence retrieved after the requested snapshot cutoff; equality remains inclusive.
+- Added positive/negative regression cases for evidence exactly at cutoff (accepted) and evidence after cutoff (rejected).
+
+#### 3. Code/test commits
+
+- `d89cf053e131b9c912123e4e2879bb27d08301a1` — remove orphan 3D alias
+- `3a75d9d8be35f5a123218c7af749a32b132c1086` — enforce one pool per catalog product
+- `1fd82f60c5d304edf7922f404edc17725fc5b99f` — enumerate real persistence stores
+- `bef047c1fd4d631a2a1ef66a4b08c5ed1c9ebd6d` — storage topology tests
+- `66ebc3399dd38f8d9e33b648a15f7422860b97aa` — reject post-cutoff source evidence
+- `43b845c97110c33b212094747b2b427c647bc1b8` — cutoff-boundary regression tests
+
+#### 4. Model/learning audit — exact disposition
+
+- Five per-product Model IDs exist in the management route registry. These IDs are ownership/routing metadata, not five live model runtimes.
+- Three predictive SHADOW engine families exist: six-number online logistic; 3D V3.2 all-prize; 3D prospective SPECIAL. The SPECIAL engine exposes four distinct method candidates (`ALL_HISTORY`, `RECENT_100`, `BLEND_60_40`, `ADAPTIVE`); V3.2 currently freezes one `ADAPTIVE_FINAL` candidate. One 3D Monte Carlo random-control engine is a validation baseline, not a predictive learner.
+- No dedicated Lotto 5/35 predictor is present. Six-number and 3D engines do not cover that schema.
+- The existing engines' chronological replay/adaptive calculation is not the requested end-to-end learning loop from previously issued, frozen forecasts. Evaluation receipts are persisted and include hit/miss/error diagnostics, but there is no feedback-replay learner that consumes those receipts, no production neural trainer, no true checkpoint decoder/resume, and no Model Registry/Champion activation.
+- Numeric and G3 per-target outcomes intentionally share the single `forecast-evaluations/` journal. Do not create a second feedback journal. G3 forecasts use a distinct typed receipt because their scope/format differs; OOS/P6 reports are aggregate artifacts, not duplicated per-draw evaluations.
+- P6 statistical diagnostics already include exact hypergeometric baseline, 10,000+ moving-block bootstrap, Newey–West/HAC DM, Ljung–Box, runs, Holm adjustment, Welford sample variance/Bessel correction and Student-t intervals. Adding another unreviewed metric or duplicated evaluation path is not the next priority.
+
+#### 5. GitHub acceptance
+
+- Clean Source Guard run `47691520262` on exact commit `43b845c97110c33b212094747b2b427c647bc1b8`: **SUCCESS**.
+- Android CI run `47691520254` on the same exact commit: **IN PROGRESS** at log time. Android 11+ platform gate and Kotlin compile: PASS; Unit Tests were running; APK build/signing and API 35 instrumentation were not yet completed. Do not mark Android suite PASS until the workflow concludes.
+- Tree inventory: 260 entries / 223 blobs / 88 production Kotlin / 59 unit-test Kotlin / 8 Android instrumentation Kotlin files.
+- Branch inventory: `main` only; open PR count 0.
+
+#### 6. Next implementation sequence — no formula invention
+
+1. Build a **read-only Feedback Replay Dataset** derived from the existing shared Evaluation journal plus the exact frozen forecast receipt and canonical TRUE actual; validate forecast hash, product/slot/target, evidence, uniqueness and strict-prior cutoff. Do not create a second persisted feedback journal.
+2. Add a product/slot/scope Model Registry and explicit candidate metadata with one independent track per product/slot (including Lotto DAY_13 vs NIGHT_21 and Max 3D vs Max 3D Pro). Registry is metadata first; it must not auto-select a Champion.
+3. Connect current source-backed SHADOW engines to a common candidate-evaluation contract only where their prediction semantics can be represented exactly. Do not invent ticket construction for the six-number scorer or combine V3.2 with SPECIAL.
+4. Add an approved Lotto 5/35 baseline/predictor family before claiming complete five-product forecast coverage.
+5. Only after feedback replay and multi-candidate rolling OOS are accepted, define the actual model runtime/architecture, typed checkpoint/resume state and controlled Challenger updates. AI Training, checkpoint resume and Promotion remain DISABLED until separate approval and full gates.
+
+No algorithm weights, training inputs, canonical history, provider/quorum policy or production forecast path were modified. 
