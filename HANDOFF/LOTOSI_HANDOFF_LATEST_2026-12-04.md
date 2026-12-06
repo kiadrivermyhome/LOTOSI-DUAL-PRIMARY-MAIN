@@ -1234,3 +1234,40 @@ Use the correction in [LOTOSI_UI_ALGORITHM_TRAINING_FORECAST_ROADMAP_2026-12-05.
 3. Add cross-Challenger report validation that requires common per-target snapshot/fingerprint, Champion receipt/evaluation IDs and actual evidence hashes; ensure each Challenger has unique target Forecast/Evaluation IDs.
 4. Implement the G3 target-session versioned migration specification under its golden v1/v2/v3 fixtures, then connect Bank creation, pre-draw freeze and exact TRUE Evaluation entry points.
 5. Continue P7 only after a model architecture, approved semantic Feature Catalog and trainer implementation exist; keep the executor disabled meanwhile.
+
+
+---
+
+# EXACT CI ACCEPTANCE — P6 PAIRED REPORT V2 — 2026-12-06
+
+## Code baseline
+- Exact code commit: `20c3d1a184b572498ce7020cc07d885322ae7c2a`.
+- Android CI [#47649178930](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47649178930): **SUCCESS** on this exact commit.
+- Clean Source Guard [#47649178811](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47649178811): **SUCCESS** on the same exact commit.
+- All 21 Android CI steps passed, including Android API 30+ minimum platform, approved provider raw-capture/DOM fixture SHA verification, operational source scan, Kotlin Compile, Unit Tests, APK build, stable LOTOSI signing certificate, Android API 35 SQLite instrumentation and artifact upload.
+
+## Independent test/artifact verification
+- JUnit XML: **377 Unit Tests + 23 Android API 35 instrumentation = 400/400 PASS**; failures=0, errors=0, skipped=0.
+- 56 unit-test XML suites; P6 paired comparison suite: 12/12; Student-t audit suite: 6/6; P6 OOS diagnostics suite: 5/5.
+- Artifact: `LOTOSI-Android-CI-Results`, ID `15987982364`, 3,134,282 bytes, 174 ZIP entries, CRC PASS.
+- Artifact SHA-256: `4f0851972ce8f31187b475604fa385adeeaf727c54a77b7d2c6db94c44f96601`, independently computed and equal to GitHub artifact digest.
+- APK from the exact code commit: 7,778,092 bytes; SHA-256 `afaf17079a1bea4f60c10fc18d671ba0a3c45f2b9e555a3d3c55ab382f9ee373`. CI's stable LOTOSI signing certificate check passed.
+- Downloaded artifact ZIP and extracted APK were saved to the working session as `LOTOSI-CI-47649178930.zip` and `LOTOSI-debug-20c3d1a.apk` respectively. The latter is the installable artifact for this accepted code commit.
+
+## P6 report v2 accepted behavior
+- Aggregate P6 paired reports are content-addressed and appended atomically, with immutable read-back and semantic duplicate rejection.
+- Format v2 binds each target's Champion/Challenger Forecast run ID, Forecast receipt SHA-256, Evaluation receipt ID, actual source-evidence digest map, evaluation timestamp and deterministic seed.
+- Format v1 reports remain decodable and re-encodable with the exact legacy byte layout; no existing stored file is rewritten or silently migrated.
+- Paired OOS requests require 10,000–100,000 Moving Block Bootstrap iterations. V2 report validation independently enforces the same minimum.
+- New tests cover legacy v1 byte stability, v2 reference round-trip, tamper detection, semantic duplicate conflict and below-10,000 rejection.
+- This remains a diagnostic/SHADOW comparison; no Champion selection, predictor changes, training, checkpoint resume or Promotion is performed.
+
+## Remaining P6 report hardening
+- A further report-level cross-Challenger validator is still required to assert that every Challenger uses exactly the same Champion Forecast/Evaluation reference, actual evidence map, snapshot ID and history fingerprint per target, and that each track has unique Forecast/Evaluation references across target draws. The individual comparator already validates paired source tracks before report creation; the additional report codec check will protect externally decoded or manually constructed report objects.
+- Read-only P6 report inventory UI is still not wired. The report repository and compare-and-persist use case are registered in AppContainer but passive.
+
+## Repository and branch state
+- Private repository; exactly one branch `main`.
+- Current `main` HEAD at the time of this acceptance addendum is documentation-only; code remains at the exact CI-accepted commit above.
+- The latest repository tree inventory was 251 entries / 214 blobs, 84 production Kotlin files, 56 unit-test Kotlin files and 8 instrumentation Kotlin files before the new P7/handoff document append.
+- Branch protection remains unconfigured at last verified query; repository owner/admin action is still required.
