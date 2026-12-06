@@ -881,6 +881,11 @@ internal class DashboardScreenRenderer(
                                     secondaryTextColor
                                 )
                             )
+                            bank.validationError?.let { readinessBlock ->
+                                g3Card.addView(
+                                    styledText("OOS bị khóa: $readinessBlock", 10f, warningColor, true)
+                                )
+                            }
                             if (bank.orphanG3EvaluationCount > 0) {
                                 g3Card.addView(
                                     styledText(

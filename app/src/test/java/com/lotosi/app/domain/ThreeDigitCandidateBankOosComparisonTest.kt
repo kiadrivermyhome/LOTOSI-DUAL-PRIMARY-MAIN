@@ -268,6 +268,69 @@ class ThreeDigitCandidateBankOosComparisonTest {
     }
 
     @Test
+    fun sessionCandidateBankV2IsVisibleButInventoryAndStoredRunnerFailClosed() {
+        val first = target(from = LocalDate.of(2026, 12, 7))
+        val second = target(from = LocalDate.of(2026, 12, 8))
+        val sessions = listOf(first, second).map {
+            ThreeDigitTargetSessionKeyCodec.create(it.product.productId, it.date, "EVENING")
+        }
+        val window = ThreeDigitTargetSessionKeyCodec.window(sessions.first())
+        val request = bankRequest(first).copy(
+            bankVersion = "bank-session-v2",
+            declaredAt = window.windowStartAt.minusSeconds(7_200),
+            trainingFreezeAt = window.windowStartAt.minusSeconds(30),
+            oosStartAt = first.date.atStartOfDay(zone).toInstant(),
+            oosEndAt = second.date.plusDays(1).atStartOfDay(zone).toInstant().minusMillis(1),
+            expectedTargetDrawAts = emptyList(),
+            expectedTargetSessions = sessions
+        )
+        val bank = ThreeDigitCandidateBankCodec.create(request)
+        val bankStore = FileThreeDigitCandidateBankRepository(
+            temporaryFolder.newFolder("session-v2-bank-store")
+        )
+        assertEquals(ThreeDigitCandidateBankWriteResult.INSERTED, bankStore.append(bank))
+
+        val forecastStore = FileThreeDigitTopTenForecastRepository(
+            temporaryFolder.newFolder("session-v2-forecast-store")
+        )
+        val evaluationStore = FileForecastEvaluationRepository(
+            temporaryFolder.newFolder("session-v2-evaluation-store")
+        )
+        val reportStore = FileThreeDigitCandidateBankOosReportRepository(
+            temporaryFolder.newFolder("session-v2-report-store")
+        )
+        val runner = RunStoredThreeDigitCandidateBankOosUseCase(
+            bankStore,
+            forecastStore,
+            evaluationStore,
+            CompareAndPersistThreeDigitCandidateBankOosUseCase(reportStore)
+        )
+        val run = runner.execute(
+            ThreeDigitCandidateBankOosRunRequest(
+                bankId = bank.bankId,
+                evaluatedAt = window.windowStartAt.plusSeconds(7_200),
+                evaluationVersion = "session-oos-v1",
+                deterministicSeed = 42L,
+                bootstrapIterations = 10_000
+            )
+        )
+        assertTrue(run is ThreeDigitCandidateBankOosRunResult.REJECTED)
+        assertTrue(
+            (run as ThreeDigitCandidateBankOosRunResult.REJECTED)
+                .reason.contains("Forecast v3")
+        )
+
+        val inventory = ReadThreeDigitCandidateBankOosInventoryUseCase(
+            bankStore, forecastStore, evaluationStore
+        ).execute()
+        val stored = inventory.banks.single()
+        assertTrue(stored.isValid)
+        assertFalse(stored.isReadyForOos)
+        assertTrue(requireNotNull(stored.validationError).contains("Forecast v3"))
+        assertTrue(reportStore.readAll().isEmpty())
+    }
+
+    @Test
     fun sessionCandidateBankV2RejectsMixedLegacyTimesAndFreezeAtWindowOpen() {
         val first = target(from = LocalDate.of(2026, 12, 7))
         val second = target(from = LocalDate.of(2026, 12, 8))

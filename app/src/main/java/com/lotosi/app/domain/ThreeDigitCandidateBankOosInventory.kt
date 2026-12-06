@@ -111,6 +111,23 @@ class ReadThreeDigitCandidateBankOosInventoryUseCase(
         evaluations: List<ForecastEvaluationReceipt>,
         invalidJournalEntryCount: Int
     ): ThreeDigitCandidateBankOosBankInventory {
+        if (bank.expectedTargetSessions.isNotEmpty()) {
+            return ThreeDigitCandidateBankOosBankInventory(
+                bankId = bank.bankId,
+                isValid = true,
+                validationError = "Session-mode Bank v2 is valid but OOS is blocked until Forecast v3 and exact session-bound Evaluation receipts are implemented.",
+                productId = bank.productId,
+                drawSlot = bank.drawSlot,
+                scope = bank.scope,
+                expectedTargetDrawAts = emptyList(),
+                uniqueForecastTargetCount = 0,
+                missingForecastTargetAts = emptyList(),
+                ambiguousForecastTargetAts = emptyList(),
+                orphanG3EvaluationCount = 0,
+                invalidJournalEntryCount = invalidJournalEntryCount,
+                evaluationVersionCoverage = emptyList()
+            )
+        }
         val targets = bank.expectedTargetDrawAts
         val targetSet = targets.toSet()
         val relevantForecasts = forecasts.filter { forecast ->

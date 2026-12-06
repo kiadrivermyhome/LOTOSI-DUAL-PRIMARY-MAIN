@@ -43,6 +43,12 @@ class RunStoredThreeDigitCandidateBankOosUseCase(
         ThreeDigitCandidateBankCodec.validate(bank)?.let {
             return rejected("Candidate Bank failed integrity validation: $it")
         }
+        if (bank.expectedTargetSessions.isNotEmpty()) {
+            return rejected(
+                "Session-mode Candidate Bank v2 is valid but cannot run until G3 Forecast v3 " +
+                    "and exact session-bound Evaluation receipts are implemented."
+            )
+        }
 
         val forecastEntries = forecastStore.readAll()
         val corruptForecast = forecastEntries
