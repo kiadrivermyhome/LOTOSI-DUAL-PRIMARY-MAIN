@@ -596,7 +596,6 @@ class ThreeDigitCandidateBankOosComparisonUseCase {
         }.toMap()
         val adjusted = P6OosStatisticalDiagnosticsCalculator.holmBonferroniAdjustedPValues(pValues)
         val results = rawResults.map { it.copy(holmAdjustedPValue = adjusted[it.candidateId]) }
-        val evaluationsByRun = request.evaluations.associateBy { it.forecastRunId }
         val targetReferences = orderedForecasts.map { forecast ->
             val evaluation = requireNotNull(evaluationsByRun[forecast.forecastRunId])
             ThreeDigitCandidateBankOosTargetReference(
