@@ -7,6 +7,7 @@ import com.lotosi.app.domain.LatestDrawDiscoveryStatus
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.P9NeuralTrainingAuditReport
 import com.lotosi.app.domain.FeatureStoreInventoryReport
+import com.lotosi.app.domain.FeedbackReplayDatasetReport
 import com.lotosi.app.domain.P6PairedReportInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosInventory
@@ -225,6 +226,45 @@ internal class DashboardUiStateReducer(
                 isLoading = false,
                 hasRun = true,
                 error = "Không kiểm toán được P3 Feature Store: " +
+                    (error.message ?: error.javaClass.simpleName)
+            )
+        )
+
+    fun feedbackReplayLoading(state: DashboardUiState): DashboardUiState =
+        state.copy(feedbackReplayDataset = state.feedbackReplayDataset.copy(isLoading = true, error = null))
+
+    fun feedbackReplayLoaded(
+        state: DashboardUiState,
+        report: FeedbackReplayDatasetReport
+    ): DashboardUiState = state.copy(
+        feedbackReplayDataset = FeedbackReplayDatasetUiState(
+            isLoading = false,
+            hasRun = true,
+            strictPriorCutoffAt = report.strictPriorCutoffAt.toString(),
+            forecastReceiptFileCount = report.forecastReceiptFileCount,
+            validForecastReceiptCount = report.validForecastReceiptCount,
+            invalidForecastReceiptCount = report.invalidForecastReceiptCount,
+            evaluationReceiptFileCount = report.evaluationReceiptFileCount,
+            validEvaluationReceiptCount = report.validEvaluationReceiptCount,
+            invalidEvaluationReceiptCount = report.invalidEvaluationReceiptCount,
+            eligibleSampleCount = report.eligibleSampleCount,
+            forecastWithoutValidEvaluationCount = report.forecastWithoutValidEvaluationCount,
+            orphanEvaluationCount = report.orphanEvaluationCount,
+            typedG3EvaluationCount = report.typedG3EvaluationCount,
+            afterCutoffCount = report.afterCutoffCount,
+            missingCanonicalActualCount = report.missingCanonicalActualCount,
+            lineageMismatchCount = report.lineageMismatchCount,
+            duplicateForecastRunIdCount = report.duplicateForecastRunIdCount,
+            duplicateEvaluationConflictCount = report.duplicateEvaluationConflictCount
+        )
+    )
+
+    fun feedbackReplayFailed(state: DashboardUiState, error: Throwable): DashboardUiState =
+        state.copy(
+            feedbackReplayDataset = state.feedbackReplayDataset.copy(
+                isLoading = false,
+                hasRun = true,
+                error = "Không kiểm tra được Feedback Replay Dataset: " +
                     (error.message ?: error.javaClass.simpleName)
             )
         )

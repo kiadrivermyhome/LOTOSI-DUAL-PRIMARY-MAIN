@@ -61,6 +61,7 @@ import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
 import com.lotosi.app.domain.ReadValidatedFeatureDatasetUseCase
 import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
 import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
+import com.lotosi.app.domain.InspectFeedbackReplayDatasetUseCase
 import com.lotosi.app.domain.FeatureValueCalculator
 import java.time.Clock
 import java.time.ZoneId
@@ -241,6 +242,12 @@ class AppContainer(context: Context) {
         snapshotStore = datasetSnapshotRepository,
         featureDatasetReader = readValidatedFeatureDataset,
         calculators = approvedProductionFeatureCalculators
+    )
+    // Read-only feedback projection over existing Forecast/Evaluation journals and canonical TRUE history.
+    val inspectFeedbackReplayDataset = InspectFeedbackReplayDatasetUseCase(
+        forecastStore = forecastReceiptRepository,
+        evaluationStore = forecastEvaluationRepository,
+        canonicalHistory = canonicalDrawHistoryRepository
     )
     val neuralCheckpointRepository = FileNeuralCheckpointRepository(
         java.io.File(context.filesDir, "neural-checkpoints")

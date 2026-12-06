@@ -88,6 +88,28 @@ data class FeatureStoreInventoryUiState(
     val error: String? = null
 )
 
+data class FeedbackReplayDatasetUiState(
+    val isLoading: Boolean = false,
+    val hasRun: Boolean = false,
+    val strictPriorCutoffAt: String? = null,
+    val forecastReceiptFileCount: Int = 0,
+    val validForecastReceiptCount: Int = 0,
+    val invalidForecastReceiptCount: Int = 0,
+    val evaluationReceiptFileCount: Int = 0,
+    val validEvaluationReceiptCount: Int = 0,
+    val invalidEvaluationReceiptCount: Int = 0,
+    val eligibleSampleCount: Int = 0,
+    val forecastWithoutValidEvaluationCount: Int = 0,
+    val orphanEvaluationCount: Int = 0,
+    val typedG3EvaluationCount: Int = 0,
+    val afterCutoffCount: Int = 0,
+    val missingCanonicalActualCount: Int = 0,
+    val lineageMismatchCount: Int = 0,
+    val duplicateForecastRunIdCount: Int = 0,
+    val duplicateEvaluationConflictCount: Int = 0,
+    val error: String? = null
+)
+
 data class NeuralAuditEntryUiState(
     val runId: String?,
     val checkpointId: String?,
@@ -299,6 +321,7 @@ data class DashboardUiState(
     val pairwiseOverlap: PairwiseOverlapUiState = PairwiseOverlapUiState(),
     val neuralAudit: NeuralAuditUiState = NeuralAuditUiState(),
     val featureStoreInventory: FeatureStoreInventoryUiState = FeatureStoreInventoryUiState(),
+    val feedbackReplayDataset: FeedbackReplayDatasetUiState = FeedbackReplayDatasetUiState(),
     val sixNumberShadow: SixNumberShadowUiState = SixNumberShadowUiState(),
     val g3OosInventory: G3OosInventoryUiState = G3OosInventoryUiState(),
     val g3OosRun: G3OosRunUiState = G3OosRunUiState(),

@@ -291,6 +291,44 @@ class DashboardUiStateReducerTest {
     }
 
     @Test
+    fun feedbackReplayReducerMapsStrictCutoffAndIntegrityCountsWithoutMutation() {
+        val loading = reducer.feedbackReplayLoading(reducer.initialState())
+        assertTrue(loading.feedbackReplayDataset.isLoading)
+
+        val report = com.lotosi.app.domain.FeedbackReplayDatasetReport(
+            strictPriorCutoffAt = now,
+            forecastReceiptFileCount = 4,
+            validForecastReceiptCount = 3,
+            invalidForecastReceiptCount = 1,
+            evaluationReceiptFileCount = 5,
+            validEvaluationReceiptCount = 4,
+            invalidEvaluationReceiptCount = 1,
+            eligibleSampleCount = 2,
+            forecastWithoutValidEvaluationCount = 1,
+            orphanEvaluationCount = 1,
+            typedG3EvaluationCount = 1,
+            afterCutoffCount = 1,
+            missingCanonicalActualCount = 1,
+            lineageMismatchCount = 1,
+            duplicateForecastRunIdCount = 1,
+            duplicateEvaluationConflictCount = 2,
+            samples = emptyList()
+        )
+        val loaded = reducer.feedbackReplayLoaded(loading, report)
+        assertTrue(loaded.feedbackReplayDataset.hasRun)
+        assertEquals(2, loaded.feedbackReplayDataset.eligibleSampleCount)
+        assertEquals(1, loaded.feedbackReplayDataset.afterCutoffCount)
+        assertEquals(1, loaded.feedbackReplayDataset.lineageMismatchCount)
+        assertEquals(2, loaded.feedbackReplayDataset.duplicateEvaluationConflictCount)
+
+        val failed = reducer.feedbackReplayFailed(loading, IllegalStateException("fixture"))
+        assertEquals(
+            "Không kiểm tra được Feedback Replay Dataset: fixture",
+            failed.feedbackReplayDataset.error
+        )
+    }
+
+    @Test
     fun neuralAuditMapsReadOnlyReceiptAndCheckpointIntegritySummary() {
         val loading = reducer.neuralAuditLoading(reducer.initialState())
         assertTrue(loading.neuralAudit.isLoading)

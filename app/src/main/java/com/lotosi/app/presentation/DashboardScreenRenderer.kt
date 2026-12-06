@@ -41,7 +41,8 @@ internal class DashboardScreenRenderer(
     private val onFreezeG3Forecasts: (String) -> Unit = {},
     private val onEvaluateG3Actuals: (String) -> Unit = {},
     private val onRunSixNumberShadowDiagnostic: (String) -> Unit = {},
-    private val onAuditFeatureStore: () -> Unit = {}
+    private val onAuditFeatureStore: () -> Unit = {},
+    private val onInspectFeedbackReplayDataset: () -> Unit = {}
 ) {
     private enum class Destination { HOME, ARCHIVE }
 
@@ -152,6 +153,7 @@ internal class DashboardScreenRenderer(
                 current.g3OosReports,
                 current.p6PairedReports,
                 current.featureStoreInventory,
+                current.feedbackReplayDataset,
                 current.g3WorkflowMessage,
                 current.g3WorkflowRunning
             )
@@ -674,6 +676,7 @@ internal class DashboardScreenRenderer(
         g3OosReports: G3OosReportInventoryUiState,
         p6PairedReports: P6PairedReportInventoryUiState,
         featureStoreInventory: FeatureStoreInventoryUiState,
+        feedbackReplayDataset: FeedbackReplayDatasetUiState,
         g3WorkflowMessage: String?,
         g3WorkflowRunning: Boolean
     ) {
@@ -1047,6 +1050,90 @@ internal class DashboardScreenRenderer(
             ).apply { topMargin = dp(9) }
         )
         addCard(p3Card)
+
+        addSectionHeading(
+            "FEEDBACK REPLAY DATASET · READ ONLY",
+            "Ghép Forecast Receipt đã đóng băng với Evaluation và canonical TRUE actual. Áp dụng cutoff nghiêm ngặt; không ghi journal, không huấn luyện."
+        )
+        val feedbackReplayCard = card()
+        when {
+            feedbackReplayDataset.isLoading -> feedbackReplayCard.addView(
+                styledText("ĐANG KIỂM TRA FEEDBACK REPLAY...", 11f, warningColor, true)
+            )
+            feedbackReplayDataset.error != null -> feedbackReplayCard.addView(
+                styledText(feedbackReplayDataset.error, 11f, errorColor, true)
+            )
+            feedbackReplayDataset.hasRun -> {
+                feedbackReplayCard.addView(
+                    styledText(
+                        "ĐỦ ĐIỀU KIỆN ${feedbackReplayDataset.eligibleSampleCount} · CUTOFF ${feedbackReplayDataset.strictPriorCutoffAt}",
+                        10f,
+                        if (feedbackReplayDataset.eligibleSampleCount > 0) successColor else warningColor,
+                        true
+                    )
+                )
+                feedbackReplayCard.addView(
+                    styledText(
+                        "FORECAST ${feedbackReplayDataset.validForecastReceiptCount}/${feedbackReplayDataset.forecastReceiptFileCount} HỢP LỆ · EVALUATION ${feedbackReplayDataset.validEvaluationReceiptCount}/${feedbackReplayDataset.evaluationReceiptFileCount} HỢP LỆ",
+                        10f,
+                        primaryTextColor
+                    )
+                )
+                feedbackReplayCard.addView(
+                    styledText(
+                        "THIẾU ACTUAL ${feedbackReplayDataset.missingCanonicalActualCount} · SAI LINEAGE ${feedbackReplayDataset.lineageMismatchCount} · SAU CUTOFF ${feedbackReplayDataset.afterCutoffCount}",
+                        10f,
+                        if (feedbackReplayDataset.missingCanonicalActualCount +
+                            feedbackReplayDataset.lineageMismatchCount +
+                            feedbackReplayDataset.afterCutoffCount > 0
+                        ) warningColor else secondaryTextColor
+                    )
+                )
+                feedbackReplayCard.addView(
+                    styledText(
+                        "ORPHAN ${feedbackReplayDataset.orphanEvaluationCount} · RUN ID TRÙNG ${feedbackReplayDataset.duplicateForecastRunIdCount} · EVALUATION MÂU THUẪN ${feedbackReplayDataset.duplicateEvaluationConflictCount} · G3 TYPED TÁCH RIÊNG ${feedbackReplayDataset.typedG3EvaluationCount}",
+                        9f,
+                        secondaryTextColor
+                    )
+                )
+                feedbackReplayCard.addView(
+                    styledText(
+                        "Forecast không có Evaluation hợp lệ: ${feedbackReplayDataset.forecastWithoutValidEvaluationCount}. Dataset này chỉ là projection read-only; chưa phải lệnh huấn luyện.",
+                        10f,
+                        secondaryTextColor
+                    )
+                )
+            }
+            else -> feedbackReplayCard.addView(
+                styledText(
+                    "Chưa kiểm kê. Chỉ đọc hai journal hiện có và canonical history; không tạo thêm dữ liệu.",
+                    10f,
+                    secondaryTextColor
+                )
+            )
+        }
+        val feedbackReplayButton = Button(context).apply {
+            text = if (feedbackReplayDataset.isLoading) "ĐANG KIỂM TRA..." else "KIỂM TRA FEEDBACK REPLAY"
+            isEnabled = !feedbackReplayDataset.isLoading
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(primaryTextColor)
+            background = roundedDrawable(
+                if (isEnabled) sapphireColor else elevatedColor,
+                borderColor,
+                14
+            )
+            minHeight = dp(46)
+            setOnClickListener { onInspectFeedbackReplayDataset() }
+        }
+        feedbackReplayCard.addView(
+            feedbackReplayButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(9) }
+        )
+        addCard(feedbackReplayCard)
 
         addSectionHeading(
             "KIỂM TOÁN RECEIPT / CHECKPOINT (P9)",

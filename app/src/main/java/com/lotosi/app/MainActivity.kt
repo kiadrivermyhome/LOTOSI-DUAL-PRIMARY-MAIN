@@ -59,7 +59,8 @@ class MainActivity : ComponentActivity() {
                 app.container.freezeG3CandidateBankForecasts,
                 app.container.evaluateG3CandidateBankForecasts,
                 app.container.runSixNumberShadowDiagnostic,
-                app.container.inspectFeatureStoreInventory
+                app.container.inspectFeatureStoreInventory,
+                app.container.inspectFeedbackReplayDataset
             )
         )[DashboardViewModel::class.java]
 
@@ -89,6 +90,9 @@ class MainActivity : ComponentActivity() {
             },
             onAuditFeatureStore = {
                 viewModel.onEvent(DashboardUiEvent.AuditFeatureStore)
+            },
+            onInspectFeedbackReplayDataset = {
+                viewModel.onEvent(DashboardUiEvent.InspectFeedbackReplayDataset)
             }
         )
         setContentView(screen.root)

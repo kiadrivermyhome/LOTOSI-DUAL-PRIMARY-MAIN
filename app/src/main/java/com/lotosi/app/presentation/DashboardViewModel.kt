@@ -35,6 +35,7 @@ import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
 import com.lotosi.app.domain.SixNumberShadowDiagnosticRequest
 import com.lotosi.app.domain.SixNumberShadowDiagnosticResult
 import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
+import com.lotosi.app.domain.InspectFeedbackReplayDatasetUseCase
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +62,8 @@ class DashboardViewModel(
     private val freezeG3CandidateBankForecasts: FreezeG3CandidateBankSessionForecastsUseCase? = null,
     private val evaluateG3CandidateBankForecasts: EvaluateG3CandidateBankSessionForecastsUseCase? = null,
     private val runSixNumberShadowDiagnosticUseCase: RunSixNumberShadowDiagnosticUseCase? = null,
-    private val inspectFeatureStoreInventoryUseCase: InspectFeatureStoreInventoryUseCase? = null
+    private val inspectFeatureStoreInventoryUseCase: InspectFeatureStoreInventoryUseCase? = null,
+    private val inspectFeedbackReplayDatasetUseCase: InspectFeedbackReplayDatasetUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -96,6 +98,7 @@ class DashboardViewModel(
             DashboardUiEvent.AnalyzePairwiseOverlap -> analyzePairwiseOverlap()
             DashboardUiEvent.AuditNeuralTraining -> auditNeuralTraining()
             DashboardUiEvent.AuditFeatureStore -> auditFeatureStore()
+            DashboardUiEvent.InspectFeedbackReplayDataset -> inspectFeedbackReplayDataset()
             is DashboardUiEvent.RunSixNumberShadowDiagnostic ->
                 runSixNumberShadowDiagnostic(event.productId)
             is DashboardUiEvent.DeclareG3CandidateBank -> declareG3CandidateBank(event)
@@ -503,6 +506,30 @@ class DashboardViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 _uiState.value = stateReducer.featureStoreInventoryFailed(_uiState.value, error)
+            }
+        }
+    }
+
+    private fun inspectFeedbackReplayDataset() {
+        if (_uiState.value.feedbackReplayDataset.isLoading) return
+        val useCase = inspectFeedbackReplayDatasetUseCase
+        if (useCase == null) {
+            _uiState.value = stateReducer.feedbackReplayFailed(
+                _uiState.value,
+                IllegalStateException("Feedback Replay Dataset inspector is not configured.")
+            )
+            return
+        }
+        _uiState.value = stateReducer.feedbackReplayLoading(_uiState.value)
+        viewModelScope.launch {
+            try {
+                val cutoff = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+                val report = withContext(Dispatchers.IO) { useCase.execute(cutoff) }
+                _uiState.value = stateReducer.feedbackReplayLoaded(_uiState.value, report)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.value = stateReducer.feedbackReplayFailed(_uiState.value, error)
             }
         }
     }
