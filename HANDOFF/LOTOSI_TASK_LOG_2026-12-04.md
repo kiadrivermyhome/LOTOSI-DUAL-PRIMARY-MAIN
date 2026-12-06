@@ -1137,7 +1137,8 @@ Updated:
 ### 4. Verification status at log time
 
 - Clean Source Guard run [#47717958327](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47717958327): **SUCCESS** on exact code commit `2beaa2ca...`.
-- Android CI run [#47717958304](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47717958304): **IN PROGRESS** on exact code commit `2beaa2ca...`; Kotlin compilation step was running at log time. No overall Android PASS claimed.
+- Android CI run [#47717958304](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47717958304): **IN PROGRESS** on exact code commit `2beaa2ca96f588bae4022a7dd59d3c0cfba5506f`.
+- Kotlin compilation: **PASS**. Full unit tests including Feedback Replay: **PASS**. Debug APK build: **IN PROGRESS**. Signing verification, API 35 SQLite instrumentation and artifact upload: **PENDING** at last check. No overall Android PASS claimed.
 - Prior P3 Android CI [#47716497208](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47716497208): **SUCCESS** on application code commit `617a4193...`; this result is not substituted for the current commit's CI.
 
 ### 5. Repository inventory at code commit
