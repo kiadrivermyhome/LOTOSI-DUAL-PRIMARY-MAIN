@@ -420,17 +420,27 @@ object ThreeDigitCandidateBankOosReportCodec {
 }
 
 /** Append-only content-addressed storage; corrupt entries block further writes. */
+sealed interface ThreeDigitCandidateBankOosPersistResult {
+    data class COMPLETED(
+        val report: ThreeDigitCandidateBankOosReport,
+        val persistence: ThreeDigitCandidateBankOosReportWriteResult
+    ) : ThreeDigitCandidateBankOosPersistResult
+    data class REJECTED(val reason: String) : ThreeDigitCandidateBankOosPersistResult
+}
+
 class CompareAndPersistThreeDigitCandidateBankOosUseCase(
     private val store: ThreeDigitCandidateBankOosReportStore,
     private val comparison: ThreeDigitCandidateBankOosComparisonUseCase =
         ThreeDigitCandidateBankOosComparisonUseCase()
 ) {
-    fun execute(request: ThreeDigitCandidateBankOosRequest): ThreeDigitCandidateBankOosResult {
+    fun execute(request: ThreeDigitCandidateBankOosRequest): ThreeDigitCandidateBankOosPersistResult {
         val comparisonResult = comparison.execute(request)
-        if (comparisonResult !is ThreeDigitCandidateBankOosResult.COMPLETED) return comparisonResult
-        val report = comparisonResult.report
+        if (comparisonResult is ThreeDigitCandidateBankOosResult.REJECTED) {
+            return ThreeDigitCandidateBankOosPersistResult.REJECTED(comparisonResult.reason)
+        }
+        val report = (comparisonResult as ThreeDigitCandidateBankOosResult.COMPLETED).report
         val bytes = runCatching { ThreeDigitCandidateBankOosReportCodec.encode(report) }.getOrElse {
-            return ThreeDigitCandidateBankOosResult.REJECTED(
+            return ThreeDigitCandidateBankOosPersistResult.REJECTED(
                 it.message ?: "Candidate OOS report failed immutable validation."
             )
         }
@@ -438,17 +448,17 @@ class CompareAndPersistThreeDigitCandidateBankOosUseCase(
             ThreeDigitCandidateBankOosReportWriteResult.INSERTED,
             ThreeDigitCandidateBankOosReportWriteResult.ALREADY_IDENTICAL -> result
             is ThreeDigitCandidateBankOosReportWriteResult.REJECTED ->
-                return ThreeDigitCandidateBankOosResult.REJECTED(result.reason)
+                return ThreeDigitCandidateBankOosPersistResult.REJECTED(result.reason)
         }
         val readBack = store.read(report.reportId)
-            ?: return ThreeDigitCandidateBankOosResult.REJECTED(
+            ?: return ThreeDigitCandidateBankOosPersistResult.REJECTED(
                 "Persisted Candidate OOS report failed read-back verification."
             )
         if (!ThreeDigitCandidateBankOosReportCodec.encode(readBack).contentEquals(bytes)) {
-            return ThreeDigitCandidateBankOosResult.REJECTED(
+            return ThreeDigitCandidateBankOosPersistResult.REJECTED(
                 "Persisted Candidate OOS report differs from its immutable source content."
             )
         }
-        return comparisonResult
+        return ThreeDigitCandidateBankOosPersistResult.COMPLETED(report, persisted)
     }
 }
