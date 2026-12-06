@@ -146,6 +146,21 @@ class P6PairedChampionChallengerComparisonTest {
     )
 
     @Test
+    fun pairedComparisonIncludesIndependentStudentTIntervalForDrawDeltas() {
+        val outcome = P6PairedChampionChallengerComparisonUseCase().execute(request())
+            as P6PairedChampionChallengerResult.COMPLETED
+        val result = outcome.report.results.single()
+        val studentT = requireNotNull(result.studentTAudit)
+
+        assertEquals(result.drawCount, studentT.sampleCount)
+        assertEquals(result.drawCount - 1, studentT.degreesOfFreedom)
+        assertEquals(result.meanHitsDeltaPerTicket, studentT.mean, 1e-12)
+        assertTrue(studentT.lowerBound <= studentT.mean)
+        assertTrue(studentT.upperBound >= studentT.mean)
+        assertEquals(0.95, studentT.confidenceLevel, 1e-12)
+    }
+
+    @Test
     fun pairsSameTargetsAndAppliesHolmAcrossPredeclaredChallengerFamily() {
         val champion = track("champion", "champion-v1") { 1 to 1 }
         val stronger = track("challenger-a", "challenger-a-v1") { index ->

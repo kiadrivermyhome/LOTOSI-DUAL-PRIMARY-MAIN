@@ -44,7 +44,9 @@ data class P6PairedChallengerResult(
     val meanHitsDeltaPerTicket: Double,
     val perDrawScores: List<P6PairedDrawScore>,
     val diagnostics: P6OosStatisticalDiagnostics,
-    val holmAdjustedPValue: Double?
+    val holmAdjustedPValue: Double?,
+    /** Paired per-draw differential interval using Welford sample variance and Student-t critical values. */
+    val studentTAudit: P6StudentTMeanInterval? = null
 )
 
 data class P6PairedChampionChallengerReport(
@@ -189,6 +191,7 @@ class P6PairedChampionChallengerComparisonUseCase {
                     challenger.trackId.hashCode().toLong(),
                 bootstrapIterations = request.bootstrapIterations
             )
+            val studentTAudit = P6StudentTStatisticalAudit.meanInterval(deltas)
             P6PairedChallengerResult(
                 challengerTrackId = challenger.trackId,
                 challengerPredictorId = challenger.predictorId,
@@ -202,10 +205,11 @@ class P6PairedChampionChallengerComparisonUseCase {
                 challengerAverageHitsPerTicket = pairedDraws.map {
                     it.challengerAverageHitsPerTicket
                 }.average(),
-                meanHitsDeltaPerTicket = deltas.average(),
+                meanHitsDeltaPerTicket = studentTAudit?.mean ?: deltas.average(),
                 perDrawScores = pairedDraws,
                 diagnostics = diagnostics,
-                holmAdjustedPValue = null
+                holmAdjustedPValue = null,
+                studentTAudit = studentTAudit
             )
         }
 
