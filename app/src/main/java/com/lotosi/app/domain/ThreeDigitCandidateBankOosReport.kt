@@ -67,6 +67,10 @@ object ThreeDigitCandidateBankOosReportCodec {
         if (!report.evaluationVersion.matches(THREE_DIGIT_REPORT_VERSION)) {
             return "Candidate OOS report evaluation version is malformed."
         }
+        if (!report.trainingFreezeAt.isBefore(report.oosStartAt) ||
+            report.oosStartAt.isAfter(report.oosEndAt)
+        ) return "Candidate OOS report chronology is invalid."
+        val slot = product.drawSlots.single { it.slotId == report.drawSlot }
         if (report.certificationStatus != CERTIFICATION) {
             return "Candidate OOS report cannot claim certification or promotion."
         }
@@ -102,6 +106,10 @@ object ThreeDigitCandidateBankOosReportCodec {
                 target.actualEvidenceSha256BySource.values.any { !it.matches(SHA256) } ||
                 target.targetDrawAt.nano % 1_000_000 != 0
             ) return "Candidate OOS report contains an invalid immutable receipt reference."
+            val localTarget = target.targetDrawAt.atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+            if (!product.isScheduled(localTarget.dayOfWeek, report.drawSlot) ||
+                localTarget.toLocalTime() != slot.windowStart
+            ) return "Candidate OOS report target does not match the configured product/slot schedule."
         }
         if (targetIds.isEmpty()) return "Candidate OOS report has no target identities."
 
@@ -151,6 +159,10 @@ object ThreeDigitCandidateBankOosReportCodec {
                 return "Candidate OOS Holm-adjusted p-value is invalid."
             }
             val diagnostics = result.diagnostics
+            if (diagnostics.bootstrapIterations !in 100..100_000 ||
+                diagnostics.status == P6OosStatisticalStatus.INSUFFICIENT_SAMPLE &&
+                report.targetDrawCount >= P6OosStatisticalDiagnosticsCalculator.MIN_INFERENTIAL_DRAWS
+            ) return "Candidate OOS bootstrap configuration/status is invalid."
             val optionalValues = listOf(
                 diagnostics.movingBlockBootstrapLower95,
                 diagnostics.movingBlockBootstrapUpper95,
