@@ -57,6 +57,8 @@ data class ThreeDigitTopTenForecastReceiptRequest(
     val inputSnapshotId: String,
     val historyFingerprint: String,
     val scope: ThreeDigitTopTenForecastScope,
+    /** V3.2 score blend gate; null for the independent SPECIAL-only contract. */
+    val v32NonUniformAt05: Boolean?,
     val predictorId: String,
     val predictorVersion: String,
     val modelVersion: String,
@@ -81,6 +83,7 @@ class ThreeDigitTopTenForecastReceipt internal constructor(
     val inputSnapshotId: String,
     val historyFingerprint: String,
     val scope: ThreeDigitTopTenForecastScope,
+    val v32NonUniformAt05: Boolean?,
     val predictorId: String,
     val predictorVersion: String,
     val modelVersion: String,
@@ -151,6 +154,7 @@ object ThreeDigitTopTenForecastFactory {
                 inputSnapshotId = output.inputSnapshotId,
                 historyFingerprint = output.historyFingerprint,
                 scope = ThreeDigitTopTenForecastScope.SPECIAL_ONLY,
+                v32NonUniformAt05 = null,
                 predictorId = output.predictorId,
                 predictorVersion = output.predictorVersion,
                 modelVersion = context.modelVersion,
@@ -198,6 +202,7 @@ object ThreeDigitTopTenForecastFactory {
                 inputSnapshotId = output.inputSnapshotId,
                 historyFingerprint = output.historyFingerprint,
                 scope = ThreeDigitTopTenForecastScope.V32_ALL_PRIZES,
+                v32NonUniformAt05 = output.nonUniformAt05,
                 predictorId = output.predictorId,
                 predictorVersion = output.predictorVersion,
                 modelVersion = context.modelVersion,
@@ -225,7 +230,7 @@ object ThreeDigitTopTenForecastFactory {
 
 object ThreeDigitTopTenForecastReceiptCodec {
     private const val MAGIC = 0x4C543354
-    private const val FORMAT_VERSION = 1
+    private const val FORMAT_VERSION = 2
     const val MAX_RECEIPT_BYTES = 32 * 1024 * 1024
     private val SHA256 = Regex("[a-f0-9]{64}")
     private val RUN_ID = Regex("g3\\.[A-Z0-9_]+\\.(V32_ALL_PRIZES|SPECIAL_ONLY)\\.[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -273,6 +278,7 @@ object ThreeDigitTopTenForecastReceiptCodec {
             val snapshotId = input.readUTF()
             val fingerprint = input.readUTF()
             val scope = ThreeDigitTopTenForecastScope.valueOf(input.readUTF())
+            val v32NonUniformAt05 = if (input.readBoolean()) input.readBoolean() else null
             val predictorId = input.readUTF()
             val predictorVersion = input.readUTF()
             val modelVersion = input.readUTF()
@@ -304,7 +310,7 @@ object ThreeDigitTopTenForecastReceiptCodec {
             require(input.read() == -1) { "Trailing bytes in G3 receipt." }
             ThreeDigitTopTenForecastReceiptRequest(
                 runId, createdAt, productId, poolId, slot, targetDate, targetId,
-                targetAt, cutoff, snapshotId, fingerprint, scope, predictorId,
+                targetAt, cutoff, snapshotId, fingerprint, scope, v32NonUniformAt05, predictorId,
                 predictorVersion, modelVersion, scorePolicyVersion, trainingCount,
                 developmentCount, hits, weights, methods
             )
@@ -327,6 +333,12 @@ object ThreeDigitTopTenForecastReceiptCodec {
         if (!request.predictorId.matches(VERSION) || !request.predictorVersion.matches(VERSION) ||
             !request.modelVersion.matches(VERSION) || !request.scorePolicyVersion.matches(VERSION)
         ) return "G3 predictor/model/score-policy identity is malformed."
+        if (request.scope == ThreeDigitTopTenForecastScope.SPECIAL_ONLY &&
+            request.v32NonUniformAt05 != null
+        ) return "SPECIAL-only receipt cannot contain the V3.2 score blend flag."
+        if (request.scope == ThreeDigitTopTenForecastScope.V32_ALL_PRIZES &&
+            request.v32NonUniformAt05 == null
+        ) return "V3.2 receipt must freeze its non-uniform score blend flag."
         if (request.productId != LotteryProduct.MAX_3D.productId &&
             request.productId != LotteryProduct.MAX_3D_PRO.productId
         ) return "G3 Top-10 accepts Max 3D or Max 3D Pro only."
@@ -459,6 +471,8 @@ object ThreeDigitTopTenForecastReceiptCodec {
                 out.writeUTF(receipt.inputSnapshotId)
                 out.writeUTF(receipt.historyFingerprint)
                 out.writeUTF(receipt.scope.name)
+                out.writeBoolean(receipt.v32NonUniformAt05 != null)
+                receipt.v32NonUniformAt05?.let(out::writeBoolean)
                 out.writeUTF(receipt.predictorId)
                 out.writeUTF(receipt.predictorVersion)
                 out.writeUTF(receipt.modelVersion)
@@ -492,7 +506,7 @@ object ThreeDigitTopTenForecastReceiptCodec {
         ThreeDigitTopTenForecastReceiptRequest(
             forecastRunId, forecastCreatedAt, productId, poolId, drawSlot,
             targetDrawDate, targetDrawId, targetDrawAt, inputCutoffAt,
-            inputSnapshotId, historyFingerprint, scope, predictorId,
+            inputSnapshotId, historyFingerprint, scope, v32NonUniformAt05, predictorId,
             predictorVersion, modelVersion, scorePolicyVersion,
             trainingDrawCount, developmentTargetCount, developmentMethodHits,
             adaptiveMethodWeights, methods
@@ -502,7 +516,7 @@ object ThreeDigitTopTenForecastReceiptCodec {
         ThreeDigitTopTenForecastReceipt(
             forecastRunId, forecastCreatedAt, productId, poolId, drawSlot,
             targetDrawDate, targetDrawId, targetDrawAt, inputCutoffAt,
-            inputSnapshotId, historyFingerprint, scope, predictorId,
+            inputSnapshotId, historyFingerprint, scope, v32NonUniformAt05, predictorId,
             predictorVersion, modelVersion, scorePolicyVersion,
             trainingDrawCount, developmentTargetCount, developmentMethodHits,
             adaptiveMethodWeights, methods, digest
