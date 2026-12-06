@@ -391,6 +391,10 @@ object DatasetSnapshotCodec {
  * pool history. The canonical pool reader enforces data provenance; this use
  * case fixes product identity and the inclusive historical cutoff.
  */
+interface DatasetSnapshotCreator {
+    fun execute(request: CreateDatasetSnapshotRequest): DatasetSnapshotCreateResult
+}
+
 class CreateDatasetSnapshotUseCase(
     private val historyReader: CanonicalDrawHistoryReader,
     private val evidenceStore: SourceEvidenceStore,
@@ -398,7 +402,7 @@ class CreateDatasetSnapshotUseCase(
     private val poolHistoryReader: ReadCanonicalPoolHistoryUseCase =
         ReadCanonicalPoolHistoryUseCase(historyReader)
 ) {
-    fun execute(request: CreateDatasetSnapshotRequest): DatasetSnapshotCreateResult {
+    override fun execute(request: CreateDatasetSnapshotRequest): DatasetSnapshotCreateResult {
         val product = LotteryProduct.entries.singleOrNull { it.productId == request.productId }
             ?: return rejected("Snapshot product is unknown or not implemented.")
         val pool = LotteryDataPool.forProduct(product.productId)

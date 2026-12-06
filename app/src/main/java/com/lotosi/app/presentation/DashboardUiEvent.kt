@@ -9,6 +9,7 @@ sealed interface DashboardUiEvent {
     data object UpdateAllGames : DashboardUiEvent
     data object AnalyzePairwiseOverlap : DashboardUiEvent
     data object AuditNeuralTraining : DashboardUiEvent
+    data class RunSixNumberShadowDiagnostic(val productId: String) : DashboardUiEvent
     data class DeclareG3CandidateBank(
         val productId: String,
         val scope: ThreeDigitTopTenForecastScope,

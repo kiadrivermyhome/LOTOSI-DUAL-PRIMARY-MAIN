@@ -234,6 +234,24 @@ data class P6PairedReportInventoryUiState(
     val error: String? = null
 )
 
+data class SixNumberShadowRankUiState(
+    val number: Int,
+    val score: Double
+)
+
+data class SixNumberShadowUiState(
+    val isRunning: Boolean = false,
+    val productId: String? = null,
+    val productName: String? = null,
+    val predictorVersion: String? = null,
+    val snapshotId: String? = null,
+    val historyFingerprint: String? = null,
+    val inputCutoffAt: String? = null,
+    val trainingDrawCount: Int = 0,
+    val rankedNumbers: List<SixNumberShadowRankUiState> = emptyList(),
+    val error: String? = null
+)
+
 data class DashboardUiState(
     val title: String = "LOTOSI",
     val products: List<ProductRowUiState> = emptyList(),
@@ -241,6 +259,7 @@ data class DashboardUiState(
     val updateAll: UpdateAllGamesUiState = UpdateAllGamesUiState(),
     val pairwiseOverlap: PairwiseOverlapUiState = PairwiseOverlapUiState(),
     val neuralAudit: NeuralAuditUiState = NeuralAuditUiState(),
+    val sixNumberShadow: SixNumberShadowUiState = SixNumberShadowUiState(),
     val g3OosInventory: G3OosInventoryUiState = G3OosInventoryUiState(),
     val g3OosRun: G3OosRunUiState = G3OosRunUiState(),
     val g3OosReports: G3OosReportInventoryUiState = G3OosReportInventoryUiState(),

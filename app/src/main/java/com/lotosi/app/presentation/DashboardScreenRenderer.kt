@@ -39,7 +39,8 @@ internal class DashboardScreenRenderer(
     private val onRunStoredG3Oos: (String, String) -> Unit,
     private val onCreateG3CandidateBank: (String, ThreeDigitTopTenForecastScope, LocalDate, LocalDate) -> Unit = { _, _, _, _ -> },
     private val onFreezeG3Forecasts: (String) -> Unit = {},
-    private val onEvaluateG3Actuals: (String) -> Unit = {}
+    private val onEvaluateG3Actuals: (String) -> Unit = {},
+    private val onRunSixNumberShadowDiagnostic: (String) -> Unit = {}
 ) {
     private enum class Destination { HOME, ARCHIVE }
 
@@ -347,6 +348,115 @@ internal class DashboardScreenRenderer(
             ).apply { topMargin = dp(12) }
         )
         addCard(summaryCard)
+
+        addSectionHeading(
+            "G2 SHADOW · MEGA 6/45 & POWER 6/55",
+            "Chạy scorer hiện có trên snapshot lịch sử đã xác minh. Chỉ hiển thị thứ hạng số, không tạo vé hoặc Forecast."
+        )
+        val sixNumberShadowCard = card()
+        sixNumberShadowCard.addView(
+            styledText(
+                "CHẨN ĐOÁN SHADOW · KHÔNG PHẢI DỰ BÁO PHÁT HÀNH",
+                11f,
+                warningColor,
+                true
+            )
+        )
+        listOf(LotteryProduct.MEGA_6_45, LotteryProduct.POWER_6_55).forEach { product ->
+            val runButton = Button(context).apply {
+                text = if (current.sixNumberShadow.isRunning &&
+                    current.sixNumberShadow.productId == product.productId
+                ) {
+                    "ĐANG CHẠY ${product.displayName.uppercase(Locale.ROOT)}..."
+                } else {
+                    "CHẠY SHADOW · ${product.displayName.uppercase(Locale.ROOT)}"
+                }
+                isEnabled = !current.sixNumberShadow.isRunning
+                isAllCaps = false
+                textSize = 12f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(primaryTextColor)
+                background = roundedDrawable(
+                    if (isEnabled) sapphireColor else elevatedColor,
+                    if (isEnabled) cyanColor else borderColor,
+                    13
+                )
+                minHeight = dp(46)
+                setOnClickListener { onRunSixNumberShadowDiagnostic(product.productId) }
+            }
+            sixNumberShadowCard.addView(
+                runButton,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(8) }
+            )
+        }
+        val shadow = current.sixNumberShadow
+        when {
+            shadow.isRunning -> sixNumberShadowCard.addView(
+                styledText("ĐANG TẠO SNAPSHOT VÀ CHẠY SCORER SHADOW...", 11f, warningColor, true)
+            )
+            shadow.error != null -> sixNumberShadowCard.addView(
+                styledText("SHADOW BỊ TỪ CHỐI: ${shadow.error}", 11f, errorColor)
+            )
+            shadow.snapshotId != null -> {
+                sixNumberShadowCard.addView(
+                    styledText(
+                        "${shadow.productName} · ${shadow.trainingDrawCount} kỳ · ${shadow.predictorVersion}",
+                        11f,
+                        cyanColor,
+                        true
+                    )
+                )
+                sixNumberShadowCard.addView(
+                    styledText("Snapshot: ${shadow.snapshotId.take(20)}…", 9f, mutedTextColor)
+                )
+                sixNumberShadowCard.addView(
+                    styledText(
+                        "History fingerprint: ${shadow.historyFingerprint?.take(20)}…",
+                        9f,
+                        mutedTextColor
+                    )
+                )
+                sixNumberShadowCard.addView(
+                    styledText("Cutoff: ${shadow.inputCutoffAt}", 9f, secondaryTextColor)
+                )
+                sixNumberShadowCard.addView(
+                    styledText(
+                        "TOP 20 THEO ĐIỂM · " + shadow.rankedNumbers.joinToString("  ") {
+                            "%02d".format(Locale.ROOT, it.number)
+                        },
+                        12f,
+                        primaryTextColor,
+                        true
+                    ),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(8) }
+                )
+                sixNumberShadowCard.addView(
+                    styledText(
+                        "Thứ hạng chỉ là đầu ra scorer SHADOW; chưa phải vé, Forecast Receipt, Evaluation hay kết quả đã kiểm định.",
+                        10f,
+                        secondaryTextColor
+                    ),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(7) }
+                )
+            }
+            else -> sixNumberShadowCard.addView(
+                styledText(
+                    "Chưa chạy. Cần có lịch sử canonical TRUE và immutable evidence hợp lệ cho sản phẩm.",
+                    10f,
+                    secondaryTextColor
+                )
+            )
+        }
+        addCard(sixNumberShadowCard)
 
         val storedHistoryCard = card()
         storedHistoryCard.addView(styledText("LỊCH SỬ ĐÃ LƯU BỀN VỮNG", 12f, cyanColor, true))

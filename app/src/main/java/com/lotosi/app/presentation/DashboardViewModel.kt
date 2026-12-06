@@ -31,6 +31,10 @@ import com.lotosi.app.domain.G3SessionWorkflowResult
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunRequest
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunResult
 import com.lotosi.app.domain.P6OosStatisticalDiagnosticsCalculator
+import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
+import com.lotosi.app.domain.SixNumberShadowDiagnosticRequest
+import com.lotosi.app.domain.SixNumberShadowDiagnosticResult
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,7 +58,8 @@ class DashboardViewModel(
     private val readG3OosReportInventory: ReadThreeDigitCandidateBankOosReportInventoryUseCase? = null,
     private val createG3SessionCandidateBank: CreateG3SessionCandidateBankUseCase? = null,
     private val freezeG3CandidateBankForecasts: FreezeG3CandidateBankSessionForecastsUseCase? = null,
-    private val evaluateG3CandidateBankForecasts: EvaluateG3CandidateBankSessionForecastsUseCase? = null
+    private val evaluateG3CandidateBankForecasts: EvaluateG3CandidateBankSessionForecastsUseCase? = null,
+    private val runSixNumberShadowDiagnosticUseCase: RunSixNumberShadowDiagnosticUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -88,6 +93,8 @@ class DashboardViewModel(
             DashboardUiEvent.UpdateAllGames -> updateAllGames()
             DashboardUiEvent.AnalyzePairwiseOverlap -> analyzePairwiseOverlap()
             DashboardUiEvent.AuditNeuralTraining -> auditNeuralTraining()
+            is DashboardUiEvent.RunSixNumberShadowDiagnostic ->
+                runSixNumberShadowDiagnostic(event.productId)
             is DashboardUiEvent.DeclareG3CandidateBank -> declareG3CandidateBank(event)
             is DashboardUiEvent.FreezeG3Forecasts -> runG3SessionWorkflow(
                 "ĐÓNG BĂNG FORECAST G3",
@@ -98,6 +105,76 @@ class DashboardViewModel(
                 evaluateG3CandidateBankForecasts?.let { useCase -> { useCase.execute(event.bankId) } }
             )
             is DashboardUiEvent.RunStoredG3Oos -> runStoredG3Oos(event.bankId, event.evaluationVersion)
+        }
+    }
+
+    private fun runSixNumberShadowDiagnostic(productId: String) {
+        if (_uiState.value.sixNumberShadow.isRunning) return
+        val useCase = runSixNumberShadowDiagnosticUseCase
+        if (useCase == null) {
+            _uiState.value = _uiState.value.copy(
+                sixNumberShadow = SixNumberShadowUiState(
+                    productId = productId,
+                    error = "G2 six-number SHADOW service is not configured."
+                )
+            )
+            return
+        }
+        _uiState.value = _uiState.value.copy(
+            sixNumberShadow = SixNumberShadowUiState(
+                isRunning = true,
+                productId = productId,
+                productName = LotteryProduct.entries.singleOrNull { it.productId == productId }?.displayName
+            )
+        )
+        viewModelScope.launch {
+            try {
+                val cutoff = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+                val result = withContext(Dispatchers.IO) {
+                    useCase.execute(SixNumberShadowDiagnosticRequest(productId, cutoff))
+                }
+                _uiState.value = when (result) {
+                    is SixNumberShadowDiagnosticResult.COMPLETED -> {
+                        val product = LotteryProduct.entries.single { it.productId == productId }
+                        _uiState.value.copy(
+                            sixNumberShadow = SixNumberShadowUiState(
+                                productId = productId,
+                                productName = product.displayName,
+                                predictorVersion = result.output.predictorVersion,
+                                snapshotId = result.snapshotId,
+                                historyFingerprint = result.historyFingerprint,
+                                inputCutoffAt = result.output.inputCutoffAt.toString(),
+                                trainingDrawCount = result.output.trainingDrawCount,
+                                rankedNumbers = result.output.rankedNumbers().take(20).map {
+                                    SixNumberShadowRankUiState(it.number, it.score)
+                                }
+                            )
+                        )
+                    }
+                    is SixNumberShadowDiagnosticResult.REJECTED ->
+                        _uiState.value.copy(
+                            sixNumberShadow = SixNumberShadowUiState(
+                                productId = productId,
+                                productName = LotteryProduct.entries.singleOrNull {
+                                    it.productId == productId
+                                }?.displayName,
+                                error = result.reason
+                            )
+                        )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    sixNumberShadow = SixNumberShadowUiState(
+                        productId = productId,
+                        productName = LotteryProduct.entries.singleOrNull {
+                            it.productId == productId
+                        }?.displayName,
+                        error = error.message ?: error.javaClass.simpleName
+                    )
+                )
+            }
         }
     }
 

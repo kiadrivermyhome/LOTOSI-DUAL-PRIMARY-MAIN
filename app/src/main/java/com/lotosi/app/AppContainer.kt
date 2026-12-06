@@ -59,6 +59,7 @@ import com.lotosi.app.domain.LOTOSIArchitectureTopology
 import com.lotosi.app.domain.ReadCanonicalPoolHistoryUseCase
 import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
 import com.lotosi.app.domain.ReadValidatedFeatureDatasetUseCase
+import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
 import java.time.Clock
 import java.time.ZoneId
 
@@ -173,6 +174,8 @@ class AppContainer(context: Context) {
         datasetSnapshotRepository,
         readCanonicalPoolHistory
     )
+    // Explicit G2 diagnostic path: verified snapshot -> unchanged six-number SHADOW scorer.
+    val runSixNumberShadowDiagnostic = RunSixNumberShadowDiagnosticUseCase(createDatasetSnapshot)
     val freezeG3CandidateBankForecasts = FreezeG3CandidateBankSessionForecastsUseCase(
         g3CandidateBankRepository,
         createDatasetSnapshot,
