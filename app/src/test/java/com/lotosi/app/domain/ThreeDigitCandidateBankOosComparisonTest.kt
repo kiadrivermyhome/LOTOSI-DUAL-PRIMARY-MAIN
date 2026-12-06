@@ -5,10 +5,12 @@ import com.lotosi.app.data.FileThreeDigitCandidateBankRepository
 import com.lotosi.app.data.FileThreeDigitTopTenForecastRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -214,9 +216,8 @@ class ThreeDigitCandidateBankOosComparisonTest {
     @Test
     fun persistsCandidateBankAppendOnlyAndRejectsTamperedContent() {
         val target = target()
-        val repository = FileThreeDigitCandidateBankRepository(
-            temporaryFolder.newFolder("candidate-banks")
-        )
+        val directory = temporaryFolder.newFolder("candidate-banks")
+        val repository = FileThreeDigitCandidateBankRepository(directory)
         val useCase = CreateThreeDigitCandidateBankUseCase(
             repository,
             Clock.fixed(target.drawAt.plusSeconds(3_600), java.time.ZoneOffset.UTC)
@@ -236,6 +237,14 @@ class ThreeDigitCandidateBankOosComparisonTest {
             request.copy(modelVersion = "g3-shadow-model-v2")
         )
         assertFalse(tampered.bankId == first.bank.bankId)
+
+        val storedFile = File(directory, first.bank.bankId + ".bank")
+        val damagedBytes = storedFile.readBytes()
+        damagedBytes[damagedBytes.lastIndex] =
+            (damagedBytes.last().toInt() xor 0x01).toByte()
+        storedFile.writeBytes(damagedBytes)
+        assertNull(repository.read(first.bank.bankId))
+        assertTrue(repository.append(first.bank) is ThreeDigitCandidateBankWriteResult.REJECTED)
     }
 
     @Test
