@@ -911,7 +911,7 @@ class EvaluateThreeDigitTopTenForecastUseCase(
             "V3.2 explanation received an unexpected method: " + method.methodId
         }
         val ranking = method.completeRanking
-        val priorMass = CODE_COUNT.toDouble()
+        val priorMass = 1000.0
         val overallDenominator = ranking.sumOf { it.totalOccurrenceCount }.toDouble() + priorMass
         val recent30Denominator = ranking.sumOf { requireNotNull(it.recent30OccurrenceCount) }.toDouble() + priorMass
         val recent100Denominator = ranking.sumOf { requireNotNull(it.recent100OccurrenceCount) }.toDouble() + priorMass
