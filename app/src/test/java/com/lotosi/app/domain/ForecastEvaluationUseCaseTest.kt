@@ -147,4 +147,29 @@ class ForecastEvaluationUseCaseTest {
         )
         assertEquals(receipt.evaluationId, repository.read(receipt.evaluationId)?.evaluationId)
     }
+
+    @Test
+    fun legacyV1EvaluationReceiptRemainsReadableAndByteStable() {
+        val current = (
+            EvaluateForecastAgainstCanonicalDrawUseCase().execute(
+                forecast(),
+                actual(),
+                "oos-eval-v1",
+                Instant.parse("2026-12-06T13:00:00Z")
+            ) as ForecastEvaluationResult.SCORED
+        ).receipt
+        val legacy = ForecastEvaluationCodec.withIdentity(
+            current.copy(
+                evaluationId = "",
+                threeDigitTopTenDiagnostics = null,
+                formatVersion = 1
+            )
+        )
+        val encoded = ForecastEvaluationCodec.encode(legacy)
+        val decoded = ForecastEvaluationCodec.decode(encoded)
+
+        assertEquals(1, decoded.formatVersion)
+        assertEquals(legacy.evaluationId, decoded.evaluationId)
+        assertEquals(encoded.toList(), ForecastEvaluationCodec.encode(decoded).toList())
+    }
 }
