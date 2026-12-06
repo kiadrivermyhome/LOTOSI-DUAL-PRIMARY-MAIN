@@ -10,12 +10,24 @@ import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-/** Append-only evaluation journal keyed by the content-addressed evaluation ID. */
+/**
+ * Append-only, content-addressed evaluation journal.
+ *
+ * In addition to content identity, this repository enforces one semantic outcome
+ * for each forecast run + exact actual draw identity + evaluation version.
+ * Corrupt existing records fail the write closed because their target keys cannot
+ * be trusted for duplicate detection.
+ */
 class FileForecastEvaluationRepository(
     private val directory: File
 ) : ForecastEvaluationStore {
 
-    override fun append(receipt: ForecastEvaluationReceipt): ForecastEvaluationWriteResult {
+    override fun append(receipt: ForecastEvaluationReceipt): ForecastEvaluationWriteResult =
+        synchronized(JOURNAL_WRITE_LOCK) {
+            appendLocked(receipt)
+        }
+
+    private fun appendLocked(receipt: ForecastEvaluationReceipt): ForecastEvaluationWriteResult {
         val bytes = runCatching { ForecastEvaluationCodec.encode(receipt) }.getOrElse {
             return ForecastEvaluationWriteResult.REJECTED(
                 it.message ?: "Forecast evaluation encoding failed."
@@ -26,6 +38,33 @@ class FileForecastEvaluationRepository(
                 "Cannot create forecast evaluation directory."
             )
         }
+
+        val existingEntries = readAll()
+        if (existingEntries.any { it is ForecastEvaluationReadResult.Invalid }) {
+            return ForecastEvaluationWriteResult.REJECTED(
+                "Evaluation journal contains corrupt records; refusing append because target uniqueness cannot be verified."
+            )
+        }
+
+        val sameSemanticTarget = existingEntries
+            .filterIsInstance<ForecastEvaluationReadResult.Valid>()
+            .asSequence()
+            .map { it.receipt }
+            .firstOrNull {
+                it.forecastRunId == receipt.forecastRunId &&
+                    it.actualIdentity == receipt.actualIdentity &&
+                    it.evaluationVersion == receipt.evaluationVersion
+            }
+        if (sameSemanticTarget != null) {
+            return if (sameSemanticTarget.evaluationId == receipt.evaluationId) {
+                ForecastEvaluationWriteResult.ALREADY_IDENTICAL
+            } else {
+                ForecastEvaluationWriteResult.REJECTED(
+                    "This forecast run and exact target already have an evaluation for the same version; refusing a duplicate outcome."
+                )
+            }
+        }
+
         val destination = fileFor(receipt.evaluationId)
         if (destination.exists()) {
             val existing = read(receipt.evaluationId)
@@ -117,5 +156,9 @@ class FileForecastEvaluationRepository(
     private companion object {
         val SHA256_PATTERN = Regex("[a-f0-9]{64}")
         const val SUFFIX = ".evaluation"
+
+        // AppContainer owns one process-wide evaluation journal; serialize writes
+        // even when tests or callers construct more than one repository instance.
+        val JOURNAL_WRITE_LOCK = Any()
     }
 }
