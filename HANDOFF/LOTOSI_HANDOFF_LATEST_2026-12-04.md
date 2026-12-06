@@ -1439,3 +1439,14 @@ Backward-compatibility boundary:
 - Code commits after tested SHA are only documentation/task-log commits; latest Clean Source Guard passes on the final documentation HEAD.
 - Remaining external acceptance: install/update on owner's Android device without clearing data; export actual `LOTOSI_BACKUP_*.zip`; independently inspect app_files/g3-candidate-banks, app_files/g3-top10-forecast-receipts, app_files/forecast-evaluations, app_files/g3-candidate-oos-reports; only execute real stored G3 OOS if complete, unambiguous, prospectively frozen receipts and exact TRUE actual evidence exist. These device data remain UNKNOWN / NOT RUN.
 - No synthetic/retroactive forecast or result was created. Predictor, weights, training data and production pipeline unchanged. AI Training, checkpoint resume and Promotion remain DISABLED.
+
+
+---
+
+## CURRENT VERIFIED UPDATE — 2026-12-07 — GitHub G3 UI/CI audit
+
+- Canonical branch remains `main` only; no open PRs. Latest source-policy run `47690160136` on commit `20375af5ec0b29aa1cfb0fcd759d16f75133f661` completed SUCCESS.
+- The earlier G3 handoff gap statement that the dashboard did not invoke Candidate Bank creation, Forecast freeze and Evaluation is superseded by current source: `DashboardScreenRenderer` exposes the workflow controls; `MainActivity` wires callbacks; `DashboardUiEvent` declares intents; `DashboardViewModel` dispatches to existing use cases; `AppContainer` supplies the use cases. This verifies code-level wiring, not real-device execution or receipt presence.
+- Android workflow `.github/workflows/main.yml` has a `workflow_dispatch` trigger, but the available GitHub action connection in this session exposes no workflow-dispatch operation. The push-only Clean Source Guard succeeded; Android CI path filters do not run on a change confined to that workflow file. Therefore latest Android CI evidence remains run `47688582171` on code SHA `90ab259eaba2017a26e6d6ae9ef804983f9f9e6f`, independently verified 431/431 PASS (408 unit + 23 API 35 instrumentation).
+- Latest logging commit: `2cb91b291b1477644984ff2c9c5b4716a198a8cf` (task log append). No application source changed during this audit.
+- Physical device install/update, real app-private backup, actual G3 receipts and real OOS remain UNKNOWN / NOT RUN. No synthetic or retroactive receipt is permitted. AI Training, checkpoint resume and Promotion remain DISABLED.
