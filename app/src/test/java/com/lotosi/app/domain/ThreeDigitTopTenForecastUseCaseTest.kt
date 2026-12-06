@@ -235,6 +235,8 @@ class ThreeDigitTopTenForecastUseCaseTest {
 
         assertTrue(first.methodDetails.first().matchedCodes.isEmpty())
         assertEquals(setOf("998", "999"), first.methodDetails.first().missedActuals.map { it.code }.toSet())
+        assertTrue(first.methodDetails.first().matchedDigitsByPosition.isEmpty())
+        assertEquals(3, first.methodDetails.last().matchedDigitsByPosition.size)
         assertEquals(4, first.receipt.tickets.size)
         assertEquals(1, evaluationStore.readAll().size)
 
