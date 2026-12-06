@@ -131,7 +131,7 @@ object ThreeDigitCandidateBankCodec {
                 return "Candidate identity does not match its product/scope/method definition."
             }
         }
-        if (sha256(encodeContent(bank)) != bank.bankId) {
+        if (sha256(encodeContent(copyWithId(bank, ""))) != bank.bankId) {
             return "Candidate bank digest does not match its immutable manifest."
         }
         return null
