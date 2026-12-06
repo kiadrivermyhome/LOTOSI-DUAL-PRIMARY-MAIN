@@ -1416,3 +1416,16 @@ Backward-compatibility boundary:
 - No PR or additional branch. `main` remains the only source tree.
 - No predictor, algorithm, weights, training data, provider/quorum, canonical history or production-pipeline changes. AI Training, checkpoint resume and Promotion remain DISABLED.
 - Remaining physical gates: install/update on Android 11+ without clearing app data; export and inspect the actual app-private backup/Forecast/Evaluation/evidence receipts; only then run and accept real stored G3 OOS. Current status: NOT RUN / UNKNOWN.
+
+---
+
+# G3 SESSION EVALUATION IDEMPOTENCY — FINAL CI ACCEPTANCE 2026-12-07
+
+- Tested code SHA: `90ab259eaba2017a26e6d6ae9ef804983f9f9e6f`.
+- Android CI #47688582171: SUCCESS; all acceptance steps 15–22 PASS.
+- XML independently verified: 408 Unit Tests + 23 Android API 35 instrumentation = **431/431 PASS**; failures=0, errors=0, skipped=0; 59 JUnit XML suites.
+- Artifact #16004034755: 3,166,948 bytes, 180 ZIP entries, CRC PASS; SHA-256 `6038b7f514a57066baebcc9ae44cd6afa4bc36ee0fa28666758ac1a5149aa9cd`, exact GitHub digest match.
+- APK `app-debug.apk`: 7,994,300 bytes; SHA-256 `754a432bd14fa11e05d5112b84af7915744f27d06e54887b362c9e10aa2a483f`.
+- Current main HEAD: `dad8d690e5125b02170210d8e87adb3a1c8f1ee6`; Clean Source Guard #47689563174 SUCCESS on this exact HEAD. The Android CI run tests code SHA `90ab259e`; later commits in between are documentation/task-log updates only.
+- One branch only (`main`); zero open PRs.
+- App-private device backup, actual G3 receipt inventory, install/update acceptance on owner's Android device and real stored G3 OOS remain NOT RUN / UNKNOWN. Do not synthesize or backdate forecasts/actuals. AI Training, checkpoint resume and Promotion remain DISABLED.
