@@ -34,7 +34,8 @@ interface P6PairedChampionChallengerReportStore {
 
 object P6PairedChampionChallengerReportCodec {
     private const val MAGIC = 0x4C503643 // LP6C
-    private const val FORMAT_VERSION = 1
+    private const val FORMAT_VERSION = 2
+    private const val LEGACY_FORMAT_VERSION = 1
     const val MAX_REPORT_BYTES = 16 * 1024 * 1024
     private const val CERTIFICATION = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED"
     private val SHA256 = Regex("[a-f0-9]{64}")
@@ -48,6 +49,9 @@ object P6PairedChampionChallengerReportCodec {
     }
 
     fun validate(report: P6PairedChampionChallengerReport): String? {
+        if (report.formatVersion !in LEGACY_FORMAT_VERSION..FORMAT_VERSION) {
+            return "P6 paired report format version is unsupported."
+        }
         if (!report.reportId.matches(SHA256)) return "P6 paired report identity is malformed."
         val product = LotteryProduct.entries.singleOrNull { it.productId == report.productId }
             ?: return "P6 paired report product is unknown."
@@ -67,6 +71,15 @@ object P6PairedChampionChallengerReportCodec {
         if (!report.trainingFreezeAt.isBefore(report.oosStartAt) ||
             report.oosStartAt.isAfter(report.oosEndAt)
         ) return "P6 paired report chronology is invalid."
+        if (report.formatVersion == FORMAT_VERSION) {
+            val evaluatedAt = report.evaluatedAt
+                ?: return "P6 paired report is missing its evaluation timestamp."
+            if (evaluatedAt.isBefore(report.oosEndAt) || report.deterministicSeed == null) {
+                return "P6 paired report replay metadata is incomplete or chronologically invalid."
+            }
+        } else if (report.evaluatedAt != null || report.deterministicSeed != null) {
+            return "Legacy P6 paired report cannot contain v2 replay metadata."
+        }
         if (report.certificationStatus != CERTIFICATION) {
             return "P6 paired report cannot claim certification or promotion."
         }
@@ -127,6 +140,30 @@ object P6PairedChampionChallengerReportCodec {
                     draw.targetDrawAt.isAfter(report.oosEndAt) ||
                     !report.trainingFreezeAt.isBefore(draw.targetDrawAt)
                 ) return "P6 paired report target is outside the frozen OOS chronology."
+                if (report.formatVersion == FORMAT_VERSION) {
+                    if (!draw.championForecastRunId.orEmpty().matches(FORECAST_RUN_ID) ||
+                        draw.championForecastReceiptSha256?.matches(SHA256) != true ||
+                        draw.championEvaluationId?.matches(SHA256) != true ||
+                        !draw.challengerForecastRunId.orEmpty().matches(FORECAST_RUN_ID) ||
+                        draw.challengerForecastReceiptSha256?.matches(SHA256) != true ||
+                        draw.challengerEvaluationId?.matches(SHA256) != true ||
+                        draw.actualEvidenceSha256BySource.size !in 2..3 ||
+                        draw.actualEvidenceSha256BySource.keys.any { !SOURCE_ID.matches(it) } ||
+                        draw.actualEvidenceSha256BySource.values.any { !it.matches(SHA256) }
+                    ) return "P6 paired report is missing exact Forecast/Evaluation/evidence lineage."
+                    if (draw.championForecastRunId == draw.challengerForecastRunId ||
+                        draw.championForecastReceiptSha256 == draw.challengerForecastReceiptSha256 ||
+                        draw.championEvaluationId == draw.challengerEvaluationId
+                    ) return "P6 paired report Champion and Challenger receipt references are not distinct."
+                } else if (
+                    draw.championForecastRunId != null ||
+                    draw.championForecastReceiptSha256 != null ||
+                    draw.championEvaluationId != null ||
+                    draw.challengerForecastRunId != null ||
+                    draw.challengerForecastReceiptSha256 != null ||
+                    draw.challengerEvaluationId != null ||
+                    draw.actualEvidenceSha256BySource.isNotEmpty()
+                ) return "Legacy P6 paired report cannot contain v2 receipt lineage.";
                 val local = draw.targetDrawAt.atZone(ZONE)
                 if (!product.isScheduled(local.dayOfWeek, report.drawSlot) ||
                     local.toLocalTime().isBefore(slot.windowStart) ||
@@ -147,8 +184,9 @@ object P6PairedChampionChallengerReportCodec {
             ) return "P6 paired report aggregates do not reproduce from draw-level scores."
 
             val diagnostics = result.diagnostics
+            val minimumBootstrapIterations = if (report.formatVersion == FORMAT_VERSION) 10_000 else 100
             if (diagnostics.sampleCount != result.drawCount ||
-                diagnostics.bootstrapIterations !in 100..100_000 ||
+                diagnostics.bootstrapIterations !in minimumBootstrapIterations..100_000 ||
                 diagnostics.meanBaselineDelta?.let {
                     !it.isFinite() || abs(it - result.meanHitsDeltaPerTicket) > 1e-12
                 } == true ||
@@ -219,7 +257,10 @@ object P6PairedChampionChallengerReportCodec {
         }
         val report = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
             require(input.readInt() == MAGIC) { "P6 paired report magic is invalid." }
-            require(input.readInt() == FORMAT_VERSION) { "P6 paired report format is unsupported." }
+            val formatVersion = input.readInt()
+            require(formatVersion in LEGACY_FORMAT_VERSION..FORMAT_VERSION) {
+                "P6 paired report format is unsupported."
+            }
             val reportId = input.readUTF()
             val productId = input.readUTF()
             val drawSlot = input.readUTF()
@@ -278,12 +319,74 @@ object P6PairedChampionChallengerReportCodec {
                 )
             }
             val certificationStatus = input.readUTF()
+            val extension = if (formatVersion == FORMAT_VERSION) {
+                val evaluatedAt = readInstant(input)
+                val deterministicSeed = input.readLong()
+                val resultCount = input.readInt()
+                require(resultCount == results.size) {
+                    "P6 paired report extension result count differs from base payload."
+                }
+                val linkedResults = results.map { result ->
+                    val scoreCount = input.readInt()
+                    require(scoreCount == result.perDrawScores.size) {
+                        "P6 paired report extension target count differs from base payload."
+                    }
+                    val linkedScores = result.perDrawScores.map { draw ->
+                        val championRun = readOptionalString(input)
+                        val championForecastSha = readOptionalString(input)
+                        val championEvaluationId = readOptionalString(input)
+                        val challengerRun = readOptionalString(input)
+                        val challengerForecastSha = readOptionalString(input)
+                        val challengerEvaluationId = readOptionalString(input)
+                        val evidenceCount = input.readInt()
+                        require(evidenceCount in 2..3) {
+                            "P6 paired report evidence-source count is invalid."
+                        }
+                        val evidence = linkedMapOf<String, String>()
+                        repeat(evidenceCount) {
+                            val source = input.readUTF()
+                            val digest = input.readUTF()
+                            require(evidence.put(source, digest) == null) {
+                                "P6 paired report contains a duplicate evidence source."
+                            }
+                        }
+                        draw.copy(
+                            championForecastRunId = championRun,
+                            championForecastReceiptSha256 = championForecastSha,
+                            championEvaluationId = championEvaluationId,
+                            challengerForecastRunId = challengerRun,
+                            challengerForecastReceiptSha256 = challengerForecastSha,
+                            challengerEvaluationId = challengerEvaluationId,
+                            actualEvidenceSha256BySource = evidence.toSortedMap()
+                        )
+                    }
+                    result.copy(perDrawScores = linkedScores)
+                }
+                Triple(linkedResults, evaluatedAt, deterministicSeed)
+            } else {
+                Triple(results, null, null)
+            }
             require(input.read() == -1) { "Trailing bytes in P6 paired report." }
             P6PairedChampionChallengerReport(
-                reportId, productId, drawSlot, championTrackId, championPredictorId,
-                championPredictorVersion, championModelVersion, scorePolicyVersion,
-                trainingFreezeAt, oosStartAt, oosEndAt, evaluationVersion,
-                challengerCount, familyWiseTestCount, results, certificationStatus
+                reportId = reportId,
+                productId = productId,
+                drawSlot = drawSlot,
+                championTrackId = championTrackId,
+                championPredictorId = championPredictorId,
+                championPredictorVersion = championPredictorVersion,
+                championModelVersion = championModelVersion,
+                scorePolicyVersion = scorePolicyVersion,
+                trainingFreezeAt = trainingFreezeAt,
+                oosStartAt = oosStartAt,
+                oosEndAt = oosEndAt,
+                evaluationVersion = evaluationVersion,
+                challengerCount = challengerCount,
+                familyWiseTestCount = familyWiseTestCount,
+                results = extension.first,
+                certificationStatus = certificationStatus,
+                evaluatedAt = extension.second,
+                deterministicSeed = extension.third,
+                formatVersion = formatVersion
             )
         }
         validate(report)?.let { error(it) }
@@ -297,7 +400,7 @@ object P6PairedChampionChallengerReportCodec {
         ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use { output ->
                 output.writeInt(MAGIC)
-                output.writeInt(FORMAT_VERSION)
+                output.writeInt(report.formatVersion)
                 output.writeUTF(report.reportId)
                 output.writeUTF(report.productId)
                 output.writeUTF(report.drawSlot)
@@ -338,6 +441,28 @@ object P6PairedChampionChallengerReportCodec {
                     result.studentTAudit?.let { writeStudentT(output, it) }
                 }
                 output.writeUTF(report.certificationStatus)
+                if (report.formatVersion == FORMAT_VERSION) {
+                    writeInstant(output, requireNotNull(report.evaluatedAt))
+                    output.writeLong(requireNotNull(report.deterministicSeed))
+                    output.writeInt(report.results.size)
+                    report.results.forEach { result ->
+                        output.writeInt(result.perDrawScores.size)
+                        result.perDrawScores.forEach { draw ->
+                            writeOptionalString(output, draw.championForecastRunId)
+                            writeOptionalString(output, draw.championForecastReceiptSha256)
+                            writeOptionalString(output, draw.championEvaluationId)
+                            writeOptionalString(output, draw.challengerForecastRunId)
+                            writeOptionalString(output, draw.challengerForecastReceiptSha256)
+                            writeOptionalString(output, draw.challengerEvaluationId)
+                            val evidence = draw.actualEvidenceSha256BySource.toSortedMap()
+                            output.writeInt(evidence.size)
+                            evidence.forEach { (source, digest) ->
+                                output.writeUTF(source)
+                                output.writeUTF(digest)
+                            }
+                        }
+                    }
+                }
             }
         }.toByteArray()
 
@@ -419,6 +544,14 @@ object P6PairedChampionChallengerReportCodec {
     private fun readOptionalDouble(input: DataInputStream): Double? =
         if (input.readBoolean()) input.readDouble() else null
 
+    private fun writeOptionalString(output: DataOutputStream, value: String?) {
+        output.writeBoolean(value != null)
+        value?.let(output::writeUTF)
+    }
+
+    private fun readOptionalString(input: DataInputStream): String? =
+        if (input.readBoolean()) input.readUTF() else null
+
     private fun writeOptionalInt(output: DataOutputStream, value: Int?) {
         output.writeBoolean(value != null)
         value?.let(output::writeInt)
@@ -432,6 +565,8 @@ object P6PairedChampionChallengerReportCodec {
             .joinToString("") { "%02x".format(it) }
 
     private val TRACK_ID = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+    private val FORECAST_RUN_ID = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+    private val SOURCE_ID = Regex("[A-Z][A-Z0-9_]{0,63}")
 }
 
 sealed interface P6PairedChampionChallengerPersistenceResult {

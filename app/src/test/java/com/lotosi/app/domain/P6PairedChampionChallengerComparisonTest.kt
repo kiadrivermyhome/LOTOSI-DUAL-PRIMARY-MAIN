@@ -147,7 +147,7 @@ class P6PairedChampionChallengerComparisonTest {
         oosEndAt = scheduledDates.last().atTime(18, 0).atZone(zone).toInstant(),
         evaluatedAt = Instant.parse("2027-02-01T12:00:00Z"),
         evaluationVersion = evaluationVersion,
-        bootstrapIterations = 1_000,
+        bootstrapIterations = 10_000,
         deterministicSeed = 20261205L
     )
 
@@ -200,6 +200,12 @@ class P6PairedChampionChallengerComparisonTest {
         assertEquals(report, decoded)
         assertEquals(report.reportId, decoded.reportId)
         assertTrue(decoded.results.single().studentTAudit != null)
+        val score = decoded.results.single().perDrawScores.first()
+        assertTrue(score.championForecastRunId!!.isNotBlank())
+        assertTrue(score.challengerForecastRunId!!.isNotBlank())
+        assertEquals(2, score.actualEvidenceSha256BySource.size)
+        assertEquals("2027-02-01T12:00:00Z", decoded.evaluatedAt.toString())
+        assertEquals(20261205L, decoded.deterministicSeed)
         val tampered = encoded.copyOf().also { it[it.lastIndex - 1] = (it[it.lastIndex - 1].toInt() xor 0x01).toByte() }
         assertTrue(runCatching { P6PairedChampionChallengerReportCodec.decode(tampered) }.isFailure)
     }
@@ -224,6 +230,38 @@ class P6PairedChampionChallengerComparisonTest {
         val conflict = P6PairedChampionChallengerReportCodec.withIdentity(conflictingDraft)
         assertTrue(repository.append(conflict) is P6PairedReportWriteResult.REJECTED)
         assertEquals(1, repository.readAll().size)
+    }
+
+    @Test
+    fun pairedReportV1LegacyFormatRemainsReadableAndByteStable() {
+        val outcome = P6PairedChampionChallengerComparisonUseCase().execute(request())
+            as P6PairedChampionChallengerResult.COMPLETED
+        val legacyDraft = outcome.report.copy(
+            reportId = "",
+            evaluatedAt = null,
+            deterministicSeed = null,
+            formatVersion = 1,
+            results = outcome.report.results.map { result ->
+                result.copy(perDrawScores = result.perDrawScores.map { draw ->
+                    draw.copy(
+                        championForecastRunId = null,
+                        championForecastReceiptSha256 = null,
+                        championEvaluationId = null,
+                        challengerForecastRunId = null,
+                        challengerForecastReceiptSha256 = null,
+                        challengerEvaluationId = null,
+                        actualEvidenceSha256BySource = emptyMap()
+                    )
+                })
+            }
+        )
+        val legacy = P6PairedChampionChallengerReportCodec.withIdentity(legacyDraft)
+        val bytes = P6PairedChampionChallengerReportCodec.encode(legacy)
+        val decoded = P6PairedChampionChallengerReportCodec.decode(bytes)
+
+        assertEquals(1, decoded.formatVersion)
+        assertEquals(legacy, decoded)
+        assertTrue(P6PairedChampionChallengerReportCodec.encode(decoded).contentEquals(bytes))
     }
 
     @Test
@@ -263,6 +301,14 @@ class P6PairedChampionChallengerComparisonTest {
         assertTrue(strongResult.diagnostics.dieboldMarianoTwoSidedPValue!! in 0.0..1.0)
         assertTrue(strongResult.holmAdjustedPValue!! >= strongResult.diagnostics.dieboldMarianoTwoSidedPValue!!)
         assertTrue(weakResult.holmAdjustedPValue!! >= weakResult.diagnostics.dieboldMarianoTwoSidedPValue!!)
+    }
+
+    @Test
+    fun pairedOosRejectsBootstrapIterationsBelowTenThousand() {
+        val result = P6PairedChampionChallengerComparisonUseCase().execute(
+            request().copy(bootstrapIterations = 9_999)
+        )
+        assertTrue(result is P6PairedChampionChallengerResult.REJECTED)
     }
 
     @Test

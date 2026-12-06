@@ -29,7 +29,14 @@ data class P6PairedDrawScore(
     val championAverageHitsPerTicket: Double,
     val challengerAverageHitsPerTicket: Double,
     /** Positive values favor the Challenger; negative values favor the Champion. */
-    val challengerMinusChampionHitsPerTicket: Double
+    val challengerMinusChampionHitsPerTicket: Double,
+    val championForecastRunId: String? = null,
+    val championForecastReceiptSha256: String? = null,
+    val championEvaluationId: String? = null,
+    val challengerForecastRunId: String? = null,
+    val challengerForecastReceiptSha256: String? = null,
+    val challengerEvaluationId: String? = null,
+    val actualEvidenceSha256BySource: Map<String, String> = emptyMap()
 )
 
 data class P6PairedChallengerResult(
@@ -65,7 +72,10 @@ data class P6PairedChampionChallengerReport(
     val challengerCount: Int,
     val familyWiseTestCount: Int,
     val results: List<P6PairedChallengerResult>,
-    val certificationStatus: String
+    val certificationStatus: String,
+    val evaluatedAt: Instant? = null,
+    val deterministicSeed: Long? = null,
+    internal val formatVersion: Int = 2
 )
 
 sealed interface P6PairedChampionChallengerResult {
@@ -110,8 +120,8 @@ class P6PairedChampionChallengerComparisonUseCase {
         if (!EVALUATION_VERSION.matches(request.evaluationVersion)) {
             return rejected("Paired OOS evaluation version is malformed.")
         }
-        if (request.bootstrapIterations !in 100..100_000) {
-            return rejected("Paired OOS bootstrap iteration count is outside the supported range.")
+        if (request.bootstrapIterations !in 10_000..100_000) {
+            return rejected("Paired OOS requires 10,000 to 100,000 bootstrap iterations.")
         }
 
         val champion = when (val validated = validateTrack(request.champion, request)) {
@@ -182,7 +192,14 @@ class P6PairedChampionChallengerComparisonUseCase {
                     historyFingerprint = left.forecast.historyFingerprint,
                     championAverageHitsPerTicket = championAverage,
                     challengerAverageHitsPerTicket = challengerAverage,
-                    challengerMinusChampionHitsPerTicket = challengerAverage - championAverage
+                    challengerMinusChampionHitsPerTicket = challengerAverage - championAverage,
+                    championForecastRunId = left.forecast.forecastRunId,
+                    championForecastReceiptSha256 = left.forecast.receiptSha256,
+                    championEvaluationId = left.evaluation.evaluationId,
+                    challengerForecastRunId = right.forecast.forecastRunId,
+                    challengerForecastReceiptSha256 = right.forecast.receiptSha256,
+                    challengerEvaluationId = right.evaluation.evaluationId,
+                    actualEvidenceSha256BySource = left.evaluation.actualEvidenceSha256BySource.toSortedMap()
                 )
             }
             val deltas = pairedDraws.map { it.challengerMinusChampionHitsPerTicket }
@@ -241,7 +258,10 @@ class P6PairedChampionChallengerComparisonUseCase {
                 challengerCount = request.challengers.size,
                 familyWiseTestCount = adjusted.size,
                 results = adjustedResults,
-                certificationStatus = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED"
+                certificationStatus = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED",
+                evaluatedAt = request.evaluatedAt,
+                deterministicSeed = request.deterministicSeed,
+                formatVersion = 2
             )
         )
     }
