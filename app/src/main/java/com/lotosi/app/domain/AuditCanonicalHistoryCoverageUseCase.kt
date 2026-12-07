@@ -14,6 +14,8 @@ data class CanonicalHistorySlotCoverage(
     val canonicalRecordCount: Int,
     val oldestCanonicalDrawDate: LocalDate?,
     val newestCanonicalDrawDate: LocalDate?,
+    val historySpanDays: Long,
+    val meetsMinimumTrainingHistorySpan: Boolean,
     val scheduledDateCandidateCount: Int,
     val coveredDateCount: Int,
     val gapCandidateCount: Int,
@@ -104,6 +106,13 @@ class AuditCanonicalHistoryCoverageUseCase(
                     val recordDate = record.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
                     recordDate !in scheduledDates
                 }
+                val oldestCanonicalDrawDate = records.minOfOrNull {
+                    it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
+                }
+                val historySpanDays = TrainingHistoryWindowPolicy.historySpanDays(
+                    today,
+                    oldestCanonicalDrawDate
+                )
 
                 slotReports += CanonicalHistorySlotCoverage(
                     productId = product.productId,
@@ -112,12 +121,13 @@ class AuditCanonicalHistoryCoverageUseCase(
                     firstDrawDate = product.firstDrawDate,
                     cutoffDate = today,
                     canonicalRecordCount = records.size,
-                    oldestCanonicalDrawDate = records.minOfOrNull {
-                        it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
-                    },
+                    oldestCanonicalDrawDate = oldestCanonicalDrawDate,
                     newestCanonicalDrawDate = records.maxOfOrNull {
                         it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
                     },
+                    historySpanDays = historySpanDays,
+                    meetsMinimumTrainingHistorySpan =
+                        historySpanDays >= TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS,
                     scheduledDateCandidateCount = dueCandidates.size,
                     coveredDateCount = covered,
                     gapCandidateCount = gaps.size,

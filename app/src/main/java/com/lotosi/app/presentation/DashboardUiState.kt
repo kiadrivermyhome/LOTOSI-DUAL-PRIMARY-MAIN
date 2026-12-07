@@ -38,6 +38,8 @@ data class CanonicalHistoryCoverageSlotUiState(
     val canonicalRecordCount: Int,
     val oldestCanonicalDrawDate: String?,
     val newestCanonicalDrawDate: String?,
+    val historySpanDays: Long,
+    val meetsMinimumTrainingHistorySpan: Boolean,
     val scheduledDateCandidateCount: Int,
     val coveredDateCount: Int,
     val gapCandidateCount: Int,

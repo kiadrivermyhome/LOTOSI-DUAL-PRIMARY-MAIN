@@ -203,6 +203,8 @@ internal class DashboardUiStateReducer(
                     canonicalRecordCount = slot.canonicalRecordCount,
                     oldestCanonicalDrawDate = slot.oldestCanonicalDrawDate?.toString(),
                     newestCanonicalDrawDate = slot.newestCanonicalDrawDate?.toString(),
+                    historySpanDays = slot.historySpanDays,
+                    meetsMinimumTrainingHistorySpan = slot.meetsMinimumTrainingHistorySpan,
                     scheduledDateCandidateCount = slot.scheduledDateCandidateCount,
                     coveredDateCount = slot.coveredDateCount,
                     gapCandidateCount = slot.gapCandidateCount,

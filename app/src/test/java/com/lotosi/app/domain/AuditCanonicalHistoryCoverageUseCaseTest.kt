@@ -81,6 +81,26 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
         assertEquals(1, mega.coveredDateCount)
         assertTrue(mega.gapCandidateCount > 0)
         assertEquals("2026-12-06", mega.newestCanonicalDrawDate.toString())
+        assertEquals(1L, mega.historySpanDays)
+        assertFalse(mega.meetsMinimumTrainingHistorySpan)
+    }
+
+    @Test
+    fun reports365DayMinimumHistorySpanForEachProductSlot() {
+        val oldest = megaRecord(
+            drawId = "mega-2025-12-07",
+            drawAt = Instant.parse("2025-12-07T01:00:00Z")
+        )
+        val newest = megaRecord(
+            drawId = "mega-2026-12-06",
+            drawAt = Instant.parse("2026-12-06T11:15:00Z")
+        )
+        val report = audit(listOf(oldest, newest))
+        val mega = report.slots.single {
+            it.productId == LotteryProduct.MEGA_6_45.productId
+        }
+        assertEquals(365L, mega.historySpanDays)
+        assertTrue(mega.meetsMinimumTrainingHistorySpan)
     }
 
     @Test

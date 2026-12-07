@@ -1051,6 +1051,15 @@ internal class DashboardScreenRenderer(
                             mutedTextColor
                         )
                     )
+                    coverageCard.addView(
+                        styledText(
+                            "LỊCH SỬ ${slot.historySpanDays}/365 NGÀY · " +
+                                if (slot.meetsMinimumTrainingHistorySpan) "ĐẠT MỐC TỐI THIỂU" else "CHƯA ĐỦ 365 NGÀY",
+                            10f,
+                            if (slot.meetsMinimumTrainingHistorySpan) secondaryTextColor else warningColor,
+                            true
+                        )
+                    )
                     if (slot.gapDatePreview.isNotEmpty()) {
                         coverageCard.addView(
                             styledText(
@@ -1101,7 +1110,7 @@ internal class DashboardScreenRenderer(
         )
         coverageCard.addView(
             styledText(
-                "Quan trọng: lịch weekday hiện tại không chứng minh lịch sử từng năm. Không có gap không đồng nghĩa đã xác nhận đủ mọi kỳ; mọi gap phải đối chiếu nguồn độc lập 2/3 trước khi backfill.",
+                "Điều kiện tối thiểu cho dữ liệu học: từng stream cần lịch sử canonical TRUE kéo dài ít nhất 365 ngày đến ngày kiểm tra. Khoảng thời gian này không chứng minh lịch sử không có gap; mọi gap cần đối chiếu nguồn độc lập 2/3 trước khi backfill.",
                 9f,
                 secondaryTextColor
             )
