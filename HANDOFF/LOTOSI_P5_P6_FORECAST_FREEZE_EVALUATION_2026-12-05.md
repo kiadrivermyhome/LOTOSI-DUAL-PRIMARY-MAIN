@@ -139,3 +139,14 @@ The ViewModel invokes reconciliation on Archive refresh (including app startup a
 - PENDING/non-TRUE actual is rejected and never scored.
 
 P6 evaluation reconciliation is implemented in this commit. Rolling OOS and paired Champion–Challenger still require sufficient matured evaluation samples and a genuinely distinct, predeclared challenger track. No model promotion is performed.
+
+
+---
+
+# P6 STORED DASHBOARD COMPARISON UPDATE — 2026-12-07
+
+The exact main commit `8811de90180e5a1de8d6d613e5f5c9188acd3ee9` adds an explicit Archive action to select a Champion and a predeclared Challenger family from complete, persisted numeric forecast tracks. A domain runner reloads the immutable Forecast Receipt and shared Evaluation journals and verifies integrity/coverage, evaluation version, product/slot/policy/ticket budget and chronology before invoking the existing paired comparator. The existing comparator independently revalidates exact OOS targets, snapshot/fingerprint/cutoff, canonical TRUE payload/evidence, per-ticket scoring and hypergeometric baseline.
+
+One immutable report is appended to the existing `p6-paired-champion-reports` journal and read back. Replays are idempotent; semantic conflicts fail closed. All reports remain `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`; fewer than ten paired draws remain `INSUFFICIENT_SAMPLE`. This does not choose a Champion automatically, change weights, train, resume checkpoints or promote a model.
+
+On exact SHA `8811de9...`, Source Guard #47758869523 is SUCCESS. Android CI #47758869509: API 30+ gate, Kotlin compile, unit tests, Debug APK and stable signing checks PASS; API 35 SQLite instrumentation was IN PROGRESS when this note was prepared. See the latest handoff addendum for the final CI conclusion.

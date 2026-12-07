@@ -1901,3 +1901,36 @@ P6 evaluation reconciliation is implemented in this commit. Rolling OOS and pair
 2. Add focused tests for track selection, mismatched track rejection, incomplete evaluation coverage, OOS chronology and report idempotency; run Android API 30+, unit tests, API 35 instrumentation and Clean Source Guard on the exact commit.
 3. Continue P3 only when genuine catalog approval metadata is supplied; continue P4 only with the exact approved source/policy; continue P7 only with a reviewed model-runtime and typed checkpoint-state contract.
 4. Owner/admin completes the Ruleset required-check configuration in GitHub Settings. This is the only G0 operation blocked by administration rights.
+
+
+---
+
+# P6 STORED PAIRED COMPARISON — DASHBOARD EXECUTION — 2026-12-07
+
+## Exact source and CI state
+- Canonical source commit: `8811de90180e5a1de8d6d613e5f5c9188acd3ee9`.
+- Commit message: `feat(p6): run explicit stored Champion Challenger comparisons`.
+- Android CI run [#47758869509](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47758869509): Android 11+ gate, Kotlin compile, unit tests, Debug APK build and stable signing verification **PASS**. Android API 35 SQLite instrumentation was **IN PROGRESS** at this handoff snapshot; full Android CI is not yet accepted.
+- Clean Source Guard [#47758869523](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47758869523): **SUCCESS** on the same exact SHA.
+- No side branch was created; all application changes are on canonical `main`.
+
+## P6 implementation added
+- The Archive now offers explicit Champion selection followed by a multi-select predeclared Challenger family. It does not assign roles or choose a model automatically.
+- `InspectP6PairedTrackInventoryUseCase` now exposes exact persisted forecast/evaluation pairs with an evaluation-version-qualified selection identity. It reads the existing immutable Forecast Receipt and shared Evaluation journals only.
+- `RunStoredP6PairedOosComparisonUseCase` reloads the inventory at execution time and fails closed on invalid journal entries, absent or incomplete selected tracks, duplicate selections, mixed evaluation versions, product/slot/policy/ticket-budget mismatch, missing pair coverage or OOS chronology violation.
+- The existing paired comparator remains responsible for exact target-set, snapshot ID/fingerprint, cutoff, source evidence, canonical TRUE actual, ticket-budget and reproducible-score parity across all selected tracks.
+- Successful comparison writes one immutable aggregate paired report to the existing P6 report journal and verifies read-back. Replaying identical bytes is idempotent; a conflicting second report for the same semantic comparison is rejected.
+- Report status is always `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`. Fewer than 10 paired target draws remain `INSUFFICIENT_SAMPLE`; no confidence interval/p-value is fabricated. No automatic Champion selection, tuning, weight update, training, checkpoint resume or promotion is performed.
+
+## Focused tests added
+- Explicit Champion + Challenger selection persists one descriptive report.
+- Replay of the same selection is idempotent.
+- Different pre-draw snapshot lineage rejects before report persistence.
+- Empty and duplicate Challenger families reject.
+- Existing paired comparator tests continue to cover exact target equality, common snapshots/evidence, budgets, score reproduction, family correction and immutable report encoding/read-back.
+
+## G0 current disposition
+- Android CI workflow has a Pull Request trigger for every PR targeting `main`, checks out exact `${{ github.sha }}`, asserts checkout SHA equals `GITHUB_SHA`, and isolates concurrency by PR number/ref.
+- Source Guard already runs on push and pull_request. Stable checks to configure are `android-tests` and `source-policy`.
+- Existing Ruleset ID `28757321` remains ACTIVE but still has only `deletion`, `non_fast_forward`, `update`; there is no `required_status_checks` rule. It has no explicit ref include pattern and no bypass actors.
+- The current GitHub connection returns HTTP 403 for branch-protection administration reads and has no ruleset write action. **G0 remains PARTIAL pending repository owner/admin**: edit the existing ruleset to explicitly target `main`, require `android-tests` and `source-policy`, and verify a failing check blocks merge. Do not create another ruleset or branch.

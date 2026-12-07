@@ -72,3 +72,12 @@ The new test suite covers:
 ## Acceptance
 
 This document describes an implementation candidate prepared after the CI-accepted P6 diagnostics baseline. It is not accepted until the exact commit containing the implementation passes Android 11+ verification, Kotlin compile, all Unit Tests, Debug APK build, stable signing verification, SQLite instrumentation API 35 and Clean Source Guard on \`main\`.
+
+
+---
+
+## Dashboard execution wiring — 2026-12-07
+
+Supersedes the earlier statement that the implementation candidate had no application execution caller. Commit `8811de90180e5a1de8d6d613e5f5c9188acd3ee9` now wires explicit user-selected Champion and predeclared Challenger track IDs from the Archive through Dashboard event/ViewModel/AppContainer to `RunStoredP6PairedOosComparisonUseCase`. Roles are not selected automatically. The runner reloads the persisted journals, fails closed on invalid/incomplete or incompatible tracks and calls the existing immutable compare-and-persist service. The resulting report is read back and remains descriptive-only / not promotion-certified.
+
+CI acceptance on exact commit: Clean Source Guard #47758869523 SUCCESS; Android CI #47758869509 had API 30+, Kotlin compile, unit, APK/signature checks PASS, with API 35 SQLite instrumentation still in progress when this update was authored. Do not claim complete Android CI until that run concludes.
