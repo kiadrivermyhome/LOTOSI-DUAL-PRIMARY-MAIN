@@ -23,9 +23,10 @@ The oldest included draw date must be on or before cutoffDate minus 365 days. A 
 
 The 365-day calculation is performed only after the snapshot passes DatasetSnapshotCodec.validate. Rows counted toward the window must therefore retain canonical product/pool/scope, validated result schema, strict cutoff, immutable evidence references and canonical TRUE verification requirements. The existing independent 2-of-3 source quorum remains unchanged.
 
-The same policy is enforced at both boundaries:
-1. BuildPersistFeatureDatasetUseCase: reject before Feature Artifact creation when history span is below 365 days.
-2. AdmittedNeuralTrainingPipeline: re-check the exact referenced snapshot before invoking any trainer, including when a previously persisted artifact is supplied.
+The same policy is enforced at all three boundaries:
+1. CreateDatasetSnapshotUseCase: reject before DatasetSnapshotStore.save, so a short training snapshot is never persisted.
+2. BuildPersistFeatureDatasetUseCase: re-check before Feature Artifact creation, including snapshots written through a lower-level path.
+3. AdmittedNeuralTrainingPipeline: re-check the exact referenced snapshot before invoking any trainer, including when a previously persisted Feature Artifact is supplied.
 
 The Archive history-coverage audit reports each product/slot's observed history span and whether it reaches the 365-day minimum.
 
