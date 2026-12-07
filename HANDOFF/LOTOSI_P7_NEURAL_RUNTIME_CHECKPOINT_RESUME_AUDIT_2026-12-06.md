@@ -133,3 +133,40 @@ Do not:
 - auto-adjust weights, select Champion, resume or promote based on one short OOS window.
 
 AI Training, checkpoint resume activation and Promotion remain **DISABLED**. P7 is a storage + admission foundation only until the model/runtime contract, model implementation, resume codec and complete test matrix are accepted.
+
+
+## 8. Addendum — checkpoint/receipt persistence failure tests (2026-12-07)
+
+PR #4 adds two regression tests in `app/src/test/java/com/lotosi/app/domain/AdmittedNeuralTrainingPipelineTest.kt`. The change is test-only; no production Kotlin source, trainer, model, weights, feature definitions, or training inputs changed.
+
+- `checkpointPersistenceFailureNeverWritesSuccessReceipt`: injects a checkpoint store that returns `REJECTED` on append. The pipeline returns `ReceiptRejected`; it attempts one checkpoint append and writes no receipt.
+- `receiptPersistenceFailurePreservesVerifiedCheckpointWithoutSuccessReceipt`: injects a receipt store that returns `REJECTED`. The pipeline returns `ReceiptRejected`; the checkpoint remains readable with the exact run ID, snapshot ID, history fingerprint and payload bytes, while no receipt is reported.
+
+The test helper accepts the existing `TrainingReceiptStore` and `NeuralCheckpointStore` interfaces so storage failure can be injected without changing production behavior.
+
+**Exact PR validation on head `e53d2e3a5bce959c983bb0c9ad922f2895a78d5f`:**
+- Android CI [#47776906627](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47776906627): **SUCCESS** — Kotlin compile, full unit tests, Debug APK, signing verification and Android API 35 SQLite instrumentation.
+- Clean Source Guard [#47776906498](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47776906498): **SUCCESS**.
+- CodeQL [#47776906532](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47776906532): **SUCCESS**.
+
+PR #4 was squash-merged on 2026-12-07 at 08:12:03Z as `0de0e160e5d5ca9a6b473d785a7ec21d694dd872`.
+
+This closes only the two persistence-failure test gaps. It does **not** establish a production neural runtime, typed checkpoint decoding, optimizer/scheduler/RNG restoration, a resume path, or successful AI training. The production AppContainer trainer remains a disabled stub. AI Training, checkpoint resume activation and Promotion remain **DISABLED**.
+
+
+## 9. Addendum — exact-main post-merge CI and artifact verification (2026-12-07)
+
+The PR #4 merge commit `0de0e160e5d5ca9a6b473d785a7ec21d694dd872` was verified on exact `main`:
+- Android CI [#47778181360](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47778181360): **SUCCESS**.
+- Clean Source Guard [#47778181183](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47778181183): **SUCCESS**.
+- CodeQL [#47778181247](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47778181247): **SUCCESS**.
+
+The downloaded Android CI artifact was independently inspected:
+- Artifact ID `16042161343`, ZIP size **3,341,537 bytes**, **206** entries, ZIP CRC **PASS**.
+- ZIP SHA-256: `0560758d3646bd2e33b71487f1d13f4b16ef162c1c1c056fc6eacbd8564e278b` (matches GitHub artifact digest).
+- Unit JUnit reports: **497/497 PASS** across 72 XML suites; failures=0, errors=0, skipped=0.
+- Android API 35 instrumentation textproto/test log: **23/23 PASS**; `test_status: PASSED`, `OK (23 tests)`.
+- Combined result: **520/520 PASS**, failures/errors/skips = 0.
+- Debug APK: **8,415,984 bytes**; SHA-256 `f0c3a2dbaaa572e3e50e2afe01d0f23ce845f093789e2272e9016ca1368a82d0`. Workflow signing-certificate verification passed.
+
+These results validate the storage-failure regression tests as part of the integrated source baseline. They do not alter the P7 no-go boundary in Section 7.
