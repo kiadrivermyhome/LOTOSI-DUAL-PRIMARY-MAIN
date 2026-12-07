@@ -980,7 +980,7 @@ internal class DashboardScreenRenderer(
         }
         summary.addView(
             styledText(
-                "A = đúng 3 số · B = đúng 4 số · C = đúng 5 số. Báo cáo hiện có số tổng hợp theo sản phẩm; không dựng danh sách cặp hoặc kết quả kỳ chưa được lưu.",
+                "A = đúng 3 số · B = đúng 4 số · C = đúng 5 số. Danh sách bên dưới chỉ lấy từ các cặp kỳ quay đã được lưu và xác minh.",
                 10f,
                 secondaryTextColor
             ),
@@ -1004,7 +1004,239 @@ internal class DashboardScreenRenderer(
                 .apply { topMargin = dp(12) }
         )
         addCard(summary)
+        if (selectedProduct != null && overlap.hasRun && overlap.error == null) {
+            renderPairwiseDetailList(
+                selectedProduct,
+                overlap.pairsByProduct[selectedProduct.productId].orEmpty()
+            )
+        }
     }
+
+
+    private fun renderPairwiseDetailList(
+        product: PairwiseOverlapProductUiState,
+        allPairs: List<PairwiseOverlapPairUiState>
+    ) {
+        addSectionHeading(
+            "CHI TIẾT KẾT QUẢ A – B – C",
+            "Mỗi dòng là một cặp kỳ quay đã xác minh. Bộ lọc ngày áp dụng cho kỳ quay thứ hai trong cặp."
+        )
+        val categories = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        listOf("ALL" to "Tất cả", "A" to "A · 3 số", "B" to "B · 4 số", "C" to "C · 5 số")
+            .forEachIndexed { index, option ->
+                val chip = TextView(context).apply {
+                    text = option.second
+                    textSize = 10f
+                    gravity = Gravity.CENTER
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    setTextColor(if (selectedPairCategory == option.first) primaryTextColor else secondaryTextColor)
+                    setPadding(dp(7), dp(10), dp(7), dp(10))
+                    background = roundedDrawable(
+                        if (selectedPairCategory == option.first) sapphireColor else surfaceColor,
+                        if (selectedPairCategory == option.first) cyanColor else borderColor,
+                        14
+                    )
+                    setOnClickListener {
+                        selectedPairCategory = option.first
+                        pairwisePage = 0
+                        render(state, preserveScroll = true)
+                    }
+                }
+                categories.addView(chip, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                    if (index > 0) marginStart = dp(4)
+                })
+            }
+        addCard(categories)
+
+        val dateLabel = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+        val dateControls = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        dateControls.addView(
+            pairwiseFilterButton("TỪ NGÀY\n" + (pairwiseFromDate?.format(dateLabel) ?: "Tất cả")) {
+                showPairwiseDatePicker(true)
+            },
+            LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginEnd = dp(5) }
+        )
+        dateControls.addView(
+            pairwiseFilterButton("ĐẾN NGÀY\n" + (pairwiseToDate?.format(dateLabel) ?: "Tất cả")) {
+                showPairwiseDatePicker(false)
+            },
+            LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginStart = dp(5) }
+        )
+        dateControls.addView(
+            pairwiseFilterButton("XÓA\nLỌC") {
+                pairwiseFromDate = null
+                pairwiseToDate = null
+                pairwisePage = 0
+                render(state, preserveScroll = true)
+            },
+            LinearLayout.LayoutParams(dp(74), dp(54)).apply { marginStart = dp(5) }
+        )
+        addCard(dateControls)
+
+        val filtered = allPairs.asSequence()
+            .filter { selectedPairCategory == "ALL" || it.category == selectedPairCategory }
+            .filter { pair ->
+                val date = Instant.ofEpochMilli(pair.secondDrawAtEpochMs).atZone(lotosiZone).toLocalDate()
+                (pairwiseFromDate == null || !date.isBefore(pairwiseFromDate)) &&
+                    (pairwiseToDate == null || !date.isAfter(pairwiseToDate))
+            }
+            .sortedByDescending { it.secondDrawAtEpochMs }
+            .toList()
+        val pageCount = ((filtered.size + pairwisePageSize - 1) / pairwisePageSize).coerceAtLeast(1)
+        pairwisePage = pairwisePage.coerceIn(0, pageCount - 1)
+        val pageRows = filtered.drop(pairwisePage * pairwisePageSize).take(pairwisePageSize)
+
+        val rowsCard = card()
+        rowsCard.addView(styledText(
+            product.displayName + " · " + filtered.size + " cặp phù hợp · " + allPairs.size + " cặp đã phân loại",
+            11f, cyanColor, true
+        ))
+        if (filtered.isEmpty()) {
+            rowsCard.addView(styledText(
+                "Không có cặp kết quả phù hợp. Chỉ dữ liệu canonical TRUE mới được hiển thị.",
+                11f, secondaryTextColor
+            ))
+        } else {
+            pageRows.forEachIndexed { index, pair ->
+                if (index > 0) rowsCard.addView(divider())
+                val firstAt = Instant.ofEpochMilli(pair.firstDrawAtEpochMs).atZone(lotosiZone)
+                    .format(pairwiseDateFormatter)
+                val secondAt = Instant.ofEpochMilli(pair.secondDrawAtEpochMs).atZone(lotosiZone)
+                    .format(pairwiseDateFormatter)
+                val categoryColor = when (pair.category) {
+                    "A" -> cyanColor
+                    "B" -> warningColor
+                    else -> Color.rgb(195, 95, 255)
+                }
+                rowsCard.addView(styledText(
+                    "CẶP " + pair.category + " · " + pair.matchingNumberCount + " SỐ TRÙNG",
+                    11f, categoryColor, true
+                ))
+                rowsCard.addView(styledText(
+                    "Kỳ 1: " + pair.firstDrawId + " · " + pair.firstDrawSlot + " · " + firstAt,
+                    10f, secondaryTextColor
+                ))
+                rowsCard.addView(styledText(
+                    "Kỳ 2: " + pair.secondDrawId + " · " + pair.secondDrawSlot + " · " + secondAt,
+                    10f, secondaryTextColor
+                ))
+                rowsCard.addView(styledText(
+                    "SỐ TRÙNG: " + pair.matchingNumbers.joinToString("  "),
+                    13f, primaryTextColor, true
+                ))
+            }
+        }
+        addCard(rowsCard)
+
+        if (filtered.isNotEmpty()) {
+            val pages = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val previous = pairwiseFilterButton("‹ TRƯỚC") {
+                pairwisePage = (pairwisePage - 1).coerceAtLeast(0)
+                render(state, preserveScroll = true)
+            }
+            previous.isEnabled = pairwisePage > 0
+            val pageLabel = styledText(
+                (pairwisePage + 1).toString() + " / " + pageCount,
+                12f, primaryTextColor, true
+            ).apply { gravity = Gravity.CENTER }
+            val next = pairwiseFilterButton("SAU ›") {
+                pairwisePage = (pairwisePage + 1).coerceAtMost(pageCount - 1)
+                render(state, preserveScroll = true)
+            }
+            next.isEnabled = pairwisePage < pageCount - 1
+            pages.addView(previous, LinearLayout.LayoutParams(0, dp(44), 1f))
+            pages.addView(pageLabel, LinearLayout.LayoutParams(0, dp(44), 1f))
+            pages.addView(next, LinearLayout.LayoutParams(0, dp(44), 1f))
+            addCard(pages)
+        }
+
+        val export = Button(context).apply {
+            text = "XUẤT DANH SÁCH CSV"
+            isEnabled = filtered.isNotEmpty()
+            isAllCaps = false
+            textSize = 12f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(primaryTextColor)
+            background = roundedGradientDrawable(
+                intArrayOf(Color.rgb(0, 165, 217), sapphireColor), cyanColor, 14
+            )
+            setOnClickListener { onExportPairwiseCsv(buildPairwiseCsv(product, filtered)) }
+        }
+        addCard(card().apply {
+            addView(export, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        })
+    }
+
+    private fun pairwiseFilterButton(label: String, action: () -> Unit): Button =
+        Button(context).apply {
+            text = label
+            isAllCaps = false
+            textSize = 10f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(primaryTextColor)
+            background = roundedDrawable(elevatedColor, borderColor, 13)
+            minHeight = dp(44)
+            setPadding(dp(5), dp(4), dp(5), dp(4))
+            setOnClickListener { action() }
+        }
+
+    private fun showPairwiseDatePicker(isFromDate: Boolean) {
+        val current = if (isFromDate) pairwiseFromDate else pairwiseToDate
+        val initial = current ?: LocalDate.now(lotosiZone)
+        DatePickerDialog(
+            context,
+            { _, year, month, day ->
+                val picked = LocalDate.of(year, month + 1, day)
+                val from = if (isFromDate) picked else pairwiseFromDate
+                val to = if (isFromDate) pairwiseToDate else picked
+                if (from != null && to != null && from.isAfter(to)) {
+                    Toast.makeText(context, "Ngày bắt đầu không được sau ngày kết thúc.", Toast.LENGTH_LONG).show()
+                } else {
+                    pairwiseFromDate = from
+                    pairwiseToDate = to
+                    pairwisePage = 0
+                    render(state, preserveScroll = true)
+                }
+            },
+            initial.year, initial.monthValue - 1, initial.dayOfMonth
+        ).show()
+    }
+
+    private fun buildPairwiseCsv(
+        product: PairwiseOverlapProductUiState,
+        pairs: List<PairwiseOverlapPairUiState>
+    ): String {
+        fun cell(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
+        val rows = mutableListOf(
+            listOf(
+                "product", "category", "matching_count", "matching_numbers",
+                "first_draw_id", "first_draw_slot", "first_draw_at",
+                "second_draw_id", "second_draw_slot", "second_draw_at"
+            ).joinToString(",")
+        )
+        pairs.forEach { pair ->
+            rows += listOf(
+                product.productId, pair.category, pair.matchingNumberCount.toString(),
+                pair.matchingNumbers.joinToString(" "), pair.firstDrawId, pair.firstDrawSlot,
+                Instant.ofEpochMilli(pair.firstDrawAtEpochMs).atZone(lotosiZone).toString(),
+                pair.secondDrawId, pair.secondDrawSlot,
+                Instant.ofEpochMilli(pair.secondDrawAtEpochMs).atZone(lotosiZone).toString()
+            ).joinToString(",") { cell(it) }
+        }
+        return rows.joinToString("\r\n")
+    }
+
 
     private fun renderReports(current: DashboardUiState) {
         addPageHeading(
