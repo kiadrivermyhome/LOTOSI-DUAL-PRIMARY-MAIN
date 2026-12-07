@@ -1198,6 +1198,14 @@ internal class DashboardScreenRenderer(
                 "CHƯA CÓ DỮ LIỆU THỐNG KÊ",
                 "Chưa có cặp A/B/C đã phân loại trong lịch sử canonical TRUE."
             ))
+            addSectionHeading(
+                "XU HƯỚNG TỶ LỆ · 10 KỲ ĐÍCH GẦN NHẤT CÓ CẶP A/B/C",
+                "Mỗi điểm là tỷ trọng A/B/C của các cặp có cùng kỳ quay thứ hai. Trục dọc: phần trăm."
+            )
+            addCard(messageCard(
+                "CHƯA ĐỦ DỮ LIỆU XU HƯỚNG",
+                "Biểu đồ xuất hiện khi lịch sử có cặp A/B/C đã phân loại."
+            ))
             return
         }
 
