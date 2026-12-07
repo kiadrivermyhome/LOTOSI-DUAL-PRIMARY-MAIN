@@ -42,7 +42,8 @@ internal class DashboardScreenRenderer(
     private val onRequestForecast: (String, String) -> Unit = { _, _ -> },
     private val onAuditFeatureStore: () -> Unit = {},
     private val onInspectFeedbackReplayDataset: () -> Unit = {},
-    private val onRunP6PairedComparison: (String, List<String>) -> Unit = { _, _ -> }
+    private val onRunP6PairedComparison: (String, List<String>) -> Unit = { _, _ -> },
+    private val onRequestG3Forecast: (String, ThreeDigitTopTenForecastScope) -> Unit = { _, _ -> }
 ) {
     private enum class Destination { HOME, ARCHIVE }
 
@@ -770,6 +771,61 @@ internal class DashboardScreenRenderer(
                     scopes[scopeSpinner.selectedItemPosition],
                     start,
                     end
+                )
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showRequestG3ForecastDialog() {
+        val products = listOf(LotteryProduct.MAX_3D, LotteryProduct.MAX_3D_PRO)
+        val scopes = ThreeDigitTopTenForecastScope.entries
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        val productSpinner = Spinner(context).apply {
+            adapter = ArrayAdapter(
+                context,
+                android.R.layout.simple_spinner_dropdown_item,
+                products.map { it.displayName }
+            )
+        }
+        val scopeSpinner = Spinner(context).apply {
+            adapter = ArrayAdapter(
+                context,
+                android.R.layout.simple_spinner_dropdown_item,
+                scopes.map {
+                    when (it) {
+                        ThreeDigitTopTenForecastScope.SPECIAL_ONLY -> "SPECIAL_ONLY · 4 phương pháp"
+                        ThreeDigitTopTenForecastScope.V32_ALL_PRIZES -> "V32_ALL_PRIZES · ADAPTIVE_FINAL"
+                    }
+                }
+            )
+        }
+        panel.addView(styledText("SẢN PHẨM G3", 10f, mutedTextColor, true))
+        panel.addView(productSpinner)
+        panel.addView(styledText("PHẠM VI PREDICTOR ĐÃ ĐĂNG KÝ", 10f, mutedTextColor, true))
+        panel.addView(scopeSpinner)
+        panel.addView(
+            styledText(
+                "Một lần yêu cầu chỉ khóa đúng một phiên kế tiếp còn ở tương lai theo lịch LOTOSI và múi giờ Asia/Ho_Chi_Minh. Bank V2 chỉ chứa một session; Forecast Receipt vẫn thuộc G3 SHADOW. Không đoán draw ID/giờ thực tế, không tự tạo dự báo cho kỳ sau.",
+                10f,
+                secondaryTextColor
+            )
+        )
+        val dialog = AlertDialog.Builder(context)
+            .setTitle("YÊU CẦU DỰ BÁO G3 · MỘT PHIÊN")
+            .setView(panel)
+            .setNegativeButton("HỦY", null)
+            .setPositiveButton("YÊU CẦU DỰ BÁO", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                onRequestG3Forecast(
+                    products[productSpinner.selectedItemPosition].productId,
+                    scopes[scopeSpinner.selectedItemPosition]
                 )
                 dialog.dismiss()
             }
@@ -1521,6 +1577,24 @@ internal class DashboardScreenRenderer(
             "Dùng receipt đã lưu trên thiết bị. Chỉ chạy OOS khi Candidate Bank và toàn bộ Forecast/Evaluation receipt khớp chính xác."
         )
         val g3Card = card()
+        val g3ManualRequestButton = Button(context).apply {
+            text = if (g3WorkflowRunning) "ĐANG XỬ LÝ G3..." else "YÊU CẦU DỰ BÁO G3 · MỘT PHIÊN (SHADOW)"
+            isEnabled = !g3WorkflowRunning
+            isAllCaps = false
+            textSize = 12f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(primaryTextColor)
+            background = roundedDrawable(sapphireColor, cyanColor, 14)
+            minHeight = dp(48)
+            setOnClickListener { showRequestG3ForecastDialog() }
+        }
+        g3Card.addView(
+            g3ManualRequestButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(9) }
+        )
         val g3CreateBankButton = Button(context).apply {
             text = if (g3WorkflowRunning) "ĐANG XỬ LÝ G3..." else "KHAI BÁO CANDIDATE BANK V2"
             isEnabled = !g3WorkflowRunning

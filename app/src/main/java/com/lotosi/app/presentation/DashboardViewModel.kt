@@ -29,6 +29,8 @@ import com.lotosi.app.domain.P6PairedChampionChallengerPersistenceResult
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosReportInventoryUseCase
 import com.lotosi.app.domain.CreateG3SessionCandidateBankUseCase
 import com.lotosi.app.domain.FreezeG3CandidateBankSessionForecastsUseCase
+import com.lotosi.app.domain.RequestG3SessionForecastUseCase
+import com.lotosi.app.domain.G3ManualForecastRequestResult
 import com.lotosi.app.domain.G3SessionBankDeclarationRequest
 import com.lotosi.app.domain.G3SessionWorkflowResult
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunRequest
@@ -76,7 +78,8 @@ class DashboardViewModel(
     private val freezeSixNumberShadowForecastUseCase: FreezeSixNumberShadowForecastUseCase? = null,
     private val evaluateMaturedForecastReceiptsUseCase: EvaluateMaturedForecastReceiptsUseCase? = null,
     private val inspectP6PairedTrackInventoryUseCase: InspectP6PairedTrackInventoryUseCase? = null,
-    private val runStoredP6PairedOosComparisonUseCase: RunStoredP6PairedOosComparisonUseCase? = null
+    private val runStoredP6PairedOosComparisonUseCase: RunStoredP6PairedOosComparisonUseCase? = null,
+    private val requestG3SessionForecastUseCase: RequestG3SessionForecastUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -115,6 +118,8 @@ class DashboardViewModel(
             DashboardUiEvent.InspectFeedbackReplayDataset -> inspectFeedbackReplayDataset()
             is DashboardUiEvent.RequestForecast ->
                 requestForecast(event.productId, event.drawSlot)
+            is DashboardUiEvent.RequestG3Forecast ->
+                requestG3Forecast(event.productId, event.scope)
             is DashboardUiEvent.DeclareG3CandidateBank -> declareG3CandidateBank(event)
             is DashboardUiEvent.FreezeG3Forecasts -> runG3SessionWorkflow(
                 "ĐÓNG BĂNG FORECAST G3",
@@ -505,6 +510,67 @@ class DashboardViewModel(
                     stateReducer.g3OosInventoryFailed(_uiState.value, error)
                 }
             )
+        }
+    }
+
+    private fun requestG3Forecast(
+        productId: String,
+        scope: com.lotosi.app.domain.ThreeDigitTopTenForecastScope
+    ) {
+        if (_uiState.value.g3WorkflowRunning) return
+        val useCase = requestG3SessionForecastUseCase
+        if (useCase == null) {
+            _uiState.value = _uiState.value.copy(
+                g3WorkflowRunning = false,
+                g3WorkflowMessage = "G3 manual Forecast request chưa được cấu hình."
+            )
+            return
+        }
+        _uiState.value = _uiState.value.copy(
+            g3WorkflowRunning = true,
+            g3WorkflowMessage = "ĐANG KHÓA TARGET VÀ ĐÓNG BĂNG G3 SHADOW FORECAST..."
+        )
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    useCase.execute(productId, scope)
+                }
+                val bankId = when (result) {
+                    is G3ManualForecastRequestResult.FROZEN -> result.bankId
+                    is G3ManualForecastRequestResult.REJECTED -> result.bankId
+                }
+                val message = when (result) {
+                    is G3ManualForecastRequestResult.FROZEN -> {
+                        val target = result.target
+                        val zone = java.time.ZoneId.of("Asia/Ho_Chi_Minh")
+                        val windowStart = target.publicationWindowStartAt.atZone(zone).toLocalTime()
+                        val windowEnd = target.publicationWindowEndAt.atZone(zone).toLocalTime()
+                        "ĐÃ ĐÓNG BĂNG G3 SHADOW · ${target.sessionKey.productId} · " +
+                            "${target.sessionKey.targetLocalDate} · ${target.sessionKey.drawSlot} · " +
+                            "CỬA SỔ ${windowStart}–${windowEnd} · BANK ${result.bankId.take(12)}…\n" +
+                            result.summary.toDisplayText()
+                    }
+                    is G3ManualForecastRequestResult.REJECTED -> {
+                        val targetLabel = result.target?.let {
+                            "TARGET ${it.sessionKey.targetLocalDate} · ${it.sessionKey.drawSlot} · "
+                        }.orEmpty()
+                        targetLabel + "G3 FORECAST BỊ TỪ CHỐI: ${result.reason}" +
+                            (result.bankId?.let { " · BANK ${it.take(12)}…" } ?: "")
+                    }
+                }
+                _uiState.value = _uiState.value.copy(
+                    g3WorkflowRunning = false,
+                    g3WorkflowMessage = message
+                )
+                if (bankId != null) refreshArchive()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    g3WorkflowRunning = false,
+                    g3WorkflowMessage = "G3 MANUAL FORECAST LỖI: ${error.message ?: error.javaClass.simpleName}"
+                )
+            }
         }
     }
 
