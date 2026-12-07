@@ -28,13 +28,20 @@ class RequestG3SessionForecastUseCaseTest {
         override fun listBankIds(): List<String> = records.keys.toList()
     }
 
+    private class EmptyForecastStore : ThreeDigitTopTenForecastStore {
+        override fun append(receipt: ThreeDigitTopTenForecastReceipt) =
+            ThreeDigitTopTenForecastWriteResult.REJECTED("not used by this test")
+        override fun read(forecastRunId: String): ThreeDigitTopTenForecastReceipt? = null
+        override fun readAll(): List<ThreeDigitTopTenForecastReadResult> = emptyList()
+    }
+
     private class RecordingFreezer(
-        private val result: G3SessionWorkflowResult
+        private val result: (String) -> G3SessionWorkflowResult
     ) : G3SessionCandidateBankFreezer {
         var requestedBankId: String? = null
         override fun execute(bankId: String): G3SessionWorkflowResult {
             requestedBankId = bankId
-            return result
+            return result(bankId)
         }
     }
 
@@ -54,19 +61,21 @@ class RequestG3SessionForecastUseCaseTest {
     fun manualRequestDeclaresOneExactSessionBankAndFreezesThatBankOnly() {
         val requestedAt = Instant.parse("2026-12-07T00:30:00Z") // Monday 07:30 local
         val store = InMemoryBankStore()
-        val freezer = RecordingFreezer(
+        val freezer = RecordingFreezer { bankId ->
             G3SessionWorkflowResult.COMPLETED(
                 G3SessionWorkflowSummary(
-                    bankId = "placeholder",
+                    bankId = bankId,
                     targetSessionCount = 1,
                     completedCount = 1,
                     details = listOf("one immutable Forecast Receipt frozen")
                 )
             )
-        )
+        }
         val useCase = RequestG3SessionForecastUseCase(
             realDeclarer(requestedAt, store),
             freezer,
+            store,
+            EmptyForecastStore(),
             Clock.fixed(requestedAt, ZoneId.of("UTC"))
         )
 
@@ -124,12 +133,12 @@ class RequestG3SessionForecastUseCaseTest {
             createCalls++
             ThreeDigitCandidateBankCreateResult.REJECTED("must not be called")
         }
-        val freezer = RecordingFreezer(
-            G3SessionWorkflowResult.REJECTED("must not be called")
-        )
+        val freezer = RecordingFreezer { G3SessionWorkflowResult.REJECTED("must not be called") }
         val useCase = RequestG3SessionForecastUseCase(
             declarer,
             freezer,
+            InMemoryBankStore(),
+            EmptyForecastStore(),
             Clock.fixed(now, ZoneId.of("UTC"))
         )
 
@@ -147,19 +156,21 @@ class RequestG3SessionForecastUseCaseTest {
     fun incompleteFreezeIsNotReportedAsSuccessfulManualForecast() {
         val requestedAt = Instant.parse("2026-12-07T00:30:00Z")
         val store = InMemoryBankStore()
-        val freezer = RecordingFreezer(
+        val freezer = RecordingFreezer { bankId ->
             G3SessionWorkflowResult.COMPLETED(
                 G3SessionWorkflowSummary(
-                    bankId = "placeholder",
+                    bankId = bankId,
                     targetSessionCount = 1,
                     completedCount = 0,
                     pendingCount = 1
                 )
             )
-        )
+        }
         val useCase = RequestG3SessionForecastUseCase(
             realDeclarer(requestedAt, store),
             freezer,
+            store,
+            EmptyForecastStore(),
             Clock.fixed(requestedAt, ZoneId.of("UTC"))
         )
 
@@ -172,6 +183,49 @@ class RequestG3SessionForecastUseCaseTest {
         val rejected = result as G3ManualForecastRequestResult.REJECTED
         assertTrue(rejected.bankId != null)
         assertTrue(rejected.reason.contains("đúng một Forecast Receipt hợp lệ"))
+    }
+
+
+    @Test
+    fun existingSameScopeSessionBankBlocksDuplicateManualRequest() {
+        val requestedAt = Instant.parse("2026-12-07T00:30:00Z")
+        val store = InMemoryBankStore()
+        val existing = realDeclarer(requestedAt, store).execute(
+            G3SessionBankDeclarationRequest(
+                productId = LotteryProduct.MAX_3D.productId,
+                scope = ThreeDigitTopTenForecastScope.SPECIAL_ONLY,
+                startDate = java.time.LocalDate.of(2026, 12, 7),
+                endDate = java.time.LocalDate.of(2026, 12, 7),
+                requestedAt = requestedAt
+            )
+        ) as ThreeDigitCandidateBankCreateResult.CREATED
+        var createCalls = 0
+        val declarer = G3SessionCandidateBankDeclarer {
+            createCalls++
+            ThreeDigitCandidateBankCreateResult.CREATED(
+                existing.bank,
+                ThreeDigitCandidateBankWriteResult.ALREADY_IDENTICAL
+            )
+        }
+        val freezer = RecordingFreezer { G3SessionWorkflowResult.REJECTED("must not freeze") }
+        val useCase = RequestG3SessionForecastUseCase(
+            declarer,
+            freezer,
+            store,
+            EmptyForecastStore(),
+            Clock.fixed(requestedAt, ZoneId.of("UTC"))
+        )
+
+        val result = useCase.execute(
+            LotteryProduct.MAX_3D.productId,
+            ThreeDigitTopTenForecastScope.SPECIAL_ONLY
+        )
+
+        assertTrue(result is G3ManualForecastRequestResult.REJECTED)
+        assertEquals(existing.bank.bankId, (result as G3ManualForecastRequestResult.REJECTED).bankId)
+        assertEquals(0, createCalls)
+        assertEquals(null, freezer.requestedBankId)
+        assertEquals(1, store.listBankIds().size)
     }
 
     @Test

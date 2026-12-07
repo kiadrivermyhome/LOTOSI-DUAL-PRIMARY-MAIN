@@ -222,6 +222,8 @@ class AppContainer(context: Context) {
     val requestG3SessionForecast = RequestG3SessionForecastUseCase(
         createG3SessionCandidateBank,
         freezeG3CandidateBankForecasts,
+        g3CandidateBankRepository,
+        g3TopTenForecastRepository,
         clock
     )
     // Semantic catalogs are persisted independently from generated feature vectors.

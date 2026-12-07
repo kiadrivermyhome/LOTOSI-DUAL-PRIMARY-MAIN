@@ -78,6 +78,8 @@ sealed interface G3ManualForecastRequestResult {
 class RequestG3SessionForecastUseCase(
     private val declareBank: G3SessionCandidateBankDeclarer,
     private val freezeBank: G3SessionCandidateBankFreezer,
+    private val bankStore: ThreeDigitCandidateBankStore,
+    private val forecastStore: ThreeDigitTopTenForecastStore,
     private val clock: Clock
 ) {
     fun execute(
@@ -89,6 +91,54 @@ class RequestG3SessionForecastUseCase(
             ?: return rejected(
                 "Không thể khóa phiên G3 kế tiếp còn ở tương lai theo đúng lịch sản phẩm."
             )
+
+        // An exact product/scope/session may belong to only one immutable Bank.
+        // Reuse is deliberately not implicit: an existing multi-session Bank
+        // must be frozen through its own explicit batch action.
+        for (existingBankId in bankStore.listBankIds().sorted()) {
+            val existing = bankStore.read(existingBankId)
+                ?: return rejected("Candidate Bank journal có mục bị thiếu; fail-closed trước khi yêu cầu G3.")
+            val validation = ThreeDigitCandidateBankCodec.validate(existing)
+            if (validation != null) {
+                return rejected("Candidate Bank journal có mục không hợp lệ; fail-closed: $validation")
+            }
+            if (existing.formatVersion == 2 &&
+                existing.productId == productId &&
+                existing.scope == scope &&
+                target.sessionKey in existing.expectedTargetSessions
+            ) {
+                return rejected(
+                    "Phiên này đã được khai báo trong Bank ${existing.bankId.take(12)}…; không tạo Bank/Forecast trùng. Dùng thao tác đóng băng Bank hiện có.",
+                    target,
+                    existing.bankId
+                )
+            }
+        }
+
+        val forecastEntries = forecastStore.readAll()
+        val invalidForecast = forecastEntries.filterIsInstance<ThreeDigitTopTenForecastReadResult.Invalid>()
+            .firstOrNull()
+        if (invalidForecast != null) {
+            return rejected(
+                "G3 Forecast journal có receipt lỗi (${invalidForecast.storageKey}); fail-closed, không tạo Bank mới.",
+                target
+            )
+        }
+        val existingForecast = forecastEntries
+            .filterIsInstance<ThreeDigitTopTenForecastReadResult.Valid>()
+            .map { it.receipt }
+            .firstOrNull {
+                it.formatVersion == 3 &&
+                    it.productId == productId &&
+                    it.scope == scope &&
+                    it.targetSessionKey == target.sessionKey
+            }
+        if (existingForecast != null) {
+            return rejected(
+                "Phiên mục tiêu đã có Forecast Receipt G3 bất biến; không tạo receipt trùng.",
+                target
+            )
+        }
 
         val created = declareBank.execute(
             G3SessionBankDeclarationRequest(
@@ -129,7 +179,8 @@ class RequestG3SessionForecastUseCase(
                 )
             is G3SessionWorkflowResult.COMPLETED -> {
                 val summary = frozen.summary
-                if (summary.targetSessionCount != 1 ||
+                if (summary.bankId != bank.bankId ||
+                    summary.targetSessionCount != 1 ||
                     summary.completedCount != 1 ||
                     summary.pendingCount != 0 ||
                     summary.rejectedCount != 0
