@@ -1263,6 +1263,20 @@ internal class DashboardScreenRenderer(
             "Ghép Forecast Receipt đã đóng băng với Evaluation và canonical TRUE actual. Áp dụng cutoff nghiêm ngặt; không ghi journal, không huấn luyện."
         )
         val feedbackReplayCard = card()
+        feedbackReplayDataset.evaluationReconciliationStatus?.let { reconciliation ->
+            feedbackReplayCard.addView(
+                styledText(
+                    reconciliation,
+                    10f,
+                    if (feedbackReplayDataset.evaluationReconciliationHealthy) successColor else warningColor,
+                    true
+                ),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            )
+        }
         when {
             feedbackReplayDataset.isLoading -> feedbackReplayCard.addView(
                 styledText("ĐANG KIỂM TRA FEEDBACK REPLAY...", 11f, warningColor, true)

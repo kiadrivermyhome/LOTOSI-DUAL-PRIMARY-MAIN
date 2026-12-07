@@ -310,7 +310,9 @@ internal class DashboardUiStateReducer(
             unverifiedG3ActualCount = report.unverifiedG3ActualCount,
             g3LineageMismatchCount = report.g3LineageMismatchCount,
             duplicateG3ForecastRunIdCount = report.duplicateG3ForecastRunIdCount,
-            duplicateG3EvaluationConflictCount = report.duplicateG3EvaluationConflictCount
+            duplicateG3EvaluationConflictCount = report.duplicateG3EvaluationConflictCount,
+            evaluationReconciliationStatus = state.feedbackReplayDataset.evaluationReconciliationStatus,
+            evaluationReconciliationHealthy = state.feedbackReplayDataset.evaluationReconciliationHealthy
         )
     )
 

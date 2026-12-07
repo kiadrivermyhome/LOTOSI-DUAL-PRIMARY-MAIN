@@ -33,6 +33,7 @@ import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunResult
 import com.lotosi.app.domain.P6OosStatisticalDiagnosticsCalculator
 import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
 import com.lotosi.app.domain.FreezeSixNumberShadowForecastUseCase
+import com.lotosi.app.domain.EvaluateMaturedForecastReceiptsUseCase
 import com.lotosi.app.domain.SixNumberShadowForecastFreezeResult
 import com.lotosi.app.domain.SixNumberShadowDiagnosticRequest
 import com.lotosi.app.domain.SixNumberShadowDiagnosticResult
@@ -69,10 +70,12 @@ class DashboardViewModel(
     private val inspectFeatureStoreInventoryUseCase: InspectFeatureStoreInventoryUseCase? = null,
     private val inspectFeedbackReplayDatasetUseCase: InspectFeedbackReplayDatasetUseCase? = null,
     private val seedStandardFeatureCatalogsUseCase: SeedStandardFeatureCatalogsUseCase? = null,
-    private val freezeSixNumberShadowForecastUseCase: FreezeSixNumberShadowForecastUseCase? = null
+    private val freezeSixNumberShadowForecastUseCase: FreezeSixNumberShadowForecastUseCase? = null,
+    private val evaluateMaturedForecastReceiptsUseCase: EvaluateMaturedForecastReceiptsUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
+    private var maturedForecastEvaluationRunning = false
     val uiState: StateFlow<DashboardUiState> = _uiState
 
     init {
@@ -252,6 +255,7 @@ class DashboardViewModel(
 
     private fun refreshArchive() {
         _uiState.value = stateReducer.archiveLoading(_uiState.value)
+        reconcileMaturedForecastReceipts()
         refreshG3OosInventory()
         refreshG3OosReportInventory()
         refreshP6PairedReportInventory()
@@ -269,6 +273,44 @@ class DashboardViewModel(
                     stateReducer.archiveFailed(_uiState.value, error)
                 }
             )
+        }
+    }
+
+    /**
+     * P6: score only matured immutable Forecast Receipts against exact canonical TRUE draws.
+     * The existing read-only Feedback Replay projection is refreshed afterward.
+     */
+    private fun reconcileMaturedForecastReceipts() {
+        if (maturedForecastEvaluationRunning) return
+        val useCase = evaluateMaturedForecastReceiptsUseCase ?: return
+        maturedForecastEvaluationRunning = true
+        viewModelScope.launch {
+            try {
+                val summary = withContext(Dispatchers.IO) {
+                    useCase.execute(clock.instant().truncatedTo(ChronoUnit.MILLIS))
+                }
+                _uiState.value = _uiState.value.copy(
+                    feedbackReplayDataset = _uiState.value.feedbackReplayDataset.copy(
+                        evaluationReconciliationStatus = summary.toDisplayText(),
+                        evaluationReconciliationHealthy = summary.isHealthy
+                    )
+                )
+                inspectFeedbackReplayDataset()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val failed = stateReducer.feedbackReplayFailed(_uiState.value, error)
+                _uiState.value = failed.copy(
+                    feedbackReplayDataset = failed.feedbackReplayDataset.copy(
+                        evaluationReconciliationStatus =
+                            "P6 RECONCILIATION ERROR: " +
+                                (error.message ?: error.javaClass.simpleName),
+                        evaluationReconciliationHealthy = false
+                    )
+                )
+            } finally {
+                maturedForecastEvaluationRunning = false
+            }
         }
     }
 

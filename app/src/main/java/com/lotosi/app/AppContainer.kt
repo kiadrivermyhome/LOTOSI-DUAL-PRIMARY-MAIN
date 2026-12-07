@@ -32,6 +32,7 @@ import com.lotosi.app.domain.DeterministicFeatureDatasetBuilder
 import com.lotosi.app.domain.ForecastReceiptStore
 import com.lotosi.app.domain.ForecastEvaluationStore
 import com.lotosi.app.domain.EvaluateForecastAgainstCanonicalDrawUseCase
+import com.lotosi.app.domain.EvaluateMaturedForecastReceiptsUseCase
 import com.lotosi.app.domain.EvaluateThreeDigitTopTenForecastUseCase
 import com.lotosi.app.domain.CreateThreeDigitCandidateBankUseCase
 import com.lotosi.app.domain.CreateG3SessionCandidateBankUseCase
@@ -163,6 +164,12 @@ class AppContainer(context: Context) {
         getProductCatalog = getProductCatalog
     )
     val readCanonicalPoolHistory = ReadCanonicalPoolHistoryUseCase(canonicalDrawHistoryRepository)
+    // P6 reconciles matured forecasts into the one shared Evaluation journal; no draw writes or training.
+    val evaluateMaturedForecastReceipts = EvaluateMaturedForecastReceiptsUseCase(
+        forecastReceiptRepository,
+        forecastEvaluationRepository,
+        readCanonicalPoolHistory
+    )
     val readCanonicalPairwiseOverlapHistory = ReadCanonicalPairwiseOverlapHistoryUseCase(
         canonicalDrawHistoryRepository
     )

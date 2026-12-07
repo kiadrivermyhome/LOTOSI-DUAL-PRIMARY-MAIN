@@ -119,6 +119,8 @@ data class FeedbackReplayDatasetUiState(
     val g3LineageMismatchCount: Int = 0,
     val duplicateG3ForecastRunIdCount: Int = 0,
     val duplicateG3EvaluationConflictCount: Int = 0,
+    val evaluationReconciliationStatus: String? = null,
+    val evaluationReconciliationHealthy: Boolean = false,
     val error: String? = null
 )
 

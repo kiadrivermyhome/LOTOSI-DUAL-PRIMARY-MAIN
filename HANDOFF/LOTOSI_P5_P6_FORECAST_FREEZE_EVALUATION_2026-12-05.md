@@ -93,3 +93,49 @@ For every predeclared Challenger in the request, the comparator reports draw-lev
 The result status remains \`DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED\`. This is not a Champion selection algorithm and does not authorize promotion. No immutable aggregate model-selection report journal is created yet; the current implementation candidate returns an in-memory report. Calibration, minimum meaningful effect thresholds, untouched confirmatory holdout, approval record and rollback pointer remain separate acceptance gates.
 
 **Validation state:** implementation candidate and focused tests have been prepared after the last CI-accepted commit. They are not accepted until the next exact \`main\` commit passes Android CI and Source Guard.
+
+---
+
+# P5 G2 SHADOW → FORECAST RECEIPT — FINAL CI ACCEPTANCE — 2026-12-07
+
+- P5 adapter commit ancestry: `0220beb0a00c988916df06132419b35ef1b833dc`, missing-import fix and bounded-fixture test fix culminated in tested commit `cf6da3d59397e90430c6d135d815febb62fb19d8`.
+- Android CI #47752110147: **SUCCESS** on exact commit `cf6da3d...`.
+- Clean Source Guard #47752110158: **SUCCESS** on the same exact commit.
+- Android 11+ gate, Kotlin compilation, unit tests, Debug APK, stable signing, KVM and Android API 35 SQLite instrumentation: all PASS.
+- Independently inspected artifact #16029824169: **476 unit + 23 instrumentation = 499/499 PASS**; failures=0, errors=0, skipped=0.
+- Test XML inventory: 68 unit suites + 1 instrumentation suite.
+- ZIP size: **3,276,265 bytes**; 198 entries; CRC PASS.
+- ZIP SHA-256: `e70ea3d0931dca616c1ef1ef007686ab3cc40bc6897f193219bf86eacf7a6e1a`, matching GitHub's artifact digest.
+- Debug APK: **8,299,772 bytes**; SHA-256 `90def5df10327345400f19af63ad8588740a1b81244e5827e6cf9876653c95bb`.
+
+P5 is **PASS as a SHADOW forecast-freeze path**. Five G2 hot/cold tickets are bound to an exact pre-draw snapshot/fingerprint and next scheduled target, then written to the existing immutable `forecast-receipts` store. Power 6/55 receipts intentionally predict six main numbers only; Jackpot 2 is null/unpredicted. Canonical actual validation remains strict and still requires the real Jackpot 2. This does not activate production routing.
+
+
+---
+
+# P6 MATURED FORECAST → CANONICAL TRUE EVALUATION RECONCILIATION — 2026-12-07
+
+## Implemented P6 path
+
+- New `EvaluateMaturedForecastReceiptsUseCase` scans the existing immutable Forecast Receipt journal.
+- A receipt is evaluated only after its exact frozen target instant is earlier than the evaluation time.
+- It queries the existing canonical pool history using exact pool, product, slot and target instant. Canonical history read rejects non-TRUE or evidence/identity-invalid records.
+- It invokes the existing `EvaluateForecastAgainstCanonicalDrawUseCase`, then appends to the existing `forecast-evaluations` journal and verifies read-back.
+- It does not create or mutate canonical draw history, reselect tickets, rewrite forecasts, add a second evaluation store, train, tune, or promote.
+- Replays detect the same forecast + exact target + evaluation version; the append-only Evaluation repository also independently enforces semantic target uniqueness.
+- Future forecasts are skipped; missing actuals remain pending; ambiguous actual rows, non-TRUE/integrity failures and corrupt Evaluation journals are surfaced without scoring.
+- Version: `p6-canonical-true-v1`.
+
+## Application trigger and visibility
+
+The ViewModel invokes reconciliation on Archive refresh (including app startup and post-sync archive refresh), serializes concurrent execution, then refreshes the existing read-only Feedback Replay projection. The Archive screen displays the latest counts and marks the reconciliation healthy only when no invalid forecasts, duplicate run IDs, missing actuals, ambiguous actuals, canonical-history rejection or Evaluation-journal/write errors remain. Future targets are counted but are not treated as errors.
+
+## Tests added
+
+- Matured exact canonical TRUE forecast is evaluated and persisted.
+- Replaying the same forecast/target/version does not create a second Evaluation.
+- Missing canonical actual remains pending and writes nothing.
+- Future target is skipped without reading history.
+- PENDING/non-TRUE actual is rejected and never scored.
+
+P6 evaluation reconciliation is implemented in this commit. Rolling OOS and paired Champion–Challenger still require sufficient matured evaluation samples and a genuinely distinct, predeclared challenger track. No model promotion is performed.
