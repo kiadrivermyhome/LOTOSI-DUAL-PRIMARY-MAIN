@@ -312,6 +312,21 @@ data class SixNumberShadowRankUiState(
     val score: Double
 )
 
+data class SixNumberShadowTicketNumberUiState(
+    val number: Int,
+    val heatBand: String,
+    val modelScore: Double
+)
+
+data class SixNumberShadowTicketUiState(
+    val ticketIndex: Int,
+    val numbers: List<SixNumberShadowTicketNumberUiState>,
+    val totalModelScore: Double,
+    val hotCount: Int,
+    val neutralCount: Int,
+    val coldCount: Int
+)
+
 data class SixNumberShadowUiState(
     val isRunning: Boolean = false,
     val productId: String? = null,
@@ -322,6 +337,12 @@ data class SixNumberShadowUiState(
     val inputCutoffAt: String? = null,
     val trainingDrawCount: Int = 0,
     val rankedNumbers: List<SixNumberShadowRankUiState> = emptyList(),
+    val selectorVersion: String? = null,
+    val randomSeed: Long? = null,
+    val hotCandidateCount: Int = 0,
+    val neutralCandidateCount: Int = 0,
+    val coldCandidateCount: Int = 0,
+    val weightedTickets: List<SixNumberShadowTicketUiState> = emptyList(),
     val error: String? = null
 )
 
