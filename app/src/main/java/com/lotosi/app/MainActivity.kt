@@ -86,8 +86,8 @@ class MainActivity : ComponentActivity() {
             onFreezeG3Forecasts = { bankId ->
                 viewModel.onEvent(DashboardUiEvent.FreezeG3Forecasts(bankId))
             },
-            onRunSixNumberShadowDiagnostic = { productId ->
-                viewModel.onEvent(DashboardUiEvent.RunSixNumberShadowDiagnostic(productId))
+            onRequestForecast = { productId, drawSlot ->
+                viewModel.onEvent(DashboardUiEvent.RequestForecast(productId, drawSlot))
             },
             onAuditFeatureStore = {
                 viewModel.onEvent(DashboardUiEvent.AuditFeatureStore)
