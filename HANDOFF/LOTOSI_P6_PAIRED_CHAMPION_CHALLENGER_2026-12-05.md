@@ -81,3 +81,16 @@ This document describes an implementation candidate prepared after the CI-accept
 Supersedes the earlier statement that the implementation candidate had no application execution caller. Commit `8811de90180e5a1de8d6d613e5f5c9188acd3ee9` now wires explicit user-selected Champion and predeclared Challenger track IDs from the Archive through Dashboard event/ViewModel/AppContainer to `RunStoredP6PairedOosComparisonUseCase`. Roles are not selected automatically. The runner reloads the persisted journals, fails closed on invalid/incomplete or incompatible tracks and calls the existing immutable compare-and-persist service. The resulting report is read back and remains descriptive-only / not promotion-certified.
 
 CI acceptance on exact commit: Clean Source Guard #47758869523 SUCCESS; Android CI #47758869509 had API 30+, Kotlin compile, unit, APK/signature checks PASS, with API 35 SQLite instrumentation still in progress when this update was authored. Do not claim complete Android CI until that run concludes.
+
+
+---
+
+## Final Dashboard execution and CI acceptance — 2026-12-07
+
+- Exact code commit: `8811de90180e5a1de8d6d613e5f5c9188acd3ee9`.
+- Android CI #47758869509: **SUCCESS**; Clean Source Guard #47758869523: **SUCCESS**, both on that same SHA.
+- Reports inspected independently: 491 unit + 23 API 35 instrumentation = 514/514 PASS; failures/errors/skips = 0.
+- Artifact #16033143318; 3,339,777 bytes; 204 entries; CRC PASS; SHA-256 `a68dfaeaa9469e22f5e758b5804b8abbf8714fccb9647dd4489cc9efc69ccbf0`.
+- APK: 8,414,512 bytes; SHA-256 `c00a00810625af3f03d9639b7e38c8fe18b1e4a0009c3946afb17c0e611116e2`; signing certificate check PASS.
+- The runner is connected to the Archive UI with explicit Champion selection and a predeclared Challenger family. All selected tracks are reloaded and checked for complete canonical TRUE evaluations, common product/slot/policy/budget/evaluation version, exact targets and matching pre-draw snapshot/evidence.
+- The output is an immutable report, always `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`; fewer than 10 paired targets remain `INSUFFICIENT_SAMPLE`. No model promotion is performed.

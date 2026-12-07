@@ -1934,3 +1934,29 @@ P6 evaluation reconciliation is implemented in this commit. Rolling OOS and pair
 - Source Guard already runs on push and pull_request. Stable checks to configure are `android-tests` and `source-policy`.
 - Existing Ruleset ID `28757321` remains ACTIVE but still has only `deletion`, `non_fast_forward`, `update`; there is no `required_status_checks` rule. It has no explicit ref include pattern and no bypass actors.
 - The current GitHub connection returns HTTP 403 for branch-protection administration reads and has no ruleset write action. **G0 remains PARTIAL pending repository owner/admin**: edit the existing ruleset to explicitly target `main`, require `android-tests` and `source-policy`, and verify a failing check blocks merge. Do not create another ruleset or branch.
+
+
+---
+
+# P6 STORED PAIRED COMPARISON — FINAL EXACT-COMMIT CI ACCEPTANCE — 2026-12-07
+
+## Exact code commit and full CI
+- Application source commit: `8811de90180e5a1de8d6d613e5f5c9188acd3ee9` — `feat(p6): run explicit stored Champion Challenger comparisons`.
+- Android CI [#47758869509](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47758869509): **SUCCESS** on the exact code commit.
+- Clean Source Guard [#47758869523](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47758869523): **SUCCESS** on the same exact code commit.
+- Android API 30+ verification, Kotlin compile, unit tests, Debug APK, stable debug signing-certificate check, KVM setup, Android API 35 SQLite instrumentation and artifact upload: all **PASS**.
+- Independently inspected JUnit XML: **491 unit + 23 Android API 35 instrumentation = 514/514 PASS**; failures=0, errors=0, skipped=0.
+- XML inventory: 71 unit XML files + 1 instrumentation XML file (72 XML files total).
+- Artifact ID `16033143318`; ZIP size **3,339,777 bytes**; 204 entries; ZIP CRC **PASS**.
+- Independently calculated ZIP SHA-256: `a68dfaeaa9469e22f5e758b5804b8abbf8714fccb9647dd4489cc9efc69ccbf0`; matches GitHub artifact digest exactly.
+- Debug APK: **8,414,512 bytes**; SHA-256 `c00a00810625af3f03d9639b7e38c8fe18b1e4a0009c3946afb17c0e611116e2`; stable signing-certificate verification **PASS**.
+
+## P6 acceptance boundary
+P6 explicit stored-track execution is accepted as an **engineering / SHADOW evaluation path**: the user explicitly selects Champion and predeclared Challenger tracks; persisted forecast/evaluation receipts are reloaded and revalidated; paired reports are immutable and read-back verified; sample insufficiency is surfaced. Reports remain `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`. This does not certify predictive advantage or authorize model promotion.
+
+## Final repository governance snapshot
+- Canonical repository remains `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`; exactly one branch: `main`.
+- Android CI now runs on PRs targeting `main`, checks out the exact `${{ github.sha }}`, asserts `HEAD == GITHUB_SHA`, and has PR-scoped concurrency.
+- Source Guard runs on push and pull_request. Exact stable check names: `android-tests`, `source-policy`.
+- Existing Ruleset `28757321` remains ACTIVE but still lacks `required_status_checks`; rules are `deletion`, `non_fast_forward`, `update`. Ref include is not explicitly scoped to `main`; bypass actors empty.
+- The current GitHub connection cannot administer the Ruleset (branch-protection administration API returns 403; no Ruleset write action is available). Required checks and explicit `main` scope remain **OWNER/ADMIN ACTION — G0 PARTIAL**. Do not create another ruleset/branch.

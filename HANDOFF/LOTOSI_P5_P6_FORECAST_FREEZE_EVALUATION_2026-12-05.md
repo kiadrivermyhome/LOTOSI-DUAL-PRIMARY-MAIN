@@ -150,3 +150,15 @@ The exact main commit `8811de90180e5a1de8d6d613e5f5c9188acd3ee9` adds an explici
 One immutable report is appended to the existing `p6-paired-champion-reports` journal and read back. Replays are idempotent; semantic conflicts fail closed. All reports remain `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`; fewer than ten paired draws remain `INSUFFICIENT_SAMPLE`. This does not choose a Champion automatically, change weights, train, resume checkpoints or promote a model.
 
 On exact SHA `8811de9...`, Source Guard #47758869523 is SUCCESS. Android CI #47758869509: API 30+ gate, Kotlin compile, unit tests, Debug APK and stable signing checks PASS; API 35 SQLite instrumentation was IN PROGRESS when this note was prepared. See the latest handoff addendum for the final CI conclusion.
+
+
+---
+
+# FINAL P6 EXACT-COMMIT ACCEPTANCE — 2026-12-07
+
+- Explicit Archive Champion/Challenger action and persisted-track execution are implemented in source commit `8811de90180e5a1de8d6d613e5f5c9188acd3ee9`.
+- Android CI #47758869509: **SUCCESS** on that exact SHA; Clean Source Guard #47758869523: **SUCCESS** on the same SHA.
+- Independently verified reports: **491/491 unit + 23/23 Android API 35 instrumentation = 514/514 PASS**, zero failures/errors/skips.
+- Artifact #16033143318: 3,339,777 bytes, 204 entries, CRC PASS, SHA-256 `a68dfaeaa9469e22f5e758b5804b8abbf8714fccb9647dd4489cc9efc69ccbf0`, matching GitHub digest.
+- Debug APK 8,414,512 bytes; SHA-256 `c00a00810625af3f03d9639b7e38c8fe18b1e4a0009c3946afb17c0e611116e2`; stable signing verification PASS.
+- Acceptance is SHADOW / descriptive only. No training, resume, tuning, automatic Champion selection or promotion.
