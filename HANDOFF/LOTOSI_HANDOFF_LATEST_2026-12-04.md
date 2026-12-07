@@ -2069,10 +2069,16 @@ All three checks passed on exact PR head `e53d2e3a5bce959c983bb0c9ad922f2895a78d
 - Clean Source Guard [#47776906498](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47776906498): **SUCCESS**.
 - CodeQL [#47776906532](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47776906532): **SUCCESS**.
 
-Post-merge verification on exact main commit `0de0e160e5d5ca9a6b473d785a7ec21d694dd872` was initiated:
-- Android CI [#47778181360](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47778181360): ongoing at the time of this addendum; API 30+ gate, Kotlin compile, unit tests, Debug APK build, signing and KVM had passed; API 35 SQLite instrumentation remained in progress.
+Post-merge verification on exact main commit `0de0e160e5d5ca9a6b473d785a7ec21d694dd872` is **complete — all gates PASS**:
+- Android CI [#47778181360](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47778181360): **SUCCESS**, including API 30+ platform, Kotlin compile, 497 unit tests, Debug APK, signing, KVM, 23 Android API 35 SQLite instrumentation tests and artifact upload.
 - Clean Source Guard [#47778181183](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47778181183): **SUCCESS**.
 - CodeQL [#47778181247](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47778181247): **SUCCESS**.
+
+Exact artifact verification:
+- Artifact ID `16042161343`, ZIP size **3,341,537 bytes**, 206 members, CRC **PASS**.
+- SHA-256 `0560758d3646bd2e33b71487f1d13f4b16ef162c1c1c056fc6eacbd8564e278b`, matching GitHub's digest.
+- Unit tests **497/497 PASS** (72 JUnit XML suites); API 35 instrumentation **23/23 PASS**; combined **520/520 PASS**, zero failures/errors/skips.
+- Debug APK **8,415,984 bytes**, SHA-256 `f0c3a2dbaaa572e3e50e2afe01d0f23ce845f093789e2272e9016ca1368a82d0`; workflow signing-certificate verification **PASS**.
 
 ## 9.4 P7 boundary unchanged
 The PR is test-only. It does not implement a neural architecture/runtime, model-specific checkpoint decoder, optimizer/scheduler/RNG restoration, true checkpoint resume or a production training trigger. Opaque checkpoint payloads remain opaque. AppContainer's production trainer remains disabled. AI Training, resume activation and Promotion remain **DISABLED**.

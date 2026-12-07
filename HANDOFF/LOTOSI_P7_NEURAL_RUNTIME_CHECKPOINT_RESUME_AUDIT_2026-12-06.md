@@ -152,3 +152,21 @@ The test helper accepts the existing `TrainingReceiptStore` and `NeuralCheckpoin
 PR #4 was squash-merged on 2026-12-07 at 08:12:03Z as `0de0e160e5d5ca9a6b473d785a7ec21d694dd872`.
 
 This closes only the two persistence-failure test gaps. It does **not** establish a production neural runtime, typed checkpoint decoding, optimizer/scheduler/RNG restoration, a resume path, or successful AI training. The production AppContainer trainer remains a disabled stub. AI Training, checkpoint resume activation and Promotion remain **DISABLED**.
+
+
+## 9. Addendum — exact-main post-merge CI and artifact verification (2026-12-07)
+
+The PR #4 merge commit `0de0e160e5d5ca9a6b473d785a7ec21d694dd872` was verified on exact `main`:
+- Android CI [#47778181360](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47778181360): **SUCCESS**.
+- Clean Source Guard [#47778181183](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47778181183): **SUCCESS**.
+- CodeQL [#47778181247](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47778181247): **SUCCESS**.
+
+The downloaded Android CI artifact was independently inspected:
+- Artifact ID `16042161343`, ZIP size **3,341,537 bytes**, **206** entries, ZIP CRC **PASS**.
+- ZIP SHA-256: `0560758d3646bd2e33b71487f1d13f4b16ef162c1c1c056fc6eacbd8564e278b` (matches GitHub artifact digest).
+- Unit JUnit reports: **497/497 PASS** across 72 XML suites; failures=0, errors=0, skipped=0.
+- Android API 35 instrumentation textproto/test log: **23/23 PASS**; `test_status: PASSED`, `OK (23 tests)`.
+- Combined result: **520/520 PASS**, failures/errors/skips = 0.
+- Debug APK: **8,415,984 bytes**; SHA-256 `f0c3a2dbaaa572e3e50e2afe01d0f23ce845f093789e2272e9016ca1368a82d0`. Workflow signing-certificate verification passed.
+
+These results validate the storage-failure regression tests as part of the integrated source baseline. They do not alter the P7 no-go boundary in Section 7.
