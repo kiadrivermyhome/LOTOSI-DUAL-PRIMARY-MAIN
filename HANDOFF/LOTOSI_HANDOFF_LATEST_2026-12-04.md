@@ -1692,7 +1692,7 @@ LOTOSI is an entertainment/game prediction application. P4 is internal SHADOW en
 - P4 test scope: 24 focused methods — G2 online logistic 5, G3 V3.2 9, prospective SPECIAL-only 5, Monte Carlo random-control 5.
 - Clean Source Guard #47736179407: SUCCESS on the exact P4 test commit.
 - Android CI #47736179480: same exact P4 test commit. Android 11+ platform gate, Kotlin compilation, unit-test task, Debug APK build, signing verification and KVM setup: PASS.
-- Android API 35 SQLite instrumentation: still IN PROGRESS at last check; artifact upload is pending. No final P4 whole-CI PASS or test count is claimed until the workflow completes and its artifact is independently inspected.
+- Android API 35 SQLite instrumentation: **PASS**. The workflow and artifact upload completed successfully; the artifact was independently inspected.
 - P4 scope audit correction is recorded in docs commits `af5b924974364d93e18d5d42639ccc946cfca183` and `ee11d3dafb6d50493a07fbc1eb7e2f14871f1158`. They remove ownership/licensing as an engineering acceptance gate and separate P4 SHADOW parity from production promotion.
 
 ## P4 technical acceptance boundary
@@ -1706,9 +1706,17 @@ The current P4 code remains SHADOW:
 - Lotto 5/35 does not receive the six-number engine; a dedicated Lotto predictor is a separate model scope.
 - Positional feedback, ticket selection, production forecast routing, AI Training, checkpoint resume and Promotion are separate milestones and remain disabled/not connected by this P4 test-only commit.
 
-## Next execution
+## P4 final CI acceptance — 2026-12-07
 
-1. Let Android CI #47736179480 finish API 35 instrumentation and artifact upload.
-2. Independently inspect unit/instrumentation XML counts, zero failures/errors/skips, ZIP CRC/SHA-256 and APK SHA-256.
-3. Record exact final P4 result in this handoff and the P4 source-port audit.
-4. Do not create another branch or change any predictor formula/weights as part of this test/documentation closure.
+- Android CI #47736179480: **SUCCESS** on exact P4 test commit `b64e632a27c0d277818993cc9f0a18440bb70b2e`.
+- Clean Source Guard #47736179407: **SUCCESS** on that exact commit.
+- Independently verified reports: **459 unit + 23 API 35 instrumentation = 482/482 PASS**; 0 failures, 0 errors, 0 skipped.
+- Report inventory: 65 unit XML suites and 1 instrumentation XML.
+- All 24 focused source-parity methods passed: G2=5, V3.2=9, SPECIAL-only=5, Monte Carlo random-control=5.
+- Artifact ID `16023962250`; ZIP 3,291,365 bytes; 192 entries; CRC PASS; SHA-256 `0382f6acc2a89601e702cfcd349e8e6704ec8eb50406cfbe1a35c2223ed94273`.
+- Debug APK 8,229,872 bytes; SHA-256 `6937365511efdf85cf9561c6598b0331de54045c3e419927da9eec1451513b04`.
+- GitHub's artifact SHA-256 digest matches the independently calculated ZIP digest.
+
+**P4 is DONE for the SHADOW engine/source-parity milestone.** This is not production predictor activation. The following remain separate scopes: ticket selection/combination, a dedicated Lotto 5/35 predictor, typed positional feedback, production routing, AI Training, checkpoint resume and Promotion. No predictor formula or weight was changed by this P4 test/documentation closure.
+
+The P4 closeout is recorded in the source-port audit and this handoff. No new branch was created.
