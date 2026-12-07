@@ -1675,3 +1675,40 @@ P4 remains **SOURCE CANDIDATES PORTED TO SHADOW / NOT PRODUCTION-ACCEPTED**:
 - Predictor production routing, AI Training, neural checkpoint resume and Promotion remain DISABLED.
 
 The exact P4 test commit must still complete Android API 35 instrumentation and artifact verification. Do not reuse the earlier P3 artifact as evidence for the newer P4 test commit.
+
+
+---
+
+# P4 SCOPE CLARIFICATION AND CONTINUATION — 2026-12-07
+
+## Owner clarification
+
+LOTOSI is an entertainment/game prediction application. P4 is internal SHADOW engine research and parity verification, not a commercial redistribution release. **Ownership or licensing evidence is not required as a P4 engineering acceptance gate**, and no owner attestation is pending. Historical archive and source-file hashes remain recorded only for reproducibility and provenance.
+
+## Canonical code and test status
+
+- Canonical application branch: `main` only; no side branch created.
+- P4 test-only commit: `b64e632a27c0d277818993cc9f0a18440bb70b2e`.
+- P4 test scope: 24 focused methods — G2 online logistic 5, G3 V3.2 9, prospective SPECIAL-only 5, Monte Carlo random-control 5.
+- Clean Source Guard #47736179407: SUCCESS on the exact P4 test commit.
+- Android CI #47736179480: same exact P4 test commit. Android 11+ platform gate, Kotlin compilation, unit-test task, Debug APK build, signing verification and KVM setup: PASS.
+- Android API 35 SQLite instrumentation: still IN PROGRESS at last check; artifact upload is pending. No final P4 whole-CI PASS or test count is claimed until the workflow completes and its artifact is independently inspected.
+- P4 scope audit correction is recorded in docs commits `af5b924974364d93e18d5d42639ccc946cfca183` and `ee11d3dafb6d50493a07fbc1eb7e2f14871f1158`. They remove ownership/licensing as an engineering acceptance gate and separate P4 SHADOW parity from production promotion.
+
+## P4 technical acceptance boundary
+
+P4 is accepted when the four scoped SHADOW engines are deterministic, their 24 targeted source-parity tests pass, Clean Source Guard passes, and Android CI—including API 35 SQLite instrumentation—passes on the exact same source/test commit with reports and artifact integrity verified.
+
+The current P4 code remains SHADOW:
+- G2 provides per-number scores, not ticket combinations.
+- G3 V3.2 and SPECIAL-only remain separate Top-10 scopes; do not fabricate a four-prize/20-token result.
+- Monte Carlo is a random-control baseline, not a predictive learner.
+- Lotto 5/35 does not receive the six-number engine; a dedicated Lotto predictor is a separate model scope.
+- Positional feedback, ticket selection, production forecast routing, AI Training, checkpoint resume and Promotion are separate milestones and remain disabled/not connected by this P4 test-only commit.
+
+## Next execution
+
+1. Let Android CI #47736179480 finish API 35 instrumentation and artifact upload.
+2. Independently inspect unit/instrumentation XML counts, zero failures/errors/skips, ZIP CRC/SHA-256 and APK SHA-256.
+3. Record exact final P4 result in this handoff and the P4 source-port audit.
+4. Do not create another branch or change any predictor formula/weights as part of this test/documentation closure.
