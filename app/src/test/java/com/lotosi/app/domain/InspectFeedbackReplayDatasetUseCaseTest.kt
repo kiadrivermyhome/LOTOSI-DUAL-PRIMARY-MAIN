@@ -446,11 +446,11 @@ class InspectFeedbackReplayDatasetUseCaseTest {
                     val ranked = method.completeRanking.map { candidate ->
                         ThreeDigitProspectiveShadowCandidate(
                             candidate.code, candidate.score,
-                            candidate.totalOccurrenceCount, candidate.recent100OccurrenceCount
+                            candidate.totalOccurrenceCount, requireNotNull(candidate.recent100OccurrenceCount)
                         )
                     }
                     ThreeDigitProspectiveShadowMethod(
-                        method.methodId, method.legacyLabel,
+                        method.methodId, method.label,
                         ranked.take(10), ranked
                     )
                 }
