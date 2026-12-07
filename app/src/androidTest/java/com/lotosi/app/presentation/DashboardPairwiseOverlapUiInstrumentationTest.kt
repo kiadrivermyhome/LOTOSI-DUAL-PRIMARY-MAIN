@@ -111,6 +111,8 @@ class DashboardPairwiseOverlapUiInstrumentationTest {
                 visibleTexts.contains("XUẤT DANH SÁCH CSV"))
             assertTrue("Period statistics table must be visible.",
                 visibleTexts.contains("THỐNG KÊ THEO GIAI ĐOẠN"))
+            assertTrue("Recent A/B/C trend panel must be visible, including its empty state.",
+                visibleTexts.any { it.startsWith("XU HƯỚNG TỶ LỆ · 10 KỲ ĐÍCH") })
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
             instrumentation.waitForIdleSync()
