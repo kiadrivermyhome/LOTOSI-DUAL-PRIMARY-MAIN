@@ -202,7 +202,9 @@ class StandardFeatureModelCatalogRegistryTest {
             inputDraws = draws,
             calendarZone = ZoneId.of("Asia/Ho_Chi_Minh")
         )
-        val model = StandardFeatureModelCatalogRegistry.models.single { it.productId == "MAX_3D" }
+        val model = StandardFeatureModelCatalogRegistry.models.single {
+            it.productId == "MAX_3D" && it.featureScope == "ALL_PRIZES"
+        }
         val byId = model.catalog.definitions.associateBy { it.fieldId }
 
         fun value(fieldId: String): Double {
