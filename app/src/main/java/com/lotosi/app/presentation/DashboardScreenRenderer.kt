@@ -1079,7 +1079,8 @@ internal class DashboardScreenRenderer(
         )
         addCard(dateControls)
 
-        val filtered = allPairs.asSequence()
+        val abcPairs = allPairs.filter { it.category == "A" || it.category == "B" || it.category == "C" }
+        val filtered = abcPairs.asSequence()
             .filter { selectedPairCategory == "ALL" || it.category == selectedPairCategory }
             .filter { pair ->
                 val date = Instant.ofEpochMilli(pair.secondDrawAtEpochMs).atZone(lotosiZone).toLocalDate()
@@ -1094,7 +1095,7 @@ internal class DashboardScreenRenderer(
 
         val rowsCard = card()
         rowsCard.addView(styledText(
-            product.displayName + " · " + filtered.size + " cặp phù hợp · " + allPairs.size + " cặp đã phân loại",
+            product.displayName + " · " + filtered.size + " cặp phù hợp · " + abcPairs.size + " cặp A/B/C",
             11f, cyanColor, true
         ))
         if (filtered.isEmpty()) {
