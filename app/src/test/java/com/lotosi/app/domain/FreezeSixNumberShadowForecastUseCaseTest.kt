@@ -191,7 +191,7 @@ class FreezeSixNumberShadowForecastUseCaseTest {
         )
 
         assertTrue(result is SixNumberShadowForecastFreezeResult.REJECTED)
-        assertTrue((result as SixNumberShadowForecastFreezeResult.REJECTED).reason.contains("không tự chuyển kỳ"))
+        assertTrue((result as SixNumberShadowForecastFreezeResult.REJECTED).reason.contains("No later draw was substituted"))
         assertTrue(store.readAll().isEmpty())
     }
 
