@@ -1235,9 +1235,9 @@ internal class DashboardScreenRenderer(
             val values = listOf(
                 "$months tháng",
                 total.toString(),
-                "$countA\n\${percentage(countA)}",
-                "$countB\n\${percentage(countB)}",
-                "$countC\n\${percentage(countC)}"
+                "$countA\n${percentage(countA)}",
+                "$countB\n${percentage(countB)}",
+                "$countC\n${percentage(countC)}"
             )
             values.forEachIndexed { index, value ->
                 val tint = when (index) {
@@ -1387,7 +1387,7 @@ internal class DashboardScreenRenderer(
         }
         chartCard.addView(legend)
         chartCard.addView(styledText(
-            "Từ kỳ \${trendPoints.first().drawId} đến kỳ \${trendPoints.last().drawId} · \${trendPoints.size} kỳ đích có dữ liệu.",
+            "Từ kỳ ${trendPoints.first().drawId} đến kỳ ${trendPoints.last().drawId} · ${trendPoints.size} kỳ đích có dữ liệu.",
             9f, secondaryTextColor
         ))
         addCard(chartCard)
