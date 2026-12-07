@@ -107,6 +107,18 @@ data class FeedbackReplayDatasetUiState(
     val lineageMismatchCount: Int = 0,
     val duplicateForecastRunIdCount: Int = 0,
     val duplicateEvaluationConflictCount: Int = 0,
+    val g3ForecastReceiptFileCount: Int = 0,
+    val validG3ForecastReceiptCount: Int = 0,
+    val invalidG3ForecastReceiptCount: Int = 0,
+    val eligibleG3SampleCount: Int = 0,
+    val g3ForecastWithoutValidEvaluationCount: Int = 0,
+    val orphanG3EvaluationCount: Int = 0,
+    val afterCutoffG3Count: Int = 0,
+    val missingG3CanonicalActualCount: Int = 0,
+    val unverifiedG3ActualCount: Int = 0,
+    val g3LineageMismatchCount: Int = 0,
+    val duplicateG3ForecastRunIdCount: Int = 0,
+    val duplicateG3EvaluationConflictCount: Int = 0,
     val error: String? = null
 )
 

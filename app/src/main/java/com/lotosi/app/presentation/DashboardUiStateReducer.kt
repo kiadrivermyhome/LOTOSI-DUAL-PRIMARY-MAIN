@@ -298,7 +298,19 @@ internal class DashboardUiStateReducer(
             missingCanonicalActualCount = report.missingCanonicalActualCount,
             lineageMismatchCount = report.lineageMismatchCount,
             duplicateForecastRunIdCount = report.duplicateForecastRunIdCount,
-            duplicateEvaluationConflictCount = report.duplicateEvaluationConflictCount
+            duplicateEvaluationConflictCount = report.duplicateEvaluationConflictCount,
+            g3ForecastReceiptFileCount = report.g3ForecastReceiptFileCount,
+            validG3ForecastReceiptCount = report.validG3ForecastReceiptCount,
+            invalidG3ForecastReceiptCount = report.invalidG3ForecastReceiptCount,
+            eligibleG3SampleCount = report.eligibleG3SampleCount,
+            g3ForecastWithoutValidEvaluationCount = report.g3ForecastWithoutValidEvaluationCount,
+            orphanG3EvaluationCount = report.orphanG3EvaluationCount,
+            afterCutoffG3Count = report.afterCutoffG3Count,
+            missingG3CanonicalActualCount = report.missingG3CanonicalActualCount,
+            unverifiedG3ActualCount = report.unverifiedG3ActualCount,
+            g3LineageMismatchCount = report.g3LineageMismatchCount,
+            duplicateG3ForecastRunIdCount = report.duplicateG3ForecastRunIdCount,
+            duplicateG3EvaluationConflictCount = report.duplicateG3EvaluationConflictCount
         )
     )
 

@@ -1134,7 +1134,7 @@ internal class DashboardScreenRenderer(
             feedbackReplayDataset.hasRun -> {
                 feedbackReplayCard.addView(
                     styledText(
-                        "ĐỦ ĐIỀU KIỆN ${feedbackReplayDataset.eligibleSampleCount} · CUTOFF ${feedbackReplayDataset.strictPriorCutoffAt}",
+                        "SỐ HỌC ${feedbackReplayDataset.eligibleSampleCount} · G3 TOP-10 ${feedbackReplayDataset.eligibleG3SampleCount} · CUTOFF ${feedbackReplayDataset.strictPriorCutoffAt}",
                         10f,
                         if (feedbackReplayDataset.eligibleSampleCount > 0) successColor else warningColor,
                         true
@@ -1159,7 +1159,26 @@ internal class DashboardScreenRenderer(
                 )
                 feedbackReplayCard.addView(
                     styledText(
-                        "ORPHAN ${feedbackReplayDataset.orphanEvaluationCount} · RUN ID TRÙNG ${feedbackReplayDataset.duplicateForecastRunIdCount} · EVALUATION MÂU THUẪN ${feedbackReplayDataset.duplicateEvaluationConflictCount} · G3 TYPED TÁCH RIÊNG ${feedbackReplayDataset.typedG3EvaluationCount}",
+                        "ORPHAN ${feedbackReplayDataset.orphanEvaluationCount} · RUN ID TRÙNG ${feedbackReplayDataset.duplicateForecastRunIdCount} · EVALUATION MÂU THUẪN ${feedbackReplayDataset.duplicateEvaluationConflictCount} · G3 TYPED ${feedbackReplayDataset.typedG3EvaluationCount} · FORECAST ${feedbackReplayDataset.validG3ForecastReceiptCount}/${feedbackReplayDataset.g3ForecastReceiptFileCount}",
+                        9f,
+                        secondaryTextColor
+                    )
+                )
+                feedbackReplayCard.addView(
+                    styledText(
+                        "G3 THIẾU ACTUAL ${feedbackReplayDataset.missingG3CanonicalActualCount} · CHƯA TRUE ${feedbackReplayDataset.unverifiedG3ActualCount} · SAI LINEAGE ${feedbackReplayDataset.g3LineageMismatchCount} · SAU CUTOFF ${feedbackReplayDataset.afterCutoffG3Count} · EVAL XUNG ĐỘT ${feedbackReplayDataset.duplicateG3EvaluationConflictCount}",
+                        9f,
+                        if (feedbackReplayDataset.missingG3CanonicalActualCount +
+                            feedbackReplayDataset.unverifiedG3ActualCount +
+                            feedbackReplayDataset.g3LineageMismatchCount +
+                            feedbackReplayDataset.afterCutoffG3Count +
+                            feedbackReplayDataset.duplicateG3EvaluationConflictCount > 0
+                        ) warningColor else secondaryTextColor
+                    )
+                )
+                feedbackReplayCard.addView(
+                    styledText(
+                        "G3 Forecast chưa có Evaluation hợp lệ: ${feedbackReplayDataset.g3ForecastWithoutValidEvaluationCount} · orphan G3: ${feedbackReplayDataset.orphanG3EvaluationCount} · run ID trùng: ${feedbackReplayDataset.duplicateG3ForecastRunIdCount}",
                         9f,
                         secondaryTextColor
                     )

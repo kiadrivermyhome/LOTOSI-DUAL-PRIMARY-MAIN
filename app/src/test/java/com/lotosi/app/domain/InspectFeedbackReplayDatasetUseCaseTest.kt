@@ -10,6 +10,13 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 class InspectFeedbackReplayDatasetUseCaseTest {
+    private data class G3Fixture(
+        val forecast: ThreeDigitTopTenForecastReceipt,
+        val actual: CanonicalDrawHistoryRecord,
+        val evaluation: ForecastEvaluationReceipt,
+        val evaluatedAt: Instant
+    )
+
     private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
     private val targetDate = LocalDate.of(2026, 12, 6)
     private val targetAt = targetDate.atTime(18, 0).atZone(zone).toInstant()
@@ -105,6 +112,34 @@ class InspectFeedbackReplayDatasetUseCaseTest {
         override fun readAll() = rows
     }
 
+    private class G3ForecastStore(
+        private val rows: List<ThreeDigitTopTenForecastReadResult>
+    ) : ThreeDigitTopTenForecastStore {
+        override fun append(receipt: ThreeDigitTopTenForecastReceipt) =
+            ThreeDigitTopTenForecastWriteResult.REJECTED("read-only test store")
+        override fun read(forecastRunId: String) =
+            rows.filterIsInstance<ThreeDigitTopTenForecastReadResult.Valid>()
+                .singleOrNull { it.receipt.forecastRunId == forecastRunId }?.receipt
+        override fun readAll() = rows
+    }
+
+    private class MutableEvaluationStore : ForecastEvaluationStore {
+        private val rows = mutableListOf<ForecastEvaluationReadResult>()
+        override fun append(receipt: ForecastEvaluationReceipt): ForecastEvaluationWriteResult {
+            val error = ForecastEvaluationCodec.validate(receipt)
+            if (error != null) return ForecastEvaluationWriteResult.REJECTED(error)
+            val existing = rows.filterIsInstance<ForecastEvaluationReadResult.Valid>()
+                .singleOrNull { it.receipt.evaluationId == receipt.evaluationId }
+            if (existing != null) return ForecastEvaluationWriteResult.ALREADY_IDENTICAL
+            rows += ForecastEvaluationReadResult.Valid(receipt)
+            return ForecastEvaluationWriteResult.INSERTED
+        }
+        override fun read(evaluationId: String) =
+            rows.filterIsInstance<ForecastEvaluationReadResult.Valid>()
+                .singleOrNull { it.receipt.evaluationId == evaluationId }?.receipt
+        override fun readAll() = rows.toList()
+    }
+
     private class HistoryReader(
         private val rows: List<CanonicalDrawHistoryRecord>
     ) : CanonicalDrawHistoryReader {
@@ -124,13 +159,287 @@ class InspectFeedbackReplayDatasetUseCaseTest {
     private fun run(
         forecastRows: List<ForecastReceiptReadResult>,
         evaluationRows: List<ForecastEvaluationReadResult>,
+        g3ForecastRows: List<ThreeDigitTopTenForecastReadResult> = emptyList(),
         actualRows: List<CanonicalDrawHistoryRecord> = listOf(actual()),
         cutoff: Instant = strictCutoff
     ) = InspectFeedbackReplayDatasetUseCase(
-        ForecastStore(forecastRows),
-        EvaluationStore(evaluationRows),
-        HistoryReader(actualRows)
+        forecastStore = ForecastStore(forecastRows),
+        g3ForecastStore = G3ForecastStore(g3ForecastRows),
+        evaluationStore = EvaluationStore(evaluationRows),
+        canonicalHistory = HistoryReader(actualRows)
     ).execute(cutoff)
+
+
+
+    private data class G3Target(
+        val date: LocalDate,
+        val key: ThreeDigitTargetSessionKey,
+        val window: ThreeDigitTargetSessionWindow
+    )
+
+    private fun g3Target(): G3Target {
+        val product = LotteryProduct.MAX_3D
+        val slot = product.drawSlots.single { it.slotId == "EVENING" }
+        val date = generateSequence(LocalDate.of(2026, 12, 6)) { it.plusDays(1) }
+            .first { product.isScheduled(it.dayOfWeek, slot.slotId) }
+        val key = ThreeDigitTargetSessionKeyCodec.create(product.productId, date, slot.slotId)
+        return G3Target(date, key, ThreeDigitTargetSessionKeyCodec.window(key))
+    }
+
+    private fun g3SpecialForecast(target: G3Target, runToken: String = "feedback-g3-001"): ThreeDigitTopTenForecastReceipt {
+        val ranking = (0 until 1000).map { index ->
+            ThreeDigitProspectiveShadowCandidate(
+                code = index.toString().padStart(3, '0'),
+                score = 0.0,
+                totalOccurrenceCount = if (index < 240) 1 else 0,
+                recent100OccurrenceCount = if (index < 200) 1 else 0
+            )
+        }
+        val methods = listOf("ALL_HISTORY", "RECENT_100", "BLEND_60_40", "ADAPTIVE").map { id ->
+            val full = ranking.map { candidate ->
+                val overallRate = candidate.totalOccurrenceCount / 120.0
+                val recentRate = candidate.recent100OccurrenceCount / 100.0
+                val score = when (id) {
+                    "ALL_HISTORY" -> overallRate
+                    "RECENT_100" -> recentRate
+                    "BLEND_60_40" -> 0.60 * overallRate + 0.40 * recentRate
+                    else -> 0.30 * overallRate + 0.30 * recentRate +
+                        0.40 * (0.60 * overallRate + 0.40 * recentRate)
+                }
+                candidate.copy(score = score)
+            }.sortedWith(
+                compareByDescending<ThreeDigitProspectiveShadowCandidate> { it.score }
+                    .thenByDescending { it.totalOccurrenceCount }
+                    .thenBy { it.code.toInt() }
+            )
+            ThreeDigitProspectiveShadowMethod(
+                methodId = id,
+                legacyLabel = id,
+                candidates = full.take(10),
+                completeRanking = full
+            )
+        }
+        val output = ThreeDigitProspectiveShadowOutput(
+            mode = "SHADOW",
+            predictorId = ThreeDigitProspectiveSpecialShadowEngine.PREDICTOR_ID,
+            predictorVersion = ThreeDigitProspectiveSpecialShadowEngine.PREDICTOR_VERSION,
+            productId = target.key.productId,
+            poolId = requireNotNull(LotteryDataPool.forProduct(target.key.productId)).poolId,
+            drawSlot = target.key.drawSlot,
+            inputSnapshotId = sha("g3-feedback-snapshot"),
+            historyFingerprint = sha("g3-feedback-history"),
+            inputCutoffAt = target.window.windowStartAt.minusSeconds(120),
+            sourceLatestDrawId = "prior-g3-draw",
+            sourceLatestDrawAt = target.window.windowStartAt.minusSeconds(86_400),
+            trainingDrawCount = 120,
+            developmentTargetCount = 12,
+            developmentMethodHits = listOf(5, 6, 7),
+            adaptiveMethodWeights = listOf(0.3, 0.3, 0.4),
+            methods = methods
+        )
+        return ThreeDigitTopTenForecastFactory.fromSpecialSession(
+            output,
+            ThreeDigitTopTenSessionForecastContext(
+                runToken = runToken,
+                forecastCreatedAt = target.window.windowStartAt.minusSeconds(60),
+                targetSessionKey = target.key
+            )
+        )
+    }
+
+    private fun g3Actual(
+        target: G3Target,
+        evidence: Map<String, String> = mapOf(
+            PrimarySource.XSKT_COM_VN.name to sha("g3-xskt"),
+            PrimarySource.MINH_CHINH.name to sha("g3-minhchinh")
+        )
+    ): CanonicalDrawHistoryRecord {
+        val productId = target.key.productId
+        val actualAt = target.window.windowStartAt.plusSeconds(60)
+        return CanonicalDrawHistoryRecord(
+            identity = DrawIdentity(
+                productId,
+                "max3d-" + target.date,
+                actualAt,
+                target.key.drawSlot
+            ),
+            poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId,
+            payload = LotteryResultPayload.ThreeDigitDraw(
+                productId,
+                mapOf(
+                    "SPECIAL" to listOf("998", "999"),
+                    "FIRST" to listOf("001", "012", "013", "014"),
+                    "SECOND" to listOf("020", "021", "022", "023", "024", "025"),
+                    "THIRD" to listOf("030", "031", "032", "033", "034", "035", "036", "037")
+                )
+            ),
+            verificationStatus = VerificationStatus.TRUE.name,
+            evidenceSha256BySource = evidence
+        )
+    }
+
+    private fun buildG3Fixture(
+        evaluationEvidence: Map<String, String>? = null
+    ): G3Fixture {
+        val target = g3Target()
+        val forecast = g3SpecialForecast(target)
+        val actual = g3Actual(
+            target,
+            evaluationEvidence ?: mapOf(
+                PrimarySource.XSKT_COM_VN.name to sha("g3-xskt"),
+                PrimarySource.MINH_CHINH.name to sha("g3-minhchinh")
+            )
+        )
+        val forecastStore = G3ForecastStore(
+            listOf(ThreeDigitTopTenForecastReadResult.Valid(forecast))
+        )
+        val evaluationStore = MutableEvaluationStore()
+        val evaluatedAt = actual.identity.drawAt.plusSeconds(600)
+        val result = EvaluateThreeDigitTopTenForecastUseCase(
+            forecastStore,
+            evaluationStore,
+            HistoryReader(listOf(actual))
+        ).execute(
+            forecast.forecastRunId,
+            actual,
+            "evaluation-v1",
+            evaluatedAt
+        )
+        assertTrue(result is ThreeDigitTopTenEvaluationResult.SCORED)
+        return G3Fixture(
+            forecast = forecast,
+            actual = actual,
+            evaluation = (result as ThreeDigitTopTenEvaluationResult.SCORED).receipt,
+            evaluatedAt = evaluatedAt
+        )
+    }
+
+    @Test
+    fun joinsTypedG3SessionForecastToSharedEvaluationAndExactCanonicalTrueActual() {
+        val fixture = buildG3Fixture()
+        val report = run(
+            forecastRows = emptyList(),
+            evaluationRows = listOf(ForecastEvaluationReadResult.Valid(fixture.evaluation)),
+            g3ForecastRows = listOf(ThreeDigitTopTenForecastReadResult.Valid(fixture.forecast)),
+            actualRows = listOf(fixture.actual),
+            cutoff = fixture.evaluatedAt.plusMillis(1)
+        )
+
+        assertEquals(0, report.eligibleSampleCount)
+        assertEquals(1, report.typedG3EvaluationCount)
+        assertEquals(1, report.eligibleG3SampleCount)
+        assertEquals(1, report.g3Samples.size)
+        assertEquals(fixture.forecast.receiptSha256,
+            report.g3Samples.single().evaluation.forecastReceiptSha256)
+        assertEquals(ThreeDigitTopTenForecastScope.SPECIAL_ONLY,
+            report.g3Samples.single().evaluation.threeDigitTopTenDiagnostics?.scope)
+        assertEquals(fixture.actual.identity,
+            report.g3Samples.single().canonicalActual.identity)
+        assertEquals(setOf("998", "999"),
+            report.g3Samples.single().evaluation.threeDigitTopTenDiagnostics
+                ?.methodDetails?.first()?.missedActuals?.map { it.code }?.toSet())
+        assertEquals(0, report.g3LineageMismatchCount)
+        assertEquals(0, report.missingG3CanonicalActualCount)
+    }
+
+    @Test
+    fun rejectsTypedG3ReplayAtStrictCutoffAndWhenCanonicalEvidenceDiffers() {
+        val fixture = buildG3Fixture()
+        val forecastRows = listOf(ThreeDigitTopTenForecastReadResult.Valid(fixture.forecast))
+        val evaluationRows = listOf(ForecastEvaluationReadResult.Valid(fixture.evaluation))
+        val cutoffReport = run(
+            forecastRows = emptyList(),
+            evaluationRows = evaluationRows,
+            g3ForecastRows = forecastRows,
+            actualRows = listOf(fixture.actual),
+            cutoff = fixture.evaluatedAt
+        )
+        assertEquals(0, cutoffReport.eligibleG3SampleCount)
+        assertEquals(1, cutoffReport.afterCutoffG3Count)
+
+        val canonicalEvidenceDifferent = g3Actual(
+            g3Target(),
+            mapOf(
+                PrimarySource.XSKT_COM_VN.name to sha("canonical-other-xskt"),
+                PrimarySource.MINH_CHINH.name to sha("canonical-other-minhchinh")
+            )
+        )
+        val evidenceReport = run(
+            forecastRows = emptyList(),
+            evaluationRows = evaluationRows,
+            g3ForecastRows = forecastRows,
+            actualRows = listOf(canonicalEvidenceDifferent),
+            cutoff = fixture.evaluatedAt.plusMillis(1)
+        )
+        assertEquals(0, evidenceReport.eligibleG3SampleCount)
+        assertEquals(1, evidenceReport.g3LineageMismatchCount)
+    }
+
+    @Test
+    fun rejectsDuplicateTypedG3ForecastRunIdsWithoutSelectingOneReceipt() {
+        val fixture = buildG3Fixture()
+        val target = g3Target()
+        val alternate = g3SpecialForecast(target).let { receipt ->
+            val replacement = receipt.copy(
+                receiptSha256 = sha("not-a-valid-content-digest")
+            )
+            // Build another valid content-addressed receipt with the same run ID
+            // but a different snapshot lineage.
+            val outputForecast = g3SpecialForecast(target)
+            val output = ThreeDigitProspectiveShadowOutput(
+                mode = "SHADOW",
+                predictorId = ThreeDigitProspectiveSpecialShadowEngine.PREDICTOR_ID,
+                predictorVersion = ThreeDigitProspectiveSpecialShadowEngine.PREDICTOR_VERSION,
+                productId = target.key.productId,
+                poolId = requireNotNull(LotteryDataPool.forProduct(target.key.productId)).poolId,
+                drawSlot = target.key.drawSlot,
+                inputSnapshotId = sha("alternate-g3-feedback-snapshot"),
+                historyFingerprint = sha("alternate-g3-feedback-history"),
+                inputCutoffAt = target.window.windowStartAt.minusSeconds(120),
+                sourceLatestDrawId = "prior-g3-draw",
+                sourceLatestDrawAt = target.window.windowStartAt.minusSeconds(86_400),
+                trainingDrawCount = 120,
+                developmentTargetCount = 12,
+                developmentMethodHits = listOf(5, 6, 7),
+                adaptiveMethodWeights = listOf(0.3, 0.3, 0.4),
+                methods = outputForecast.methods.map { method ->
+                    val ranked = method.completeRanking.map { candidate ->
+                        ThreeDigitProspectiveShadowCandidate(
+                            candidate.code, candidate.score,
+                            candidate.totalOccurrenceCount, candidate.recent100OccurrenceCount
+                        )
+                    }
+                    ThreeDigitProspectiveShadowMethod(
+                        method.methodId, method.legacyLabel,
+                        ranked.take(10), ranked
+                    )
+                }
+            )
+            ThreeDigitTopTenForecastFactory.fromSpecialSession(
+                output,
+                ThreeDigitTopTenSessionForecastContext(
+                    runToken = "feedback-g3-001",
+                    forecastCreatedAt = target.window.windowStartAt.minusSeconds(60),
+                    targetSessionKey = target.key
+                )
+            )
+        }
+        assertTrue(ThreeDigitTopTenForecastReceiptCodec.validate(alternate) == null)
+        val report = run(
+            forecastRows = emptyList(),
+            evaluationRows = listOf(ForecastEvaluationReadResult.Valid(fixture.evaluation)),
+            g3ForecastRows = listOf(
+                ThreeDigitTopTenForecastReadResult.Valid(fixture.forecast),
+                ThreeDigitTopTenForecastReadResult.Valid(alternate)
+            ),
+            actualRows = listOf(fixture.actual),
+            cutoff = fixture.evaluatedAt.plusMillis(1)
+        )
+
+        assertEquals(1, report.duplicateG3ForecastRunIdCount)
+        assertEquals(0, report.eligibleG3SampleCount)
+        assertEquals(1, report.g3LineageMismatchCount)
+    }
 
     @Test
     fun joinsFrozenForecastEvaluationAndExactCanonicalTrueActual() {

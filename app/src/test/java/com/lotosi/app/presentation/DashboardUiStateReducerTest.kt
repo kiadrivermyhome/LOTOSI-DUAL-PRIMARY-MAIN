@@ -346,7 +346,19 @@ class DashboardUiStateReducerTest {
             lineageMismatchCount = 1,
             duplicateForecastRunIdCount = 1,
             duplicateEvaluationConflictCount = 2,
-            samples = emptyList()
+            samples = emptyList(),
+            g3ForecastReceiptFileCount = 3,
+            validG3ForecastReceiptCount = 2,
+            invalidG3ForecastReceiptCount = 1,
+            eligibleG3SampleCount = 4,
+            g3ForecastWithoutValidEvaluationCount = 1,
+            orphanG3EvaluationCount = 2,
+            afterCutoffG3Count = 3,
+            missingG3CanonicalActualCount = 1,
+            unverifiedG3ActualCount = 1,
+            g3LineageMismatchCount = 2,
+            duplicateG3ForecastRunIdCount = 1,
+            duplicateG3EvaluationConflictCount = 2
         )
         val loaded = reducer.feedbackReplayLoaded(loading, report)
         assertTrue(loaded.feedbackReplayDataset.hasRun)
@@ -354,6 +366,10 @@ class DashboardUiStateReducerTest {
         assertEquals(1, loaded.feedbackReplayDataset.afterCutoffCount)
         assertEquals(1, loaded.feedbackReplayDataset.lineageMismatchCount)
         assertEquals(2, loaded.feedbackReplayDataset.duplicateEvaluationConflictCount)
+        assertEquals(4, loaded.feedbackReplayDataset.eligibleG3SampleCount)
+        assertEquals(2, loaded.feedbackReplayDataset.validG3ForecastReceiptCount)
+        assertEquals(1, loaded.feedbackReplayDataset.missingG3CanonicalActualCount)
+        assertEquals(1, loaded.feedbackReplayDataset.duplicateG3ForecastRunIdCount)
 
         val failed = reducer.feedbackReplayFailed(loading, IllegalStateException("fixture"))
         assertEquals(

@@ -246,6 +246,7 @@ class AppContainer(context: Context) {
     // Read-only feedback projection over existing Forecast/Evaluation journals and canonical TRUE history.
     val inspectFeedbackReplayDataset = InspectFeedbackReplayDatasetUseCase(
         forecastStore = forecastReceiptRepository,
+        g3ForecastStore = g3TopTenForecastRepository,
         evaluationStore = forecastEvaluationRepository,
         canonicalHistory = canonicalDrawHistoryRepository
     )
