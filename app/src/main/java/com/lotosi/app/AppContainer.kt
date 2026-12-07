@@ -196,7 +196,8 @@ class AppContainer(context: Context) {
         canonicalDrawHistoryRepository,
         immutableEvidenceRepository,
         datasetSnapshotRepository,
-        readCanonicalPoolHistory
+        readCanonicalPoolHistory,
+        globalSupervisor
     )
     // Explicit G2 diagnostic path: verified snapshot -> unchanged six-number SHADOW scorer.
     val runSixNumberShadowDiagnostic = RunSixNumberShadowDiagnosticUseCase(createDatasetSnapshot)

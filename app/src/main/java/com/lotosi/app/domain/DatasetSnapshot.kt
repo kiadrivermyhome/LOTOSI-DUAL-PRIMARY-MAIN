@@ -400,7 +400,8 @@ class CreateDatasetSnapshotUseCase(
     private val evidenceStore: SourceEvidenceStore,
     private val snapshotStore: DatasetSnapshotStore,
     private val poolHistoryReader: ReadCanonicalPoolHistoryUseCase =
-        ReadCanonicalPoolHistoryUseCase(historyReader)
+        ReadCanonicalPoolHistoryUseCase(historyReader),
+    private val globalSupervisor: LOTOSIGlobalSupervisor = LOTOSIGlobalSupervisor()
 ) : DatasetSnapshotCreator {
     override fun execute(request: CreateDatasetSnapshotRequest): DatasetSnapshotCreateResult {
         val product = LotteryProduct.entries.singleOrNull { it.productId == request.productId }
@@ -452,7 +453,28 @@ class CreateDatasetSnapshotUseCase(
             return rejected("History reader returned a future draw; snapshot creation blocked.")
         }
 
+        val expectedManagerId = globalSupervisor.managerIdFor(product.productId)
+            ?: return rejected("Global supervisor has no manager for the requested snapshot product.")
+        val expectedModelId = globalSupervisor.modelIdFor(product.productId)
+            ?: return rejected("Global supervisor has no model route for the requested snapshot product.")
+
         for (row in productRows) {
+            val route = globalSupervisor.route(row.identity)
+                ?: return rejected(
+                    "Global supervisor cannot route canonical draw " +
+                        row.identity.productId + "/" + row.identity.drawId + "/" + row.identity.drawSlot + "."
+                )
+            if (route.supervisorId != LOTOSIGlobalSupervisor.SUPERVISOR_ID ||
+                route.managerId != expectedManagerId ||
+                route.modelId != expectedModelId ||
+                route.productId != product.productId ||
+                route.poolId != pool.poolId ||
+                route.drawSlot != row.identity.drawSlot
+            ) {
+                return rejected(
+                    "Global supervisor route differs from the canonical product, pool, model or draw-slot identity."
+                )
+            }
             val expectedResult = canonicalResult(row.payload)
             val observations = mutableListOf<SourceObservation>()
             for ((sourceId, recordId) in row.evidenceSha256BySource) {

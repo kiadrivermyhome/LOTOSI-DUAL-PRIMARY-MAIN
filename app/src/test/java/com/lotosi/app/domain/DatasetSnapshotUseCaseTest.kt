@@ -102,6 +102,8 @@ class DatasetSnapshotUseCaseTest {
             return DatasetSnapshotWriteResult.INSERTED
         }
 
+        fun allSnapshots(): List<DatasetSnapshot> = items.values.toList()
+
         override fun read(snapshotId: String): DatasetSnapshot? = items[snapshotId]
     }
 
@@ -234,6 +236,18 @@ class DatasetSnapshotUseCaseTest {
         val combined = created(useCase.execute(
             CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff)
         ))
+        val supervisor = LOTOSIGlobalSupervisor()
+        val dayRoute = supervisor.route(
+            combined.draws.single { it.identity.drawSlot == "DAY_13" }.identity
+        )
+        val nightRoute = supervisor.route(
+            combined.draws.single { it.identity.drawSlot == "NIGHT_21" }.identity
+        )
+        assertEquals(LOTOSIGlobalSupervisor.LOTTO_MANAGER, dayRoute?.managerId)
+        assertEquals(dayRoute?.managerId, nightRoute?.managerId)
+        assertEquals(dayRoute?.modelId, nightRoute?.modelId)
+        assertEquals("DAY_13", dayRoute?.drawSlot)
+        assertEquals("NIGHT_21", nightRoute?.drawSlot)
 
         assertEquals(null, reader.requestedDrawSlot)
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, combined.drawSlot)
@@ -252,6 +266,26 @@ class DatasetSnapshotUseCaseTest {
         )
         assertTrue(explicitDayOnly is DatasetSnapshotCreateResult.REJECTED)
         assertTrue(explicitNightOnly is DatasetSnapshotCreateResult.REJECTED)
+    }
+
+    @Test
+    fun lottoSnapshotRejectsAnyCanonicalSessionThatCannotBeRoutedByGlobalSupervisor() {
+        val validDay = lottoRow("lotto-day", "2026-12-01T06:00:00Z", "DAY_13")
+        val validNight = lottoRow("lotto-night", "2026-12-01T14:00:00Z", "NIGHT_21")
+        val invalidSlot = lottoRow("lotto-invalid-slot", "2026-12-02T06:00:00Z", "EVENING")
+        val rows = listOf(validDay, validNight, invalidSlot)
+        val store = MemoryStore()
+        val result = useCase(
+            rows = rows,
+            reader = FakeReader(rows),
+            store = store
+        ).execute(CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff))
+
+        assertTrue(
+            "A canonical draw with an unregistered slot must be rejected by the global supervisor: $result",
+            result is DatasetSnapshotCreateResult.REJECTED
+        )
+        assertTrue(store.allSnapshots().isEmpty())
     }
 
     @Test
