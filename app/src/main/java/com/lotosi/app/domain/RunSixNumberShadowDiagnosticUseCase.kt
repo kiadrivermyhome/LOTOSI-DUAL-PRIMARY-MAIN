@@ -25,9 +25,9 @@ sealed interface SixNumberShadowDiagnosticResult {
  * App-triggered diagnostic path for the existing six-number SHADOW engine.
  *
  * It creates one evidence-validated immutable snapshot and invokes the
- * source-matched scorer. It deliberately does not select tickets, freeze
- * Forecast Receipts, append Evaluation receipts, persist learned weights,
- * or start neural training.
+ * source-matched scorer and the isolated hot/cold weighted ticket selector.
+ * It does not freeze Forecast Receipts, append Evaluation receipts, persist
+ * learned weights, or start neural training.
  */
 class RunSixNumberShadowDiagnosticUseCase(
     private val snapshotCreator: DatasetSnapshotCreator
