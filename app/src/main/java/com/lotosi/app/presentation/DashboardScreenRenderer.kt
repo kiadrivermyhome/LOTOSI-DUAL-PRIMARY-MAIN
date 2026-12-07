@@ -471,7 +471,7 @@ internal class DashboardScreenRenderer(
                         sixNumberShadowCard.addView(
                             styledText(
                                 "VÉ " + ticket.ticketIndex + " · " + numberText +
-                                    "\\nN" + ticket.hotCount + " / T" + ticket.neutralCount +
+                                    "\nN" + ticket.hotCount + " / T" + ticket.neutralCount +
                                     " / L" + ticket.coldCount +
                                     "  ·  Điểm tổng " + "%.4f".format(Locale.ROOT, ticket.totalModelScore),
                                 12f,
