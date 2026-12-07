@@ -22,9 +22,9 @@ class CreateSnapshotAndBuildFeatureDatasetUseCaseTest {
         val product = LotteryProduct.MEGA_6_45
         val slot = product.drawSlots.single()
         val zone = ZoneId.of("Asia/Ho_Chi_Minh")
-        val dates = generateSequence(LocalDate.of(2026, 11, 1)) { it.plusDays(1) }
+        val dates = generateSequence(LocalDate.of(2025, 12, 1)) { it.plusDays(1) }
+            .takeWhile { !it.isAfter(LocalDate.of(2026, 12, 7)) }
             .filter { product.isScheduled(it.dayOfWeek, slot.slotId) }
-            .take(5)
             .toList()
         val draws = dates.mapIndexed { index, date ->
             val id = "p3-3-draw-" + (index + 1)
@@ -37,7 +37,7 @@ class CreateSnapshotAndBuildFeatureDatasetUseCaseTest {
                 ),
                 payload = LotteryResultPayload.NumberDraw(
                     product.productId,
-                    (index * 6 + 1..index * 6 + 6).map(Int::toString)
+                    ((index % 7) * 6 + 1..(index % 7) * 6 + 6).map(Int::toString)
                 ),
                 evidenceRecordIdsBySource = mapOf(
                     "XSKT_COM_VN" to sha("xskt:" + id),

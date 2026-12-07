@@ -350,10 +350,15 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun sqliteHistoryAndImmutableEvidenceProducePersistentDatasetSnapshot() {
+        val historyRecord = verifiedRecord(
+            identity("POWER_6_55", "snapshot-power-history-001", "EVENING", "2025-12-04T11:00:00Z"),
+            LotteryResultPayload.NumberDraw("POWER_6_55", listOf("2", "8", "13", "21", "34", "55"), "30")
+        )
         val record = numberRecord(
             "snapshot-power-001",
             listOf("1", "2", "3", "4", "5", "6")
         )
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(historyRecord))
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
 
         val snapshotDirectory = File(context.cacheDir, "snapshot-integration-${System.nanoTime()}")
@@ -374,7 +379,10 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
             val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
             assertEquals("POWER_POOL", snapshot.poolId)
             assertEquals("EVENING", snapshot.drawSlot)
-            assertEquals(listOf("snapshot-power-001"), snapshot.draws.map { it.identity.drawId })
+            assertEquals(
+                listOf("snapshot-power-history-001", "snapshot-power-001"),
+                snapshot.draws.map { it.identity.drawId }
+            )
             assertEquals(snapshot, snapshotStore.read(snapshot.snapshotId))
         } finally {
             snapshotDirectory.deleteRecursively()
@@ -383,6 +391,22 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun lottoSnapshotUsesOneSharedTrainingStreamAndPreservesBothDrawSlots() {
+        val dayHistory = verifiedRecord(
+            identity("LOTTO_5_35", "snapshot-lotto-day-history", "DAY_13", "2025-12-04T06:00:00Z"),
+            LotteryResultPayload.NumberDraw(
+                "LOTTO_5_35",
+                listOf("3", "10", "17", "24", "31"),
+                "6"
+            )
+        )
+        val nightHistory = verifiedRecord(
+            identity("LOTTO_5_35", "snapshot-lotto-night-history", "NIGHT_21", "2025-12-04T14:00:00Z"),
+            LotteryResultPayload.NumberDraw(
+                "LOTTO_5_35",
+                listOf("4", "11", "18", "25", "32"),
+                "7"
+            )
+        )
         val day = verifiedRecord(
             identity("LOTTO_5_35", "snapshot-lotto-day", "DAY_13", "2026-12-01T06:00:00Z"),
             LotteryResultPayload.NumberDraw(
@@ -399,6 +423,8 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
                 "5"
             )
         )
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(dayHistory))
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(nightHistory))
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(day))
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(night))
 
@@ -413,11 +439,16 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
             assertEquals(DatasetSnapshotScope.ALL_SESSIONS, snapshot.drawSlot)
             assertEquals(
-                listOf("snapshot-lotto-day", "snapshot-lotto-night"),
+                listOf(
+                    "snapshot-lotto-day-history",
+                    "snapshot-lotto-night-history",
+                    "snapshot-lotto-day",
+                    "snapshot-lotto-night"
+                ),
                 snapshot.draws.map { it.identity.drawId }
             )
             assertEquals(
-                listOf("DAY_13", "NIGHT_21"),
+                listOf("DAY_13", "NIGHT_21", "DAY_13", "NIGHT_21"),
                 snapshot.draws.map { it.identity.drawSlot }
             )
             assertTrue(

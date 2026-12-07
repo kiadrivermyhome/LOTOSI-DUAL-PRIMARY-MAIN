@@ -31,6 +31,40 @@ data class ArchiveOverviewUiState(
     val error: String? = null
 )
 
+data class CanonicalHistoryCoverageSlotUiState(
+    val productId: String,
+    val displayName: String,
+    val drawSlot: String,
+    val canonicalRecordCount: Int,
+    val oldestCanonicalDrawDate: String?,
+    val newestCanonicalDrawDate: String?,
+    val historySpanDays: Long,
+    val meetsMinimumTrainingHistorySpan: Boolean,
+    val scheduledDateCandidateCount: Int,
+    val coveredDateCount: Int,
+    val gapCandidateCount: Int,
+    val ambiguousDateCount: Int,
+    val recordsOutsideCurrentScheduleCount: Int,
+    val todaySessionNotYetDue: Boolean,
+    val gapDatePreview: List<String>,
+    val ambiguousDatePreview: List<String>
+)
+
+data class CanonicalHistoryCoverageUiState(
+    val isLoading: Boolean = false,
+    val hasRun: Boolean = false,
+    val auditedAt: String? = null,
+    val cutoffDate: String? = null,
+    val totalCanonicalRecordCount: Int = 0,
+    val totalScheduledDateCandidateCount: Int = 0,
+    val totalCoveredDateCount: Int = 0,
+    val totalGapCandidateCount: Int = 0,
+    val totalAmbiguousDateCount: Int = 0,
+    val totalRecordsOutsideCurrentScheduleCount: Int = 0,
+    val slots: List<CanonicalHistoryCoverageSlotUiState> = emptyList(),
+    val error: String? = null
+)
+
 data class PairwiseOverlapProductUiState(
     val productId: String,
     val displayName: String,
@@ -423,6 +457,7 @@ data class DashboardUiState(
     val title: String = "LOTOSI",
     val products: List<ProductRowUiState> = emptyList(),
     val archive: ArchiveOverviewUiState = ArchiveOverviewUiState(),
+    val canonicalHistoryCoverage: CanonicalHistoryCoverageUiState = CanonicalHistoryCoverageUiState(),
     val updateAll: UpdateAllGamesUiState = UpdateAllGamesUiState(),
     val pairwiseOverlap: PairwiseOverlapUiState = PairwiseOverlapUiState(),
     val neuralAudit: NeuralAuditUiState = NeuralAuditUiState(),

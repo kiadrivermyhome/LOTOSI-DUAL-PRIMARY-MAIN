@@ -2,6 +2,7 @@ package com.lotosi.app.presentation
 
 import com.lotosi.app.data.UpdateAllGamesEvent
 import com.lotosi.app.domain.DashboardArchiveOverview
+import com.lotosi.app.domain.CanonicalHistoryCoverageReport
 import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
 import com.lotosi.app.domain.LotteryResultPayload
@@ -20,6 +21,7 @@ import com.lotosi.app.domain.LOTOSIModelStreamStatus
 import com.lotosi.app.domain.LOTOSIModelTrainingInputScope
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -169,6 +171,64 @@ internal class DashboardUiStateReducer(
                 )
             }
         )
+
+    fun canonicalHistoryCoverageLoading(state: DashboardUiState): DashboardUiState =
+        state.copy(
+            canonicalHistoryCoverage = state.canonicalHistoryCoverage.copy(
+                isLoading = true,
+                error = null
+            )
+        )
+
+    fun canonicalHistoryCoverageLoaded(
+        state: DashboardUiState,
+        report: CanonicalHistoryCoverageReport
+    ): DashboardUiState = state.copy(
+        canonicalHistoryCoverage = CanonicalHistoryCoverageUiState(
+            isLoading = false,
+            hasRun = true,
+            auditedAt = report.auditedAt.toString(),
+            cutoffDate = report.cutoffDate.toString(),
+            totalCanonicalRecordCount = report.totalCanonicalRecordCount,
+            totalScheduledDateCandidateCount = report.totalScheduledDateCandidateCount,
+            totalCoveredDateCount = report.totalCoveredDateCount,
+            totalGapCandidateCount = report.totalGapCandidateCount,
+            totalAmbiguousDateCount = report.totalAmbiguousDateCount,
+            totalRecordsOutsideCurrentScheduleCount = report.totalRecordsOutsideCurrentScheduleCount,
+            slots = report.slots.map { slot ->
+                CanonicalHistoryCoverageSlotUiState(
+                    productId = slot.productId,
+                    displayName = slot.displayName,
+                    drawSlot = slot.drawSlot,
+                    canonicalRecordCount = slot.canonicalRecordCount,
+                    oldestCanonicalDrawDate = slot.oldestCanonicalDrawDate?.toString(),
+                    newestCanonicalDrawDate = slot.newestCanonicalDrawDate?.toString(),
+                    historySpanDays = slot.historySpanDays,
+                    meetsMinimumTrainingHistorySpan = slot.meetsMinimumTrainingHistorySpan,
+                    scheduledDateCandidateCount = slot.scheduledDateCandidateCount,
+                    coveredDateCount = slot.coveredDateCount,
+                    gapCandidateCount = slot.gapCandidateCount,
+                    ambiguousDateCount = slot.ambiguousDateCount,
+                    recordsOutsideCurrentScheduleCount = slot.recordsOutsideCurrentScheduleCount,
+                    todaySessionNotYetDue = slot.todaySessionNotYetDue,
+                    gapDatePreview = slot.gapDatePreview.map(LocalDate::toString),
+                    ambiguousDatePreview = slot.ambiguousDatePreview.map(LocalDate::toString)
+                )
+            }
+        )
+    )
+
+    fun canonicalHistoryCoverageFailed(
+        state: DashboardUiState,
+        error: Throwable
+    ): DashboardUiState = state.copy(
+        canonicalHistoryCoverage = state.canonicalHistoryCoverage.copy(
+            isLoading = false,
+            hasRun = true,
+            error = "Không kiểm tra được độ phủ lịch sử chuẩn: " +
+                (error.message ?: error.javaClass.simpleName)
+        )
+    )
 
     fun pairwiseLoading(state: DashboardUiState): DashboardUiState =
         state.copy(pairwiseOverlap = state.pairwiseOverlap.copy(isLoading = true, error = null))

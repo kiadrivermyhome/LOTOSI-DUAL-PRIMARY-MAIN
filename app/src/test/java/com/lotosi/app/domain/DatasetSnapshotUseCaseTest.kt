@@ -164,6 +164,7 @@ class DatasetSnapshotUseCaseTest {
     @Test
     fun createsOneProductSnapshotWithInclusiveCutoffAndEvidenceLineage() {
         val rows = listOf(
+            powerRow("history-001", "2025-12-02T11:00:00Z"),
             powerRow("draw-001", "2026-12-01T11:00:00Z"),
             powerRow("draw-002", "2026-12-03T11:00:00Z"),
             powerRow("draw-future", "2026-12-05T11:00:00Z")
@@ -176,8 +177,8 @@ class DatasetSnapshotUseCaseTest {
         val snapshot = created(result)
 
         assertEquals(LotteryDataPool.POWER_POOL.poolId, snapshot.poolId)
-        assertEquals(2, snapshot.draws.size)
-        assertEquals(listOf("draw-001", "draw-002"), snapshot.draws.map { it.identity.drawId })
+        assertEquals(3, snapshot.draws.size)
+        assertEquals(listOf("history-001", "draw-001", "draw-002"), snapshot.draws.map { it.identity.drawId })
         assertTrue(snapshot.draws.all { !it.identity.drawAt.isAfter(cutoff) })
         assertEquals(rows.first().evidenceSha256BySource, snapshot.draws.first().evidenceRecordIdsBySource)
         assertEquals(LotteryDataPool.POWER_POOL.poolId, reader.requestedPoolId)
@@ -193,7 +194,10 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun repeatedSnapshotRequestIsIdempotent() {
-        val rows = listOf(powerRow("draw-001", "2026-12-01T11:00:00Z"))
+        val rows = listOf(
+            powerRow("history-001", "2025-12-02T11:00:00Z"),
+            powerRow("draw-001", "2026-12-01T11:00:00Z")
+        )
         val reader = FakeReader(rows)
         val store = MemoryStore()
         val useCase = useCase(rows, reader, store)
@@ -209,10 +213,13 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun cutoffChangesSnapshotIdButNotHistoryFingerprintWhenDrawContentIsUnchanged() {
-        val rows = listOf(powerRow("draw-001", "2026-12-01T11:00:00Z"))
+        val rows = listOf(
+            powerRow("history-001", "2025-12-02T11:00:00Z"),
+            powerRow("draw-001", "2026-12-01T11:00:00Z")
+        )
         val useCase = useCase(rows)
         val first = created(useCase.execute(
-            CreateDatasetSnapshotRequest("POWER_6_55", Instant.parse("2026-12-02T00:00:00Z"))
+            CreateDatasetSnapshotRequest("POWER_6_55", Instant.parse("2026-12-02T11:00:00Z"))
         ))
         val second = created(useCase.execute(
             CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
@@ -226,6 +233,8 @@ class DatasetSnapshotUseCaseTest {
     @Test
     fun lottoTrainingSnapshotCombinesDayAndNightInOneStream() {
         val rows = listOf(
+            lottoRow("lotto-day-history", "2025-12-01T06:00:00Z", "DAY_13"),
+            lottoRow("lotto-night-history", "2025-12-01T14:00:00Z", "NIGHT_21"),
             lottoRow("lotto-day", "2026-12-01T06:00:00Z", "DAY_13"),
             lottoRow("lotto-night", "2026-12-01T14:00:00Z", "NIGHT_21")
         )
@@ -238,10 +247,10 @@ class DatasetSnapshotUseCaseTest {
         ))
         val supervisor = LOTOSIGlobalSupervisor()
         val dayRoute = supervisor.route(
-            combined.draws.single { it.identity.drawSlot == "DAY_13" }.identity
+            combined.draws.last { it.identity.drawSlot == "DAY_13" }.identity
         )
         val nightRoute = supervisor.route(
-            combined.draws.single { it.identity.drawSlot == "NIGHT_21" }.identity
+            combined.draws.last { it.identity.drawSlot == "NIGHT_21" }.identity
         )
         assertEquals(LOTOSIGlobalSupervisor.LOTTO_MANAGER, dayRoute?.managerId)
         assertEquals(dayRoute?.managerId, nightRoute?.managerId)
@@ -251,7 +260,10 @@ class DatasetSnapshotUseCaseTest {
 
         assertEquals(null, reader.requestedDrawSlot)
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, combined.drawSlot)
-        assertEquals(listOf("lotto-day", "lotto-night"), combined.draws.map { it.identity.drawId })
+        assertEquals(
+            listOf("lotto-day-history", "lotto-night-history", "lotto-day", "lotto-night"),
+            combined.draws.map { it.identity.drawId }
+        )
         assertEquals(
             setOf("DAY_13", "NIGHT_21"),
             combined.draws.map { it.identity.drawSlot }.toSet()
@@ -266,6 +278,35 @@ class DatasetSnapshotUseCaseTest {
         )
         assertTrue(explicitDayOnly is DatasetSnapshotCreateResult.REJECTED)
         assertTrue(explicitNightOnly is DatasetSnapshotCreateResult.REJECTED)
+    }
+
+    @Test
+    fun shortHistoryIsRejectedBeforeDatasetSnapshotPersistence() {
+        val rows = listOf(powerRow("recent-only", "2026-12-03T11:00:00Z"))
+        val store = MemoryStore()
+        val result = useCase(rows, FakeReader(rows), store).execute(
+            CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
+        )
+
+        assertTrue(result is DatasetSnapshotCreateResult.REJECTED)
+        assertTrue((result as DatasetSnapshotCreateResult.REJECTED).reason.contains("365"))
+        assertTrue(store.allSnapshots().isEmpty())
+    }
+
+    @Test
+    fun lottoSharedSnapshotMustHave365DaysInBothSessionsBeforePersistence() {
+        val rows = listOf(
+            lottoRow("day-history", "2025-12-01T06:00:00Z", "DAY_13"),
+            lottoRow("day-latest", "2026-12-01T06:00:00Z", "DAY_13")
+        )
+        val store = MemoryStore()
+        val result = useCase(rows, FakeReader(rows), store).execute(
+            CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff)
+        )
+
+        assertTrue(result is DatasetSnapshotCreateResult.REJECTED)
+        assertTrue((result as DatasetSnapshotCreateResult.REJECTED).reason.contains("NIGHT_21"))
+        assertTrue(store.allSnapshots().isEmpty())
     }
 
     @Test
@@ -431,13 +472,14 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun evidenceRetrievedExactlyAtSnapshotCutoffIsAllowed() {
+        val history = powerRow("history-cutoff", "2025-12-02T11:00:00Z")
         val row = powerRow("cutoff-evidence", "2026-12-01T11:00:00Z")
         val atCutoff = MemoryEvidenceStore(
-            listOf(row),
+            listOf(history, row),
             retrievalOffsetSeconds = 3L * 24L * 60L * 60L
         )
         val result = useCase(
-            rows = listOf(row),
+            rows = listOf(history, row),
             evidenceStore = atCutoff
         ).execute(CreateDatasetSnapshotRequest("POWER_6_55", cutoff))
 

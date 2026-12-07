@@ -65,7 +65,8 @@ class MainActivity : ComponentActivity() {
                 app.container.evaluateMaturedForecastReceipts,
                 app.container.inspectP6PairedTrackInventory,
                 app.container.runStoredP6PairedChampionChallenger,
-                app.container.requestG3SessionForecast
+                app.container.requestG3SessionForecast,
+                app.container.auditCanonicalHistoryCoverage
             )
         )[DashboardViewModel::class.java]
 
@@ -98,6 +99,9 @@ class MainActivity : ComponentActivity() {
             },
             onInspectFeedbackReplayDataset = {
                 viewModel.onEvent(DashboardUiEvent.InspectFeedbackReplayDataset)
+            },
+            onAuditCanonicalHistoryCoverage = {
+                viewModel.onEvent(DashboardUiEvent.AuditCanonicalHistoryCoverage)
             },
             onRunP6PairedComparison = { championId, challengerIds ->
                 viewModel.onEvent(DashboardUiEvent.RunP6PairedComparison(championId, challengerIds))

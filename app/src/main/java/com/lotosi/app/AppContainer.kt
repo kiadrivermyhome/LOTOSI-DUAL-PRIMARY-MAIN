@@ -62,6 +62,7 @@ import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
 import com.lotosi.app.domain.LOTOSIGlobalSupervisor
 import com.lotosi.app.domain.LOTOSIArchitectureTopology
 import com.lotosi.app.domain.ReadCanonicalPoolHistoryUseCase
+import com.lotosi.app.domain.AuditCanonicalHistoryCoverageUseCase
 import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
 import com.lotosi.app.domain.ReadValidatedFeatureDatasetUseCase
 import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
@@ -176,6 +177,10 @@ class AppContainer(context: Context) {
         getProductCatalog = getProductCatalog
     )
     val readCanonicalPoolHistory = ReadCanonicalPoolHistoryUseCase(canonicalDrawHistoryRepository)
+    val auditCanonicalHistoryCoverage = AuditCanonicalHistoryCoverageUseCase(
+        readCanonicalPoolHistory,
+        clock
+    )
     // P6 reconciles matured forecasts into the one shared Evaluation journal; no draw writes or training.
     val evaluateMaturedForecastReceipts = EvaluateMaturedForecastReceiptsUseCase(
         forecastReceiptRepository,
