@@ -146,6 +146,21 @@ class RunSixNumberShadowDiagnosticUseCaseTest {
     }
 
     @Test
+    fun rejectsExplicitDrawSlotMismatchBeforeReadingSnapshot() {
+        val creator = FakeSnapshotCreator(snapshot(LotteryProduct.MEGA_6_45))
+        val result = RunSixNumberShadowDiagnosticUseCase(creator).execute(
+            SixNumberShadowDiagnosticRequest(
+                productId = LotteryProduct.MEGA_6_45.productId,
+                cutoffAt = Instant.parse("2026-12-01T00:00:00Z"),
+                drawSlot = "DAY_13"
+            )
+        )
+
+        assertTrue(result is SixNumberShadowDiagnosticResult.REJECTED)
+        assertEquals(0, creator.calls)
+    }
+
+    @Test
     fun rejectsSnapshotProductSlotOrCutoffMismatch() {
         val mega = snapshot(LotteryProduct.MEGA_6_45)
         val creator = FakeSnapshotCreator(snapshot(LotteryProduct.POWER_6_55))

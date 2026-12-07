@@ -11,7 +11,7 @@ sealed interface DashboardUiEvent {
     data object AuditNeuralTraining : DashboardUiEvent
     data object AuditFeatureStore : DashboardUiEvent
     data object InspectFeedbackReplayDataset : DashboardUiEvent
-    data class RunSixNumberShadowDiagnostic(val productId: String) : DashboardUiEvent
+    data class RequestForecast(val productId: String, val drawSlot: String) : DashboardUiEvent
     data class DeclareG3CandidateBank(
         val productId: String,
         val scope: ThreeDigitTopTenForecastScope,

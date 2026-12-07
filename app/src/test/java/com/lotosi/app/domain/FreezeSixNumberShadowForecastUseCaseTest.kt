@@ -22,14 +22,17 @@ class FreezeSixNumberShadowForecastUseCaseTest {
         MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
             .joinToString("") { "%02x".format(it) }
 
-    private fun snapshot(product: LotteryProduct): DatasetSnapshot {
+    private fun snapshot(
+        product: LotteryProduct,
+        snapshotCutoffAt: Instant = cutoff
+    ): DatasetSnapshot {
         val slot = product.drawSlots.single()
         val max = requireNotNull(product.mainNumberMax)
         val dateRows = generateSequence(LocalDate.of(2026, 10, 1)) { it.plusDays(1) }
-            .takeWhile { !it.isAfter(cutoff.atZone(zone).toLocalDate()) }
+            .takeWhile { !it.isAfter(snapshotCutoffAt.atZone(zone).toLocalDate()) }
             .filter { product.isScheduled(it.dayOfWeek, slot.slotId) }
             .map { date -> date.atTime(slot.windowStart).atZone(zone).toInstant() }
-            .filter { !it.isAfter(cutoff) }
+            .filter { !it.isAfter(snapshotCutoffAt) }
             .toList()
             .takeLast(25)
 
@@ -54,7 +57,7 @@ class FreezeSixNumberShadowForecastUseCaseTest {
             productId = product.productId,
             poolId = requireNotNull(LotteryDataPool.forProduct(product.productId)).poolId,
             drawSlot = slot.slotId,
-            cutoffAt = cutoff,
+            cutoffAt = snapshotCutoffAt,
             draws = draws
         )
     }
@@ -66,8 +69,11 @@ class FreezeSixNumberShadowForecastUseCaseTest {
         override fun read(snapshotId: String) = source.takeIf { it.snapshotId == snapshotId }
     }
 
-    private fun completed(product: LotteryProduct): SixNumberShadowDiagnosticResult.COMPLETED {
-        val source = snapshot(product)
+    private fun completed(
+        product: LotteryProduct,
+        snapshotCutoffAt: Instant = cutoff
+    ): SixNumberShadowDiagnosticResult.COMPLETED {
+        val source = snapshot(product, snapshotCutoffAt)
         val scored = SixNumberOnlineLogisticShadowEngine.evaluate(source)
             as SixNumberOnlineLogisticShadowResult.READY
         val selected = SixNumberHotColdWeightedTicketSelector.select(
@@ -99,7 +105,9 @@ class FreezeSixNumberShadowForecastUseCaseTest {
         val source = snapshot(LotteryProduct.MEGA_6_45)
         val (useCase, store) = useCase(source, "mega-forecast-receipts")
 
-        val first = useCase.execute(diagnostic, cutoff)
+        val target = target(LotteryProduct.MEGA_6_45, cutoff)
+        val createdAt = cutoff.plusSeconds(1)
+        val first = useCase.execute(diagnostic, createdAt, target)
 
         assertTrue(first is SixNumberShadowForecastFreezeResult.FROZEN)
         val receipt = (first as SixNumberShadowForecastFreezeResult.FROZEN).receipt
@@ -112,7 +120,10 @@ class FreezeSixNumberShadowForecastUseCaseTest {
         })
         assertEquals(receipt.receiptSha256, store.read(receipt.forecastRunId)?.receiptSha256)
 
-        assertTrue(useCase.execute(diagnostic, cutoff) is SixNumberShadowForecastFreezeResult.ALREADY_FROZEN)
+        assertTrue(
+            useCase.execute(diagnostic, createdAt, target) is
+                SixNumberShadowForecastFreezeResult.ALREADY_FROZEN
+        )
         assertEquals(1, store.readAll().size)
     }
 
@@ -122,7 +133,9 @@ class FreezeSixNumberShadowForecastUseCaseTest {
         val source = snapshot(LotteryProduct.POWER_6_55)
         val (useCase, store) = useCase(source, "power-forecast-receipts")
 
-        val result = useCase.execute(diagnostic, cutoff)
+        val target = target(LotteryProduct.POWER_6_55, cutoff)
+        val createdAt = cutoff.plusSeconds(1)
+        val result = useCase.execute(diagnostic, createdAt, target)
 
         assertTrue(result is SixNumberShadowForecastFreezeResult.FROZEN)
         val receipt = (result as SixNumberShadowForecastFreezeResult.FROZEN).receipt
@@ -152,23 +165,78 @@ class FreezeSixNumberShadowForecastUseCaseTest {
             )
         )
 
-        assertTrue(useCase.execute(mismatched, cutoff) is SixNumberShadowForecastFreezeResult.REJECTED)
+        val target = target(LotteryProduct.MEGA_6_45, cutoff)
+        assertTrue(
+            useCase.execute(mismatched, cutoff.plusSeconds(1), target) is
+                SixNumberShadowForecastFreezeResult.REJECTED
+        )
         assertTrue(store.readAll().isEmpty())
     }
 
     @Test
-    fun advancesToNextScheduledDrawWhenCurrentTargetWindowHasPassed() {
-        val diagnostic = completed(LotteryProduct.MEGA_6_45)
-        val source = snapshot(LotteryProduct.MEGA_6_45)
-        val (useCase, _) = useCase(source, "late-target-forecast-receipts")
+    fun rejectsWhenScoringFinishesAfterTheLockedTargetWithoutSubstitutingNextDraw() {
+        val requestedAt = Instant.parse("2026-12-09T10:59:00Z") // 17:59 Asia/Ho_Chi_Minh
+        val diagnostic = completed(LotteryProduct.MEGA_6_45, requestedAt)
+        val source = snapshot(LotteryProduct.MEGA_6_45, requestedAt)
+        val (useCase, store) = useCase(source, "late-locked-target-forecast-receipts")
+        val lockedTarget = target(LotteryProduct.MEGA_6_45, requestedAt)
 
-        val afterMegaDraw = Instant.parse("2026-12-09T12:00:00Z")
-        val result = useCase.execute(diagnostic, afterMegaDraw)
+        assertEquals(LocalDate.of(2026, 12, 9), lockedTarget.targetDrawDate)
+        assertEquals(Instant.parse("2026-12-09T11:00:00Z"), lockedTarget.targetDrawAt)
+
+        val result = useCase.execute(
+            diagnostic,
+            Instant.parse("2026-12-09T11:01:00Z"), // 18:01: target already passed
+            lockedTarget
+        )
+
+        assertTrue(result is SixNumberShadowForecastFreezeResult.REJECTED)
+        assertTrue((result as SixNumberShadowForecastFreezeResult.REJECTED).reason.contains("No later draw was substituted"))
+        assertTrue(store.readAll().isEmpty())
+    }
+
+    @Test
+    fun resolvesTheNextTargetAtRequestTimeRatherThanAtTheEndOfScoring() {
+        val requestedAt = Instant.parse("2026-12-09T11:00:00Z") // 18:00 Asia/Ho_Chi_Minh
+        val diagnostic = completed(LotteryProduct.MEGA_6_45, requestedAt)
+        val source = snapshot(LotteryProduct.MEGA_6_45, requestedAt)
+        val (useCase, store) = useCase(source, "next-requested-target-forecast-receipts")
+        val lockedTarget = target(LotteryProduct.MEGA_6_45, requestedAt)
+
+        assertEquals(LocalDate.of(2026, 12, 11), lockedTarget.targetDrawDate)
+        val result = useCase.execute(diagnostic, requestedAt.plusSeconds(1), lockedTarget)
 
         assertTrue(result is SixNumberShadowForecastFreezeResult.FROZEN)
-        assertEquals(
-            LocalDate.of(2026, 12, 11),
-            (result as SixNumberShadowForecastFreezeResult.FROZEN).receipt.targetDrawDate
-        )
+        val receipt = (result as SixNumberShadowForecastFreezeResult.FROZEN).receipt
+        assertEquals(LocalDate.of(2026, 12, 11), receipt.targetDrawDate)
+        assertEquals(1, store.readAll().size)
     }
+
+    @Test
+    fun rejectsTargetThatWasChangedAfterTheUserRequest() {
+        val diagnostic = completed(LotteryProduct.MEGA_6_45)
+        val source = snapshot(LotteryProduct.MEGA_6_45)
+        val (useCase, store) = useCase(source, "tampered-target-forecast-receipts")
+        val validTarget = target(LotteryProduct.MEGA_6_45, cutoff)
+        val changedTarget = validTarget.copy(
+            targetDrawDate = LocalDate.of(2026, 12, 11),
+            targetDrawAt = Instant.parse("2026-12-11T11:00:00Z")
+        )
+
+        val result = useCase.execute(diagnostic, cutoff.plusSeconds(1), changedTarget)
+
+        assertTrue(result is SixNumberShadowForecastFreezeResult.REJECTED)
+        assertTrue(store.readAll().isEmpty())
+    }
+
+    private fun target(
+        product: LotteryProduct,
+        requestedAt: Instant
+    ): SixNumberShadowForecastTarget = requireNotNull(
+        SixNumberShadowForecastTargetResolver.resolve(
+            productId = product.productId,
+            drawSlot = product.drawSlots.single().slotId,
+            requestedAt = requestedAt
+        )
+    )
 }

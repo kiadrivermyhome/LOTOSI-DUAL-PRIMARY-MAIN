@@ -54,6 +54,18 @@ class DashboardLaunchInstrumentationTest {
                 1,
                 visibleTexts.count { it == "CẬP NHẬT TẤT CẢ TRÒ CHƠI" }
             )
+            assertTrue(
+                "Mega must expose an explicit manual forecast request.",
+                "YÊU CẦU DỰ BÁO · MEGA 6/45 (SHADOW)" in visibleTexts
+            )
+            assertTrue(
+                "Power must expose an explicit manual forecast request.",
+                "YÊU CẦU DỰ BÁO · POWER 6/55 (SHADOW)" in visibleTexts
+            )
+            assertTrue(
+                "No forecast action may be presented as an automatic scheduled forecast.",
+                visibleTexts.none { it.startsWith("TỰ ĐỘNG DỰ BÁO") }
+            )
             assertTrue("Home destination must be visible.", visibleTexts.any { it.contains("TRANG CHỦ") })
             assertTrue("Archive destination must be visible.", visibleTexts.any { it.contains("KHO DỮ LIỆU") })
 
@@ -70,6 +82,10 @@ class DashboardLaunchInstrumentationTest {
             assertTrue("Archive overview must be available.", "TỔNG QUAN LƯU TRỮ" in visibleTexts)
             assertTrue("Archive refresh must remain connected.", "KIỂM TRA LẠI KHO ĐÃ LƯU" in visibleTexts)
             assertTrue("Archive history section must be visible.", "LỊCH SỬ KỲ QUAY" in visibleTexts)
+            assertTrue(
+                "Manual G3 evaluation must remain absent; WorkManager owns post-draw evaluation.",
+                "EVALUATION TỪ CANONICAL TRUE" !in visibleTexts
+            )
             assertTrue(
                 "P9 audit action must be exposed in the archive.",
                 "KIỂM TRA RECEIPT / CHECKPOINT (P9)" in visibleTexts
