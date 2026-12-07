@@ -10,6 +10,8 @@ data class StandardFeatureModelCatalog(
     val productId: String,
     val poolId: String,
     val trainingScope: String,
+    /** ALL_PRIZES and SPECIAL_ONLY are separate feature scopes within each 3D product. */
+    val featureScope: String,
     val schema: FeatureSchemaDefinition,
     val catalog: FeatureSemanticCatalog
 )
@@ -71,28 +73,28 @@ object StandardFeatureModelCatalogRegistry {
             "FREQUENCY", "All-prize token frequency", "tokenOccurrences",
             "lotosi.threed.frequency.all-prize-token-count",
             "count of exact three-character token appearances across all 20 validated SPECIAL/FIRST/SECOND/THIRD prize values in every prior draw in the snapshot",
-            "Exact zero-padded token occurrence count pooled across the 20 all-prize values per draw.",
+            "Exact zero-padded token occurrence count within the explicitly selected prize scope.",
             0.0
         ),
         DENSITY(
             "DENSITY", "Adjacent-token density", "neighborOccurrences",
             "lotosi.threed.density.adjacent-token-count",
             "count of occurrences of the immediately adjacent numeric tokens token-1 and token+1 across all prize groups; three-character formatting is preserved and domain edges are clipped to 000..999",
-            "Occurrence count for the two neighbouring three-digit tokens; the candidate token itself is excluded.",
+            "Occurrence count for the two neighbouring three-digit tokens within the explicitly selected prize scope; candidate token is excluded.",
             0.0
         ),
         HEAVY_LIGHT(
             "HEAVY_LIGHT", "Uniform baseline deviation", "tokenOccurrences",
             "lotosi.threed.heavy-light.uniform-mean-delta",
             "observedTokenOccurrences - (allPrizeTokenOccurrences / 1000.0) over the same prior-history window",
-            "Descriptive signed deviation from the equal-token mean across all 1,000 zero-padded tokens; not a significance score or proof of predictive advantage.",
+            "Descriptive signed deviation from the equal-token mean within the explicitly selected prize scope; not a significance score or proof of predictive advantage.",
             null
         ),
         GAP(
             "GAP", "All-prize gap in draws", "draws",
             "lotosi.threed.gap.all-prize-draw-count",
             "number of prior draws from the token's latest appearance in any prize group through the immediately preceding draw; 1 means it appeared in the immediately preceding draw; no hit maps to windowDrawCount+1",
-            "Draw-count recency for the exact token pooled across all four prize groups.",
+            "Draw-count recency for the exact token within the explicitly selected prize scope.",
             0.0
         )
     }
@@ -130,8 +132,8 @@ object StandardFeatureModelCatalogRegistry {
             context: FeatureCalculationContext
         ): Double? {
             val parts = definition.fieldId.split('.')
-            if (parts.size < 4) return null
-            val stats = context.candidateStatistics(parts.take(2).joinToString(".")) ?: return null
+            if (parts.size < 5) return null
+            val stats = context.candidateStatistics(parts.take(3).joinToString(".")) ?: return null
             return when (metric) {
                 ThreeDigitMetric.FREQUENCY -> stats.frequencyCount.toDouble()
                 ThreeDigitMetric.DENSITY -> stats.adjacentDensityCount.toDouble()
@@ -147,16 +149,26 @@ object StandardFeatureModelCatalogRegistry {
     }
 
     val models: List<StandardFeatureModelCatalog> by lazy {
-        listOf(
+        val numberModels = listOf(
             LotteryProduct.POWER_6_55.productId,
             LotteryProduct.MEGA_6_45.productId,
-            LotteryProduct.LOTTO_5_35.productId,
+            LotteryProduct.LOTTO_5_35.productId
+        ).map { productId -> createModel(productId, "NUMBER_CHANNELS") }
+        val threeDigitModels = listOf(
             LotteryProduct.MAX_3D.productId,
             LotteryProduct.MAX_3D_PRO.productId
-        ).map(::createModel)
+        ).flatMap { productId ->
+            listOf("ALL_PRIZES", "SPECIAL_ONLY").map { scope ->
+                createModel(productId, scope)
+            }
+        }
+        numberModels + threeDigitModels
     }
 
-    private fun createModel(productId: String): StandardFeatureModelCatalog {
+    private fun createModel(
+        productId: String,
+        featureScope: String
+    ): StandardFeatureModelCatalog {
         val product = LotteryProduct.entries.single { it.productId == productId }
         val pool = requireNotNull(LotteryDataPool.forProduct(productId))
         val sessionSlot = product.drawSlots.first().slotId
@@ -164,27 +176,39 @@ object StandardFeatureModelCatalogRegistry {
         val definitions = if (product.mainNumberCount != null) {
             buildNumberDefinitions(product)
         } else {
-            buildThreeDigitDefinitions()
+            require(featureScope == "ALL_PRIZES" || featureScope == "SPECIAL_ONLY")
+            buildThreeDigitDefinitions(featureScope)
         }
         require(definitions.size <= FeatureSchemaCodec.MAX_FEATURE_FIELDS) {
             "Standard P3 feature catalog exceeds the schema field limit for " + productId
+        }
+        val scopedSchemaVersion = if (product.mainNumberCount == null) {
+            SCHEMA_VERSION + "-" + featureScope.lowercase().replace('_', '-')
+        } else {
+            SCHEMA_VERSION
         }
         val schema = FeatureSchemaCodec.create(
             productId = productId,
             poolId = pool.poolId,
             drawSlot = trainingScope,
-            schemaVersion = SCHEMA_VERSION,
+            schemaVersion = scopedSchemaVersion,
             fields = definitions.map { FeatureFieldDefinition(it.fieldId) }
         )
+        val scopedCatalogVersion = if (product.mainNumberCount == null) {
+            CATALOG_VERSION + "-" + featureScope.lowercase().replace('_', '-')
+        } else {
+            CATALOG_VERSION
+        }
         val catalog = FeatureSemanticCatalogCodec.create(
             schema = schema,
-            catalogVersion = CATALOG_VERSION,
+            catalogVersion = scopedCatalogVersion,
             definitions = definitions
         )
         return StandardFeatureModelCatalog(
             productId = productId,
             poolId = pool.poolId,
             trainingScope = trainingScope,
+            featureScope = featureScope,
             schema = schema,
             catalog = catalog
         )
@@ -258,10 +282,10 @@ object StandardFeatureModelCatalogRegistry {
         }
     }
 
-    private fun buildThreeDigitDefinitions(): List<FeatureSemanticDefinition> =
+    private fun buildThreeDigitDefinitions(scope: String): List<FeatureSemanticDefinition> =
         buildList {
             for (candidate in 0..999) {
-                val subjectId = "CODE." + candidate.toString().padStart(3, '0')
+                val subjectId = "CODE." + candidate.toString().padStart(3, '0') + "." + scope
                 ThreeDigitMetric.entries.forEach { metric ->
                     add(
                         FeatureSemanticDefinition(
@@ -270,7 +294,19 @@ object StandardFeatureModelCatalogRegistry {
                             description = metric.description,
                             formulaId = metric.formulaId,
                             formulaVersion = FORMULA_VERSION,
-                            formulaExpression = metric.expression,
+                            formulaExpression = when (metric) {
+                                ThreeDigitMetric.FREQUENCY ->
+                                    "count of exact three-character token appearances within " + scope + " for every prior draw"
+                                ThreeDigitMetric.DENSITY ->
+                                    "count of adjacent numeric token appearances within " + scope + "; candidate-1 and candidate+1, clipped to 000..999"
+                                ThreeDigitMetric.HEAVY_LIGHT -> if (scope == "SPECIAL_ONLY") {
+                                    "observedSpecialTokenCount - (specialTokenCount / 1000.0) within the prior-history window"
+                                } else {
+                                    "observedAllPrizeTokenCount - (allPrizeTokenCount / 1000.0) within the prior-history window"
+                                }
+                                ThreeDigitMetric.GAP ->
+                                    "draw-count gap from latest appearance within " + scope + "; no appearance maps to priorDrawCount+1"
+                            },
                             valueType = FeatureSemanticValueType.FLOAT64,
                             unit = metric.unit,
                             sourcePolicy = FeatureSemanticSourcePolicy.VERIFIED_CANONICAL_SNAPSHOT_DRAWS,
@@ -336,7 +372,11 @@ internal object CandidateFeatureStatisticsIndex {
             return main + special
         }
 
-        return buildThreeDigitChannel(draws)
+        return buildThreeDigitChannel(draws, "ALL_PRIZES") { payload ->
+            payload.prizeGroups.values.flatten()
+        } + buildThreeDigitChannel(draws, "SPECIAL_ONLY") { payload ->
+            payload.prizeGroups["SPECIAL"].orEmpty()
+        }
     }
 
     private fun buildNumberChannel(
@@ -384,7 +424,9 @@ internal object CandidateFeatureStatisticsIndex {
     }
 
     private fun buildThreeDigitChannel(
-        draws: List<DatasetSnapshotDraw>
+        draws: List<DatasetSnapshotDraw>,
+        scope: String,
+        tokensForDraw: (LotteryResultPayload.ThreeDigitDraw) -> List<String>
     ): Map<String, CandidateFeatureStatistics> {
         val frequency = IntArray(1_000)
         val density = IntArray(1_000)
@@ -393,7 +435,7 @@ internal object CandidateFeatureStatisticsIndex {
 
         draws.forEachIndexed { drawIndex, draw ->
             val payload = draw.payload as? LotteryResultPayload.ThreeDigitDraw ?: return@forEachIndexed
-            payload.prizeGroups.values.flatten().forEach { token ->
+            tokensForDraw(payload).forEach { token ->
                 val number = token.toIntOrNull() ?: return@forEach
                 if (number !in 0..999) return@forEach
                 frequency[number]++
@@ -411,7 +453,7 @@ internal object CandidateFeatureStatisticsIndex {
             } else {
                 draws.size - lastIndex[candidate]
             }
-            "CODE." + candidate.toString().padStart(3, '0') to
+            "CODE." + candidate.toString().padStart(3, '0') + "." + scope to
                 CandidateFeatureStatistics(
                     frequencyCount = frequency[candidate],
                     adjacentDensityCount = density[candidate],

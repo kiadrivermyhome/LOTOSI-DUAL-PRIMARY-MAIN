@@ -62,7 +62,7 @@ class StandardFeatureModelCatalogRegistryTest {
     @Test
     fun registryDefinesExactlyFiveIndependentProductStreamsAndTheirRequiredScopes() {
         val models = StandardFeatureModelCatalogRegistry.models
-        assertEquals(5, models.size)
+        assertEquals(7, models.size)
         assertEquals(
             setOf("POWER_6_55", "MEGA_6_45", "LOTTO_5_35", "MAX_3D", "MAX_3D_PRO"),
             models.map { it.productId }.toSet()
@@ -71,22 +71,35 @@ class StandardFeatureModelCatalogRegistryTest {
         val power = models.single { it.productId == "POWER_6_55" }
         val mega = models.single { it.productId == "MEGA_6_45" }
         val lotto = models.single { it.productId == "LOTTO_5_35" }
-        val max3d = models.single { it.productId == "MAX_3D" }
-        val max3dPro = models.single { it.productId == "MAX_3D_PRO" }
+        val max3d = models.single { it.productId == "MAX_3D" && it.featureScope == "ALL_PRIZES" }
+        val max3dSpecial = models.single { it.productId == "MAX_3D" && it.featureScope == "SPECIAL_ONLY" }
+        val max3dPro = models.single { it.productId == "MAX_3D_PRO" && it.featureScope == "ALL_PRIZES" }
+        val max3dProSpecial = models.single { it.productId == "MAX_3D_PRO" && it.featureScope == "SPECIAL_ONLY" }
 
         assertEquals("EVENING", power.trainingScope)
         assertEquals("EVENING", mega.trainingScope)
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, lotto.trainingScope)
         assertEquals("EVENING", max3d.trainingScope)
+        assertEquals("EVENING", max3dSpecial.trainingScope)
         assertEquals("EVENING", max3dPro.trainingScope)
+        assertEquals("EVENING", max3dProSpecial.trainingScope)
 
+        assertEquals("ALL_PRIZES", max3d.featureScope)
+        assertEquals("SPECIAL_ONLY", max3dSpecial.featureScope)
+        assertEquals("ALL_PRIZES", max3dPro.featureScope)
+        assertEquals("SPECIAL_ONLY", max3dProSpecial.featureScope)
+        assertEquals(max3d.poolId, max3dSpecial.poolId)
+        assertNotEquals(max3d.schema.schemaId, max3dSpecial.schema.schemaId)
         assertNotEquals(max3d.poolId, max3dPro.poolId)
         assertNotEquals(max3d.schema.schemaId, max3dPro.schema.schemaId)
+        assertNotEquals(max3dSpecial.schema.schemaId, max3dProSpecial.schema.schemaId)
         assertEquals(540, mega.schema.fields.size)
         assertEquals(1_320, power.schema.fields.size)
         assertEquals(752, lotto.schema.fields.size)
         assertEquals(4_000, max3d.schema.fields.size)
+        assertEquals(4_000, max3dSpecial.schema.fields.size)
         assertEquals(4_000, max3dPro.schema.fields.size)
+        assertEquals(4_000, max3dProSpecial.schema.fields.size)
 
         models.forEach { model ->
             assertEquals(
@@ -107,7 +120,8 @@ class StandardFeatureModelCatalogRegistryTest {
         assertTrue("MAIN.35.FREQUENCY.15D" in lottoFields)
         assertTrue("BONUS.12.GAP.90D" in lottoFields)
         assertTrue("SPECIAL.55.FREQUENCY.3M" in power.catalog.definitions.map { it.fieldId })
-        assertTrue("CODE.007.FREQUENCY.ALL" in max3d.catalog.definitions.map { it.fieldId })
+        assertTrue("CODE.007.ALL_PRIZES.FREQUENCY.ALL" in max3d.catalog.definitions.map { it.fieldId })
+        assertTrue("CODE.007.SPECIAL_ONLY.FREQUENCY.ALL" in max3dSpecial.catalog.definitions.map { it.fieldId })
     }
 
     @Test
@@ -198,12 +212,25 @@ class StandardFeatureModelCatalogRegistryTest {
             )
         }
 
-        assertEquals(1.0, value("CODE.007.FREQUENCY.ALL"), 0.0)
-        assertEquals(2.0, value("CODE.007.DENSITY.ALL"), 0.0)
-        assertEquals(0.96, value("CODE.007.HEAVY_LIGHT.ALL"), 1e-12)
-        assertEquals(2.0, value("CODE.007.GAP.ALL"), 0.0)
-        assertTrue(byId.containsKey("CODE.000.FREQUENCY.ALL"))
-        assertTrue(byId.containsKey("CODE.999.GAP.ALL"))
+        assertEquals(1.0, value("CODE.007.ALL_PRIZES.FREQUENCY.ALL"), 0.0)
+        assertEquals(2.0, value("CODE.007.ALL_PRIZES.DENSITY.ALL"), 0.0)
+        assertEquals(0.96, value("CODE.007.ALL_PRIZES.HEAVY_LIGHT.ALL"), 1e-12)
+        assertEquals(2.0, value("CODE.007.ALL_PRIZES.GAP.ALL"), 0.0)
+        assertTrue(byId.containsKey("CODE.000.ALL_PRIZES.FREQUENCY.ALL"))
+        assertTrue(byId.containsKey("CODE.999.ALL_PRIZES.GAP.ALL"))
+
+        val specialModel = StandardFeatureModelCatalogRegistry.models.single {
+            it.productId == "MAX_3D" && it.featureScope == "SPECIAL_ONLY"
+        }
+        val specialDefinitions = specialModel.catalog.definitions.associateBy { it.fieldId }
+        fun specialValue(fieldId: String): Double {
+            val definition = requireNotNull(specialDefinitions[fieldId])
+            return requireNotNull(calculator(definition.formulaId).calculate(definition, context))
+        }
+        assertEquals(0.0, specialValue("CODE.007.SPECIAL_ONLY.FREQUENCY.ALL"), 0.0)
+        assertEquals(0.0, specialValue("CODE.007.SPECIAL_ONLY.DENSITY.ALL"), 0.0)
+        assertEquals(-0.004, specialValue("CODE.007.SPECIAL_ONLY.HEAVY_LIGHT.ALL"), 1e-12)
+        assertEquals(3.0, specialValue("CODE.007.SPECIAL_ONLY.GAP.ALL"), 0.0)
     }
 
     @Test
