@@ -28,8 +28,8 @@ object LOTOSIBackupCipher {
     private const val PBKDF2_ITERATIONS = 310_000
     private const val MIN_ACCEPTED_ITERATIONS = 100_000
     private const val MAX_ACCEPTED_ITERATIONS = 1_000_000
-    private const val MIN_PASSWORD_CHARS = 8
-    private const val MAX_PASSWORD_CHARS = 128
+    private const val MIN_PASSWORD_DIGITS = 8
+    private const val MAX_PASSWORD_DIGITS = 128
     private const val HEADER_BYTES = 8 + 1 + 4 + SALT_BYTES + NONCE_BYTES
     private const val COPY_BUFFER_BYTES = 64 * 1024
 
@@ -183,10 +183,12 @@ object LOTOSIBackupCipher {
     }
 
     private fun validatePassword(password: CharArray) {
-        require(password.size in MIN_PASSWORD_CHARS..MAX_PASSWORD_CHARS) {
-            "Mật khẩu phải có từ 8 đến 128 ký tự."
+        require(
+            password.size in MIN_PASSWORD_DIGITS..MAX_PASSWORD_DIGITS &&
+                password.all { it in '0'..'9' }
+        ) {
+            "Mật khẩu phải có ít nhất 8 chữ số và chỉ dùng các số từ 0 đến 9."
         }
-        require(password.any { !it.isWhitespace() }) { "Mật khẩu không được để trống." }
     }
 
     private data class Header(

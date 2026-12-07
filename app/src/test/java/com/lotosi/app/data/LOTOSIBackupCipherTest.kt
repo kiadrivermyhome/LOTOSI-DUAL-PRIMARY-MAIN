@@ -10,9 +10,35 @@ import java.security.SecureRandom
 
 class LOTOSIBackupCipherTest {
     @Test
+    fun passwordMustContainAtLeastEightAsciiDigitsOnly() {
+        val directory = Files.createTempDirectory("lotosi-cipher-password-policy").toFile()
+        try {
+            val source = File(directory, "source.zip").apply { writeText("backup-content") }
+            val target = File(directory, "encrypted.lotosi")
+
+            val tooShort = runCatching {
+                LOTOSIBackupCipher.encryptFile(source, target, "1234567".toCharArray())
+            }
+            assertTrue(tooShort.isFailure)
+            assertFalse(target.exists())
+
+            val containsLetters = runCatching {
+                LOTOSIBackupCipher.encryptFile(source, target, "1234ABCD".toCharArray())
+            }
+            assertTrue(containsLetters.isFailure)
+            assertFalse(target.exists())
+
+            LOTOSIBackupCipher.encryptFile(source, target, "12345678".toCharArray())
+            assertTrue(target.isFile)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun encryptDecryptRoundTripPreservesExactArchiveBytes() {
         val directory = Files.createTempDirectory("lotosi-cipher-roundtrip").toFile()
-        val password = "Lotosi-Backup-2026!".toCharArray()
+        val password = "12345678".toCharArray()
         try {
             val random = SecureRandom()
             val originalBytes = ByteArray(512 * 1024).apply { random.nextBytes(this) }
@@ -35,8 +61,8 @@ class LOTOSIBackupCipherTest {
     @Test
     fun wrongPasswordAndTamperedCiphertextAreRejectedAndPartialPlaintextIsDeleted() {
         val directory = Files.createTempDirectory("lotosi-cipher-reject").toFile()
-        val password = "Lotosi-Backup-2026!".toCharArray()
-        val wrongPassword = "Different-Password!".toCharArray()
+        val password = "12345678".toCharArray()
+        val wrongPassword = "87654321".toCharArray()
         try {
             val original = File(directory, "source.zip").apply {
                 writeBytes(ByteArray(4096) { it.toByte() })

@@ -106,7 +106,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
         val archive = createEmptyStoreBackup()
         val result = runCatching {
             LOTOSIBackupRestoreCoordinator(context, repository)
-                .restoreFrom(FileInputStream(archive), "Wrong-Password-2026!".toCharArray())
+                .restoreFrom(FileInputStream(archive), "87654321".toCharArray())
         }
 
         assertTrue(result.isFailure)
@@ -172,7 +172,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
     }
 
     private companion object {
-        const val TEST_PASSWORD = "Lotosi-Backup-2026!"
+        const val TEST_PASSWORD = "12345678"
         const val DATABASE_NAME = "lotosi-canonical-history.db"
         const val CHECKPOINT_PREFERENCES_NAME = "lotosi-draw-sync-checkpoints-v1"
         const val ATTEMPT_KEY = "attempt:POWER_6_55:EVENING:2026-12-05"

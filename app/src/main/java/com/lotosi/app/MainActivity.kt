@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestBackupDestination() {
-        val passwordInput = createPasswordInput("Mật khẩu tối thiểu 8 ký tự")
+        val passwordInput = createPasswordInput("Mật khẩu tối thiểu 8 chữ số (0–9)")
         val confirmationInput = createPasswordInput("Nhập lại mật khẩu")
         val fields = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -126,10 +126,10 @@ class MainActivity : ComponentActivity() {
                 val password = passwordInput.copyPassword()
                 val confirmation = confirmationInput.copyPassword()
                 when {
-                    password.size !in 8..128 -> {
+                    password.size < 8 || password.size > 128 || !password.all { it in '0'..'9' } -> {
                         password.fill('\u0000')
                         confirmation.fill('\u0000')
-                        passwordInput.error = "Mật khẩu phải có từ 8 đến 128 ký tự."
+                        passwordInput.error = "Mật khẩu phải có ít nhất 8 chữ số (chỉ dùng 0–9)."
                     }
                     !password.contentEquals(confirmation) -> {
                         password.fill('\u0000')
@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestBackupSource() {
-        val passwordInput = createPasswordInput("Nhập mật khẩu của bản sao lưu")
+        val passwordInput = createPasswordInput("Nhập ít nhất 8 chữ số mật khẩu")
         val dialog = AlertDialog.Builder(this)
             .setTitle("Khôi phục LOTOSI")
             .setMessage("Chỉ đọc tệp cố định Download/LOTOSI/LOTOSI_BACKUP.lotosi. Nhập đúng mật khẩu để giải mã.")
@@ -163,9 +163,9 @@ class MainActivity : ComponentActivity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val password = passwordInput.copyPassword()
-                if (password.size !in 8..128) {
+                if (password.size < 8 || password.size > 128 || !password.all { it in '0'..'9' }) {
                     password.fill('\u0000')
-                    passwordInput.error = "Mật khẩu phải có từ 8 đến 128 ký tự."
+                    passwordInput.error = "Mật khẩu phải có ít nhất 8 chữ số (chỉ dùng 0–9)."
                 } else {
                     dialog.dismiss()
                     performRestore(password)
@@ -226,7 +226,7 @@ class MainActivity : ComponentActivity() {
 
     private fun createPasswordInput(hintText: String): EditText = EditText(this).apply {
         hint = hintText
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
         setSingleLine(true)
         importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
     }
