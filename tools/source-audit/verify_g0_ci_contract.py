@@ -46,7 +46,7 @@ def event_block(source: str, event: str) -> str:
 def verify_workflow(source: str, filename: str, job_id: str) -> None:
     for event in ("push", "pull_request"):
         block = event_block(source, event)
-        if not re.search(r"(?m)^    branches:\s*\[main\]\s*$", block):
+        if not re.search(r"(?m)^    branches:[ \t]*\[main\][ \t]*$", block):
             raise AssertionError(
                 f"{filename}: {event} must target main explicitly"
             )
@@ -55,9 +55,13 @@ def verify_workflow(source: str, filename: str, job_id: str) -> None:
                 f"{filename}: {event} must not path-skip a G0 check"
             )
 
+    jobs_header = re.search(r"(?m)^  jobs:[ \t]*$", source)
+    if jobs_header is None:
+        raise AssertionError(f"{filename}: missing jobs section")
+    jobs_section = source[jobs_header.end() :]
     if not re.search(
-        rf"(?m)^  jobs:\s*\n(?:.*\n)*?    {re.escape(job_id)}:\s*$",
-        source,
+        rf"(?m)^    {re.escape(job_id)}:[ \t]*$",
+        jobs_section,
     ):
         raise AssertionError(
             f"{filename}: required CI job id '{job_id}' is missing"
