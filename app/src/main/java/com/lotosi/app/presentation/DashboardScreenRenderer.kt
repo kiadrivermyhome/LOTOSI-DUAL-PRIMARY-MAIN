@@ -154,6 +154,7 @@ internal class DashboardScreenRenderer(
                 current.p6PairedReports,
                 current.featureStoreInventory,
                 current.feedbackReplayDataset,
+                current.modelRegistryStreams,
                 current.g3WorkflowMessage,
                 current.g3WorkflowRunning
             )
@@ -677,6 +678,7 @@ internal class DashboardScreenRenderer(
         p6PairedReports: P6PairedReportInventoryUiState,
         featureStoreInventory: FeatureStoreInventoryUiState,
         feedbackReplayDataset: FeedbackReplayDatasetUiState,
+        modelRegistryStreams: List<ModelRegistryStreamUiState>,
         g3WorkflowMessage: String?,
         g3WorkflowRunning: Boolean
     ) {
@@ -907,6 +909,72 @@ internal class DashboardScreenRenderer(
             ).apply { topMargin = dp(10) }
         )
         addCard(pairwiseCard)
+
+        addSectionHeading(
+            "MODEL REGISTRY · METADATA ONLY",
+            "Năm model stream theo sản phẩm và các SHADOW method đã có trong mã nguồn. Không có lưu trữ Registry bền vững, không chọn Champion, không kích hoạt Training/Promotion."
+        )
+        val modelRegistryCard = card()
+        modelRegistryStreams.forEach { stream ->
+            modelRegistryCard.addView(
+                styledText(
+                    "${stream.modelId} · ${stream.displayName}",
+                    13f,
+                    cyanColor,
+                    true
+                )
+            )
+            modelRegistryCard.addView(
+                styledText(
+                    "PRODUCT ${stream.productId} · POOL ${stream.poolId} · SLOT ${stream.drawSlots.joinToString(", ")}",
+                    10f,
+                    primaryTextColor
+                )
+            )
+            modelRegistryCard.addView(
+                styledText(
+                    "${stream.statusLabel} · INPUT ${stream.trainingInputScopeLabel}",
+                    10f,
+                    if (stream.statusLabel == "NO PREDICTOR REGISTERED") warningColor else secondaryTextColor,
+                    true
+                )
+            )
+            if (stream.entries.isEmpty()) {
+                modelRegistryCard.addView(
+                    styledText(
+                        "Chưa đăng ký predictor cho stream này; không tự suy ra model từ sản phẩm.",
+                        10f,
+                        warningColor
+                    )
+                )
+            } else {
+                stream.entries.forEach { entry ->
+                    val method = entry.methodId?.let { " · METHOD $it" } ?: ""
+                    modelRegistryCard.addView(
+                        styledText(
+                            "${entry.roleLabel} · ${entry.predictorId} / ${entry.predictorVersion}$method",
+                            9f,
+                            primaryTextColor
+                        )
+                    )
+                    modelRegistryCard.addView(
+                        styledText(
+                            "${entry.displayName} · ${entry.predictionScope}",
+                            9f,
+                            secondaryTextColor
+                        )
+                    )
+                }
+            }
+            modelRegistryCard.addView(
+                styledText(
+                    "CHAMPION: NONE · SELECTION: OFF · TRAINING: OFF · PROMOTION: OFF",
+                    9f,
+                    mutedTextColor
+                )
+            )
+        }
+        addCard(modelRegistryCard)
 
         addSectionHeading(
             "P3 · FEATURE STORE READINESS",

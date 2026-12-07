@@ -13,6 +13,10 @@ import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunResult
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportWriteResult
+import com.lotosi.app.domain.LOTOSIModelRegistry
+import com.lotosi.app.domain.LOTOSIModelEntryRole
+import com.lotosi.app.domain.LOTOSIModelStreamStatus
+import com.lotosi.app.domain.LOTOSIModelTrainingInputScope
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -41,7 +45,46 @@ internal class DashboardUiStateReducer(
         }
     }
 
-    fun initialState(): DashboardUiState = DashboardUiState(products = initialProducts)
+    fun initialState(): DashboardUiState = DashboardUiState(
+        products = initialProducts,
+        modelRegistryStreams = LOTOSIModelRegistry.streams.map { stream ->
+            ModelRegistryStreamUiState(
+                modelId = stream.modelId,
+                productId = stream.productId,
+                poolId = stream.poolId,
+                displayName = stream.displayName,
+                drawSlots = stream.drawSlots,
+                trainingInputScopeLabel = when (stream.trainingInputScope) {
+                    LOTOSIModelTrainingInputScope.PRODUCT_HISTORY -> "PRODUCT HISTORY"
+                    LOTOSIModelTrainingInputScope.ALL_SESSIONS -> "ALL_SESSIONS · DAY_13 + NIGHT_21"
+                },
+                statusLabel = when (stream.status) {
+                    LOTOSIModelStreamStatus.SHADOW_DIAGNOSTIC_CONNECTED -> "SHADOW DIAGNOSTIC · CONNECTED"
+                    LOTOSIModelStreamStatus.G3_SHADOW_FORECAST_EVALUATION_CONNECTED ->
+                        "G3 SHADOW FORECAST / EVALUATION · CONNECTED"
+                    LOTOSIModelStreamStatus.NO_PREDICTOR_REGISTERED -> "NO PREDICTOR REGISTERED"
+                },
+                entries = stream.entries.map { entry ->
+                    ModelRegistryEntryUiState(
+                        registryEntryId = entry.registryEntryId,
+                        displayName = entry.displayName,
+                        predictorId = entry.predictorId,
+                        predictorVersion = entry.predictorVersion,
+                        predictionScope = entry.predictionScope,
+                        roleLabel = when (entry.role) {
+                            LOTOSIModelEntryRole.SHADOW_PREDICTOR -> "SHADOW PREDICTOR"
+                            LOTOSIModelEntryRole.SHADOW_METHOD -> "SHADOW METHOD"
+                            LOTOSIModelEntryRole.RANDOM_CONTROL_BASELINE -> "RANDOM CONTROL BASELINE · NOT A CANDIDATE"
+                        },
+                        methodId = entry.methodId
+                    )
+                },
+                candidateSelectionEnabled = stream.candidateSelectionEnabled,
+                trainingEnabled = stream.trainingEnabled,
+                promotionEnabled = stream.promotionEnabled
+            )
+        }
+    )
 
     fun archiveLoading(state: DashboardUiState): DashboardUiState =
         state.copy(archive = state.archive.copy(isLoading = true, error = null))

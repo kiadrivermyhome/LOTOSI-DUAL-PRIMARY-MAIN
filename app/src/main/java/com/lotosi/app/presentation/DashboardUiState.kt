@@ -313,6 +313,30 @@ data class SixNumberShadowUiState(
     val error: String? = null
 )
 
+data class ModelRegistryEntryUiState(
+    val registryEntryId: String,
+    val displayName: String,
+    val predictorId: String,
+    val predictorVersion: String,
+    val predictionScope: String,
+    val roleLabel: String,
+    val methodId: String?
+)
+
+data class ModelRegistryStreamUiState(
+    val modelId: String,
+    val productId: String,
+    val poolId: String,
+    val displayName: String,
+    val drawSlots: List<String>,
+    val trainingInputScopeLabel: String,
+    val statusLabel: String,
+    val entries: List<ModelRegistryEntryUiState>,
+    val candidateSelectionEnabled: Boolean,
+    val trainingEnabled: Boolean,
+    val promotionEnabled: Boolean
+)
+
 data class DashboardUiState(
     val title: String = "LOTOSI",
     val products: List<ProductRowUiState> = emptyList(),
@@ -322,6 +346,7 @@ data class DashboardUiState(
     val neuralAudit: NeuralAuditUiState = NeuralAuditUiState(),
     val featureStoreInventory: FeatureStoreInventoryUiState = FeatureStoreInventoryUiState(),
     val feedbackReplayDataset: FeedbackReplayDatasetUiState = FeedbackReplayDatasetUiState(),
+    val modelRegistryStreams: List<ModelRegistryStreamUiState> = emptyList(),
     val sixNumberShadow: SixNumberShadowUiState = SixNumberShadowUiState(),
     val g3OosInventory: G3OosInventoryUiState = G3OosInventoryUiState(),
     val g3OosRun: G3OosRunUiState = G3OosRunUiState(),

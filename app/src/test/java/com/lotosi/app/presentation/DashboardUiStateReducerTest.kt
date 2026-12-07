@@ -11,6 +11,7 @@ import com.lotosi.app.domain.DashboardArchiveProductCount
 import com.lotosi.app.domain.DashboardArchiveRecord
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.GetProductCatalogUseCase
+import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.P9NeuralAuditEntry
 import com.lotosi.app.domain.P9NeuralAuditStatus
@@ -65,6 +66,39 @@ class DashboardUiStateReducerTest {
             ),
             rows.map { it.rowId }
         )
+    }
+
+    @Test
+    fun initialStateContainsMetadataOnlyRegistryForFiveIndependentProductStreams() {
+        val streams = reducer.initialState().modelRegistryStreams
+
+        assertEquals(5, streams.size)
+        assertEquals(
+            LotteryProduct.entries.map { it.productId }.toSet(),
+            streams.map { it.productId }.toSet()
+        )
+        assertEquals(5, streams.map { it.modelId }.distinct().size)
+
+        val lotto = streams.single { it.productId == "LOTTO_5_35" }
+        assertEquals("AI_LOTTO", lotto.modelId)
+        assertEquals(listOf("DAY_13", "NIGHT_21"), lotto.drawSlots)
+        assertEquals("ALL_SESSIONS · DAY_13 + NIGHT_21", lotto.trainingInputScopeLabel)
+        assertEquals("NO PREDICTOR REGISTERED", lotto.statusLabel)
+        assertTrue(lotto.entries.isEmpty())
+
+        val max3d = streams.single { it.productId == "MAX_3D" }
+        val pro = streams.single { it.productId == "MAX_3D_PRO" }
+        assertEquals("AI_MAX3D", max3d.modelId)
+        assertEquals("AI_MAX3D_PRO", pro.modelId)
+        assertFalse(max3d.poolId == pro.poolId)
+        assertEquals(5, max3d.entries.count { it.roleLabel == "SHADOW METHOD" })
+        assertEquals(1, max3d.entries.count { it.roleLabel.contains("RANDOM CONTROL BASELINE") })
+
+        streams.forEach { stream ->
+            assertFalse(stream.candidateSelectionEnabled)
+            assertFalse(stream.trainingEnabled)
+            assertFalse(stream.promotionEnabled)
+        }
     }
 
     @Test
