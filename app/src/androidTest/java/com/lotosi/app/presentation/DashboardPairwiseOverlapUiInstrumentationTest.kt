@@ -70,13 +70,8 @@ class DashboardPairwiseOverlapUiInstrumentationTest {
             }
 
             visibleTexts = collectText(content)
-            assertTrue("A/B/C detail list must be available below the aggregate.",
-                visibleTexts.contains("CHI TIẾT KẾT QUẢ A – B – C"))
-            assertTrue("Date filters must be visible.",
-                visibleTexts.any { it.startsWith("TỪ NGÀY") } &&
-                    visibleTexts.any { it.startsWith("ĐẾN NGÀY") })
-            assertTrue("CSV export action must be visible.",
-                visibleTexts.contains("XUẤT DANH SÁCH CSV"))
+            assertTrue("Archive must show the aggregate analysis.",
+                visibleTexts.any { it.startsWith("A · đúng 3 số:") })
             assertTrue("A exact-match group must render.",
                 visibleTexts.any { it.startsWith("A · đúng 3 số:") })
             assertTrue("B exact-match group must render.",
@@ -99,6 +94,21 @@ class DashboardPairwiseOverlapUiInstrumentationTest {
                 "Analysis must finish and re-enable the action.",
                 visibleTexts.contains("ĐANG PHÂN TÍCH...")
             )
+
+            instrumentation.runOnMainSync {
+                val statisticsTab = findTextView(content, "THỐNG KÊ")
+                assertNotNull("Statistics navigation item is missing.", statisticsTab)
+                statisticsTab!!.performClick()
+            }
+            awaitUi(instrumentation, 10_000) {
+                collectText(content).contains("CHI TIẾT KẾT QUẢ A – B – C")
+            }
+            visibleTexts = collectText(content)
+            assertTrue("Date filters must be visible.",
+                visibleTexts.any { it.startsWith("TỪ NGÀY") } &&
+                    visibleTexts.any { it.startsWith("ĐẾN NGÀY") })
+            assertTrue("CSV export action must be visible.",
+                visibleTexts.contains("XUẤT DANH SÁCH CSV"))
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
             instrumentation.waitForIdleSync()
