@@ -133,3 +133,22 @@ Do not:
 - auto-adjust weights, select Champion, resume or promote based on one short OOS window.
 
 AI Training, checkpoint resume activation and Promotion remain **DISABLED**. P7 is a storage + admission foundation only until the model/runtime contract, model implementation, resume codec and complete test matrix are accepted.
+
+
+## 8. Addendum — checkpoint/receipt persistence failure tests (2026-12-07)
+
+PR #4 adds two regression tests in `app/src/test/java/com/lotosi/app/domain/AdmittedNeuralTrainingPipelineTest.kt`. The change is test-only; no production Kotlin source, trainer, model, weights, feature definitions, or training inputs changed.
+
+- `checkpointPersistenceFailureNeverWritesSuccessReceipt`: injects a checkpoint store that returns `REJECTED` on append. The pipeline returns `ReceiptRejected`; it attempts one checkpoint append and writes no receipt.
+- `receiptPersistenceFailurePreservesVerifiedCheckpointWithoutSuccessReceipt`: injects a receipt store that returns `REJECTED`. The pipeline returns `ReceiptRejected`; the checkpoint remains readable with the exact run ID, snapshot ID, history fingerprint and payload bytes, while no receipt is reported.
+
+The test helper accepts the existing `TrainingReceiptStore` and `NeuralCheckpointStore` interfaces so storage failure can be injected without changing production behavior.
+
+**Exact PR validation on head `e53d2e3a5bce959c983bb0c9ad922f2895a78d5f`:**
+- Android CI [#47776906627](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47776906627): **SUCCESS** — Kotlin compile, full unit tests, Debug APK, signing verification and Android API 35 SQLite instrumentation.
+- Clean Source Guard [#47776906498](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47776906498): **SUCCESS**.
+- CodeQL [#47776906532](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47776906532): **SUCCESS**.
+
+PR #4 was squash-merged on 2026-12-07 at 08:12:03Z as `0de0e160e5d5ca9a6b473d785a7ec21d694dd872`.
+
+This closes only the two persistence-failure test gaps. It does **not** establish a production neural runtime, typed checkpoint decoding, optimizer/scheduler/RNG restoration, a resume path, or successful AI training. The production AppContainer trainer remains a disabled stub. AI Training, checkpoint resume activation and Promotion remain **DISABLED**.

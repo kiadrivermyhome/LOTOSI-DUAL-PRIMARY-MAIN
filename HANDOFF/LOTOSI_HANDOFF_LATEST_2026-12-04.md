@@ -2049,3 +2049,33 @@ Current focused test coverage includes:
 ## 8. Invariants preserved by this closeout
 
 No lottery catalog/schedule, source roster, 2-of-3 quorum, canonical history, predictor formula, AI weight, training input, production training runtime or Champion state was changed. No Vietlott source or legacy dependency was added. Android support remains Android 11 / API 30+ only.
+
+
+# 9. Addendum — P7 storage failure hardening and PR #4 (2026-12-07)
+
+## 9.1 Merge record
+- PR #4: [P7 checkpoint/receipt persistence failure regression tests](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/pull/4) — squash-merged on 2026-12-07 at 08:12:03Z.
+- Exact main commit: `0de0e160e5d5ca9a6b473d785a7ec21d694dd872`.
+- The PR changed one test file only: `app/src/test/java/com/lotosi/app/domain/AdmittedNeuralTrainingPipelineTest.kt`. No production source was changed.
+
+## 9.2 New fail-closed coverage
+- `checkpointPersistenceFailureNeverWritesSuccessReceipt`: injected checkpoint append rejection results in `ReceiptRejected`; no Training Receipt is written.
+- `receiptPersistenceFailurePreservesVerifiedCheckpointWithoutSuccessReceipt`: injected receipt append rejection results in `ReceiptRejected`; the verified checkpoint is retained with exact run/snapshot/fingerprint/payload lineage, and no receipt is reported.
+- These tests complement existing checks for a success response without checkpoint bytes, executor run-ID mismatch, duplicate run IDs, exact snapshot/evidence identity and pre-trainer admission rejection.
+
+## 9.3 Exact PR CI
+All three checks passed on exact PR head `e53d2e3a5bce959c983bb0c9ad922f2895a78d5f`:
+- Android CI [#47776906627](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47776906627): **SUCCESS**, including Android API 35 SQLite instrumentation and artifact upload.
+- Clean Source Guard [#47776906498](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47776906498): **SUCCESS**.
+- CodeQL [#47776906532](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47776906532): **SUCCESS**.
+
+Post-merge verification on exact main commit `0de0e160e5d5ca9a6b473d785a7ec21d694dd872` was initiated:
+- Android CI [#47778181360](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47778181360): ongoing at the time of this addendum; API 30+ gate, Kotlin compile, unit tests, Debug APK build, signing and KVM had passed; API 35 SQLite instrumentation remained in progress.
+- Clean Source Guard [#47778181183](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47778181183): **SUCCESS**.
+- CodeQL [#47778181247](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47778181247): **SUCCESS**.
+
+## 9.4 P7 boundary unchanged
+The PR is test-only. It does not implement a neural architecture/runtime, model-specific checkpoint decoder, optimizer/scheduler/RNG restoration, true checkpoint resume or a production training trigger. Opaque checkpoint payloads remain opaque. AppContainer's production trainer remains disabled. AI Training, resume activation and Promotion remain **DISABLED**.
+
+## 9.5 Branch inventory
+At this closeout, `main` is the only protected canonical source branch. One unprotected temporary validation ref, `p3/calculator-parity-codeql-gate`, remains at the same commit as `main`; it is not a second baseline and contains no divergent source. No additional branch was created.
