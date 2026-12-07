@@ -56,7 +56,7 @@ class AdmittedNeuralTrainingPipelineTest {
         evidenceRecordIds: Map<PrimarySource, String>,
         drawIdentity: DrawIdentity = identity,
         drawPayload: LotteryResultPayload = payload,
-        historyDays: Long = 366L
+        historyDays: Long = 399L
     ): DatasetSnapshot {
         val evidenceReferences = evidenceRecordIds.mapKeys { it.key.name }
         val priorEvidenceReferences = evidenceRecordIds.map { (source, id) ->
@@ -295,10 +295,10 @@ class AdmittedNeuralTrainingPipelineTest {
     }
 
 
-    @Test fun trainingIsBlockedBeforeExecutorWhenHistoryIsShorterThan365Days() {
+    @Test fun trainingIsBlockedBeforeExecutorWhenHistoryIsShorterThan400Days() {
         val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
         val request = configured(evidence)
-        val snap = snapshot(request.evidenceRecordIds, historyDays = 363L)
+        val snap = snapshot(request.evidenceRecordIds, historyDays = 398L)
         val executor = RecordingExecutor()
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
 
@@ -306,7 +306,7 @@ class AdmittedNeuralTrainingPipelineTest {
             .run(command(snap), request)
 
         assertTrue(result is NeuralTrainingPipelineResult.Blocked)
-        assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("365"))
+        assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("400"))
         assertEquals(0, executor.calls)
         assertNull(receipts.read("run-001"))
     }
