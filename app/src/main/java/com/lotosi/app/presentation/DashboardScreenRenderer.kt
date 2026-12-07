@@ -1136,7 +1136,7 @@ internal class DashboardScreenRenderer(
                     styledText(
                         "SỐ HỌC ${feedbackReplayDataset.eligibleSampleCount} · G3 TOP-10 ${feedbackReplayDataset.eligibleG3SampleCount} · CUTOFF ${feedbackReplayDataset.strictPriorCutoffAt}",
                         10f,
-                        if (feedbackReplayDataset.eligibleSampleCount > 0) successColor else warningColor,
+                        if (feedbackReplayDataset.eligibleSampleCount + feedbackReplayDataset.eligibleG3SampleCount > 0) successColor else warningColor,
                         true
                     )
                 )
@@ -1193,7 +1193,7 @@ internal class DashboardScreenRenderer(
             }
             else -> feedbackReplayCard.addView(
                 styledText(
-                    "Chưa kiểm kê. Chỉ đọc hai journal hiện có và canonical history; không tạo thêm dữ liệu.",
+                    "Chưa kiểm kê. Chỉ đọc Forecast receipts, Evaluation chung và canonical history; không tạo thêm dữ liệu.",
                     10f,
                     secondaryTextColor
                 )
