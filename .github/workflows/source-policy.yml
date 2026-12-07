@@ -17,6 +17,9 @@ jobs:
       - name: Checkout canonical repository
         uses: actions/checkout@v4
 
+      - name: Verify G0 main CI gate contract
+        run: python tools/source-audit/verify_g0_ci_contract.py
+
       - name: Test binary and nested-archive source scanner
         run: python tools/source-audit/test_scan_operational_sources.py
 
