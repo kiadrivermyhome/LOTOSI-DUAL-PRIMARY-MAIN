@@ -1315,9 +1315,9 @@ internal class DashboardScreenRenderer(
                 textAlign = Paint.Align.RIGHT
             }
             private val series = listOf(
-                Triple(cyanColor, trendPoints.map { it.a }),
-                Triple(warningColor, trendPoints.map { it.b }),
-                Triple(Color.rgb(195, 95, 255), trendPoints.map { it.c })
+                cyanColor to trendPoints.map { it.a },
+                warningColor to trendPoints.map { it.b },
+                Color.rgb(195, 95, 255) to trendPoints.map { it.c }
             )
 
             override fun onDraw(canvas: Canvas) {
