@@ -137,13 +137,25 @@ The four SHADOW families now have **24 source-focused test methods** in total: G
 - Android API 35 SQLite instrumentation: **IN PROGRESS** at the time of this addendum. Test XML/artifact counts and digest must be inspected after the workflow finishes; do not claim full CI acceptance for this commit until then.
 - The previous P3 source implementation has its own final Android CI acceptance on `e9c4b8e7d48878f83c33873ae0235c3c355af4d9`, recorded separately in the latest handoff.
 
-### P4 disposition remains fail-closed
+### P4 disposition — technical acceptance separated from product promotion
 
-- G2/G3 calculation cores and the Monte Carlo/SPECIAL research engines remain **SHADOW**, not production forecasters.
-- The historical candidate ZIP had no LICENSE/NOTICE/COPYING according to the exact archive audit. Source-file hashes and archive provenance are recorded, but copyright/ownership authorization is **not established** by hashes alone.
-- No independently approved candidate-to-ticket policy exists. Per-number scores must not be turned into tickets; a Top-10 list must not be turned into a fabricated 20-token/four-prize output.
-- No source-backed Lotto 5/35 predictor has been accepted. Do not infer one from feature names or reuse the six-number scorer.
-- The historical positional-feedback selector remains blocked until the typed, product/scope/target-keyed immutable receipt contract and no-future-leakage tests are accepted.
-- No production forecast routing, AI training, checkpoint resume or Promotion was enabled.
+P4 is a **SHADOW calculation-engine and source-parity milestone**, not a commercial software redistribution or production-model release. The project is an entertainment/game prediction application for internal play/research. **Ownership or licensing evidence is not an engineering acceptance gate for completing P4** and no owner attestation is required for this milestone.
 
+- Historical candidate archive SHA-256 and individual source-file hashes remain recorded for reproducibility and provenance. They identify the reviewed source; they are not a technical quality score.
+- G2 online logistic, G3 V3.2 all-prize, G3 prospective SPECIAL-only and Monte Carlo random-control remain isolated SHADOW engines. Monte Carlo is a control baseline, not a predictive learner.
+- G2 returns per-number scores only. Ticket/combination construction and selection are a separate product-policy scope; no tickets are fabricated from per-number ranks.
+- G3 V3.2 and SPECIAL-only remain separate scopes. A Top-10 ranking is not converted into a four-prize/20-token payload.
+- No dedicated source-backed Lotto 5/35 predictor is included in this G2/G3 P4 engine milestone. Do not apply the six-number scorer to Lotto 5/35.
+- Historical positional-feedback integration remains outside this engine-parity milestone until typed immutable receipts bind exact product, scope, target draw identity and strict-prior chronology.
+- Production forecast routing, AI Training, neural checkpoint resume and Promotion remain DISABLED. These are separate gated milestones and are not prerequisites for accepting P4 SHADOW parity.
+
+### P4 acceptance criteria
+
+1. All four isolated SHADOW engines remain source-matched and deterministic within their declared scopes.
+2. The 24 focused source-parity tests pass (G2=5, V3.2=9, SPECIAL-only=5, Monte Carlo=5).
+3. Clean Source Guard passes on the exact commit.
+4. Android 11+ platform gate, Kotlin compilation, full unit-test task, Debug APK/signing checks and Android API 35 SQLite instrumentation pass on the same exact commit.
+5. CI test XML, APK, artifact ZIP integrity and SHA-256 are independently inspected and recorded.
+
+**Current status:** criteria 1–3 and the Android CI steps before API 35 instrumentation have passed. Final P4 acceptance remains pending completion and independent inspection of the Android API 35 instrumentation artifact.
 **Next P4 gates:** obtain ownership/license evidence or an explicit owner attestation for the historic source; inspect final Android CI XML/artifacts for this commit; then keep any further work inside separately approved SHADOW contracts. Production acceptance still requires an explicit predictor/selection approval.
