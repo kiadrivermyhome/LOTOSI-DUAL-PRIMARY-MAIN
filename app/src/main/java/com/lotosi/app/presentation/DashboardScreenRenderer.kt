@@ -39,7 +39,7 @@ internal class DashboardScreenRenderer(
     private val onRunStoredG3Oos: (String, String) -> Unit,
     private val onCreateG3CandidateBank: (String, ThreeDigitTopTenForecastScope, LocalDate, LocalDate) -> Unit = { _, _, _, _ -> },
     private val onFreezeG3Forecasts: (String) -> Unit = {},
-    private val onRunSixNumberShadowDiagnostic: (String) -> Unit = {},
+    private val onRequestForecast: (String, String) -> Unit = { _, _ -> },
     private val onAuditFeatureStore: () -> Unit = {},
     private val onInspectFeedbackReplayDataset: () -> Unit = {},
     private val onRunP6PairedComparison: (String, List<String>) -> Unit = { _, _ -> }
@@ -357,7 +357,7 @@ internal class DashboardScreenRenderer(
 
         addSectionHeading(
             "G2 SHADOW · MEGA 6/45 & POWER 6/55",
-            "Chấm điểm từng số, phân nhóm nóng/trung tính/lạnh và sinh 5 vé SHADOW bằng chọn mẫu ngẫu nhiên có trọng số theo điểm."
+            "Chỉ Mega 6/45 và Power 6/55 có G2 SHADOW engine. Mỗi lần bấm khóa kỳ kế tiếp tại thời điểm yêu cầu; nếu xử lý vượt giờ quay thì từ chối, không tự chuyển kỳ."
         )
         val sixNumberShadowCard = card()
         sixNumberShadowCard.addView(
@@ -373,11 +373,12 @@ internal class DashboardScreenRenderer(
                 text = if (current.sixNumberShadow.isRunning &&
                     current.sixNumberShadow.productId == product.productId
                 ) {
-                    "ĐANG CHẠY ${product.displayName.uppercase(Locale.ROOT)}..."
+                    "ĐANG XỬ LÝ ${product.displayName.uppercase(Locale.ROOT)}..."
                 } else {
-                    "CHẠY SHADOW · ${product.displayName.uppercase(Locale.ROOT)}"
+                    "YÊU CẦU DỰ BÁO · ${product.displayName.uppercase(Locale.ROOT)} (SHADOW)"
                 }
-                isEnabled = !current.sixNumberShadow.isRunning
+                val slot = product.drawSlots.singleOrNull()
+                isEnabled = !current.sixNumberShadow.isRunning && slot != null
                 isAllCaps = false
                 textSize = 12f
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -388,7 +389,9 @@ internal class DashboardScreenRenderer(
                     13
                 )
                 minHeight = dp(46)
-                setOnClickListener { onRunSixNumberShadowDiagnostic(product.productId) }
+                setOnClickListener {
+                    slot?.let { onRequestForecast(product.productId, it.slotId) }
+                }
             }
             sixNumberShadowCard.addView(
                 runButton,
@@ -401,7 +404,12 @@ internal class DashboardScreenRenderer(
         val shadow = current.sixNumberShadow
         when {
             shadow.isRunning -> sixNumberShadowCard.addView(
-                styledText("ĐANG TẠO SNAPSHOT, CHẤM ĐIỂM VÀ CHỌN 5 VÉ SHADOW...", 11f, warningColor, true)
+                styledText(
+                    "ĐANG TẠO SNAPSHOT VÀ CHẤM ĐIỂM... TARGET ĐÃ KHÓA: ${shadow.forecastTargetDate} · ${shadow.forecastTargetSlot} · ${shadow.forecastTargetDrawAt}",
+                    11f,
+                    warningColor,
+                    true
+                )
             )
             shadow.error != null -> sixNumberShadowCard.addView(
                 styledText("SHADOW BỊ TỪ CHỐI: ${shadow.error}", 11f, errorColor)
@@ -462,8 +470,9 @@ internal class DashboardScreenRenderer(
                     )
                     sixNumberShadowCard.addView(
                         styledText(
-                            "TARGET: " + shadow.forecastTargetDate + " · SHA-256: " +
-                                shadow.forecastReceiptSha256?.take(24) + "…",
+                            "TARGET ĐÃ KHÓA: " + shadow.forecastTargetDate + " · " +
+                                shadow.forecastTargetSlot + " · " + shadow.forecastTargetDrawAt +
+                                "\nSHA-256: " + shadow.forecastReceiptSha256?.take(24) + "…",
                             9f,
                             secondaryTextColor
                         )
@@ -527,7 +536,7 @@ internal class DashboardScreenRenderer(
                 }
                 sixNumberShadowCard.addView(
                     styledText(
-                        "N = nóng · T = trung tính · L = lạnh. Mỗi nhóm hiện hữu góp ít nhất một số; các vị trí còn lại được lấy theo trọng số điểm G2. Đây là vé SHADOW để kiểm thử, chưa phải Forecast Receipt hay kết quả được bảo đảm.",
+                        "N = nóng · T = trung tính · L = lạnh. Đây là Forecast Receipt thuộc G2 SHADOW để kiểm thử, chưa phải Champion hoặc dự báo production được phê duyệt; không có bảo đảm trúng.",
                         10f,
                         secondaryTextColor
                     ),
