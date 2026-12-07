@@ -2112,26 +2112,34 @@ A verified actual with no matching Forecast Receipt may enter approved historica
 - MAX_3D and MAX_3D_PRO remain separate streams.
 - No cross-product/cross-slot substitution.
 
-## 10.4 Exact source audit — current main
-At `main` commit `4996ede210eaa8c1ac929e0634606de3ca03b698`:
-- `EvaluateMaturedForecastReceiptsUseCase` implements exact canonical-result scoring, but Dashboard invokes it from Archive refresh/ViewModel lifecycle; this is not yet a durable post-write background worker.
-- `DashboardUiEvent` has no production general `RequestForecast` or automatic-learning event. Existing six-number/G3 operations are SHADOW paths.
-- `InspectFeedbackReplayDatasetUseCase` is read-only.
-- `AdmittedNeuralTrainingPipeline` is not wired to a production trainer. AppContainer returns `completed=false`.
-- No WorkManager, PeriodicWorkRequest or AlarmManager implementation exists in the current tree.
-- `UpdateAllGamesCoordinator` is app-scoped and sequential, but its run is reached via the Dashboard event path; it is not itself a persistent background scheduler.
+## 10.4 Exact source audit — current main (supersedes the historical snapshot below)
 
-## 10.5 Required implementation sequence
-1. Add manual `RequestForecast` command with exact target selection and hard pre-draw rejection; no scheduled forecast-generation job.
-2. Add persistent result-sync work scheduled per configured product/slot after the approved result-availability time; bounded retries and current provenance/2-of-3/canonical gates must remain unchanged.
-3. Emit a typed `CanonicalDrawAdmitted` event only after successful canonical write/read-back; deduplicate it by exact draw identity.
-4. Chain unique background jobs for evaluation → feedback diagnostics → training snapshot/feature build → SHADOW training → OOS report. Queue must survive app/process death.
-5. Keep automatic training blocked until model architecture/runtime, semantic Feature Catalog, versioned tensor/checkpoint format and optimizer/scheduler/RNG restore contract are approved.
-6. Add instrumentation tests that prove there is no manual Evaluate/Train action required and no job runs on PENDING/CONFLICT/INVALID data; test duplicate/retry/process-death/reboot and late-forecast rejection.
-7. Keep Champion selection/promotion approval-gated; never auto-promote or auto-generate the next forecast.
+At `main` commit `882d9799b24541bba583530566baf98a0588a0b2`:
 
-**Current state:** policy specified; implementation not active. Do not claim the user-requested automatic learning is already running. No production source, predictor algorithm, model weights, training input, canonical draw history or source/quorum settings were changed by this decision.
+- PR #7 has added persistent AndroidX WorkManager draw sync and automatic post-sync evaluation. The worker invokes the existing sequential `UpdateAllGamesCoordinator`, then evaluates matured generic Forecast Receipts against exact canonical TRUE results and stored G3 v2 candidate-bank sessions. It does not require the Dashboard to be open.
+- PR #8 removed the manual G3 Evaluation event, button and Activity/ViewModel wiring. G3 post-draw evaluation is performed by WorkManager; the evaluation use case remains registered for the worker.
+- PR #9 added a manual `RequestForecast(productId, drawSlot)` event and Dashboard action for the two products with an existing G2 six-number SHADOW engine: MEGA_6_45 and POWER_6_55.
+- The request captures a millisecond-precision `requestedAt`, resolves the next configured product/slot target in Asia/Ho_Chi_Minh before snapshot creation, and uses that exact request instant as the snapshot cutoff. The immutable target carries product, slot, local target date, scheduled target instant and original request time.
+- G2 freeze revalidates the exact target and the scorer/selector/snapshot lineage. If scoring completes at or after the locked target draw instant, the freeze rejects and writes no Forecast Receipt. It never silently moves the request to the following draw.
+- The G2 Forecast Receipt remains explicitly SHADOW. The existing G2 scorer and weighted selector were not changed. For Power 6/55, this G2 model supplies six main numbers only and does not invent Jackpot 2.
+- MAX_3D and MAX_3D_PRO retain their separate G3 candidate-bank/session SHADOW path. Candidate-bank declaration and pre-draw freeze remain bank/session operations; the manual post-draw Evaluation action was removed. Automatic G3 evaluation is performed after sync by WorkManager.
+- LOTTO_5_35 still has no registered predictor. It must not be presented as forecast-capable until an independently approved predictor and matching receipt path exist.
+- `InspectFeedbackReplayDatasetUseCase` remains a read-only projection. It does not train a model or alter a forecast.
+- `AdmittedNeuralTrainingPipeline` still uses the AppContainer disabled executor stub returning `completed=false`. There is no production neural architecture/runtime, typed model checkpoint decoder, optimizer/scheduler/RNG restoration or true resume execution.
+- P3 candidate catalogs remain DRAFT pending genuine owner/reviewer approval and production semantic calculator readiness. Passing deterministic tests does not approve feature semantics.
+- No automatic Champion selection/promotion, checkpoint resume or neural training has been enabled.
 
+## 10.5 Current remaining sequence
+
+1. Keep the existing G2 manual request limited to MEGA_6_45 and POWER_6_55 until product-specific forecast engines are source-backed and approved. Do not route LOTTO_5_35, MAX_3D or MAX_3D_PRO into G2.
+2. Complete a unified exact-target manual request workflow for the G3 candidate-bank/session path only after its predeclared bank, predictor scope and receipt semantics are reconciled. Preserve the rule that no forecast is generated without explicit user intent.
+3. Continue to run automatic result synchronization and exact-target evaluation only behind existing provider provenance, 2-of-3 TRUE, SHA-256, schema, chronology, admission, canonical write/read-back and idempotency gates.
+4. Complete automatic feedback diagnostics and approved Feature Dataset preparation as read-only/SHADOW steps first. Do not reinterpret evaluation projection as training.
+5. Keep production Feature Store building blocked until semantic catalogs have genuine per-product owner/reviewer approval evidence and exact formula calculators.
+6. Keep neural training, checkpoint resume and promotion disabled until a model architecture/runtime, typed tensor/checkpoint envelope, optimizer/scheduler/RNG state contract, lineage validation and complete OOS acceptance suite are approved.
+7. Keep Champion replacement approval-gated; never auto-promote and never auto-generate the next forecast after a training cycle.
+
+**Current operating state:** manual G2 forecast request for Mega/Power SHADOW is implemented with immutable request-time target locking; G3 remains a separate candidate-bank SHADOW flow; post-draw sync/evaluation is automatic; neural training/resume/promotion remain DISABLED. No predictor formula, G2 algorithm, model weight, training input, source roster, 2-of-3 quorum, canonical history or production Champion state was changed by PRs #7–#9.
 
 # 11. AUTOMATIC DRAW SYNC + EVALUATION WORKER — IMPLEMENTED IN PR #7 (2026-12-07)
 
@@ -2144,3 +2152,50 @@ At `main` commit `4996ede210eaa8c1ac929e0634606de3ca03b698`:
 - Worker does **not** generate forecasts, alter predictor algorithms/weights, start neural training, resume checkpoints or promote a Champion. The next forecast still requires explicit user action.
 - Automatic neural training remains disabled: AppContainer still uses the disabled `completed=false` trainer stub, and feature catalogs / model runtime / typed checkpoint-resume contract are not yet approved.
 - The 15-minute interval is a best-effort background cadence, not an exact-time guarantee. Android WorkManager defers work according to constraints and system optimizations.
+
+
+# 12. MANUAL FORECAST REQUEST + IMMUTABLE TARGET LOCK — PR #9 (2026-12-07)
+
+## 12.1 Merge record
+- PR #9: [manual G2 forecast request with locked draw target](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/pull/9) — squash-merged on 2026-12-07 at 10:22:02Z.
+- Exact PR head: `8b9b54db173179e946ba10dc803e51204d01fbae`.
+- Exact main merge commit: `882d9799b24541bba583530566baf98a0588a0b2`.
+- Changed 10 files: request event, ViewModel, renderer, Activity wiring, target/freeze adapter, UI target state, domain tests and Dashboard instrumentation. No new source tree or permanent branch was created.
+
+## 12.2 Request-time target contract
+- Dashboard exposes **YÊU CẦU DỰ BÁO (SHADOW)** for MEGA_6_45 and POWER_6_55 only.
+- The request resolves the next configured draw for the exact product/slot at the original request instant in Asia/Ho_Chi_Minh. That identity is carried unchanged through snapshot creation, scoring and receipt freeze.
+- Snapshot cutoff equals the original request time. The freeze validates request time, forecast creation time, target draw time, product/slot schedule, and scorer/selector/snapshot identity.
+- Completion at or after the locked draw time is fail-closed: no Forecast Receipt is written and no later target is substituted. The user must make a new explicit request for a later draw.
+- The existing G2 scoring and weighted ticket selection logic, versions and weights were not modified. Forecast Receipts created by this path remain G2 SHADOW, not an approved Champion/production forecast.
+- Jackpot 2 is not predicted by this six-main-number G2 model. No bonus value is fabricated.
+
+## 12.3 Exact PR validation
+All required gates passed on exact PR head `8b9b54db173179e946ba10dc803e51204d01fbae`:
+- Android CI [#47798203583](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47798203583): **SUCCESS** — Android 11/API 30+ gate, Kotlin compile, 500 unit tests, Debug APK, stable signing certificate, and Android API 35 instrumentation.
+- Clean Source Guard [#47798203732](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47798203732): **SUCCESS**.
+- CodeQL [#47798203792](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47798203792): **SUCCESS**.
+
+Exact Android CI artifact:
+- Artifact ID `16051050156`, ZIP size **4,110,528 bytes**, **206** entries, ZIP CRC **PASS**.
+- ZIP SHA-256 `e090d512bc416164e671a932a5d0d20e0fe06d198f501f23e3010f0dc7d51f4c`, matching GitHub's uploaded artifact digest.
+- Unit reports: **500/500 PASS** across 72 JUnit XML suites; failures=0, errors=0, skipped=0.
+- API 35 instrumentation: **23/23 PASS**, failures=0, errors=0, skipped=0.
+- Debug APK: **10,988,024 bytes**, SHA-256 `16fd9abae7b0a7e3a0228ee890170ed4c7f8e834f23d73e40f94e29240df58de`.
+- Shared debug signing certificate verification: **PASS**; actual SHA-256 matched the expected LOTOSI certificate `ec2f5ba8ff2286606a0a242253d1d4c4dc7032a1e7da4153eb6de0996d5d346c`.
+
+## 12.4 Post-merge verification
+At this handoff update:
+- Main merge commit is `882d9799b24541bba583530566baf98a0588a0b2`.
+- Clean Source Guard [#47799420575](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47799420575): **SUCCESS**.
+- Android CI [#47799420746](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47799420746): running on exact merge commit.
+- CodeQL [#47799420627](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47799420627): running on exact merge commit.
+
+Do not claim post-merge Android/CodeQL PASS until these exact-main runs finish successfully. The PR-head suite above is already fully PASS.
+
+## 12.5 Remaining no-go boundaries
+- G2 manual RequestForecast currently supports only Mega 6/45 and Power 6/55 SHADOW.
+- Lotto 5/35 has no registered predictor; G3 Max 3D/Max 3D Pro remain in their separate candidate-bank/session SHADOW flow.
+- WorkManager handles result sync and post-sync exact-target evaluation; it does not generate forecasts or start neural training.
+- Neural training, checkpoint resume and Champion promotion remain **DISABLED**.
+- Android support remains Android 11/API 30+ only. No Vietlott source or legacy dependency was introduced.
