@@ -164,7 +164,7 @@ class DatasetSnapshotUseCaseTest {
     @Test
     fun createsOneProductSnapshotWithInclusiveCutoffAndEvidenceLineage() {
         val rows = listOf(
-            powerRow("history-001", "2025-12-02T11:00:00Z"),
+            powerRow("history-001", "2025-10-30T11:00:00Z"),
             powerRow("draw-001", "2026-12-01T11:00:00Z"),
             powerRow("draw-002", "2026-12-03T11:00:00Z"),
             powerRow("draw-future", "2026-12-05T11:00:00Z")
@@ -195,7 +195,7 @@ class DatasetSnapshotUseCaseTest {
     @Test
     fun repeatedSnapshotRequestIsIdempotent() {
         val rows = listOf(
-            powerRow("history-001", "2025-12-02T11:00:00Z"),
+            powerRow("history-001", "2025-10-30T11:00:00Z"),
             powerRow("draw-001", "2026-12-01T11:00:00Z")
         )
         val reader = FakeReader(rows)
@@ -214,7 +214,7 @@ class DatasetSnapshotUseCaseTest {
     @Test
     fun cutoffChangesSnapshotIdButNotHistoryFingerprintWhenDrawContentIsUnchanged() {
         val rows = listOf(
-            powerRow("history-001", "2025-12-02T11:00:00Z"),
+            powerRow("history-001", "2025-10-30T11:00:00Z"),
             powerRow("draw-001", "2026-12-01T11:00:00Z")
         )
         val useCase = useCase(rows)
@@ -233,8 +233,8 @@ class DatasetSnapshotUseCaseTest {
     @Test
     fun lottoTrainingSnapshotCombinesDayAndNightInOneStream() {
         val rows = listOf(
-            lottoRow("lotto-day-history", "2025-12-01T06:00:00Z", "DAY_13"),
-            lottoRow("lotto-night-history", "2025-12-01T14:00:00Z", "NIGHT_21"),
+            lottoRow("lotto-day-history", "2025-10-30T06:00:00Z", "DAY_13"),
+            lottoRow("lotto-night-history", "2025-10-30T14:00:00Z", "NIGHT_21"),
             lottoRow("lotto-day", "2026-12-01T06:00:00Z", "DAY_13"),
             lottoRow("lotto-night", "2026-12-01T14:00:00Z", "NIGHT_21")
         )
@@ -289,14 +289,14 @@ class DatasetSnapshotUseCaseTest {
         )
 
         assertTrue(result is DatasetSnapshotCreateResult.REJECTED)
-        assertTrue((result as DatasetSnapshotCreateResult.REJECTED).reason.contains("365"))
+        assertTrue((result as DatasetSnapshotCreateResult.REJECTED).reason.contains("400"))
         assertTrue(store.allSnapshots().isEmpty())
     }
 
     @Test
-    fun lottoSharedSnapshotMustHave365DaysInBothSessionsBeforePersistence() {
+    fun lottoSharedSnapshotMustHave400DaysInBothSessionsBeforePersistence() {
         val rows = listOf(
-            lottoRow("day-history", "2025-12-01T06:00:00Z", "DAY_13"),
+            lottoRow("day-history", "2025-10-30T06:00:00Z", "DAY_13"),
             lottoRow("day-latest", "2026-12-01T06:00:00Z", "DAY_13")
         )
         val store = MemoryStore()
@@ -472,7 +472,7 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun evidenceRetrievedExactlyAtSnapshotCutoffIsAllowed() {
-        val history = powerRow("history-cutoff", "2025-12-02T11:00:00Z")
+        val history = powerRow("history-cutoff", "2025-10-30T11:00:00Z")
         val row = powerRow("cutoff-evidence", "2026-12-01T11:00:00Z")
         val atCutoff = MemoryEvidenceStore(
             listOf(history, row),
