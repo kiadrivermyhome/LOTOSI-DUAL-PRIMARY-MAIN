@@ -106,6 +106,31 @@ class SixNumberOnlineLogisticShadowEngineTest {
     }
 
     @Test
+    fun replayWindowIsCappedAtTheMostRecentFiveHundredDraws() {
+        val rows = (0 until 520).map { drawIndex ->
+            (0 until 6).map { numberIndex ->
+                ((drawIndex * 7 + numberIndex * 5) % 45 + 1).toString()
+            }
+        }
+        val fullHistory = snapshot(mainRows = rows)
+        val lastFiveHundred = snapshot(mainRows = rows.takeLast(500))
+
+        val fullResult = SixNumberOnlineLogisticShadowEngine.evaluate(fullHistory)
+        val tailResult = SixNumberOnlineLogisticShadowEngine.evaluate(lastFiveHundred)
+        assertTrue("Expected READY, received $fullResult", fullResult is SixNumberOnlineLogisticShadowResult.READY)
+        assertTrue("Expected READY, received $tailResult", tailResult is SixNumberOnlineLogisticShadowResult.READY)
+
+        val fullOutput = (fullResult as SixNumberOnlineLogisticShadowResult.READY).output
+        val tailOutput = (tailResult as SixNumberOnlineLogisticShadowResult.READY).output
+
+        assertEquals(500, fullOutput.trainingDrawCount)
+        assertEquals(500, tailOutput.trainingDrawCount)
+        assertEquals(tailOutput.learnedWeights, fullOutput.learnedWeights)
+        assertEquals(tailOutput.scoresByNumber, fullOutput.scoresByNumber)
+    }
+
+
+    @Test
     fun rejectsSnapshotWithDrawAfterFrozenCutoff() {
         val original = snapshot(mainRows = goldenRows)
         val future = DatasetSnapshotDraw(
