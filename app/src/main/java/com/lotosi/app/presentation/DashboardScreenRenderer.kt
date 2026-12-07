@@ -356,12 +356,12 @@ internal class DashboardScreenRenderer(
 
         addSectionHeading(
             "G2 SHADOW · MEGA 6/45 & POWER 6/55",
-            "Chạy scorer hiện có trên snapshot lịch sử đã xác minh. Chỉ hiển thị thứ hạng số, không tạo vé hoặc Forecast."
+            "Chấm điểm từng số, phân nhóm nóng/trung tính/lạnh và sinh 5 vé SHADOW bằng chọn mẫu ngẫu nhiên có trọng số theo điểm."
         )
         val sixNumberShadowCard = card()
         sixNumberShadowCard.addView(
             styledText(
-                "CHẨN ĐOÁN SHADOW · KHÔNG PHẢI DỰ BÁO PHÁT HÀNH",
+                "G2 SHADOW · VÉ NÓNG/LẠNH TRỘN THEO ĐIỂM",
                 11f,
                 warningColor,
                 true
@@ -400,7 +400,7 @@ internal class DashboardScreenRenderer(
         val shadow = current.sixNumberShadow
         when {
             shadow.isRunning -> sixNumberShadowCard.addView(
-                styledText("ĐANG TẠO SNAPSHOT VÀ CHẠY SCORER SHADOW...", 11f, warningColor, true)
+                styledText("ĐANG TẠO SNAPSHOT, CHẤM ĐIỂM VÀ CHỌN 5 VÉ SHADOW...", 11f, warningColor, true)
             )
             shadow.error != null -> sixNumberShadowCard.addView(
                 styledText("SHADOW BỊ TỪ CHỐI: ${shadow.error}", 11f, errorColor)
@@ -441,9 +441,60 @@ internal class DashboardScreenRenderer(
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { topMargin = dp(8) }
                 )
+                if (shadow.weightedTickets.isNotEmpty()) {
+                    sixNumberShadowCard.addView(
+                        styledText(
+                            "PHÂN BỐ ỨNG VIÊN · NÓNG " + shadow.hotCandidateCount +
+                                "  ·  TRUNG TÍNH " + shadow.neutralCandidateCount +
+                                "  ·  LẠNH " + shadow.coldCandidateCount,
+                            10f,
+                            cyanColor,
+                            true
+                        ),
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(10) }
+                    )
+                    sixNumberShadowCard.addView(
+                        styledText("5 VÉ NGẪU NHIÊN CÓ TRỌNG SỐ · SÁU SỐ KHÔNG TRÙNG", 11f, warningColor, true)
+                    )
+                    shadow.weightedTickets.forEach { ticket ->
+                        val numberText = ticket.numbers.joinToString("  ") { item ->
+                            val bandLabel = when (item.heatBand) {
+                                "HOT" -> "N"
+                                "NEUTRAL" -> "T"
+                                else -> "L"
+                            }
+                            "%02d(%s)".format(Locale.ROOT, item.number, bandLabel)
+                        }
+                        sixNumberShadowCard.addView(
+                            styledText(
+                                "VÉ " + ticket.ticketIndex + " · " + numberText +
+                                    "\\nN" + ticket.hotCount + " / T" + ticket.neutralCount +
+                                    " / L" + ticket.coldCount +
+                                    "  ·  Điểm tổng " + "%.4f".format(Locale.ROOT, ticket.totalModelScore),
+                                12f,
+                                primaryTextColor,
+                                true
+                            ),
+                            LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { topMargin = dp(6) }
+                        )
+                    }
+                    sixNumberShadowCard.addView(
+                        styledText(
+                            "Seed: " + shadow.randomSeed + " · " + shadow.selectorVersion,
+                            9f,
+                            mutedTextColor
+                        )
+                    )
+                }
                 sixNumberShadowCard.addView(
                     styledText(
-                        "Thứ hạng chỉ là đầu ra scorer SHADOW; chưa phải vé, Forecast Receipt, Evaluation hay kết quả đã kiểm định.",
+                        "N = nóng · T = trung tính · L = lạnh. Mỗi nhóm hiện hữu góp ít nhất một số; các vị trí còn lại được lấy theo trọng số điểm G2. Đây là vé SHADOW để kiểm thử, chưa phải Forecast Receipt hay kết quả được bảo đảm.",
                         10f,
                         secondaryTextColor
                     ),
