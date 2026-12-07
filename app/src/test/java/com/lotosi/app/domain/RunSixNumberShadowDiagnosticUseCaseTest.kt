@@ -86,7 +86,49 @@ class RunSixNumberShadowDiagnosticUseCaseTest {
             assertEquals(expected.output.scoresByNumber, completed.output.scoresByNumber)
             assertEquals(expected.output.learnedWeights, completed.output.learnedWeights)
             assertEquals(product.mainNumberMax, completed.output.scoresByNumber.size)
+            assertEquals(5, completed.ticketSelection.tickets.size)
+            assertEquals(product.productId, completed.ticketSelection.productId)
+            assertEquals(snapshot.snapshotId, completed.ticketSelection.inputSnapshotId)
+            completed.ticketSelection.tickets.forEach { ticket ->
+                assertEquals(6, ticket.numbers.size)
+                assertEquals(6, ticket.numbers.distinct().size)
+                assertTrue(ticket.numbers.all { it in 1..product.mainNumberMax!! })
+            }
         }
+    }
+
+    @Test
+    fun explicitSeedReproducesTicketOutputForTheSameFrozenSnapshot() {
+        val frozen = snapshot(LotteryProduct.MEGA_6_45)
+        val useCase = RunSixNumberShadowDiagnosticUseCase(FakeSnapshotCreator(frozen))
+        val request = SixNumberShadowDiagnosticRequest(
+            productId = LotteryProduct.MEGA_6_45.productId,
+            cutoffAt = frozen.cutoffAt,
+            ticketCount = 7,
+            randomSeed = 99173L
+        )
+
+        val first = useCase.execute(request) as SixNumberShadowDiagnosticResult.COMPLETED
+        val second = useCase.execute(request) as SixNumberShadowDiagnosticResult.COMPLETED
+
+        assertEquals(first.ticketSelection.tickets, second.ticketSelection.tickets)
+        assertEquals(99173L, first.ticketSelection.randomSeed)
+        assertEquals(7, first.ticketSelection.tickets.size)
+    }
+
+    @Test
+    fun rejectsInvalidTicketCountBeforeReadingSnapshot() {
+        val creator = FakeSnapshotCreator(snapshot(LotteryProduct.MEGA_6_45))
+        val result = RunSixNumberShadowDiagnosticUseCase(creator).execute(
+            SixNumberShadowDiagnosticRequest(
+                productId = LotteryProduct.MEGA_6_45.productId,
+                cutoffAt = Instant.parse("2026-12-01T00:00:00Z"),
+                ticketCount = 101
+            )
+        )
+
+        assertTrue(result is SixNumberShadowDiagnosticResult.REJECTED)
+        assertEquals(0, creator.calls)
     }
 
     @Test
