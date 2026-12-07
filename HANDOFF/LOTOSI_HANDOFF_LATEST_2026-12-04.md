@@ -1720,3 +1720,45 @@ The current P4 code remains SHADOW:
 **P4 is DONE for the SHADOW engine/source-parity milestone.** This is not production predictor activation. The following remain separate scopes: ticket selection/combination, a dedicated Lotto 5/35 predictor, typed positional feedback, production routing, AI Training, checkpoint resume and Promotion. No predictor formula or weight was changed by this P4 test/documentation closure.
 
 The P4 closeout is recorded in the source-port audit and this handoff. No new branch was created.
+
+---
+
+# G2 HOT/COLD WEIGHTED TICKET SELECTOR — 2026-12-07
+
+## Implementation
+
+- Added `app/src/main/java/com/lotosi/app/domain/SixNumberHotColdWeightedTicketSelector.kt`.
+- Supports **MEGA_6_45** and **POWER_6_55** only. Power Jackpot 2 special number is not part of the six-main-number ticket selector.
+- Existing `SixNumberOnlineLogisticShadowEngine.kt` was not modified. The source-matched G2 model equations, learning rate, L2 term and trained weights are unchanged.
+- Heat profile is calculated from the exact validated snapshot (up to its most recent 500 draws):
+  - 35% all-history frequency percentile.
+  - 45% last-20-draw frequency percentile.
+  - 20% recency percentile (shorter gap = hotter).
+- Mid-rank percentiles preserve equal signals; a fully tied signal does not create artificial hot/cold ranks.
+- Relative heat bands: HOT above 2/3, COLD below 1/3, otherwise NEUTRAL.
+- Each generated ticket selects one candidate from each band that exists in the current profile, weighted by the unchanged G2 model score. Remaining positions are sampled from all unselected candidates with the same score-weighted probability. This is **not** a fixed 2-2-2 split.
+- Sampling is without replacement within a ticket; identical six-number combinations are not repeated within one generated batch. Different tickets may share individual numbers.
+- Random seed is stored in the returned SHADOW result for exact reproduction. The dashboard generates five tickets by default; explicit requests can choose 1–100 tickets.
+- The result remains SHADOW-only. It does not freeze a Forecast Receipt, write a production ticket, append Evaluation feedback, persist learned weights or activate AI Training/Promotion.
+
+## Dashboard integration
+
+The existing G2 action now:
+1. Creates the same evidence-validated canonical DatasetSnapshot.
+2. Runs the unchanged online-logistic scorer.
+3. Builds hot/neutral/cold profiles from that snapshot.
+4. Generates five reproducible-by-seed weighted six-number tickets.
+5. Displays the Top-20 score list, candidate band counts, each ticket's N/T/L labels and score sum, plus the seed/selector version.
+
+## Tests and CI status
+
+- Added 8 selector tests covering Mega/Power schemas, six unique in-range numbers, heat-band representation, deterministic seed replay, different-seed variation, distinct combinations, snapshot identity and invalid score/count rejection.
+- Extended the use-case tests with 2 tests for explicit-seed replay and invalid ticket-count rejection; existing checks now verify the five generated six-number tickets for both products.
+- Exact current code/test commit: `8c288812bd2fb38923ce26e457d19f611af1b082`.
+- Clean Source Guard #47739637155: **SUCCESS** on that exact commit.
+- Android CI #47739637113: Android 11+ gate, Kotlin compilation, unit-test task, Debug APK build and stable signing verification: **PASS**. Android API 35 SQLite instrumentation was **IN PROGRESS** when this handoff addendum was written; do not claim complete Android CI or invent final report counts until the workflow and artifact finish.
+- Repository remains **one branch: `main`**.
+
+## Acceptance boundary
+
+The selector is an implemented **SHADOW candidate**, not a statistically optimized or production-approved ticket policy. The 35/45/20 heat blend is a versioned initial configuration to evaluate using rolling/OOS evidence. Do not represent HOT as a guarantee of future appearance or COLD as a guarantee of being due. No claim of improved lottery odds is made.
