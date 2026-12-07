@@ -13,6 +13,7 @@ import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
 import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.ReadP6PairedReportInventoryUseCase
 import com.lotosi.app.domain.InspectP6PairedTrackInventoryUseCase
+import com.lotosi.app.domain.RunStoredP6PairedOosComparisonUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosReportInventoryUseCase
 import com.lotosi.app.domain.CreateG3SessionCandidateBankUseCase
 import com.lotosi.app.domain.FreezeG3CandidateBankSessionForecastsUseCase
@@ -47,7 +48,8 @@ class DashboardViewModelFactory(
     private val seedStandardFeatureCatalogsUseCase: SeedStandardFeatureCatalogsUseCase? = null,
     private val freezeSixNumberShadowForecastUseCase: FreezeSixNumberShadowForecastUseCase? = null,
     private val evaluateMaturedForecastReceiptsUseCase: EvaluateMaturedForecastReceiptsUseCase? = null,
-    private val inspectP6PairedTrackInventoryUseCase: InspectP6PairedTrackInventoryUseCase? = null
+    private val inspectP6PairedTrackInventoryUseCase: InspectP6PairedTrackInventoryUseCase? = null,
+    private val runStoredP6PairedOosComparisonUseCase: RunStoredP6PairedOosComparisonUseCase? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -76,7 +78,8 @@ class DashboardViewModelFactory(
             seedStandardFeatureCatalogsUseCase,
             freezeSixNumberShadowForecastUseCase,
             evaluateMaturedForecastReceiptsUseCase,
-            inspectP6PairedTrackInventoryUseCase
+            inspectP6PairedTrackInventoryUseCase,
+            runStoredP6PairedOosComparisonUseCase
         ) as T
     }
 }

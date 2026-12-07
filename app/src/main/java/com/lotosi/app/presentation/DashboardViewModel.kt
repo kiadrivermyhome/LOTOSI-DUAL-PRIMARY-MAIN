@@ -23,6 +23,9 @@ import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
 import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.ReadP6PairedReportInventoryUseCase
 import com.lotosi.app.domain.InspectP6PairedTrackInventoryUseCase
+import com.lotosi.app.domain.RunStoredP6PairedOosComparisonUseCase
+import com.lotosi.app.domain.RunStoredP6PairedComparisonRequest
+import com.lotosi.app.domain.P6PairedChampionChallengerPersistenceResult
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosReportInventoryUseCase
 import com.lotosi.app.domain.CreateG3SessionCandidateBankUseCase
 import com.lotosi.app.domain.FreezeG3CandidateBankSessionForecastsUseCase
@@ -73,7 +76,8 @@ class DashboardViewModel(
     private val seedStandardFeatureCatalogsUseCase: SeedStandardFeatureCatalogsUseCase? = null,
     private val freezeSixNumberShadowForecastUseCase: FreezeSixNumberShadowForecastUseCase? = null,
     private val evaluateMaturedForecastReceiptsUseCase: EvaluateMaturedForecastReceiptsUseCase? = null,
-    private val inspectP6PairedTrackInventoryUseCase: InspectP6PairedTrackInventoryUseCase? = null
+    private val inspectP6PairedTrackInventoryUseCase: InspectP6PairedTrackInventoryUseCase? = null,
+    private val runStoredP6PairedOosComparisonUseCase: RunStoredP6PairedOosComparisonUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -122,6 +126,8 @@ class DashboardViewModel(
                 evaluateG3CandidateBankForecasts?.let { useCase -> { useCase.execute(event.bankId) } }
             )
             is DashboardUiEvent.RunStoredG3Oos -> runStoredG3Oos(event.bankId, event.evaluationVersion)
+            is DashboardUiEvent.RunP6PairedComparison ->
+                runP6PairedComparison(event.championSelectionId, event.challengerSelectionIds)
         }
     }
 
@@ -370,6 +376,67 @@ class DashboardViewModel(
         }
     }
 
+    /** Explicit selection only; the domain layer reloads and validates every persisted receipt. */
+    private fun runP6PairedComparison(championSelectionId: String, challengerSelectionIds: List<String>) {
+        if (_uiState.value.p6PairedTracks.isComparisonRunning) return
+        val useCase = runStoredP6PairedOosComparisonUseCase
+        if (useCase == null) {
+            _uiState.value = _uiState.value.copy(
+                p6PairedTracks = _uiState.value.p6PairedTracks.copy(
+                    isComparisonRunning = false,
+                    comparisonMessage = "P6 paired runner is not configured."
+                )
+            )
+            return
+        }
+        _uiState.value = _uiState.value.copy(
+            p6PairedTracks = _uiState.value.p6PairedTracks.copy(
+                isComparisonRunning = true,
+                comparisonMessage = "ĐANG KIỂM TRA VÀ SO SÁNH PAIRED TRACKS..."
+            )
+        )
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    useCase.execute(
+                        RunStoredP6PairedComparisonRequest(
+                            championSelectionId = championSelectionId,
+                            challengerSelectionIds = challengerSelectionIds,
+                            evaluatedAt = clock.instant()
+                        )
+                    )
+                }
+                val message = when (result) {
+                    is P6PairedChampionChallengerPersistenceResult.COMPLETED -> {
+                        val report = result.report
+                        "ĐÃ LƯU P6 PAIRED REPORT · " + report.reportId + " · " +
+                            (report.results.firstOrNull()?.drawCount ?: 0) + " target · " +
+                            report.certificationStatus
+                    }
+                    is P6PairedChampionChallengerPersistenceResult.REJECTED ->
+                        "P6 PAIRED BỊ TỪ CHỐI: " + result.reason
+                }
+                _uiState.value = _uiState.value.copy(
+                    p6PairedTracks = _uiState.value.p6PairedTracks.copy(
+                        isComparisonRunning = false,
+                        comparisonMessage = message
+                    )
+                )
+                refreshP6PairedReportInventory()
+                refreshP6PairedTrackInventory()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    p6PairedTracks = _uiState.value.p6PairedTracks.copy(
+                        isComparisonRunning = false,
+                        comparisonMessage = "P6 PAIRED ERROR: " +
+                            (error.message ?: error.javaClass.simpleName)
+                    )
+                )
+            }
+        }
+    }
     /** Reads immutable P6 reports only; does not execute a comparison or mutate a journal. */
     private fun refreshP6PairedReportInventory() {
         val useCase = readP6PairedReportInventory

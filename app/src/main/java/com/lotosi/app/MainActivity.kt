@@ -64,7 +64,8 @@ class MainActivity : ComponentActivity() {
                 app.container.seedStandardFeatureCatalogs,
                 app.container.freezeSixNumberShadowForecast,
                 app.container.evaluateMaturedForecastReceipts,
-                app.container.inspectP6PairedTrackInventory
+                app.container.inspectP6PairedTrackInventory,
+                app.container.runStoredP6PairedChampionChallenger
             )
         )[DashboardViewModel::class.java]
 
@@ -97,6 +98,9 @@ class MainActivity : ComponentActivity() {
             },
             onInspectFeedbackReplayDataset = {
                 viewModel.onEvent(DashboardUiEvent.InspectFeedbackReplayDataset)
+            },
+            onRunP6PairedComparison = { championId, challengerIds ->
+                viewModel.onEvent(DashboardUiEvent.RunP6PairedComparison(championId, challengerIds))
             }
         )
         setContentView(screen.root)

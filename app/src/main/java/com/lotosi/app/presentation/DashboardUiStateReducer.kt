@@ -482,6 +482,8 @@ internal class DashboardUiStateReducer(
             evaluationJournalEntryCount = inventory.evaluationJournalEntryCount,
             validEvaluationReceiptCount = inventory.validEvaluationReceiptCount,
             invalidEvaluationCount = inventory.invalidEvaluationEntries.size,
+            isComparisonRunning = state.p6PairedTracks.isComparisonRunning,
+            comparisonMessage = state.p6PairedTracks.comparisonMessage,
             tracks = inventory.tracks.map { track ->
                 P6PairedTrackUiState(
                     modelTrackId = track.modelTrackId,

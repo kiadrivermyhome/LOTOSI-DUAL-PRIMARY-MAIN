@@ -28,6 +28,15 @@ data class P6PairedTrackSummary(
     val lastTargetAt: Instant?,
     val latestInputCutoffAt: Instant?,
     val hasCompleteEvaluationCoverage: Boolean
+) {
+    /** Evaluation version is part of a selectable OOS track; the base model track identity remains stable. */
+    val selectionId: String
+        get() = modelTrackId + "@" + (evaluationVersion ?: "PENDING")
+}
+
+data class P6PairedTrackCandidate(
+    val summary: P6PairedTrackSummary,
+    val track: P6OosModelTrack
 )
 
 data class P6PairedTrackInventory(
@@ -37,7 +46,9 @@ data class P6PairedTrackInventory(
     val evaluationJournalEntryCount: Int,
     val validEvaluationReceiptCount: Int,
     val invalidEvaluationEntries: List<P6PairedTrackJournalIssue>,
-    val tracks: List<P6PairedTrackSummary>
+    val tracks: List<P6PairedTrackSummary>,
+    /** Exact persisted pairs supplied to the explicit comparison action. */
+    val trackCandidates: List<P6PairedTrackCandidate> = emptyList()
 )
 
 /**
@@ -74,6 +85,7 @@ class InspectP6PairedTrackInventoryUseCase(
             .map { it.receipt }
 
         val summaries = mutableListOf<P6PairedTrackSummary>()
+        val candidates = mutableListOf<P6PairedTrackCandidate>()
         val trackGroups = forecasts.groupBy { TrackKey.from(it) }
 
         for ((key, trackForecasts) in trackGroups) {
@@ -118,7 +130,7 @@ class InspectP6PairedTrackInventoryUseCase(
                     invalidCount == 0 &&
                     duplicateTargets == 0
 
-                summaries += P6PairedTrackSummary(
+                val summary = P6PairedTrackSummary(
                     modelTrackId = key.modelTrackId,
                     productId = key.productId,
                     drawSlot = key.drawSlot,
@@ -138,6 +150,21 @@ class InspectP6PairedTrackInventoryUseCase(
                     latestInputCutoffAt = trackForecasts.maxOfOrNull { it.inputCutoffAt },
                     hasCompleteEvaluationCoverage = complete
                 )
+                summaries += summary
+                if (version != null && matchedPairs.isNotEmpty()) {
+                    val orderedPairs = matchedPairs.sortedWith(
+                        compareBy<Pair<ForecastReceipt, ForecastEvaluationReceipt>> { it.first.targetDrawAt }
+                            .thenBy { it.second.actualIdentity.drawId }
+                    )
+                    candidates += P6PairedTrackCandidate(
+                        summary = summary,
+                        track = P6OosModelTrack(
+                            modelTrackId = key.modelTrackId,
+                            forecasts = orderedPairs.map { it.first },
+                            evaluations = orderedPairs.map { it.second }
+                        )
+                    )
+                }
             }
         }
 
@@ -156,7 +183,8 @@ class InspectP6PairedTrackInventoryUseCase(
                     .thenBy { it.modelVersion }
                     .thenBy { it.scorePolicyVersion }
                     .thenBy { it.evaluationVersion.orEmpty() }
-            )
+            ),
+            trackCandidates = candidates.sortedBy { it.summary.selectionId }
         )
     }
 

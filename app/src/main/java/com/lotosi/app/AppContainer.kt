@@ -46,6 +46,7 @@ import com.lotosi.app.domain.P6PairedChampionChallengerComparisonUseCase
 import com.lotosi.app.domain.CompareAndPersistP6PairedChampionChallengerUseCase
 import com.lotosi.app.domain.ReadP6PairedReportInventoryUseCase
 import com.lotosi.app.domain.InspectP6PairedTrackInventoryUseCase
+import com.lotosi.app.domain.RunStoredP6PairedOosComparisonUseCase
 import com.lotosi.app.domain.FreezeThreeDigitTopTenForecastUseCase
 import com.lotosi.app.domain.ThreeDigitTopTenForecastStore
 import com.lotosi.app.domain.RollingForecastOosEvaluationUseCase
@@ -157,6 +158,11 @@ class AppContainer(context: Context) {
     val inspectP6PairedTrackInventory = InspectP6PairedTrackInventoryUseCase(
         forecastReceiptRepository,
         forecastEvaluationRepository
+    )
+    // Runs only after explicit user selection of a Champion and predeclared Challenger family.
+    val runStoredP6PairedChampionChallenger = RunStoredP6PairedOosComparisonUseCase(
+        inspectP6PairedTrackInventory,
+        compareAndPersistP6PairedChampionChallenger
     )
     val evaluateForecastAgainstCanonicalDraw = EvaluateForecastAgainstCanonicalDrawUseCase()
     val rollingForecastOosEvaluation = RollingForecastOosEvaluationUseCase(

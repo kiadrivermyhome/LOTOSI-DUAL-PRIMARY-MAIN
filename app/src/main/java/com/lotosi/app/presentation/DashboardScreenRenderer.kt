@@ -42,7 +42,8 @@ internal class DashboardScreenRenderer(
     private val onEvaluateG3Actuals: (String) -> Unit = {},
     private val onRunSixNumberShadowDiagnostic: (String) -> Unit = {},
     private val onAuditFeatureStore: () -> Unit = {},
-    private val onInspectFeedbackReplayDataset: () -> Unit = {}
+    private val onInspectFeedbackReplayDataset: () -> Unit = {},
+    private val onRunP6PairedComparison: (String, List<String>) -> Unit = { _, _ -> }
 ) {
     private enum class Destination { HOME, ARCHIVE }
 
@@ -1870,6 +1871,14 @@ internal class DashboardScreenRenderer(
                         " · LỖI " + p6PairedTracks.invalidEvaluationCount,
                     10f, if (p6PairedTracks.invalidEvaluationCount == 0) successColor else warningColor, true
                 ))
+                p6PairedTracks.comparisonMessage?.let { message ->
+                    p6TracksCard.addView(styledText(
+                        message,
+                        10f,
+                        if (message.startsWith("ĐÃ LƯU")) successColor else warningColor,
+                        true
+                    ))
+                }
                 if (p6PairedTracks.tracks.isEmpty()) {
                     p6TracksCard.addView(styledText("CHƯA CÓ NUMERIC FORECAST TRACK ĐỂ ĐỐI CHIẾU.", 11f, secondaryTextColor))
                 }
@@ -1912,6 +1921,27 @@ internal class DashboardScreenRenderer(
                     p6TracksCard.addView(styledText(
                         "Hiển thị 20 / " + p6PairedTracks.tracks.size + " track.",
                         10f, mutedTextColor
+                    ))
+                }
+                val eligibleTrackCount = p6PairedTracks.tracks.count {
+                    it.hasCompleteEvaluationCoverage && !it.evaluationVersion.isNullOrBlank()
+                }
+                val pairedButton = Button(context).apply {
+                    text = if (p6PairedTracks.isComparisonRunning) "ĐANG CHẠY PAIRED COMPARISON..."
+                        else "CHỌN CHAMPION / CHALLENGER · CHẠY PAIRED"
+                    isEnabled = !p6PairedTracks.isComparisonRunning && eligibleTrackCount >= 2
+                    setOnClickListener { showP6ChampionSelection(p6PairedTracks.tracks) }
+                }
+                p6TracksCard.addView(
+                    pairedButton,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
+                        topMargin = dp(8)
+                    }
+                )
+                if (eligibleTrackCount < 2) {
+                    p6TracksCard.addView(styledText(
+                        "CẦN ÍT NHẤT 2 MODEL TRACK CÓ EVALUATION ĐẦY ĐỦ. KHÔNG TẠO DỮ LIỆU THAY THẾ.",
+                        9f, mutedTextColor
                     ))
                 }
             }
@@ -2026,6 +2056,65 @@ internal class DashboardScreenRenderer(
         }
     }
 
+    private fun showP6ChampionSelection(allTracks: List<P6PairedTrackUiState>) {
+        val eligible = allTracks.filter {
+            it.hasCompleteEvaluationCoverage && !it.evaluationVersion.isNullOrBlank()
+        }
+        if (eligible.size < 2) {
+            Toast.makeText(context, "Chưa đủ 2 track hợp lệ để so sánh P6.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels = eligible.map(::p6TrackLabel).toTypedArray()
+        var selectedChampion = 0
+        AlertDialog.Builder(context)
+            .setTitle("Chọn Champion đã được khai báo")
+            .setSingleChoiceItems(labels, selectedChampion) { _, which -> selectedChampion = which }
+            .setNegativeButton("HỦY", null)
+            .setPositiveButton("TIẾP") { _, _ ->
+                val champion = eligible[selectedChampion]
+                val compatible = eligible.filter {
+                    it.modelTrackId != champion.modelTrackId &&
+                        it.productId == champion.productId &&
+                        it.drawSlot == champion.drawSlot &&
+                        it.evaluationVersion == champion.evaluationVersion &&
+                        it.scorePolicyVersion == champion.scorePolicyVersion &&
+                        it.ticketBudget == champion.ticketBudget
+                }
+                if (compatible.isEmpty()) {
+                    Toast.makeText(context, "Không có Challenger cùng product/slot/policy/budget và evaluation version.", Toast.LENGTH_LONG).show()
+                } else {
+                    showP6ChallengerSelection(champion, compatible)
+                }
+            }
+            .show()
+    }
+
+    private fun showP6ChallengerSelection(
+        champion: P6PairedTrackUiState,
+        candidates: List<P6PairedTrackUiState>
+    ) {
+        val labels = candidates.map(::p6TrackLabel).toTypedArray()
+        val checked = BooleanArray(candidates.size)
+        AlertDialog.Builder(context)
+            .setTitle("Khai báo nhóm Challenger")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setNegativeButton("HỦY", null)
+            .setPositiveButton("CHẠY PAIRED") { _, _ ->
+                val challengerIds = candidates.indices.filter { checked[it] }.map { candidates[it].selectionId }
+                when {
+                    challengerIds.isEmpty() -> Toast.makeText(context, "Phải chọn ít nhất một Challenger.", Toast.LENGTH_LONG).show()
+                    challengerIds.size > 100 -> Toast.makeText(context, "Tối đa 100 Challenger cho một family.", Toast.LENGTH_LONG).show()
+                    else -> onRunP6PairedComparison(champion.selectionId, challengerIds)
+                }
+            }
+            .show()
+    }
+
+    private fun p6TrackLabel(track: P6PairedTrackUiState): String =
+        track.productId + " · " + track.drawSlot + " · " +
+            track.predictorId + " " + track.predictorVersion + " · " +
+            track.modelVersion + " · eval " + track.evaluationVersion +
+            " · n=" + track.forecastCount
     private fun createArchiveRecordCard(
         index: Int,
         record: ArchiveRecordUiState

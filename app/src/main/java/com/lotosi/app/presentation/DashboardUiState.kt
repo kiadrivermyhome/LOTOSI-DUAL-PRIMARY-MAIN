@@ -279,7 +279,10 @@ data class P6PairedTrackUiState(
     val lastTargetAt: String?,
     val latestInputCutoffAt: String?,
     val hasCompleteEvaluationCoverage: Boolean
-)
+) {
+    val selectionId: String
+        get() = modelTrackId + "@" + (evaluationVersion ?: "PENDING")
+}
 
 data class P6PairedTrackInventoryUiState(
     val isLoading: Boolean = true,
@@ -291,7 +294,9 @@ data class P6PairedTrackInventoryUiState(
     val validEvaluationReceiptCount: Int = 0,
     val invalidEvaluationCount: Int = 0,
     val tracks: List<P6PairedTrackUiState> = emptyList(),
-    val error: String? = null
+    val error: String? = null,
+    val isComparisonRunning: Boolean = false,
+    val comparisonMessage: String? = null
 )
 
 data class P6PairedChallengerUiState(

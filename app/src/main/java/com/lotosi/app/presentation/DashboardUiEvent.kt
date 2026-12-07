@@ -24,4 +24,8 @@ sealed interface DashboardUiEvent {
         val bankId: String,
         val evaluationVersion: String
     ) : DashboardUiEvent
+    data class RunP6PairedComparison(
+        val championSelectionId: String,
+        val challengerSelectionIds: List<String>
+    ) : DashboardUiEvent
 }
