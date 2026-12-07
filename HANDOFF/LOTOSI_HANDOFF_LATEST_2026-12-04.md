@@ -1960,3 +1960,92 @@ P6 explicit stored-track execution is accepted as an **engineering / SHADOW eval
 - Source Guard runs on push and pull_request. Exact stable check names: `android-tests`, `source-policy`.
 - Existing Ruleset `28757321` remains ACTIVE but still lacks `required_status_checks`; rules are `deletion`, `non_fast_forward`, `update`. Ref include is not explicitly scoped to `main`; bypass actors empty.
 - The current GitHub connection cannot administer the Ruleset (branch-protection administration API returns 403; no Ruleset write action is available). Required checks and explicit `main` scope remain **OWNER/ADMIN ACTION — G0 PARTIAL**. Do not create another ruleset/branch.
+
+---
+
+# CURRENT VERIFIED BASELINE — 2026-12-07 — AFTER G0 AND P3 PARITY MERGE
+
+This addendum is the controlling current-state record. It supersedes earlier statements in this file that G0 is PARTIAL, that G3 session workflow actions are absent from Dashboard, or that session identity uses a guessed exact draw time. Earlier material remains historical context only.
+
+## 1. Canonical source and merge
+
+- Repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`.
+- Canonical branch: `main`.
+- Current HEAD: `10910bc2b04d3b5eff4709f52acc549e0c56bbbd`.
+- PR #2: [P3 calculator parity and CodeQL gate](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/pull/2) — merged by squash on 2026-12-07 at 07:40:33Z.
+- The PR added three independent numerical hand-computed calculator parity tests and `.github/workflows/codeql.yml`. It did not change production calculators, predictor algorithms, scoring weights, training data, canonical draw history, source admission or the training pipeline.
+- Repository tree at this HEAD: 288 tree entries / 251 blobs; 179 Kotlin files (99 production, 72 unit-test, 8 Android instrumentation); six workflow files.
+
+## 2. G0 — GOVERNANCE DONE
+
+Existing Ruleset ID `28757321`, name `main`:
+- Enforcement: **ACTIVE**.
+- Exact target: `refs/heads/main`.
+- Required status checks: `android-tests` and `source-policy`.
+- Code scanning: CodeQL, high-or-higher security alert threshold and errors alert threshold.
+- Deletion and non-fast-forward protection remain active.
+- The former `update` / Restrict updates rule was removed so compliant PR merges can update main.
+- Bypass actors: empty; current user bypass: never.
+- Branch inventory showed `main` protected. A short-lived validation branch remained after PR #2; it is not an accepted baseline and must be deleted after the related maintenance PR is closed.
+
+## 3. Exact post-merge CI evidence
+
+All runs below validate exact main HEAD `10910bc2b04d3b5eff4709f52acc549e0c56bbbd`:
+- Android CI [#47773756854](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47773756854): **SUCCESS** — Android 11+ platform gate, Kotlin compile, full unit suite, Debug APK build, signing check, KVM, Android API 35 SQLite instrumentation and artifact upload.
+- Clean Source Guard [#47773756820](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47773756820): **SUCCESS** — G0 workflow contract, binary/nested-archive scanner, operational source scan, 2-of-3 quorum lock and reference-ZIP isolation.
+- CodeQL [#47773756922](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47773756922): **SUCCESS** — Java/Kotlin advanced analysis, Android Gradle build extraction and upload.
+
+Independent CI artifact inspection:
+- Artifact ID: `16040115885`, ZIP size **3,326,336 bytes**, 206 entries, ZIP CRC **PASS**.
+- Independently calculated ZIP SHA-256: `a8efbe61659c67126a66c0d33d4f5021bff0d0d50ab1b969207cfbfcf59ed853`.
+- Parsed test reports: **495 unit + 23 Android API 35 instrumentation = 518/518 PASS**; failures=0, errors=0, skipped=0.
+- JUnit inventory: 72 unit XML suites + 1 instrumentation XML.
+- Debug APK: **8,415,984 bytes**. APK build and stable signing-certificate workflow verification passed.
+
+## 4. G3 target-session identity — implementation and Dashboard flow are connected
+
+The 2026-12-06 D5 audit's statements that G3 Candidate Bank declaration, forecast freeze and canonical evaluation had no Dashboard event are **SUPERSEDED** by the current source state.
+
+Current contract:
+- `ThreeDigitTargetSessionKey` identifies product + local target date + configured slot only. It deliberately contains no guessed actual draw ID or exact draw timestamp.
+- `ThreeDigitTargetSessionKeyCodec` derives the configured publication window and validates forecast freeze strictly before the window opens. Actual source timestamp is accepted only inside that exact local date/slot window.
+- Candidate Bank format v2 stores predeclared session keys rather than assumed draw instants.
+- G3 Forecast Receipt format v3 stores the session key without invented target draw ID/time. The actual identity and source-published timestamp enter later through canonical TRUE evaluation.
+- Stored session-mode OOS requires exact Bank v2 / Forecast v3 session coverage, matching shared Evaluation evidence, valid actual timestamp inside the publication window and immutable report read-back. Session report format v2 is covered by parity tests.
+- AppContainer registers create-bank, freeze-session-forecast, evaluate-session-forecast, stored OOS runner and read-only inventories.
+- Dashboard event → ViewModel → Archive renderer callbacks are connected for declaration, freeze, canonical TRUE evaluation and stored OOS.
+- This is still a **SHADOW evaluation path**. It does not promote G3, enable production routing, train a model or change weights.
+
+Current focused test coverage includes:
+- `ThreeDigitTargetSessionKeyTest`: stable product/date/slot identity, 13:00 and 21:00 LOTTO slots, exact publication-window boundaries, strict pre-window freeze, schedule rejection, tamper rejection and millisecond precision.
+- `CreateG3SessionCandidateBankUseCaseTest`: configured schedule, scope-specific method families, invalid products/ranges and retroactive declaration rejection.
+- `ThreeDigitTopTenForecastUseCaseTest`: Forecast v3 round-trip, no guessed actual identity, valid in-window evaluation and outside-window rejection.
+- `ThreeDigitCandidateBankOosComparisonTest`: session Bank v2 → Forecast v3 → shared Evaluation → OOS report v2, exact actual identity, idempotency and missing/ambiguous/corrupt receipt rejection.
+- All tests above are included in the successful exact-HEAD Android CI suite.
+
+## 5. P3 disposition — parity tests accepted; production catalog still DRAFT
+
+- Seven product/scope catalogs contain 18,612 definitions and eight calculator identities.
+- The three new independent numerical tests in PR #2 cover numeric main channels, Power SPECIAL vs MAIN, Lotto BONUS vs MAIN, 3D ALL_PRIZES vs SPECIAL_ONLY, and zero-padded token `000`.
+- Current source and CI establish deterministic implementation/test coverage only.
+- All seven catalogs remain **DRAFT**. No reviewer reference, reviewer identity or approval timestamp was supplied. Do not self-approve and do not turn a passing test into production semantic approval.
+- Production Feature Store build and AI Training remain blocked until real owner/reviewer approval evidence exists for each catalog scope.
+
+## 6. Other phase disposition
+
+- **G1:** owner-accepted DONE, as recorded in the source-parity audit.
+- **P4 / ALG-01:** accepted for source-parity SHADOW calculation only. This does not establish a production predictor for every product; in particular, no dedicated Lotto 5/35 predictor is accepted.
+- **P5:** immutable forecast receipt/freeze infrastructure is present for the approved SHADOW scope; no unapproved forecast policy is activated.
+- **P6:** explicit stored Champion / predeclared Challenger comparison and immutable descriptive report path exist. Results remain `DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED`; no automatic Champion, training, weight change or Promotion.
+- **P7:** checkpoint/receipt storage, admission boundary and read-only P9 audit exist. There is still no production neural model runtime, typed model-specific checkpoint decoder, optimizer/scheduler/RNG state restore or true resume execution. The AppContainer trainer remains a disabled stub. Training, resume and promotion remain **DISABLED**.
+
+## 7. Next safe work and explicit blockers
+
+1. P3 production readiness requires genuine owner/reviewer approval evidence; engineering must not fabricate it.
+2. P7 implementation requires an approved model architecture/runtime and versioned serialization contract, including tensor/state definitions and optimizer/scheduler/RNG requirements. Do not invent those details or reinterpret opaque legacy checkpoint bytes.
+3. Maintain G3 session-mode SHADOW evaluation only; do not activate production forecasts or model promotion.
+4. Preserve one canonical source baseline: `main`. Keep any validation ref temporary and remove it after merge; never create parallel permanent baselines.
+
+## 8. Invariants preserved by this closeout
+
+No lottery catalog/schedule, source roster, 2-of-3 quorum, canonical history, predictor formula, AI weight, training input, production training runtime or Champion state was changed. No Vietlott source or legacy dependency was added. Android support remains Android 11 / API 30+ only.
