@@ -3,7 +3,6 @@ package com.lotosi.app.data
 import android.content.Context
 import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
-import android.net.Uri
 import android.util.Xml
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
@@ -34,18 +33,14 @@ class LOTOSIBackupRestoreCoordinator(
     private val context: Context,
     private val historyRepository: SqliteCanonicalDrawHistoryRepository
 ) {
-    fun restoreFrom(source: Uri): LOTOSIBackupRestoreSummary {
-        val input = context.contentResolver.openInputStream(source)
-            ?: error("Không mở được tệp sao lưu đã chọn.")
-        return restoreFrom(input)
-    }
-
-    fun restoreFrom(source: InputStream): LOTOSIBackupRestoreSummary {
+    fun restoreFrom(source: InputStream, password: CharArray): LOTOSIBackupRestoreSummary {
         val workspace = File(context.cacheDir, "lotosi-restore-" + UUID.randomUUID())
         check(workspace.mkdirs()) { "Không tạo được vùng kiểm tra bản sao lưu." }
         try {
+            val encryptedArchive = File(workspace, "selected-backup.lotosi")
+            source.use { copyBounded(it, encryptedArchive, MAX_ENCRYPTED_ARCHIVE_BYTES) }
             val archive = File(workspace, "selected-backup.zip")
-            source.use { copyBounded(it, archive, MAX_ARCHIVE_BYTES) }
+            LOTOSIBackupCipher.decryptFile(encryptedArchive, archive, password)
             val payloadRoot = File(workspace, "payload")
             check(payloadRoot.mkdirs()) { "Không tạo được vùng giải nén tạm." }
 
@@ -113,7 +108,7 @@ class LOTOSIBackupRestoreCoordinator(
                     evidenceReferenceCount = restored.evidenceReferenceCount,
                     auditAttemptCount = restored.auditAttemptCount,
                     filesRestored = createdFiles.size,
-                    archiveSha256 = sha256(archive)
+                    archiveSha256 = sha256(encryptedArchive)
                 )
             } catch (error: Exception) {
                 if (preferencesChanged) {
@@ -466,6 +461,7 @@ class LOTOSIBackupRestoreCoordinator(
             "shared_prefs/$CHECKPOINT_PREFERENCES_NAME.xml"
         const val MANIFEST_PATH = "backup-manifest.json"
         const val MAX_ARCHIVE_BYTES = 256L * 1024L * 1024L
+        const val MAX_ENCRYPTED_ARCHIVE_BYTES = MAX_ARCHIVE_BYTES + 64L
         const val MAX_CONTENT_FILE_BYTES = 64L * 1024L * 1024L
         const val MAX_TOTAL_CONTENT_BYTES = 512L * 1024L * 1024L
         const val MAX_CONTENT_FILES = 4_096

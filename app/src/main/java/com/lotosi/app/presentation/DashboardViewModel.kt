@@ -1,6 +1,7 @@
 package com.lotosi.app.presentation
 
-import android.net.Uri
+import java.io.InputStream
+import java.io.OutputStream
 import androidx.lifecycle.ViewModel
 import com.lotosi.app.data.LOTOSIBackupCoordinator
 import com.lotosi.app.data.LOTOSIBackupRestoreCoordinator
@@ -92,18 +93,18 @@ class DashboardViewModel(
         onEvent(DashboardUiEvent.RefreshArchive)
     }
 
-    /** Android Activity owns only document selection; backup I/O stays below the UI boundary. */
-    suspend fun exportBackup(destination: Uri): LOTOSIBackupArchiveSummary =
+    /** Exports an encrypted backup stream; the Activity owns only the password prompt and fixed file. */
+    suspend fun exportBackup(destination: OutputStream, password: CharArray): LOTOSIBackupArchiveSummary =
         withContext(Dispatchers.IO) {
             requireNotNull(backupCoordinator) { "LOTOSI backup is not configured." }
-                .exportTo(destination)
+                .exportTo(destination, password)
         }
 
-    /** Restores through the fail-closed coordinator, then refreshes canonical archive state. */
-    suspend fun restoreBackup(source: Uri): LOTOSIBackupRestoreSummary {
+    /** Restores an authenticated encrypted stream, then refreshes canonical archive state. */
+    suspend fun restoreBackup(source: InputStream, password: CharArray): LOTOSIBackupRestoreSummary {
         val restored = withContext(Dispatchers.IO) {
             requireNotNull(backupRestoreCoordinator) { "LOTOSI restore is not configured." }
-                .restoreFrom(source)
+                .restoreFrom(source, password)
         }
         onEvent(DashboardUiEvent.RefreshArchive)
         return restored

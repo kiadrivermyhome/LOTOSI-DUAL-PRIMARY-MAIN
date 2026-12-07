@@ -1,29 +1,29 @@
 package com.lotosi.app.data
 
 import android.content.Context
-import android.net.Uri
 import android.os.Build
 import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.OutputStream
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 /**
- * Exports a point-in-time SQLite snapshot plus all persistent LOTOSI app files.
- * Android's Storage Access Framework chooses the destination; no broad storage
- * permission or cloud upload is required.
+ * Exports a point-in-time SQLite snapshot plus persistent LOTOSI files, encrypts
+ * the completed archive, and writes it to the fixed Download/LOTOSI destination.
  */
 class LOTOSIBackupCoordinator(
     private val context: Context,
     private val historyRepository: SqliteCanonicalDrawHistoryRepository
 ) {
-    fun exportTo(destination: Uri): LOTOSIBackupArchiveSummary {
+    fun exportTo(destination: OutputStream, password: CharArray): LOTOSIBackupArchiveSummary {
         val token = UUID.randomUUID().toString()
         val databaseSnapshot = File(context.cacheDir, "lotosi-history-$token.db")
         val archive = File(context.cacheDir, "lotosi-backup-$token.zip")
+        val encryptedArchive = File(context.cacheDir, "lotosi-backup-$token.lotosi")
 
         try {
             historyRepository.createBackupSnapshot(databaseSnapshot)
@@ -54,20 +54,19 @@ class LOTOSIBackupCoordinator(
                 sourceFiles = sources
             )
 
-            val output = context.contentResolver.openOutputStream(destination, "w")
-                ?: error("Android could not open the selected backup destination.")
-            output.use { target ->
-                BufferedInputStream(FileInputStream(archive)).use { input ->
-                    BufferedOutputStream(target).use { bufferedOutput ->
-                        input.copyTo(bufferedOutput, DEFAULT_BUFFER_SIZE)
-                        bufferedOutput.flush()
-                    }
-                }
+            LOTOSIBackupCipher.encryptFile(archive, encryptedArchive, password)
+            FileInputStream(encryptedArchive).use { input ->
+                input.copyTo(destination, DEFAULT_BUFFER_SIZE)
             }
-            return summary
+            destination.flush()
+            return summary.copy(
+                archiveBytes = encryptedArchive.length(),
+                archiveSha256 = sha256(encryptedArchive)
+            )
         } finally {
             databaseSnapshot.delete()
             archive.delete()
+            encryptedArchive.delete()
         }
     }
 
@@ -104,5 +103,18 @@ class LOTOSIBackupCoordinator(
             archivePath = "shared_prefs/$preferencesName.xml",
             sourceFile = preferenceFile
         )
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        BufferedInputStream(FileInputStream(file)).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                if (read > 0) digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }

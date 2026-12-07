@@ -51,7 +51,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
         repository = SqliteCanonicalDrawHistoryRepository(context)
 
         val result = LOTOSIBackupRestoreCoordinator(context, repository)
-            .restoreFrom(FileInputStream(archive))
+            .restoreFrom(FileInputStream(archive), TEST_PASSWORD.toCharArray())
 
         assertEquals(0, result.recordCount)
         assertEquals(0, result.evidenceReferenceCount)
@@ -92,12 +92,26 @@ class LOTOSIBackupRestoreCoordinatorTest {
 
         val result = runCatching {
             LOTOSIBackupRestoreCoordinator(context, repository)
-                .restoreFrom(FileInputStream(archive))
+                .restoreFrom(FileInputStream(archive), TEST_PASSWORD.toCharArray())
         }
 
         assertTrue(result.isFailure)
         assertTrue(requireNotNull(result.exceptionOrNull()).message.orEmpty().contains("không trống"))
         assertEquals(1, repository.storageStats().recordCount)
+        assertFalse(fixtureDirectory.exists() && File(fixtureDirectory, "marker.txt").exists())
+    }
+
+    @Test
+    fun wrongPasswordIsRejectedBeforeAnyDatabaseOrPersistentFileIsRestored() {
+        val archive = createEmptyStoreBackup()
+        val result = runCatching {
+            LOTOSIBackupRestoreCoordinator(context, repository)
+                .restoreFrom(FileInputStream(archive), "87654321".toCharArray())
+        }
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("Mật khẩu sai"))
+        assertEquals(0, repository.storageStats().recordCount)
         assertFalse(fixtureDirectory.exists() && File(fixtureDirectory, "marker.txt").exists())
     }
 
@@ -152,10 +166,13 @@ class LOTOSIBackupRestoreCoordinatorTest {
                 )
             )
         )
-        return archive
+        val encryptedArchive = File(directory, "LOTOSI_BACKUP.lotosi")
+        LOTOSIBackupCipher.encryptFile(archive, encryptedArchive, TEST_PASSWORD.toCharArray())
+        return encryptedArchive
     }
 
     private companion object {
+        const val TEST_PASSWORD = "12345678"
         const val DATABASE_NAME = "lotosi-canonical-history.db"
         const val CHECKPOINT_PREFERENCES_NAME = "lotosi-draw-sync-checkpoints-v1"
         const val ATTEMPT_KEY = "attempt:POWER_6_55:EVENING:2026-12-05"
