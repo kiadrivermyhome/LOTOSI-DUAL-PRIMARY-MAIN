@@ -83,6 +83,18 @@ class DashboardLaunchInstrumentationTest {
             assertTrue("Archive refresh must remain connected.", "KIỂM TRA LẠI KHO ĐÃ LƯU" in visibleTexts)
             assertTrue("Archive history section must be visible.", "LỊCH SỬ KỲ QUAY" in visibleTexts)
             assertTrue(
+                "G3 session workflow must be reachable from the archive.",
+                "KIỂM KÊ G3 CANDIDATE / FORECAST / EVALUATION" in visibleTexts
+            )
+            assertTrue(
+                "G3 Candidate Bank declaration action must be visible.",
+                "KHAI BÁO CANDIDATE BANK V2" in visibleTexts
+            )
+            assertTrue(
+                "G3 OOS report history must be visible as a separate read-only section.",
+                "G3 · LỊCH SỬ OOS REPORT" in visibleTexts
+            )
+            assertTrue(
                 "Manual G3 evaluation must remain absent; WorkManager owns post-draw evaluation.",
                 "EVALUATION TỪ CANONICAL TRUE" !in visibleTexts
             )
