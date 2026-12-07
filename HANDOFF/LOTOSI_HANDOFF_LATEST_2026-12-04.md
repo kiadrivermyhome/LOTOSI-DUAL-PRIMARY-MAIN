@@ -1515,3 +1515,75 @@ No predictor formula/weights, training inputs, canonical history, source roster/
 ## OWNER CORRECTION — LOTTO 5/35 TRAINING SCOPE — 2026-12-07
 
 Lotto 5/35 has one model and one learning stream only: `AI_LOTTO`. The training snapshot and feature schema combine verified DAY_13 and NIGHT_21 results into one chronological stream (`ALL_SESSIONS`). No DAY/NIGHT model, feature partition, weights, checkpoint, Champion or Challenger is permitted. Session labels remain attached to canonical draw identities and forecast targets solely for exact source verification and correct evaluation. See the primary feedback-learning contract and current master status for the authoritative rule.
+
+
+---
+
+## CURRENT VERIFIED STATE — 2026-12-07 — EXACT MAIN CI #456
+
+**Ngày kiểm tra:** 07/12/2026 (Asia/Ho_Chi_Minh)  
+**Repository chuẩn:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`  
+**Nhánh duy nhất:** `main`  
+**Application source HEAD đã kiểm thử:** `0e0343010a03721d6061562b57b5f7a0ec4330bd`  
+**Commit message:** `Fix G3 replay fixture nullable count and method label`
+
+### 1. GitHub và CI — bằng chứng mới nhất
+
+- Branch inventory: đúng **01 nhánh `main`**, không có nhánh phụ.
+- Open pull requests: **0**.
+- `main.protected=false`: Branch Protection/Ruleset **CHƯA BẬT**. Kết nối GitHub hiện tại không có quyền administration để bật hoặc đọc đầy đủ ruleset; cần chủ repository thực hiện trong Settings.
+- Android CI [#47723426285 / run #456](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47723426285): **SUCCESS** trên đúng HEAD `0e0343010a03721d6061562b57b5f7a0ec4330bd`.
+- Clean Source Guard [#47723426283 / run #698](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47723426283): **SUCCESS** trên cùng HEAD.
+- Android CI #456 hoàn tất các cổng: API 30+; Kotlin compile; unit tests; Debug APK; kiểm tra chứng thư ký APK; Android Emulator API 35 SQLite instrumentation; upload artifact.
+- Kiểm tra độc lập artifact CI #456: **444/444 unit tests + 23/23 Android API 35 instrumentation = 467/467 PASS**; failures=0, errors=0, skipped=0.
+- Artifact ID `16017839448`, 188 ZIP entries, 3,265,779 bytes; ZIP CRC **PASS**; SHA-256 `95b18be247f4f0dd27b69558b1f3343975a04ba441f923bf6a27a16693b56e51`.
+- Debug APK: 8,180,092 bytes; SHA-256 `d97ac5c0ca411029a109fa7b33451aaea1bb51d51cb0e76c517e5c511217ee52`. CI step xác minh chứng thư ký ổn định đã SUCCESS.
+- Tree tại HEAD được kiểm tra: **270 entries / 233 blobs / 92 Kotlin production / 63 Kotlin unit-test / 8 Kotlin instrumentation / 5 workflow YAML**.
+- Clean Source Guard xác nhận khóa quorum chính xác **2/3 trên ba nguồn được duyệt**; standalone scanner quét 181 file; Android CI scan 182 file gồm fixture được trích xuất, kiểm tra 12 archive members. Android CI ghi nhận 11 DOM excerpts từ raw capture đã xác minh SHA-256.
+
+### 2. Lỗi log gần nhất — đã sửa và được CI xác nhận
+
+Android CI #455 trên commit `4ec3f3136496b6b079243f47060cecf0744ea01a` FAILED ở bước biên dịch unit-test do hai lỗi trong `InspectFeedbackReplayDatasetUseCaseTest.kt`:
+- Truyền `Int?` vào tham số `Int`.
+- Tham chiếu `legacyLabel` không tồn tại.
+
+Commit `0e0343010a03721d6061562b57b5f7a0ec4330bd` sửa fixture nullable count và method label. Android CI #456 chạy lại toàn bộ và PASS 467/467. Không có bằng chứng cho thấy lỗi này đòi hỏi thay đổi predictor hoặc AI weights.
+
+### 3. Đối chiếu tiến độ thật theo P0.2 → P7
+
+| Hạng mục | Trạng thái hiện hành | Ranh giới còn thiếu |
+|---|---|---|
+| P0.2 — Connection map / duplicate writer | **AUDITED** | Không tìm thấy duplicate active Feature Artifact writer. Writer typed duy nhất là `CreateValidatedFeatureArtifactUseCase`; legacy untyped writer bị vô hiệu hóa. Shared Evaluation journal vẫn là nguồn outcome duy nhất. |
+| G1 — Source ingestion / canonical history | **OWNER ACCEPTED DONE** theo hồ sơ 05/12 | Raw capture workflow là bằng chứng nghiên cứu, không phải canonical write. Số lượng dữ liệu app-private chỉ biết sau khi có backup thực tế. |
+| P3.1 — Semantic Feature Catalog | **INFRASTRUCTURE PASS / PRODUCTION BLOCKED** | Codec và repository đã có; chưa có semantic definitions/formulas production được duyệt. |
+| P3.2 — Deterministic Feature Builder | **ENGINE PASS / PRODUCTION BLOCKED** | Builder, lookback/cutoff, replay determinism và lineage checks đã có; production calculator registry cố ý để trống. |
+| P3.3 — Snapshot → Builder → Artifact → Reader | **ORCHESTRATION REGISTERED / FAIL-CLOSED** | Có đường xử lý và read-only inventory trên Archive; không chạy production build khi thiếu catalog/calculators được duyệt. |
+| G2 — Six-number | **SHADOW DIAGNOSTIC CONNECTED** cho Mega 6/45 và Power 6/55 | Hiển thị rank điểm số; chưa có ticket-selection policy, Forecast Receipt và exact-target Evaluation caller. Điểm số từng số không phải vé dự báo. |
+| G3 — 3D | **SHADOW LIFECYCLE CONNECTED** | Candidate Bank → pre-draw freeze → exact-target evaluation → stored OOS/report. V3.2 và SPECIAL-only là hai scope riêng; Max 3D và Max 3D Pro giữ model/state riêng. OOS vẫn descriptive, không chứng nhận promotion. |
+| P4 / ALG-01 | **SOURCE CANDIDATES PORTED TO SHADOW / NOT PRODUCTION-ACCEPTED** | Còn thiếu chứng cứ license/ownership, golden parity đầy đủ và phê duyệt predictor/selection. Chưa có predictor Lotto 5/35. Không được suy diễn công thức từ tên module. |
+| P5 — Numeric Forecast / Freeze | **PARTIAL** | Receipt store/freeze contract có; chưa có predictor production và policy tạo/rank/chọn ticket đã được duyệt để cấp receipt. |
+| P6 — Evaluation / OOS | **STATISTICAL + EVALUATION FOUNDATION PASS / APP FLOW PARTIAL** | Rolling numeric OOS, baseline và paired comparator có nền tảng; paired comparison chưa có Dashboard execution caller; diagnostics descriptive-only, chưa đủ điều kiện promotion. |
+| P7 — Neural Training | **STORAGE + ADMISSION FOUNDATION ONLY** | Executor production vẫn trả `completed=false`; chưa có model runtime, typed checkpoint decoder, resume thực sự, Model Registry/champion approval/rollback. Training/Resume/Promotion vẫn DISABLED. |
+
+### 4. Các điều chỉnh phạm vi phải giữ nguyên
+
+- Năm sản phẩm hiện hành: Power 6/55, Mega 6/45, Lotto 5/35, Max 3D / Max 3D+ (một product ID `MAX_3D`) và Max 3D Pro.
+- Lotto 5/35 có hai slot DAY_13 và NIGHT_21 cho identity/evaluation; chỉ **một** model/training stream `AI_LOTTO` và một `LOTTO_POOL` với `ALL_SESSIONS`.
+- Max 3D và Max 3D Pro vẫn là hai product/pool/model riêng biệt.
+- Ba nguồn và quorum 2/3 không thay đổi. XoSo.xyz chỉ là lịch sử cách ly; không có nguồn bị loại trừ nào được đưa vào vận hành.
+- Không có thay đổi predictor formulas, weights, training inputs, canonical history hoặc production training behavior trong lần sửa test G3 này.
+- G1 được ghi nhận OWNER ACCEPTED DONE theo audit lịch sử 05/12. Raw capture mới nhất hiện tìm được trong lượt kiểm tra này có ngày 04/12 và được đánh dấu `NOT_APPLIED_RAW_CAPTURE_ONLY`; không dùng nó để tuyên bố có live raw capture mới ngày 07/12.
+
+### 5. Thứ tự hoàn thiện tiếp theo — không lặp việc đã PASS
+
+1. **Governance:** chủ repository bật Branch Protection/Ruleset cho `main`; yêu cầu Android CI và Clean Source Guard; cấm force-push và xóa nhánh.
+2. **P4/ALG-01:** hoàn tất source ownership/provenance và golden parity; chỉ duy trì SHADOW cho đến khi predictor và policy được phê duyệt.
+3. **P3 activation:** chủ sở hữu/reviewer phải duyệt từng feature definition (formula/version/unit/source/lookback/cutoff/missing-value/bounds); sau đó mới đăng ký calculator đúng formula ID/version và kích hoạt build có read-back. Không tự tạo công thức.
+4. **P5/P6 numeric flow:** nối predictor đã duyệt với Forecast Receipt, exact-target evaluation và paired/OOS runner; không tạo journal thứ hai.
+5. **G2 ticket contract và Lotto 5/35 predictor:** chỉ triển khai khi có source-backed method/policy được chấp nhận; không biến per-number rank thành ticket bằng phỏng đoán.
+6. **P7:** chỉ thiết kế runtime/checkpoint-resume sau khi đã có model architecture, tensor/optimizer/scheduler/RNG state và compatibility contract được duyệt. Giữ executor disabled.
+7. **Device data:** khi cần xác nhận dữ liệu thật, xuất backup app-private từ thiết bị và kiểm tra SHA/manifest/SQLite; không suy ra số record từ CI hoặc Git tree.
+
+### 6. Tình trạng thay đổi trong lần cập nhật này
+
+Đây là **handoff/documentation update** sau khi kiểm tra logs và artifacts. Không thay đổi Kotlin, thuật toán, weights, schemas, provider roster, quorum, lịch quay, canonical history hoặc cài đặt Training/Promotion. Android CI #456 là bằng chứng cho application HEAD nêu trên; Clean Source Guard sẽ chạy lại trên commit tài liệu mới. Không tuyên bố toàn dự án production-complete.
