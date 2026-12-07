@@ -235,12 +235,14 @@ internal class DashboardUiStateReducer(
 
     fun pairwiseLoaded(
         state: DashboardUiState,
-        products: List<PairwiseOverlapProductUiState>
+        products: List<PairwiseOverlapProductUiState>,
+        pairsByProduct: Map<String, List<PairwiseOverlapPairUiState>> = emptyMap()
     ): DashboardUiState = state.copy(
         pairwiseOverlap = PairwiseOverlapUiState(
             isLoading = false,
             hasRun = true,
-            products = products
+            products = products,
+            pairsByProduct = pairsByProduct
         )
     )
 
