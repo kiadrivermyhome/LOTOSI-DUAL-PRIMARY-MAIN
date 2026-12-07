@@ -29,7 +29,6 @@ import com.lotosi.app.domain.P6PairedChampionChallengerPersistenceResult
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosReportInventoryUseCase
 import com.lotosi.app.domain.CreateG3SessionCandidateBankUseCase
 import com.lotosi.app.domain.FreezeG3CandidateBankSessionForecastsUseCase
-import com.lotosi.app.domain.EvaluateG3CandidateBankSessionForecastsUseCase
 import com.lotosi.app.domain.G3SessionBankDeclarationRequest
 import com.lotosi.app.domain.G3SessionWorkflowResult
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunRequest
