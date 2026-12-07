@@ -488,7 +488,7 @@ internal class DashboardScreenRenderer(
                         styledText(
                             "TARGET ĐÃ KHÓA: " + targetDate + " · " +
                                 shadow.forecastTargetSlot + " · " + shadow.forecastTargetDrawAt +
-                                (receiptHash?.let { "\\nSHA-256: " + it.take(24) + "…" } ?: ""),
+                                (receiptHash?.let { "\nSHA-256: " + it.take(24) + "…" } ?: ""),
                             9f,
                             secondaryTextColor
                         )
