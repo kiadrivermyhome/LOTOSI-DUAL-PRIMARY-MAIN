@@ -97,3 +97,66 @@ This inventory proves only persisted structure, approval metadata and lineage. I
 - No AI training, checkpoint resume or promotion is activated.
 
 **Next P3 gate:** the owner/reviewer must approve the real feature specification per product/model track — field identity, formula expression/version, unit, source policy, lookback, cutoff policy, missing-value policy, value bounds and approval reference — before production calculators can be registered.
+
+
+---
+
+## P3 IMPLEMENTATION UPDATE — 2026-12-07 — CANDIDATE CATALOGS AND DETERMINISTIC CALCULATORS
+
+**Exact application source commit:** `e9c4b8e7d48878f83c33873ae0235c3c355af4d9`  
+**Repository:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`  
+**Branch:** `main` only
+
+### Implemented scope
+
+P3 now contains a deterministic candidate-feature registry for all five product streams, with separate 3D feature scopes:
+
+| Product/model stream | Feature scope | Fields |
+|---|---|---:|
+| MEGA_6_45 | NUMBER_CHANNELS | 540 |
+| POWER_6_55 | MAIN + SPECIAL channels | 1,320 |
+| LOTTO_5_35 | MAIN + BONUS, one ALL_SESSIONS stream | 752 |
+| MAX_3D | ALL_PRIZES | 4,000 |
+| MAX_3D | SPECIAL_ONLY | 4,000 |
+| MAX_3D_PRO | ALL_PRIZES | 4,000 |
+| MAX_3D_PRO | SPECIAL_ONLY | 4,000 |
+| **Total** | **7 catalog scopes** | **18,612** |
+
+Eight deterministic calculator identities cover Frequency, Density, Heavy/Light and Gap for numeric channels and three-digit tokens.
+
+### Formula contract
+
+- Numeric streams count exact candidate appearances within the field's declared lookback and channel.
+- Density counts appearances of the immediately adjacent values in that same channel; channel edges are clipped.
+- Numeric Heavy/Light is the signed standardized deviation from the uniform per-draw inclusion baseline, using the channel's draw count and candidate inclusion probability.
+- Numeric Gap is the number of prior draws since the latest candidate appearance; an unobserved candidate is explicitly represented as lookback size + 1.
+- 3D fields preserve three-character tokens from 000 through 999. ALL_PRIZES uses all 20 validated prize values per prior draw. SPECIAL_ONLY uses only the two SPECIAL values. Each scope has its own schema, catalog and calculator input identity for both MAX_3D and MAX_3D_PRO.
+- 3D Heavy/Light is a descriptive observed-count minus within-scope equal-token mean delta; it is not represented as a significance test or predictive advantage.
+
+### Lookback and scope rules
+
+- Mega 6/45 and Power 6/55: 3-, 6- and 9-month candidate windows.
+- Lotto 5/35: 15-, 30-, 60- and 90-day candidate windows on one chronological ALL_SESSIONS feature stream. DAY_13 and NIGHT_21 remain distinct draw identities only.
+- Max 3D and Max 3D Pro remain separate products/pools. Within each product, ALL_PRIZES and SPECIAL_ONLY remain independent feature scopes.
+
+### Implementation and storage controls
+
+- Catalog format v2 adds an explicit expanding-prior-history lookback for the two 3D scopes; legacy catalog v1 decoding remains supported.
+- The builder memoizes immutable calculation contexts per distinct lookback and unions the exact source-draw lineage for each target sample.
+- Feature dataset and artifact payload limits are aligned at 64 MiB.
+- Inventory can resolve registered schemas without relying on an existing feature artifact.
+- Standard catalogs are created and appended idempotently only when the user invokes P3 inventory. Catalog generation and file writes no longer run in Application startup; the operation executes on Dispatchers.IO.
+- Bootstrap accepts DRAFT metadata only. It rejects attempted self-approval and reports catalog persistence conflicts. The inventory remains read-only after bootstrap.
+- The validated artifact writer/reader and exact snapshot lineage gates remain the only feature artifact path.
+
+### CI evidence on the exact application commit
+
+- Clean Source Guard run **#47732788418**: **SUCCESS** on `e9c4b8e7d48878f83c33873ae0235c3c355af4d9`.
+- Android CI run **#47732788448**: same exact source SHA. Android API 30+ gate, Kotlin compilation, unit-test step, Debug APK build, stable signing-certificate check and KVM setup are **PASS**. Android API 35 SQLite instrumentation is **IN PROGRESS** and artifact upload is pending at the time of this audit update. Do not report full Android CI acceptance until the run concludes and its XML/artifact is inspected.
+
+### P3 disposition
+
+**P3 implementation is complete at deterministic candidate-feature / DRAFT / SHADOW readiness. Production feature building remains fail-closed because the seven catalogs have no owner/reviewer approval reference, reviewer identity and approval timestamp.** The eight calculators are implemented and registered for deterministic testing/replay, but their presence does not promote any DRAFT definition to APPROVED or BUILD-READY.
+
+No predictor formula or weights, canonical historical data, training labels, lottery schedule, active source roster, 2-of-3 quorum, neural training runtime, checkpoint resume or model promotion was changed or enabled. No feature dataset or AI training job is created by catalog bootstrap.
+

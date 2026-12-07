@@ -1587,3 +1587,43 @@ Commit `0e0343010a03721d6061562b57b5f7a0ec4330bd` sửa fixture nullable count v
 ### 6. Tình trạng thay đổi trong lần cập nhật này
 
 Đây là **handoff/documentation update** sau khi kiểm tra logs và artifacts. Không thay đổi Kotlin, thuật toán, weights, schemas, provider roster, quorum, lịch quay, canonical history hoặc cài đặt Training/Promotion. Android CI #456 là bằng chứng cho application HEAD nêu trên; Clean Source Guard sẽ chạy lại trên commit tài liệu mới. Không tuyên bố toàn dự án production-complete.
+
+
+---
+
+# CURRENT HANDOFF — P3 CANDIDATE FEATURE IMPLEMENTATION — 2026-12-07
+
+## Exact source and repository state
+
+- Repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`.
+- Canonical branch: `main` only; no side branch was created.
+- Exact application source SHA: `e9c4b8e7d48878f83c33873ae0235c3c355af4d9`.
+- Tree at that source SHA: **274 entries**; **94 production Kotlin**, **65 unit-test Kotlin**, **8 instrumentation Kotlin**, **5 workflow YAML**.
+- Clean Source Guard **#47732788418: SUCCESS** on the exact application source SHA.
+- Android CI **#47732788448** is running on that same SHA. Android 11+ gate, Kotlin compile, unit-test step, Debug APK build, stable debug signing verification and KVM setup have passed. API 35 SQLite instrumentation is still running; artifact upload has not completed. Do not reuse the previous CI run's status as acceptance for this SHA.
+
+## P3 implementation
+
+The previous P3 state already contained the schema/snapshot/artifact contracts, deterministic builder, validated artifact read/write and read-only inventory. The gap was the missing standard semantic catalog and candidate calculators. That gap has now been implemented:
+
+1. Five product model streams are represented by seven catalog scopes and **18,612 field definitions**.
+2. Numeric feature families are Frequency, adjacent-number Density, Heavy/Light baseline z-score and Gap/Recency, with distinct channel semantics for main numbers, Power special and Lotto bonus.
+3. Mega/Power candidates use 3/6/9-month lookbacks; Lotto uses 15/30/60/90-day lookbacks in one ALL_SESSIONS stream.
+4. Max 3D and Max 3D Pro have independent product/pool data. Each has separate ALL_PRIZES (20 values per draw) and SPECIAL_ONLY (2 values per draw) schemas/catalogs. Codes retain three-character formatting, including 000.
+5. Eight deterministic calculator identities are registered. The builder caches one context per distinct lookback, preserves exact source lineage and rejects future leakage.
+6. Semantic catalog codec v2 supports the 3D expanding-prior-history window while preserving v1 read compatibility.
+7. Feature dataset/artifact payload limits are aligned at 64 MiB.
+8. The first P3 inventory invocation idempotently seeds the seven DRAFT catalogs and inspects them on Dispatchers.IO. Application startup performs no catalog generation or file writes.
+9. Tests cover the five product streams, all 3D scopes, feature arithmetic, zero padding, lookback/replay, DRAFT approval boundaries, lazy/idempotent bootstrap and schema/artifact inventory.
+
+## Acceptance boundary
+
+- P3 implementation is complete at **DRAFT / deterministic SHADOW** readiness. The catalog definitions are not owner-approved; each remains DRAFT and BUILD-READY remains false until the owner/reviewer supplies valid approval reference, reviewer and timestamp.
+- No predictor algorithm, ensemble weight, canonical draw, training input, source roster, 2-of-3 quorum, schedule or production behavior changed.
+- AI training, checkpoint resume, neural promotion and production ranking remain disabled.
+- API 35 instrumentation and artifact integrity must still be confirmed from Android CI #47732788448 before recording full CI acceptance.
+
+## Next action
+
+After Android CI #47732788448 completes, inspect the test XML and artifact digest, record the exact unit/instrumentation counts and final result, then preserve the owner/reviewer approval boundary. Do not invent approval evidence or silently promote the candidate catalog.
+
