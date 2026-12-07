@@ -226,7 +226,7 @@ object ForecastReceiptCodec {
             if (candidate.payload.productId != request.productId) {
                 return "Forecast candidate product differs from the receipt product."
             }
-            val validation = LotteryResultPayloadValidator.validate(candidate.payload)
+            val validation = ForecastCandidatePayloadValidator.validate(candidate.payload)
             if (validation !is PayloadValidation.Valid) {
                 return (validation as PayloadValidation.Invalid).reason
             }
@@ -339,6 +339,54 @@ object ForecastReceiptCodec {
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * Forecast predictions may target the main-number channel without claiming a
+ * special/bonus prediction. Canonical actual draw validation remains strict.
+ */
+object ForecastCandidatePayloadValidator {
+    fun validate(payload: LotteryResultPayload): PayloadValidation {
+        return when (payload) {
+            is LotteryResultPayload.ThreeDigitDraw ->
+                LotteryResultPayloadValidator.validate(payload)
+            is LotteryResultPayload.NumberDraw -> {
+                val product = LotteryProduct.entries.singleOrNull { it.productId == payload.productId }
+                    ?: return PayloadValidation.Invalid("Unknown forecast candidate product.")
+                val optionalChannelProduct = product == LotteryProduct.POWER_6_55 ||
+                    product == LotteryProduct.LOTTO_5_35
+                if (payload.specialNumber != null || !optionalChannelProduct) {
+                    LotteryResultPayloadValidator.validate(payload)
+                } else {
+                    validateMainOnly(payload, product.mainNumberCount, product.mainNumberMax)
+                }
+            }
+        }
+    }
+
+    private fun validateMainOnly(
+        payload: LotteryResultPayload.NumberDraw,
+        expectedCount: Int?,
+        maximum: Int?
+    ): PayloadValidation {
+        if (expectedCount == null || maximum == null) {
+            return PayloadValidation.Invalid("Forecast product has no main-number prediction schema.")
+        }
+        if (payload.mainNumbers.size != expectedCount) {
+            return PayloadValidation.Invalid("Forecast candidate has the wrong main-number count.")
+        }
+        if (payload.mainNumbers.distinct().size != expectedCount) {
+            return PayloadValidation.Invalid("Forecast candidate main numbers must be unique.")
+        }
+        if (payload.mainNumbers.any { token ->
+                !token.matches(Regex("[1-9]\\d*")) ||
+                    token.toIntOrNull()?.let { it in 1..maximum } != true
+            }
+        ) {
+            return PayloadValidation.Invalid("Forecast candidate main numbers are outside the canonical range.")
+        }
+        return PayloadValidation.Valid
+    }
 }
 
 private fun ForecastReceipt.toRequest() = ForecastReceiptRequest(

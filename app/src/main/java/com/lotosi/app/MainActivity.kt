@@ -61,7 +61,8 @@ class MainActivity : ComponentActivity() {
                 app.container.runSixNumberShadowDiagnostic,
                 app.container.inspectFeatureStoreInventory,
                 app.container.inspectFeedbackReplayDataset,
-                app.container.seedStandardFeatureCatalogs
+                app.container.seedStandardFeatureCatalogs,
+                app.container.freezeSixNumberShadowForecast
             )
         )[DashboardViewModel::class.java]
 

@@ -98,6 +98,53 @@ class ForecastReceiptRepositoryTest {
     }
 
     @Test
+    fun powerSixMainNumberForecastMayOmitJackpotTwoWithoutWeakeningActualValidation() {
+        val power = request().copy(
+            forecastRunId = "power-main-only-20261208-001",
+            forecastCreatedAt = Instant.parse("2026-12-07T10:00:00Z"),
+            productId = "POWER_6_55",
+            drawSlot = "EVENING",
+            targetDrawDate = LocalDate.of(2026, 12, 8),
+            targetDrawAt = Instant.parse("2026-12-08T11:00:00Z"),
+            inputCutoffAt = Instant.parse("2026-12-07T10:00:00Z"),
+            predictorId = "six.shadow.online_logistic",
+            predictorVersion = "online-logistic-v1",
+            modelVersion = "g2-online-logistic-v1",
+            scorePolicyVersion = "hot-cold-weighted-no-replacement-v1",
+            ticketBudget = 1,
+            candidates = listOf(
+                ForecastCandidate(
+                    1,
+                    4.2,
+                    LotteryResultPayload.NumberDraw(
+                        "POWER_6_55",
+                        listOf("2", "8", "14", "20", "26", "32"),
+                        specialNumber = null
+                    )
+                )
+            )
+        )
+
+        val receipt = ForecastReceiptCodec.create(power)
+        val decoded = ForecastReceiptCodec.decode(ForecastReceiptCodec.encode(receipt))
+        val candidate = decoded.candidates.single().payload as LotteryResultPayload.NumberDraw
+
+        assertEquals(null, candidate.specialNumber)
+        assertEquals(
+            com.lotosi.app.domain.PayloadValidation.Valid,
+            com.lotosi.app.domain.ForecastCandidatePayloadValidator.validate(candidate)
+        )
+        assertTrue(
+            com.lotosi.app.domain.LotteryResultPayloadValidator.validate(candidate) is
+                com.lotosi.app.domain.PayloadValidation.Invalid
+        )
+        assertEquals(
+            ForecastReceiptWriteResult.INSERTED,
+            FileForecastReceiptRepository(temporaryFolder.newFolder("power-main-only")).append(decoded)
+        )
+    }
+
+    @Test
     fun receiptPreservesLeadingZeroThreeDigitTokens() {
         val threeD = request().copy(
             forecastRunId = "max3d-run-20261207-001",

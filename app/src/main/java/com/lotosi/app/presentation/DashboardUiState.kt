@@ -343,6 +343,11 @@ data class SixNumberShadowUiState(
     val neutralCandidateCount: Int = 0,
     val coldCandidateCount: Int = 0,
     val weightedTickets: List<SixNumberShadowTicketUiState> = emptyList(),
+    val forecastRunId: String? = null,
+    val forecastReceiptSha256: String? = null,
+    val forecastTargetDate: String? = null,
+    val forecastStatus: String? = null,
+    val forecastError: String? = null,
     val error: String? = null
 )
 

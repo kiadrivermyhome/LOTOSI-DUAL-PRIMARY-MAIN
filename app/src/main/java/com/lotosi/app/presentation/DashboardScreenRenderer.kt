@@ -441,6 +441,38 @@ internal class DashboardScreenRenderer(
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { topMargin = dp(8) }
                 )
+                shadow.forecastStatus?.let { freezeStatus ->
+                    sixNumberShadowCard.addView(
+                        styledText(
+                            "P5 FORECAST: " + freezeStatus,
+                            10f,
+                            if (shadow.forecastRunId != null) successColor else warningColor,
+                            true
+                        ),
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(8) }
+                    )
+                }
+                shadow.forecastRunId?.let { runId ->
+                    sixNumberShadowCard.addView(
+                        styledText("RECEIPT RUN: " + runId, 9f, mutedTextColor)
+                    )
+                    sixNumberShadowCard.addView(
+                        styledText(
+                            "TARGET: " + shadow.forecastTargetDate + " · SHA-256: " +
+                                shadow.forecastReceiptSha256?.take(24) + "…",
+                            9f,
+                            secondaryTextColor
+                        )
+                    )
+                }
+                shadow.forecastError?.let { reason ->
+                    sixNumberShadowCard.addView(
+                        styledText("P5 FREEZE: " + reason, 10f, errorColor)
+                    )
+                }
                 if (shadow.weightedTickets.isNotEmpty()) {
                     sixNumberShadowCard.addView(
                         styledText(

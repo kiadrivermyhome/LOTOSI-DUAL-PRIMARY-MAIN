@@ -101,6 +101,70 @@ class ForecastEvaluationUseCaseTest {
     }
 
     @Test
+    fun powerMainOnlyForecastEvaluatesMainHitsAndLeavesJackpotTwoUnpredicted() {
+        val targetAt = Instant.parse("2026-12-08T11:00:00Z")
+        val targetId = "power-20261208-001"
+        val forecast = ForecastReceiptCodec.create(
+            ForecastReceiptRequest(
+                forecastRunId = "power-main-only-eval-20261208-001",
+                forecastCreatedAt = Instant.parse("2026-12-07T10:00:00Z"),
+                productId = "POWER_6_55",
+                drawSlot = "EVENING",
+                targetDrawDate = LocalDate.of(2026, 12, 8),
+                targetDrawId = targetId,
+                targetDrawAt = targetAt,
+                inputCutoffAt = Instant.parse("2026-12-07T10:00:00Z"),
+                inputSnapshotId = sha("power-snapshot"),
+                historyFingerprint = sha("power-history"),
+                featureArtifactId = null,
+                featureSchemaId = null,
+                predictorId = "six.shadow.online_logistic",
+                predictorVersion = "online-logistic-v1",
+                modelVersion = "g2-online-logistic-v1",
+                scorePolicyVersion = "hot-cold-weighted-no-replacement-v1",
+                ticketBudget = 1,
+                candidates = listOf(
+                    ForecastCandidate(
+                        1,
+                        4.2,
+                        LotteryResultPayload.NumberDraw(
+                            "POWER_6_55",
+                            listOf("1", "2", "3", "4", "5", "6"),
+                            specialNumber = null
+                        )
+                    )
+                )
+            )
+        )
+        val actual = CanonicalDrawHistoryRecord(
+            identity = DrawIdentity("POWER_6_55", targetId, targetAt, "EVENING"),
+            poolId = LotteryDataPool.POWER_POOL.poolId,
+            payload = LotteryResultPayload.NumberDraw(
+                "POWER_6_55",
+                listOf("1", "2", "3", "4", "5", "6"),
+                specialNumber = "55"
+            ),
+            verificationStatus = VerificationStatus.TRUE.name,
+            evidenceSha256BySource = mapOf(
+                PrimarySource.XSKT_COM_VN.name to sha("power-xskt"),
+                PrimarySource.MINH_CHINH.name to sha("power-minhchinh")
+            )
+        )
+
+        val scored = EvaluateForecastAgainstCanonicalDrawUseCase().execute(
+            forecast,
+            actual,
+            "power-main-only-eval-v1",
+            Instant.parse("2026-12-08T13:00:00Z")
+        )
+
+        assertTrue(scored is ForecastEvaluationResult.SCORED)
+        val evaluation = (scored as ForecastEvaluationResult.SCORED).receipt
+        assertEquals(6, evaluation.tickets.single().mainHitCount)
+        assertEquals(null, evaluation.tickets.single().specialMatched)
+    }
+
+    @Test
     fun wrongDrawIdentityAndNonTrueActualAreRejected() {
         val evaluator = EvaluateForecastAgainstCanonicalDrawUseCase()
         val wrong = actual(

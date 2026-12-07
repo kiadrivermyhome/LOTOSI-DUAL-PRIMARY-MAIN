@@ -32,6 +32,8 @@ import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunRequest
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunResult
 import com.lotosi.app.domain.P6OosStatisticalDiagnosticsCalculator
 import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
+import com.lotosi.app.domain.FreezeSixNumberShadowForecastUseCase
+import com.lotosi.app.domain.SixNumberShadowForecastFreezeResult
 import com.lotosi.app.domain.SixNumberShadowDiagnosticRequest
 import com.lotosi.app.domain.SixNumberShadowDiagnosticResult
 import com.lotosi.app.domain.SixNumberHeatBand
@@ -66,7 +68,8 @@ class DashboardViewModel(
     private val runSixNumberShadowDiagnosticUseCase: RunSixNumberShadowDiagnosticUseCase? = null,
     private val inspectFeatureStoreInventoryUseCase: InspectFeatureStoreInventoryUseCase? = null,
     private val inspectFeedbackReplayDatasetUseCase: InspectFeedbackReplayDatasetUseCase? = null,
-    private val seedStandardFeatureCatalogsUseCase: SeedStandardFeatureCatalogsUseCase? = null
+    private val seedStandardFeatureCatalogsUseCase: SeedStandardFeatureCatalogsUseCase? = null,
+    private val freezeSixNumberShadowForecastUseCase: FreezeSixNumberShadowForecastUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -139,9 +142,16 @@ class DashboardViewModel(
         viewModelScope.launch {
             try {
                 val cutoff = clock.instant().truncatedTo(ChronoUnit.MILLIS)
-                val result = withContext(Dispatchers.IO) {
-                    useCase.execute(SixNumberShadowDiagnosticRequest(productId, cutoff))
+                val resultAndFreeze = withContext(Dispatchers.IO) {
+                    val result = useCase.execute(SixNumberShadowDiagnosticRequest(productId, cutoff))
+                    val freeze = if (result is SixNumberShadowDiagnosticResult.COMPLETED) {
+                        val forecastCreatedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+                        freezeSixNumberShadowForecastUseCase?.execute(result, forecastCreatedAt)
+                    } else null
+                    result to freeze
                 }
+                val result = resultAndFreeze.first
+                val freezeResult = resultAndFreeze.second
                 _uiState.value = when (result) {
                     is SixNumberShadowDiagnosticResult.COMPLETED -> {
                         val product = LotteryProduct.entries.single { it.productId == productId }
@@ -183,6 +193,32 @@ class DashboardViewModel(
                                         neutralCount = ticket.neutralCount,
                                         coldCount = ticket.coldCount
                                     )
+                                },
+                                forecastRunId = when (freezeResult) {
+                                    is SixNumberShadowForecastFreezeResult.FROZEN -> freezeResult.receipt.forecastRunId
+                                    is SixNumberShadowForecastFreezeResult.ALREADY_FROZEN -> freezeResult.receipt.forecastRunId
+                                    else -> null
+                                },
+                                forecastReceiptSha256 = when (freezeResult) {
+                                    is SixNumberShadowForecastFreezeResult.FROZEN -> freezeResult.receipt.receiptSha256
+                                    is SixNumberShadowForecastFreezeResult.ALREADY_FROZEN -> freezeResult.receipt.receiptSha256
+                                    else -> null
+                                },
+                                forecastTargetDate = when (freezeResult) {
+                                    is SixNumberShadowForecastFreezeResult.FROZEN -> freezeResult.receipt.targetDrawDate.toString()
+                                    is SixNumberShadowForecastFreezeResult.ALREADY_FROZEN -> freezeResult.receipt.targetDrawDate.toString()
+                                    else -> null
+                                },
+                                forecastStatus = when (freezeResult) {
+                                    is SixNumberShadowForecastFreezeResult.FROZEN -> "FROZEN_SHADOW"
+                                    is SixNumberShadowForecastFreezeResult.ALREADY_FROZEN -> "ALREADY_FROZEN"
+                                    is SixNumberShadowForecastFreezeResult.REJECTED -> "REJECTED"
+                                    null -> "FREEZE_NOT_CONFIGURED"
+                                },
+                                forecastError = when (freezeResult) {
+                                    is SixNumberShadowForecastFreezeResult.REJECTED -> freezeResult.reason
+                                    null -> "P5 G2 Forecast Freeze chưa được cấu hình."
+                                    else -> null
                                 }
                             )
                         )

@@ -226,6 +226,10 @@ class AppContainer(context: Context) {
         forecastReceiptStore = forecastReceiptRepository,
         featureDatasetReader = readValidatedFeatureDataset
     )
+    // G2 SHADOW tickets are frozen into the shared P5 immutable receipt journal.
+    val freezeSixNumberShadowForecast = FreezeSixNumberShadowForecastUseCase(
+        freezeForecastReceipt
+    )
     val deterministicFeatureDatasetBuilder = DeterministicFeatureDatasetBuilder(
         ZoneId.of("Asia/Ho_Chi_Minh")
     )
