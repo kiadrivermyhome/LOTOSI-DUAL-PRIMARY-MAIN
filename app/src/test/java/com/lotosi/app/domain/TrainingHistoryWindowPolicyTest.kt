@@ -63,7 +63,7 @@ class TrainingHistoryWindowPolicyTest {
         assertTrue(decision.eligible)
         assertEquals(400L, decision.minimumHistoryDays)
         assertEquals(400L, decision.observedHistoryDays)
-        assertEquals(cutoffDate.minusDays(365), decision.oldestDrawDate)
+        assertEquals(cutoffDate.minusDays(400), decision.oldestDrawDate)
     }
 
     @Test
