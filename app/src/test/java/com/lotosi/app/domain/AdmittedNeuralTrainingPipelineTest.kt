@@ -409,6 +409,7 @@ class AdmittedNeuralTrainingPipelineTest {
         )
         assertNull(receipts.read("run-001"))
         assertTrue(checkpoints.readAll().isEmpty())
+    }
 
     @Test fun checkpointPersistenceFailureNeverWritesSuccessReceipt() {
         val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
@@ -477,7 +478,6 @@ class AdmittedNeuralTrainingPipelineTest {
         assertEquals("run-001", persisted.runId)
         assertEquals(snap.snapshotId, persisted.datasetSnapshotId)
         assertEquals(snap.historyFingerprint, persisted.historyFingerprint)
-        assertTrue(persisted.payload.contentEquals("opaque-test-model-state".toByteArray()))
-    }
+              assertTrue(persisted.payload.contentEquals("opaque-test-model-state".toByteArray()))
     }
 }
