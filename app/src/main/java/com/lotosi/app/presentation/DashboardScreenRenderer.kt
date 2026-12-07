@@ -1190,7 +1190,7 @@ internal class DashboardScreenRenderer(
     ) {
         addSectionHeading(
             "THỐNG KÊ THEO GIAI ĐOẠN",
-            "Đếm cặp A/B/C theo ngày của kỳ quay thứ hai, lấy mốc từ kỳ đích mới nhất trong dữ liệu. Tỷ lệ là tỷ trọng trên tổng cặp A/B/C của từng giai đoạn."
+            product.displayName + " · Đếm cặp A/B/C theo ngày kỳ quay thứ hai. Mốc là kỳ đích mới nhất có cặp A/B/C trong dữ liệu; tỷ lệ tính trên tổng cặp A/B/C của từng giai đoạn."
         )
         val latestEpoch = abcPairs.maxOfOrNull { it.secondDrawAtEpochMs }
         if (latestEpoch == null) {
@@ -1261,7 +1261,7 @@ internal class DashboardScreenRenderer(
         addCard(windowCard)
 
         addSectionHeading(
-            "XU HƯỚNG TỶ LỆ · 10 KỲ ĐÍCH GẦN NHẤT",
+            "XU HƯỚNG TỶ LỆ · 10 KỲ ĐÍCH GẦN NHẤT CÓ CẶP A/B/C",
             "Mỗi điểm là tỷ trọng A/B/C của các cặp có cùng kỳ quay thứ hai. Trục dọc: phần trăm."
         )
         data class TrendPoint(
