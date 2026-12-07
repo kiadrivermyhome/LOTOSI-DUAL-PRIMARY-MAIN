@@ -151,8 +151,8 @@ class AdmittedNeuralTrainingPipelineTest {
         evidence: FileImmutableEvidenceRepository,
         snapshot: DatasetSnapshot,
         executor: NeuralTrainingExecutor,
-        receipts: FileTrainingReceiptRepository,
-        checkpoints: FileNeuralCheckpointRepository = FileNeuralCheckpointRepository(temporaryFolder.newFolder()),
+        receipts: TrainingReceiptStore,
+        checkpoints: NeuralCheckpointStore = FileNeuralCheckpointRepository(temporaryFolder.newFolder()),
         persistFeatureArtifact: Boolean = true
     ): AdmittedNeuralTrainingPipeline {
         val snapshotStore = object : DatasetSnapshotStore {
@@ -409,4 +409,75 @@ class AdmittedNeuralTrainingPipelineTest {
         )
         assertNull(receipts.read("run-001"))
         assertTrue(checkpoints.readAll().isEmpty())
-    }}
+
+    @Test fun checkpointPersistenceFailureNeverWritesSuccessReceipt() {
+        val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
+        val request = configured(evidence)
+        val snap = snapshot(request.evidenceRecordIds)
+        val executor = RecordingExecutor()
+        val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
+        var checkpointAppendCalls = 0
+        val rejectingCheckpoints = object : NeuralCheckpointStore {
+            override fun append(checkpoint: NeuralCheckpoint): NeuralCheckpointWriteResult {
+                checkpointAppendCalls++
+                return NeuralCheckpointWriteResult.REJECTED("simulated checkpoint disk failure")
+            }
+
+            override fun read(checkpointId: String): NeuralCheckpoint? = null
+            override fun readAll(): List<NeuralCheckpointReadResult> = emptyList()
+        }
+
+        val result = pipeline(evidence, snap, executor, receipts, rejectingCheckpoints)
+            .run(command(snap), request)
+
+        assertTrue(result is NeuralTrainingPipelineResult.ReceiptRejected)
+        assertTrue(
+            (result as NeuralTrainingPipelineResult.ReceiptRejected).reason
+                .contains("Checkpoint persistence failed")
+        )
+        assertEquals(1, executor.calls)
+        assertEquals(1, checkpointAppendCalls)
+        assertNull(receipts.read("run-001"))
+        assertTrue(receipts.readAll().isEmpty())
+    }
+
+    @Test fun receiptPersistenceFailurePreservesVerifiedCheckpointWithoutSuccessReceipt() {
+        val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
+        val request = configured(evidence)
+        val snap = snapshot(request.evidenceRecordIds)
+        val executor = RecordingExecutor()
+        val checkpoints = FileNeuralCheckpointRepository(temporaryFolder.newFolder())
+        var receiptAppendCalls = 0
+        val rejectingReceipts = object : TrainingReceiptStore {
+            override fun append(receipt: TrainingReceipt): TrainingReceiptWriteResult {
+                receiptAppendCalls++
+                return TrainingReceiptWriteResult.REJECTED("simulated receipt disk failure")
+            }
+
+            override fun read(runId: String): TrainingReceipt? = null
+            override fun readAll(): List<TrainingReceiptReadResult> = emptyList()
+        }
+
+        val result = pipeline(evidence, snap, executor, rejectingReceipts, checkpoints)
+            .run(command(snap), request)
+
+        assertTrue(result is NeuralTrainingPipelineResult.ReceiptRejected)
+        assertTrue(
+            (result as NeuralTrainingPipelineResult.ReceiptRejected).reason
+                .contains("immutable receipt persistence failed")
+        )
+        assertEquals(1, executor.calls)
+        assertEquals(1, receiptAppendCalls)
+        assertTrue(rejectingReceipts.readAll().isEmpty())
+
+        val validCheckpoints = checkpoints.readAll()
+            .filterIsInstance<NeuralCheckpointReadResult.Valid>()
+        assertEquals(1, validCheckpoints.size)
+        val persisted = validCheckpoints.single().checkpoint
+        assertEquals("run-001", persisted.runId)
+        assertEquals(snap.snapshotId, persisted.datasetSnapshotId)
+        assertEquals(snap.historyFingerprint, persisted.historyFingerprint)
+        assertTrue(persisted.payload.contentEquals("opaque-test-model-state".toByteArray()))
+    }
+    }
+}
