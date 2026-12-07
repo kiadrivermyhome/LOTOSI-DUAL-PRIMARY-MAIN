@@ -376,6 +376,49 @@ class InspectFeedbackReplayDatasetUseCaseTest {
     }
 
     @Test
+    fun rejectsTypedG3EvaluationWhoseRehashedExplanationDoesNotMatchFrozenRanking() {
+        val fixture = buildG3Fixture()
+        val originalDiagnostics = requireNotNull(fixture.evaluation.threeDigitTopTenDiagnostics)
+        val changedMethod = originalDiagnostics.methodDetails.first().let { method ->
+            method.copy(
+                codeExplanations = method.codeExplanations.mapIndexed { index, explanation ->
+                    if (index == 0) {
+                        val substitutedScore = explanation.preDrawScore + 0.125
+                        explanation.copy(
+                            preDrawScore = substitutedScore,
+                            components = explanation.components.copy(
+                                reconstructedScore = substitutedScore
+                            )
+                        )
+                    } else {
+                        explanation
+                    }
+                }
+            )
+        }
+        val alteredDiagnostics = originalDiagnostics.copy(
+            methodDetails = listOf(changedMethod) + originalDiagnostics.methodDetails.drop(1)
+        )
+        val rehashedEvaluation = ForecastEvaluationCodec.withIdentity(
+            fixture.evaluation.copy(
+                evaluationId = "",
+                threeDigitTopTenDiagnostics = alteredDiagnostics
+            )
+        )
+        assertEquals(null, ForecastEvaluationCodec.validate(rehashedEvaluation))
+
+        val report = run(
+            forecastRows = emptyList(),
+            evaluationRows = listOf(ForecastEvaluationReadResult.Valid(rehashedEvaluation)),
+            g3ForecastRows = listOf(ThreeDigitTopTenForecastReadResult.Valid(fixture.forecast)),
+            actualRows = listOf(fixture.actual),
+            cutoff = fixture.evaluatedAt.plusMillis(1)
+        )
+        assertEquals(0, report.eligibleG3SampleCount)
+        assertEquals(1, report.g3LineageMismatchCount)
+    }
+
+    @Test
     fun rejectsDuplicateTypedG3ForecastRunIdsWithoutSelectingOneReceipt() {
         val fixture = buildG3Fixture()
         val target = g3Target()
