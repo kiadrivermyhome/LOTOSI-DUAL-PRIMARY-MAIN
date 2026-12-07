@@ -29,7 +29,7 @@ class UpdateAllGamesCoordinatorTest {
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
 
     @Test
-    fun processesExactlySixProductSlotsInCatalogOrderAndPersistsConfirmedNoDraws() = runBlocking {
+    fun processesExactlySixProductSlotsAndLeavesNotPublishedDatesRetryable() = runBlocking {
         val checkpoints = InMemoryDrawSyncCheckpointStore()
         val history = RecordingHistoryReader()
         val discoveries = mutableListOf<Pair<LatestDrawDiscoveryQuery, LocalDate>>()
@@ -67,8 +67,23 @@ class UpdateAllGamesCoordinatorTest {
         assertEquals(6, events.filterIsInstance<UpdateAllGamesEvent.SessionCompleted>().size)
 
         discoveries.forEach { (query, date) ->
-            assertTrue(checkpoints.isConfirmedNotPublished(query, date))
-            assertFalse(checkpoints.canAttempt(query, date, now.toEpochMilli()))
+            assertFalse(
+                "A scheduled draw reported NOT_PUBLISHED must remain retryable.",
+                checkpoints.isConfirmedNotPublished(query, date)
+            )
+            assertFalse(
+                "The existing cooldown prevents an immediate provider re-request.",
+                checkpoints.canAttempt(query, date, now.toEpochMilli())
+            )
+            assertTrue(
+                "The same target becomes retryable after the configured cooldown.",
+                checkpoints.canAttempt(
+                    query,
+                    date,
+                    now.plusMillis(SharedPreferencesDrawSyncCheckpointStore.DEFAULT_RETRY_COOLDOWN_MS)
+                        .toEpochMilli()
+                )
+            )
         }
     }
 
