@@ -1627,3 +1627,51 @@ The previous P3 state already contained the schema/snapshot/artifact contracts, 
 
 After Android CI #47732788448 completes, inspect the test XML and artifact digest, record the exact unit/instrumentation counts and final result, then preserve the owner/reviewer approval boundary. Do not invent approval evidence or silently promote the candidate catalog.
 
+
+
+---
+
+# P4 SOURCE-PARITY CONTINUATION — 2026-12-07
+
+## Current canonical main
+
+- Repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`.
+- Main SHA at this handoff update: `b64e632a27c0d277818993cc9f0a18440bb70b2e`.
+- Branch inventory: **main only**.
+- Clean Source Guard **#47736179407: SUCCESS** on the exact test commit.
+- Android CI **#47736179480** on the exact same SHA: API 30+ platform gate, Kotlin compilation, unit tests, Debug APK build, stable debug signing verification and KVM all PASS. API 35 SQLite instrumentation is still IN PROGRESS at the time of this addendum; artifact XML/counts are not yet accepted.
+
+## P4 work performed
+
+Only two unit-test files changed in `b64e632`; no production scorer or model formula was edited.
+
+- G2 now checks that a 520-draw snapshot gives exactly the same learned weights and number scores as its last 500 draws, enforcing the source-documented replay cap.
+- G3 V3.2 now verifies per-draw token de-duplication independent of which token has the duplicate occurrence.
+- V3.2 now has direct tests for add-one / +30 adaptive smoothing, the expected-occurrence applicability threshold for Chi-square, the non-uniformity branch and the final empirical-Bayes weighted score.
+- SHADOW test inventory: 24 focused methods — G2=5, V3.2=9, prospective SPECIAL=5, Monte Carlo random-control=5.
+
+## P3 final CI closure
+
+P3 source commit `e9c4b8e7d48878f83c33873ae0235c3c355af4d9` completed Android CI **#47732788448: SUCCESS** and Clean Source Guard **#47732788418: SUCCESS**.
+
+Independently inspected Android CI artifact #16022509359:
+- **454 unit + 23 Android API 35 instrumentation = 477/477 PASS**.
+- Failures 0, errors 0, skipped 0.
+- 65 unit XML suites + one instrumentation XML.
+- ZIP: 3,266,679 bytes, 192 entries, CRC PASS, SHA-256 `286f789a97e9afc5f629ba673aedc343897d0bb728de169bac9d9d0f32d40fd9`.
+- Debug APK: 8,229,872 bytes, SHA-256 `5833e6e063300a46695f448e56cc40be1354368ef06e42faf075283db15bcdd4`.
+- These counts belong to P3 source commit `e9c4b8e`, not the newer P4 test-only commit `b64e632`.
+
+## P4 acceptance boundary
+
+P4 remains **SOURCE CANDIDATES PORTED TO SHADOW / NOT PRODUCTION-ACCEPTED**:
+- Historical candidate archive SHA and individual source-file SHA values are recorded in P4/G2/G3 audits and in source KDoc.
+- The archive audit found no LICENSE/NOTICE/COPYING; source ownership/licensing authorization is therefore NOT ESTABLISHED. Hashes prove source identity, not legal rights. Obtain owner evidence before treating source provenance as cleared for production redistribution.
+- G2 emits per-number ranking only; no approved ticket/combination selection policy.
+- G3 V3.2 and SPECIAL-only emit distinct Top-10 scopes; neither invents a four-prize/20-token candidate.
+- Monte Carlo is a random-control baseline only, not a predictive learner.
+- No dedicated source-backed Lotto 5/35 predictor is accepted.
+- Historical positional feedback remains blocked until a typed immutable receipt carries exact product, forecast scope, target draw identity and strict-prior chronology.
+- Predictor production routing, AI Training, neural checkpoint resume and Promotion remain DISABLED.
+
+The exact P4 test commit must still complete Android API 35 instrumentation and artifact verification. Do not reuse the earlier P3 artifact as evidence for the newer P4 test commit.

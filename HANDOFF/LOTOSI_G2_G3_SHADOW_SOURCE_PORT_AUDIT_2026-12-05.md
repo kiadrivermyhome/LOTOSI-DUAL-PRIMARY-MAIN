@@ -94,3 +94,56 @@ These items are not silently replaced with new formulas. ForecastReceipt remains
 - G2/G3 core source port: implementation added; exact canonical Android CI and Source Guard pending for the commit containing these files.
 - Production forecast, training, checkpoint resume and promotion: DISABLED.
 - No changes to the five-product catalog, six draw slots, three primary providers, 2-of-3 quorum, canonical history or production ingestion.
+
+
+---
+
+## P4 PARITY TEST EXTENSION — 2026-12-07 — TEST-ONLY CHANGE
+
+**Canonical code/test commit:** `b64e632a27c0d277818993cc9f0a18440bb70b2e`  
+**Branch:** `main` only. This commit changes unit tests only; no production scorer, algorithm, formula or weights were edited.
+
+### Additional deterministic boundary coverage
+
+1. **G2 online logistic — 500-draw replay cap**
+   - Added `replayWindowIsCappedAtTheMostRecentFiveHundredDraws`.
+   - Evaluates a 520-draw snapshot and an independently constructed snapshot containing exactly its final 500 rows.
+   - Requires identical learned weights and per-number scores, with `trainingDrawCount = 500`.
+   - This is a cap/chronology boundary regression; the existing fixed chronological learned-weight/Top-10 golden remains unchanged.
+
+2. **G3 V3.2 — distinct codes within each draw**
+   - Added `duplicateTokenMultiplicityWithinOneDrawDoesNotChangePooledV32Counts`.
+   - Two snapshots share the same per-draw distinct code set but place the duplicate occurrence on different tokens.
+   - Requires equal backtest hits, adaptive weights, uniformity diagnostics and complete 000–999 ranking.
+   - Confirms duplicate prize-token occurrences are deduplicated inside a draw before pooled history counts are accumulated.
+
+3. **V3.2 adaptive-weight smoothing**
+   - Added a direct formula test for `(hits + 1) / (tested + 30)`, normalization and total weight = 1.
+
+4. **V3.2 Chi-square applicability**
+   - Added tests immediately below the expected-per-code threshold (4.999), at the threshold (5.0) with a uniform distribution, and at the threshold with a strongly non-uniform distribution.
+   - Confirms the diagnostic remains descriptive and only flags non-uniformity when its applicability condition is met.
+
+5. **V3.2 final-score formula**
+   - Added a deterministic numerical assertion for the 30/20/20/10/20 empirical-Bayes window blend and the 50/50 blended/adaptive combination when the non-uniformity gate is true.
+   - Confirms each output component count and decay weight is preserved.
+
+The four SHADOW families now have **24 source-focused test methods** in total: G2 online logistic 5, V3.2 all-prize 9, prospective SPECIAL-only 5 and Monte Carlo random-control 5.
+
+### CI status for this exact commit
+
+- Clean Source Guard run **#47736179407**: **SUCCESS** on `b64e632a27c0d277818993cc9f0a18440bb70b2e`.
+- Android CI run **#47736179480**: exact same SHA. Android API 30+ gate, Kotlin compilation, complete unit-test step, Debug APK build, stable signing verification and KVM setup: **PASS**.
+- Android API 35 SQLite instrumentation: **IN PROGRESS** at the time of this addendum. Test XML/artifact counts and digest must be inspected after the workflow finishes; do not claim full CI acceptance for this commit until then.
+- The previous P3 source implementation has its own final Android CI acceptance on `e9c4b8e7d48878f83c33873ae0235c3c355af4d9`, recorded separately in the latest handoff.
+
+### P4 disposition remains fail-closed
+
+- G2/G3 calculation cores and the Monte Carlo/SPECIAL research engines remain **SHADOW**, not production forecasters.
+- The historical candidate ZIP had no LICENSE/NOTICE/COPYING according to the exact archive audit. Source-file hashes and archive provenance are recorded, but copyright/ownership authorization is **not established** by hashes alone.
+- No independently approved candidate-to-ticket policy exists. Per-number scores must not be turned into tickets; a Top-10 list must not be turned into a fabricated 20-token/four-prize output.
+- No source-backed Lotto 5/35 predictor has been accepted. Do not infer one from feature names or reuse the six-number scorer.
+- The historical positional-feedback selector remains blocked until the typed, product/scope/target-keyed immutable receipt contract and no-future-leakage tests are accepted.
+- No production forecast routing, AI training, checkpoint resume or Promotion was enabled.
+
+**Next P4 gates:** obtain ownership/license evidence or an explicit owner attestation for the historic source; inspect final Android CI XML/artifacts for this commit; then keep any further work inside separately approved SHADOW contracts. Production acceptance still requires an explicit predictor/selection approval.
