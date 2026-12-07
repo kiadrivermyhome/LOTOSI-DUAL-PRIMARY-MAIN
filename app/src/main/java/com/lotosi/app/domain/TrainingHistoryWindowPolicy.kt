@@ -20,7 +20,7 @@ data class TrainingHistoryWindowDecision(
  * session must independently span the full minimum period.
  */
 object TrainingHistoryWindowPolicy {
-    const val MINIMUM_HISTORY_DAYS = 365L
+    const val MINIMUM_HISTORY_DAYS = 400L
     private val LOTOSI_ZONE = ZoneId.of("Asia/Ho_Chi_Minh")
 
     fun evaluate(snapshot: DatasetSnapshot): TrainingHistoryWindowDecision {
