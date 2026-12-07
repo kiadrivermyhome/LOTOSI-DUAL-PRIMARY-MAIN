@@ -122,6 +122,14 @@ class FeatureDatasetContractTest {
     )
 
     @Test
+    fun featureDatasetAndArtifactPayloadLimitsAreAligned() {
+        assertEquals(
+            FeatureDatasetCodec.MAX_FEATURE_DATASET_BYTES,
+            FeatureArtifactCodec.MAX_FEATURE_PAYLOAD_BYTES
+        )
+    }
+
+    @Test
     fun schemaIdentityIncludesProductPoolSlotVersionAndOrderedFieldIds() {
         val first = schema()
         val reordered = schema(fields = listOf("feature.beta", "feature.alpha"))

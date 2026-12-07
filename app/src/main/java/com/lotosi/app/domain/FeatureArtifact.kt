@@ -73,7 +73,7 @@ sealed interface FeatureArtifactCreateResult {
 object FeatureArtifactCodec {
     private const val MAGIC = 0x4C544653
     private const val FORMAT_VERSION = 1
-    const val MAX_FEATURE_PAYLOAD_BYTES = 16 * 1024 * 1024
+    const val MAX_FEATURE_PAYLOAD_BYTES = 64 * 1024 * 1024
     private val SHA256 = Regex("[a-f0-9]{64}")
     private val SCHEMA_VERSION = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
