@@ -1852,3 +1852,52 @@ The ViewModel invokes reconciliation on Archive refresh (including app startup a
 - PENDING/non-TRUE actual is rejected and never scored.
 
 P6 evaluation reconciliation is implemented in this commit. Rolling OOS and paired Champion–Challenger still require sufficient matured evaluation samples and a genuinely distinct, predeclared challenger track. No model promotion is performed.
+
+
+---
+
+# G0 GOVERNANCE / CURRENT P STATUS — 2026-12-07
+
+## Exact baseline before this update
+- Canonical repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`; canonical branch: `main` only.
+- Source baseline: `365da2d85b2cd3244859c8dfae4ae4a4e87ba1da` — `feat(p6): inventory persisted numeric forecast tracks`.
+- Android CI #47757216977 and Clean Source Guard #47757216961 both report **SUCCESS** on that exact source SHA.
+- Branch inventory returned exactly one branch: `main`.
+
+## G0 — changes and remaining administrator action
+- Android CI workflow now adds `pull_request: branches: [main]` with no PR path filter, so the check can run for every PR that targets main.
+- PR builds check out `github.sha` (the event's exact tested merge SHA), not the moving `main` branch. A shell assertion verifies `git rev-parse HEAD == GITHUB_SHA`.
+- Android CI concurrency is scoped by PR number/ref so a PR build does not cancel the main-branch build.
+- Clean Source Guard already runs on both `push` and `pull_request`; stable job check names are `android-tests` and `source-policy`.
+- Existing Ruleset ID `28757321` is ACTIVE, but its inspected rule set contains only `deletion`, `non_fast_forward` and `update`; no `required_status_checks` rule is present. Its ref include/exclude lists are empty and bypass actors are empty.
+- The connected GitHub integration has no administration write/read capability for branch protection/ruleset configuration (the branch-protection endpoint returns HTTP 403); no ruleset mutation endpoint is available through the current connection. Therefore required checks cannot honestly be marked configured by this update.
+- **G0 status: PARTIAL.** Workflow prerequisites are prepared; repository owner/admin must update the existing Ruleset to target `refs/heads/main`, require `android-tests` and `source-policy`, and verify a failed check blocks merging. Do not create a second ruleset or branch.
+
+## P0.2 — connection map / duplicate writer audit
+- One canonical `ForecastReceiptStore` and one shared `ForecastEvaluationStore` remain registered in `AppContainer`.
+- G2/P5 freezes into the existing Forecast Receipt journal; P6/G3 outcomes use the shared Evaluation journal; P6 aggregate comparisons use the separate immutable paired-report journal.
+- P6 model-track inventory is read-only and independently revalidates Forecast Receipt, Evaluation Receipt, exact target identity and canonical TRUE evidence before listing a track.
+- No second active Feature Artifact writer or duplicate active Evaluation journal was introduced by commit `365da2d85b2cd3244859c8dfae4ae4a4e87ba1da`.
+- **P0.2 disposition: AUDITED / no duplicate writer found.** This is a connection audit, not an assertion that every product has production-ready predictors.
+
+## P3 — feature pipeline
+- **P3.1:** seven semantic catalog scopes / 18,612 definitions are present. The catalog definitions remain DRAFT; no reviewer approval reference, reviewer identity or approval timestamp has been supplied. Production build readiness stays fail-closed.
+- **P3.2:** deterministic feature builder, lookback/cutoff, snapshot lineage and replay tests are implemented. Candidate calculator definitions do not become approved production semantics merely because tests pass.
+- **P3.3:** Snapshot → Builder → Artifact Repository → Validated Reader orchestration is registered and has end-to-end test coverage. Runtime catalog seeding remains an explicit Archive action; it does not enable AI Training.
+- **P3 status: ENGINE / CONNECTION IMPLEMENTED; PRODUCTION FEATURE BUILD BLOCKED on genuine semantic approval.**
+
+## P4 / ALG-01 — predictor restoration
+- Existing source-parity candidate work is accepted for SHADOW engineering only; do not promote it to production.
+- The supplied evidence does not establish a production-approved predictor for every product. In particular, no dedicated Lotto 5/35 predictor is accepted.
+- No formula, model behavior or weight may be reconstructed from a module name. Keep production predictor routing disabled pending exact source-backed method/policy and acceptance evidence.
+
+## P5–P7
+- **P5:** G2 hot/cold SHADOW tickets freeze into the one immutable Forecast Receipt journal. CI acceptance is recorded for #47752110147 / #47752110158; this does not activate production prediction.
+- **P6:** matured receipts reconcile only against exact canonical TRUE outcomes. Paired comparison, statistical diagnostics, immutable aggregate report storage and read-only numeric track inventory exist. Commit `365da2d85b2cd3244859c8dfae4ae4a4e87ba1da` added the track inventory; Android CI and Source Guard both PASS. The dashboard currently inventories tracks and reports but does not yet expose an explicit Champion / predeclared Challenger execution action.
+- **P7:** checkpoint and training-receipt storage plus admission foundation exist. Production neural runtime, typed checkpoint decoder, optimizer/scheduler/RNG restore and real resume execution are not implemented. Keep training, resume and promotion disabled.
+
+## Next implementation sequence
+1. Complete P6 dashboard execution using explicit user-selected Champion and predeclared Challenger track IDs, exact common targets/budget/snapshot/evidence, minimum-sample labeling and immutable report read-back. No automatic model selection.
+2. Add focused tests for track selection, mismatched track rejection, incomplete evaluation coverage, OOS chronology and report idempotency; run Android API 30+, unit tests, API 35 instrumentation and Clean Source Guard on the exact commit.
+3. Continue P3 only when genuine catalog approval metadata is supplied; continue P4 only with the exact approved source/policy; continue P7 only with a reviewed model-runtime and typed checkpoint-state contract.
+4. Owner/admin completes the Ruleset required-check configuration in GitHub Settings. This is the only G0 operation blocked by administration rights.
