@@ -5,19 +5,25 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 /**
- * Owns exactly one user-visible backup in Download/LOTOSI. A staged MediaStore
- * row is written first; only a completed encrypted file is published under the
- * permanent name. This avoids timestamped backup copies and collision renames.
+ * Owns exactly one user-visible encrypted backup in Download/LOTOSI.
+ * A complete encrypted staging file is prepared first. A new MediaStore row
+ * is then inserted with the final display name (never renamed from a temp name).
+ * Only after publishing the new row are older duplicate rows removed.
  */
 class LOTOSIBackupDocumentStore(context: Context) {
-    private val resolver = context.applicationContext.contentResolver
+    private val appContext = context.applicationContext
+    private val resolver = appContext.contentResolver
     private val collectionUri =
         MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
@@ -25,29 +31,40 @@ class LOTOSIBackupDocumentStore(context: Context) {
         operationMutex.lock()
         try {
             return withContext(Dispatchers.IO) {
-                deleteRows(PENDING_FILE_NAME)
-                val pendingUri = requireNotNull(
-                    resolver.insert(collectionUri, ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, PENDING_FILE_NAME)
-                        put(MediaStore.MediaColumns.MIME_TYPE, MIME_TYPE)
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, RELATIVE_PATH)
-                        put(MediaStore.MediaColumns.IS_PENDING, 1)
-                    })
-                ) { "Android không tạo được vùng lưu bản sao lưu." }
-
+                val staging = File(appContext.cacheDir, ".lotosi-backup-" + UUID.randomUUID() + ".stage")
+                var finalUri: Uri? = null
                 var published = false
                 try {
-                    val result = requireNotNull(resolver.openOutputStream(pendingUri, "w")) {
-                        "Android không mở được vùng lưu bản sao lưu."
-                    }.use { output ->
+                    val result = FileOutputStream(staging).use { output ->
                         writer(output)
+                    }
+                    check(staging.isFile && staging.length() > 0L) {
+                        "Tệp sao lưu mã hóa tạm bị rỗng."
+                    }
+
+                    // Insert directly with the permanent name; do not rename a pending MediaStore row.
+                    finalUri = requireNotNull(
+                        resolver.insert(collectionUri, ContentValues().apply {
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, BACKUP_FILE_NAME)
+                            put(MediaStore.MediaColumns.MIME_TYPE, MIME_TYPE)
+                            put(MediaStore.MediaColumns.RELATIVE_PATH, RELATIVE_PATH)
+                            put(MediaStore.MediaColumns.IS_PENDING, 1)
+                        })
+                    ) { "Android không tạo được tệp sao lưu cố định." }
+
+                    val destination = requireNotNull(resolver.openOutputStream(finalUri!!, "w")) {
+                        "Android không mở được tệp sao lưu cố định."
+                    }
+                    destination.use { output ->
+                        FileInputStream(staging).use { input ->
+                            input.copyTo(output, COPY_BUFFER_BYTES)
+                        }
+                        output.flush()
                     }
 
                     check(resolver.update(
-                        pendingUri,
+                        finalUri!!,
                         ContentValues().apply {
-                            put(MediaStore.MediaColumns.DISPLAY_NAME, BACKUP_FILE_NAME)
-                            put(MediaStore.MediaColumns.MIME_TYPE, MIME_TYPE)
                             put(MediaStore.MediaColumns.IS_PENDING, 0)
                         },
                         null,
@@ -56,20 +73,21 @@ class LOTOSIBackupDocumentStore(context: Context) {
                     published = true
 
                     queryRows(BACKUP_FILE_NAME)
-                        .filter { it != pendingUri }
+                        .filter { it != finalUri }
                         .forEach { duplicate ->
                             check(resolver.delete(duplicate, null, null) == 1) {
                                 "Không thể dọn tệp sao lưu trùng tên."
                             }
                         }
-                    check(queryRows(BACKUP_FILE_NAME) == listOf(pendingUri)) {
+                    check(queryRows(BACKUP_FILE_NAME) == listOf(finalUri)) {
                         "Không xác nhận được duy nhất một tệp sao lưu LOTOSI."
                     }
-                    deleteRows(PENDING_FILE_NAME)
                     result
                 } catch (error: Throwable) {
-                    if (!published) resolver.delete(pendingUri, null, null)
+                    if (!published) finalUri?.let { resolver.delete(it, null, null) }
                     throw error
+                } finally {
+                    staging.delete()
                 }
             }
         } finally {
@@ -117,17 +135,11 @@ class LOTOSIBackupDocumentStore(context: Context) {
         return result
     }
 
-    private fun deleteRows(displayName: String) {
-        queryRows(displayName).forEach { uri ->
-            resolver.delete(uri, null, null)
-        }
-    }
-
     companion object {
         const val BACKUP_FILE_NAME = "LOTOSI_BACKUP.lotosi"
         const val RELATIVE_PATH = "Download/LOTOSI/"
         const val MIME_TYPE = "application/octet-stream"
-        private const val PENDING_FILE_NAME = ".LOTOSI_BACKUP.lotosi.pending"
+        private const val COPY_BUFFER_BYTES = 64 * 1024
         private val operationMutex = Mutex()
     }
 }
