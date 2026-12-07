@@ -5,6 +5,9 @@ import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -1080,6 +1083,7 @@ internal class DashboardScreenRenderer(
         addCard(dateControls)
 
         val abcPairs = allPairs.filter { it.category == "A" || it.category == "B" || it.category == "C" }
+        renderPairwisePeriodStatistics(product, abcPairs)
         val filtered = abcPairs.asSequence()
             .filter { selectedPairCategory == "ALL" || it.category == selectedPairCategory }
             .filter { pair ->
@@ -1178,6 +1182,217 @@ internal class DashboardScreenRenderer(
             ))
         })
     }
+
+
+    private fun renderPairwisePeriodStatistics(
+        product: PairwiseOverlapProductUiState,
+        abcPairs: List<PairwiseOverlapPairUiState>
+    ) {
+        addSectionHeading(
+            "THỐNG KÊ THEO GIAI ĐOẠN",
+            "Đếm cặp A/B/C theo ngày của kỳ quay thứ hai, lấy mốc từ kỳ đích mới nhất trong dữ liệu. Tỷ lệ là tỷ trọng trên tổng cặp A/B/C của từng giai đoạn."
+        )
+        val latestEpoch = abcPairs.maxOfOrNull { it.secondDrawAtEpochMs }
+        if (latestEpoch == null) {
+            addCard(messageCard(
+                "CHƯA CÓ DỮ LIỆU THỐNG KÊ",
+                "Chưa có cặp A/B/C đã phân loại trong lịch sử canonical TRUE."
+            ))
+            return
+        }
+
+        val latestDate = Instant.ofEpochMilli(latestEpoch).atZone(lotosiZone).toLocalDate()
+        val windowCard = card()
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        listOf("GIAI ĐOẠN", "SỐ CẶP", "A · 3", "B · 4", "C · 5").forEachIndexed { index, label ->
+            val cell = styledText(label, 9f, cyanColor, true).apply { gravity = Gravity.CENTER }
+            header.addView(cell, LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, if (index == 0) 1.15f else 1f
+            ).apply { if (index > 0) marginStart = dp(3) })
+        }
+        windowCard.addView(header)
+        listOf(3, 6, 9).forEach { months ->
+            val startDate = latestDate.minusMonths(months.toLong())
+            val selected = abcPairs.filter { pair ->
+                val date = Instant.ofEpochMilli(pair.secondDrawAtEpochMs).atZone(lotosiZone).toLocalDate()
+                !date.isBefore(startDate) && !date.isAfter(latestDate)
+            }
+            val countA = selected.count { it.category == "A" }
+            val countB = selected.count { it.category == "B" }
+            val countC = selected.count { it.category == "C" }
+            val total = countA + countB + countC
+            fun percentage(value: Int): String =
+                if (total > 0) String.format(Locale.ROOT, "%.1f%%", value * 100.0 / total) else "—"
+            windowCard.addView(divider())
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, dp(8))
+            }
+            val values = listOf(
+                "$months tháng",
+                total.toString(),
+                "$countA\n\${percentage(countA)}",
+                "$countB\n\${percentage(countB)}",
+                "$countC\n\${percentage(countC)}"
+            )
+            values.forEachIndexed { index, value ->
+                val tint = when (index) {
+                    2 -> cyanColor
+                    3 -> warningColor
+                    4 -> Color.rgb(195, 95, 255)
+                    else -> primaryTextColor
+                }
+                val cell = styledText(value, if (index == 0) 10f else 9f, tint, index == 1)
+                    .apply { gravity = Gravity.CENTER }
+                row.addView(cell, LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, if (index == 0) 1.15f else 1f
+                ).apply { if (index > 0) marginStart = dp(3) })
+            }
+            windowCard.addView(row)
+        }
+        windowCard.addView(styledText(
+            "Mốc cuối: $latestDate · Chỉ tính dữ liệu có sẵn; không tự suy diễn độ phủ đủ 3/6/9 tháng.",
+            9f, secondaryTextColor
+        ))
+        addCard(windowCard)
+
+        addSectionHeading(
+            "XU HƯỚNG TỶ LỆ · 10 KỲ ĐÍCH GẦN NHẤT",
+            "Mỗi điểm là tỷ trọng A/B/C của các cặp có cùng kỳ quay thứ hai. Trục dọc: phần trăm."
+        )
+        data class TrendPoint(
+            val drawId: String,
+            val drawAt: Long,
+            val a: Float,
+            val b: Float,
+            val c: Float
+        )
+        val trendPoints = abcPairs.groupBy { it.secondDrawId }
+            .map { (drawId, pairs) ->
+                val denominator = pairs.size.toFloat()
+                fun ratio(category: String): Float =
+                    if (denominator > 0f) pairs.count { it.category == category } * 100f / denominator else 0f
+                TrendPoint(
+                    drawId = drawId,
+                    drawAt = pairs.maxOf { it.secondDrawAtEpochMs },
+                    a = ratio("A"),
+                    b = ratio("B"),
+                    c = ratio("C")
+                )
+            }
+            .sortedBy { it.drawAt }
+            .takeLast(10)
+
+        if (trendPoints.isEmpty()) {
+            addCard(messageCard(
+                "CHƯA ĐỦ DỮ LIỆU XU HƯỚNG",
+                "Chưa có kỳ đích A/B/C để dựng biểu đồ."
+            ))
+            return
+        }
+        val chartCard = card()
+        val chart = object : View(context) {
+            private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = borderColor
+                strokeWidth = dp(1).toFloat()
+                style = Paint.Style.STROKE
+            }
+            private val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = secondaryTextColor
+                textSize = context.resources.displayMetrics.scaledDensity * 9f
+                textAlign = Paint.Align.RIGHT
+            }
+            private val series = listOf(
+                Triple(cyanColor, trendPoints.map { it.a }),
+                Triple(warningColor, trendPoints.map { it.b }),
+                Triple(Color.rgb(195, 95, 255), trendPoints.map { it.c })
+            )
+
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val left = dp(34).toFloat()
+                val right = (width - dp(10)).toFloat()
+                val top = dp(12).toFloat()
+                val bottom = (height - dp(28)).toFloat()
+                val graphWidth = (right - left).coerceAtLeast(1f)
+                val graphHeight = (bottom - top).coerceAtLeast(1f)
+                listOf(0, 50, 100).forEach { tick ->
+                    val y = bottom - graphHeight * tick / 100f
+                    canvas.drawLine(left, y, right, y, gridPaint)
+                    canvas.drawText("$tick%", left - dp(5).toFloat(), y + dp(3).toFloat(), axisPaint)
+                }
+                val labels = Paint(axisPaint).apply { textAlign = Paint.Align.CENTER }
+                if (trendPoints.size == 1) {
+                    canvas.drawText("1", left + graphWidth / 2f, height - dp(7).toFloat(), labels)
+                } else {
+                    trendPoints.indices.forEach { index ->
+                        if (index == 0 || index == trendPoints.lastIndex || trendPoints.size <= 5) {
+                            val x = left + graphWidth * index / (trendPoints.size - 1).toFloat()
+                            canvas.drawText((index + 1).toString(), x, height - dp(7).toFloat(), labels)
+                        }
+                    }
+                }
+                series.forEach { (color, values) ->
+                    val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        this.color = color
+                        strokeWidth = dp(2).toFloat()
+                        style = Paint.Style.STROKE
+                        strokeCap = Paint.Cap.ROUND
+                        strokeJoin = Paint.Join.ROUND
+                    }
+                    val line = Path()
+                    values.forEachIndexed { index, value ->
+                        val x = if (trendPoints.size == 1) left + graphWidth / 2f
+                            else left + graphWidth * index / (trendPoints.size - 1).toFloat()
+                        val y = bottom - graphHeight * value.coerceIn(0f, 100f) / 100f
+                        if (index == 0) line.moveTo(x, y) else line.lineTo(x, y)
+                    }
+                    canvas.drawPath(line, linePaint)
+                    val pointPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        this.color = color
+                        style = Paint.Style.FILL
+                    }
+                    values.forEachIndexed { index, value ->
+                        val x = if (trendPoints.size == 1) left + graphWidth / 2f
+                            else left + graphWidth * index / (trendPoints.size - 1).toFloat()
+                        val y = bottom - graphHeight * value.coerceIn(0f, 100f) / 100f
+                        canvas.drawCircle(x, y, dp(3).toFloat(), pointPaint)
+                    }
+                }
+            }
+        }.apply {
+            contentDescription = "Biểu đồ tỷ trọng A/B/C theo 10 kỳ đích gần nhất"
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(190)
+            )
+        }
+        chartCard.addView(chart)
+        val legend = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        listOf(
+            "● A · 3 số" to cyanColor,
+            "● B · 4 số" to warningColor,
+            "● C · 5 số" to Color.rgb(195, 95, 255)
+        ).forEach { item ->
+            legend.addView(
+                styledText(item.first, 10f, item.second, true),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+        }
+        chartCard.addView(legend)
+        chartCard.addView(styledText(
+            "Từ kỳ \${trendPoints.first().drawId} đến kỳ \${trendPoints.last().drawId} · \${trendPoints.size} kỳ đích có dữ liệu.",
+            9f, secondaryTextColor
+        ))
+        addCard(chartCard)
+    }
+
 
     private fun pairwiseFilterButton(label: String, action: () -> Unit): Button =
         Button(context).apply {
