@@ -35,6 +35,7 @@ import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
 import com.lotosi.app.domain.SixNumberShadowDiagnosticRequest
 import com.lotosi.app.domain.SixNumberShadowDiagnosticResult
 import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
+import com.lotosi.app.domain.SeedStandardFeatureCatalogsUseCase
 import com.lotosi.app.domain.InspectFeedbackReplayDatasetUseCase
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
@@ -63,7 +64,8 @@ class DashboardViewModel(
     private val evaluateG3CandidateBankForecasts: EvaluateG3CandidateBankSessionForecastsUseCase? = null,
     private val runSixNumberShadowDiagnosticUseCase: RunSixNumberShadowDiagnosticUseCase? = null,
     private val inspectFeatureStoreInventoryUseCase: InspectFeatureStoreInventoryUseCase? = null,
-    private val inspectFeedbackReplayDatasetUseCase: InspectFeedbackReplayDatasetUseCase? = null
+    private val inspectFeedbackReplayDatasetUseCase: InspectFeedbackReplayDatasetUseCase? = null,
+    private val seedStandardFeatureCatalogsUseCase: SeedStandardFeatureCatalogsUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -500,7 +502,16 @@ class DashboardViewModel(
         _uiState.value = stateReducer.featureStoreInventoryLoading(_uiState.value)
         viewModelScope.launch {
             try {
-                val report = withContext(Dispatchers.IO) { useCase.execute() }
+                val report = withContext(Dispatchers.IO) {
+                    seedStandardFeatureCatalogsUseCase?.execute()?.let { seeded ->
+                        check(seeded.rejections.isEmpty()) {
+                            "P3 catalog bootstrap rejected: " + seeded.rejections.joinToString("; ") {
+                                it.productId + "/" + it.featureScope + ": " + it.reason
+                            }
+                        }
+                    }
+                    useCase.execute()
+                }
                 _uiState.value = stateReducer.featureStoreInventoryLoaded(_uiState.value, report)
             } catch (cancelled: CancellationException) {
                 throw cancelled

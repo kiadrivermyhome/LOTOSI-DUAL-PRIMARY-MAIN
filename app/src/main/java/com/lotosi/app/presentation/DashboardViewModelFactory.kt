@@ -18,6 +18,7 @@ import com.lotosi.app.domain.FreezeG3CandidateBankSessionForecastsUseCase
 import com.lotosi.app.domain.EvaluateG3CandidateBankSessionForecastsUseCase
 import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
 import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
+import com.lotosi.app.domain.SeedStandardFeatureCatalogsUseCase
 import com.lotosi.app.domain.InspectFeedbackReplayDatasetUseCase
 import java.time.Clock
 
@@ -39,7 +40,8 @@ class DashboardViewModelFactory(
     private val evaluateG3CandidateBankForecasts: EvaluateG3CandidateBankSessionForecastsUseCase? = null,
     private val runSixNumberShadowDiagnosticUseCase: RunSixNumberShadowDiagnosticUseCase? = null,
     private val inspectFeatureStoreInventoryUseCase: InspectFeatureStoreInventoryUseCase? = null,
-    private val inspectFeedbackReplayDatasetUseCase: InspectFeedbackReplayDatasetUseCase? = null
+    private val inspectFeedbackReplayDatasetUseCase: InspectFeedbackReplayDatasetUseCase? = null,
+    private val seedStandardFeatureCatalogsUseCase: SeedStandardFeatureCatalogsUseCase? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -64,7 +66,8 @@ class DashboardViewModelFactory(
             evaluateG3CandidateBankForecasts,
             runSixNumberShadowDiagnosticUseCase,
             inspectFeatureStoreInventoryUseCase,
-            inspectFeedbackReplayDatasetUseCase
+            inspectFeedbackReplayDatasetUseCase,
+            seedStandardFeatureCatalogsUseCase
         ) as T
     }
 }

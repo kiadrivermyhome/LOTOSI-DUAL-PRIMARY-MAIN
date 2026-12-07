@@ -61,6 +61,7 @@ import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
 import com.lotosi.app.domain.ReadValidatedFeatureDatasetUseCase
 import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
 import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
+import com.lotosi.app.domain.SeedStandardFeatureCatalogsUseCase
 import com.lotosi.app.domain.InspectFeedbackReplayDatasetUseCase
 import com.lotosi.app.domain.FeatureValueCalculator
 import com.lotosi.app.domain.StandardFeatureModelCatalogRegistry
@@ -201,12 +202,12 @@ class AppContainer(context: Context) {
     val featureSemanticCatalogRepository = FileFeatureSemanticCatalogRepository(
         java.io.File(context.filesDir, "feature-catalog")
     )
-    // Idempotently seed immutable DRAFT catalogs by content identity. This writes metadata only;
-    // no feature vectors, canonical draws or training records are generated.
-    val standardFeatureModelCatalogs = StandardFeatureModelCatalogRegistry.models
-    val featureCatalogBootstrapResults = standardFeatureModelCatalogs.map { model ->
-        featureSemanticCatalogRepository.append(model.schema, model.catalog)
-    }
+    // Catalog generation and persistence are deferred to the explicit P3 inventory action.
+    // App startup performs no large catalog allocation or filesystem writes.
+    val seedStandardFeatureCatalogs = SeedStandardFeatureCatalogsUseCase(
+        catalogStore = featureSemanticCatalogRepository,
+        catalogs = { StandardFeatureModelCatalogRegistry.models }
+    )
     // Feature Store is independently persisted; only schema-bound artifacts pass its read gate.
     val featureArtifactRepository = FileFeatureArtifactRepository(
         java.io.File(context.filesDir, "feature-store")
@@ -250,7 +251,7 @@ class AppContainer(context: Context) {
         snapshotStore = datasetSnapshotRepository,
         featureDatasetReader = readValidatedFeatureDataset,
         calculators = registeredFeatureCalculators,
-        knownSchemas = standardFeatureModelCatalogs.map { it.schema }
+        knownSchemasProvider = { StandardFeatureModelCatalogRegistry.models.map { it.schema } }
     )
     // Read-only feedback projection over existing Forecast/Evaluation journals and canonical TRUE history.
     val inspectFeedbackReplayDataset = InspectFeedbackReplayDatasetUseCase(

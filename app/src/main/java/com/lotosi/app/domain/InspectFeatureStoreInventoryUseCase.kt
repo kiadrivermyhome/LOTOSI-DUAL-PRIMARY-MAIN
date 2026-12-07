@@ -51,7 +51,8 @@ class InspectFeatureStoreInventoryUseCase(
     private val snapshotStore: DatasetSnapshotStore,
     private val featureDatasetReader: ReadValidatedFeatureDatasetUseCase,
     private val calculators: List<FeatureValueCalculator>,
-    private val knownSchemas: List<FeatureSchemaDefinition> = emptyList()
+    private val knownSchemas: List<FeatureSchemaDefinition> = emptyList(),
+    private val knownSchemasProvider: (() -> List<FeatureSchemaDefinition>)? = null
 ) {
     fun execute(): FeatureStoreInventoryReport {
         val catalogIds = catalogStore.listCatalogIds().distinct().sorted()
@@ -69,7 +70,8 @@ class InspectFeatureStoreInventoryUseCase(
 
         val artifactEntries = mutableListOf<FeatureArtifactInventoryEntry>()
         val schemasById = linkedMapOf<String, FeatureSchemaDefinition>()
-        knownSchemas.forEach { schema ->
+        val resolvedSchemas = knownSchemasProvider?.invoke() ?: knownSchemas
+        resolvedSchemas.forEach { schema ->
             if (FeatureSchemaCodec.validate(schema) == null) {
                 schemasById[schema.schemaId] = schema
             }

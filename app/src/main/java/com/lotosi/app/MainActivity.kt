@@ -60,7 +60,8 @@ class MainActivity : ComponentActivity() {
                 app.container.evaluateG3CandidateBankForecasts,
                 app.container.runSixNumberShadowDiagnostic,
                 app.container.inspectFeatureStoreInventory,
-                app.container.inspectFeedbackReplayDataset
+                app.container.inspectFeedbackReplayDataset,
+                app.container.seedStandardFeatureCatalogs
             )
         )[DashboardViewModel::class.java]
 
