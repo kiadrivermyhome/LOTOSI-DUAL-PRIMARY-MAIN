@@ -1137,9 +1137,9 @@ Updated:
 ### 4. Verification status at log time
 
 - Clean Source Guard run [#47717958327](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47717958327): **SUCCESS** on exact code commit `2beaa2ca...`.
-- Android CI run [#47717958304](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47717958304): **IN PROGRESS** on exact code commit `2beaa2ca96f588bae4022a7dd59d3c0cfba5506f`.
-- Kotlin compilation: **PASS**. Full unit tests including Feedback Replay: **PASS**. Debug APK build: **PASS**. Stable debug signing-certificate verification: **PASS**. KVM setup: **PASS**.
-- SQLite integration tests on Android API 35: **IN PROGRESS**. APK and test-report upload: **PENDING** at last check. No overall Android PASS claimed.
+- Android CI run [#47717958304](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47717958304): **SUCCESS** on exact code commit `2beaa2ca96f588bae4022a7dd59d3c0cfba5506f`.
+- All steps PASS: Android 11+ platform gate, approved-provider raw-capture fixture SHA verification and admission-path scan, Kotlin compilation, full unit tests including Feedback Replay, Debug APK build, stable debug signing-certificate verification, KVM setup, SQLite integration tests on Android API 35, and artifact upload.
+- Artifact: `LOTOSI-Android-CI-Results`, artifact ID `16015743544`, SHA-256 `e4bb03ce753bc5d638edb29d4a768599202c1f9dd96de76b8069ec9a0afc3958`, expires 2026-12-20.
 - Clean Source Guard [#47717958327](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47717958327): **SUCCESS** on exact code SHA `2beaa2ca...`.
 - Prior P3 Android CI [#47716497208](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47716497208): **SUCCESS** on application code commit `617a4193...`; this result is not substituted for the current commit's CI.
 
