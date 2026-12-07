@@ -9,5 +9,6 @@ class LOTOSIApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(this)
     }
 }

@@ -2131,3 +2131,16 @@ At `main` commit `4996ede210eaa8c1ac929e0634606de3ca03b698`:
 7. Keep Champion selection/promotion approval-gated; never auto-promote or auto-generate the next forecast.
 
 **Current state:** policy specified; implementation not active. Do not claim the user-requested automatic learning is already running. No production source, predictor algorithm, model weights, training input, canonical draw history or source/quorum settings were changed by this decision.
+
+
+# 11. AUTOMATIC DRAW SYNC + EVALUATION WORKER — IMPLEMENTED IN PR #7 (2026-12-07)
+
+- Added AndroidX WorkManager periodic job `lotosi-automatic-draw-sync-v1`, scheduled once at Application startup with unique-work policy `KEEP`.
+- Worker interval: 15 minutes, the WorkManager minimum; actual execution may be deferred by Android battery optimizations and network constraints. It requires a connected network. WorkManager persists its schedule across app restarts and device reboots.
+- Each cycle calls the existing app-scoped sequential `UpdateAllGamesCoordinator`; no provider, source, quorum, parser or canonical write path was replaced.
+- After a completed sync cycle, the worker automatically evaluates matured generic Forecast Receipts against exact canonical TRUE results and evaluates all stored G3 v2 candidate-bank sessions. It does not require Dashboard to be open or a manual Evaluate action.
+- Critical retry fix: a scheduled draw reported `NOT_PUBLISHED` is treated as a point-in-time response. The updater retains the attempt timestamp and existing 60-minute per-target cooldown instead of marking the scheduled date permanently `confirmedNotPublished`. Late publication remains discoverable on a later periodic cycle.
+- Duplicate work is controlled by one unique periodic work name; the updater's existing app-scoped Mutex, per-date checkpoint cooldown, immutable receipt identities and evaluator idempotency remain in force.
+- Worker does **not** generate forecasts, alter predictor algorithms/weights, start neural training, resume checkpoints or promote a Champion. The next forecast still requires explicit user action.
+- Automatic neural training remains disabled: AppContainer still uses the disabled `completed=false` trainer stub, and feature catalogs / model runtime / typed checkpoint-resume contract are not yet approved.
+- The 15-minute interval is a best-effort background cadence, not an exact-time guarantee. Android WorkManager defers work according to constraints and system optimizations.

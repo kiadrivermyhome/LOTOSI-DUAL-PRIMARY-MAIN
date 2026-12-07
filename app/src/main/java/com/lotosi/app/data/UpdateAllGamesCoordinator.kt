@@ -230,16 +230,9 @@ class UpdateAllGamesCoordinator(
             return UpdateAllGamesSessionOutcome(disposition, plan, discovery, report)
         }
 
-        val everyActiveSourceConfirmedNoDraw =
-            PrimarySource.ACTIVE_PRIMARY_SOURCES.all { discovery.sourceOutcomes[it] == "NOT_PUBLISHED" }
-        if (discovery.status == LatestDrawDiscoveryStatus.NO_DATA && everyActiveSourceConfirmedNoDraw) {
-            try {
-                drawSyncCheckpoints.markConfirmedNotPublished(query, checkDate)
-            } catch (error: Exception) {
-                return failed(plan, discovery, "Không lưu được trạng thái NOT_PUBLISHED: ${error.message ?: error.javaClass.simpleName}")
-            }
-        }
-
+        // NOT_PUBLISHED is only a point-in-time source response. A scheduled draw
+        // can be published late, so retain the attempt timestamp and let the existing
+        // per-target cooldown control the next background retry instead of blacklisting it.
         val disposition = when (discovery.status) {
             LatestDrawDiscoveryStatus.PENDING -> UpdateAllGamesDisposition.PENDING
             LatestDrawDiscoveryStatus.CONFLICT -> UpdateAllGamesDisposition.CONFLICT
