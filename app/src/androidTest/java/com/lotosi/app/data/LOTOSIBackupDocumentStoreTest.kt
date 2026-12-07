@@ -57,6 +57,7 @@ class LOTOSIBackupDocumentStoreTest {
         }
         assertEquals("latest encrypted backup", latest)
         assertEquals(1, queryRows(LOTOSIBackupDocumentStore.BACKUP_FILE_NAME).size)
+        assertEquals(0, queryRows(".LOTOSI_BACKUP.lotosi.pending").size)
     }
 
     private fun queryRows(displayName: String): List<Uri> {

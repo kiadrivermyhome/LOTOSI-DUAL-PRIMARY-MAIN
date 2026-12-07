@@ -16,10 +16,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 /**
- * Owns exactly one user-visible encrypted backup in Download/LOTOSI.
- * A complete encrypted staging file is prepared first. A new MediaStore row
- * is then inserted with the final display name (never renamed from a temp name).
- * Only after publishing the new row are older duplicate rows removed.
+ * Maintains exactly one visible encrypted backup in Download/LOTOSI.
+ * The completed encrypted stage is prepared first. An existing fixed row is
+ * temporarily moved aside to avoid MediaStore auto-renaming a duplicate;
+ * the new row is inserted with the exact permanent name and verified before
+ * the previous row is deleted. On failure, the previous row is restored.
  */
 class LOTOSIBackupDocumentStore(context: Context) {
     private val appContext = context.applicationContext
@@ -32,8 +33,11 @@ class LOTOSIBackupDocumentStore(context: Context) {
         try {
             return withContext(Dispatchers.IO) {
                 val staging = File(appContext.cacheDir, ".lotosi-backup-" + UUID.randomUUID() + ".stage")
+                var previousUri: Uri? = null
+                var previousMoved = false
                 var finalUri: Uri? = null
                 var published = false
+
                 try {
                     val result = FileOutputStream(staging).use { output ->
                         writer(output)
@@ -42,7 +46,28 @@ class LOTOSIBackupDocumentStore(context: Context) {
                         "Tệp sao lưu mã hóa tạm bị rỗng."
                     }
 
-                    // Insert directly with the permanent name; do not rename a pending MediaStore row.
+                    // Refuse ambiguity rather than silently selecting an old duplicate.
+                    val existingRows = queryRows(BACKUP_FILE_NAME)
+                    check(existingRows.size <= 1) {
+                        "Đã có nhiều tệp $BACKUP_FILE_NAME. Khôi phục/sao lưu bị dừng để tránh chọn nhầm."
+                    }
+                    previousUri = existingRows.singleOrNull()
+
+                    // Move the previous row to a hidden pending name so MediaStore
+                    // cannot auto-append a suffix to the new permanent filename.
+                    previousUri?.let { oldUri ->
+                        check(resolver.update(
+                            oldUri,
+                            ContentValues().apply {
+                                put(MediaStore.MediaColumns.DISPLAY_NAME, PENDING_FILE_NAME)
+                                put(MediaStore.MediaColumns.IS_PENDING, 1)
+                            },
+                            null,
+                            null
+                        ) == 1) { "Không thể chuẩn bị thay thế bản sao lưu cũ." }
+                        previousMoved = true
+                    }
+
                     finalUri = requireNotNull(
                         resolver.insert(collectionUri, ContentValues().apply {
                             put(MediaStore.MediaColumns.DISPLAY_NAME, BACKUP_FILE_NAME)
@@ -52,10 +77,9 @@ class LOTOSIBackupDocumentStore(context: Context) {
                         })
                     ) { "Android không tạo được tệp sao lưu cố định." }
 
-                    val destination = requireNotNull(resolver.openOutputStream(finalUri!!, "w")) {
+                    requireNotNull(resolver.openOutputStream(finalUri!!, "w")) {
                         "Android không mở được tệp sao lưu cố định."
-                    }
-                    destination.use { output ->
+                    }.use { output ->
                         FileInputStream(staging).use { input ->
                             input.copyTo(output, COPY_BUFFER_BYTES)
                         }
@@ -70,21 +94,40 @@ class LOTOSIBackupDocumentStore(context: Context) {
                         null,
                         null
                     ) == 1) { "Không thể công bố tệp sao lưu cố định." }
+
+                    check(queryRows(BACKUP_FILE_NAME) == listOf(finalUri)) {
+                        "Không xác nhận được duy nhất một tệp $BACKUP_FILE_NAME."
+                    }
                     published = true
 
-                    queryRows(BACKUP_FILE_NAME)
-                        .filter { it != finalUri }
-                        .forEach { duplicate ->
-                            check(resolver.delete(duplicate, null, null) == 1) {
-                                "Không thể dọn tệp sao lưu trùng tên."
-                            }
+                    previousUri?.let { oldUri ->
+                        check(resolver.delete(oldUri, null, null) == 1) {
+                            "Bản sao lưu mới đã được ghi nhưng chưa dọn được bản cũ đang ẩn."
                         }
-                    check(queryRows(BACKUP_FILE_NAME) == listOf(finalUri)) {
-                        "Không xác nhận được duy nhất một tệp sao lưu LOTOSI."
+                    }
+                    deleteRows(PENDING_FILE_NAME)
+                    check(queryRows(BACKUP_FILE_NAME).size == 1 &&
+                        queryRows(PENDING_FILE_NAME).isEmpty()) {
+                        "Không xác nhận được kho sao lưu chỉ có một tệp cố định."
                     }
                     result
                 } catch (error: Throwable) {
-                    if (!published) finalUri?.let { resolver.delete(it, null, null) }
+                    if (!published) {
+                        finalUri?.let { resolver.delete(it, null, null) }
+                        if (previousMoved) {
+                            previousUri?.let { oldUri ->
+                                resolver.update(
+                                    oldUri,
+                                    ContentValues().apply {
+                                        put(MediaStore.MediaColumns.DISPLAY_NAME, BACKUP_FILE_NAME)
+                                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                                    },
+                                    null,
+                                    null
+                                )
+                            }
+                        }
+                    }
                     throw error
                 } finally {
                     staging.delete()
@@ -135,10 +178,17 @@ class LOTOSIBackupDocumentStore(context: Context) {
         return result
     }
 
+    private fun deleteRows(displayName: String) {
+        queryRows(displayName).forEach { uri ->
+            resolver.delete(uri, null, null)
+        }
+    }
+
     companion object {
         const val BACKUP_FILE_NAME = "LOTOSI_BACKUP.lotosi"
         const val RELATIVE_PATH = "Download/LOTOSI/"
         const val MIME_TYPE = "application/octet-stream"
+        private const val PENDING_FILE_NAME = ".LOTOSI_BACKUP.lotosi.pending"
         private const val COPY_BUFFER_BYTES = 64 * 1024
         private val operationMutex = Mutex()
     }
