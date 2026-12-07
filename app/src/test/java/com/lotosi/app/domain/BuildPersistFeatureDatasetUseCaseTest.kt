@@ -15,7 +15,7 @@ class BuildPersistFeatureDatasetUseCaseTest {
 
     private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
 
-    private fun snapshot(historyDays: Long = 366L): DatasetSnapshot {
+    private fun snapshot(historyDays: Long = 400L): DatasetSnapshot {
         val cutoffAt = Instant.parse("2026-12-04T11:00:00Z")
         val firstAt = cutoffAt.atZone(zone).toLocalDate()
             .minusDays(historyDays)
@@ -163,8 +163,8 @@ class BuildPersistFeatureDatasetUseCaseTest {
     }
 
     @Test
-    fun historyShorterThan365DaysIsBlockedBeforeArtifactPersistence() {
-        val source = snapshot(historyDays = 364L)
+    fun historyShorterThan400DaysIsBlockedBeforeArtifactPersistence() {
+        val source = snapshot(historyDays = 399L)
         val repository = FileFeatureArtifactRepository(
             temporaryFolder.newFolder("short-history-feature-workflow")
         )
@@ -182,7 +182,7 @@ class BuildPersistFeatureDatasetUseCaseTest {
         )
 
         assertTrue(result is BuildPersistFeatureDatasetResult.REJECTED)
-        assertTrue((result as BuildPersistFeatureDatasetResult.REJECTED).reason.contains("365"))
+        assertTrue((result as BuildPersistFeatureDatasetResult.REJECTED).reason.contains("400"))
         assertTrue(repository.listArtifactIds().isEmpty())
     }
 
