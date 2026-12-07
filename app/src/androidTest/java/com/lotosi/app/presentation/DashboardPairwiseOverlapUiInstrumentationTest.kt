@@ -109,6 +109,8 @@ class DashboardPairwiseOverlapUiInstrumentationTest {
                     visibleTexts.any { it.startsWith("ĐẾN NGÀY") })
             assertTrue("CSV export action must be visible.",
                 visibleTexts.contains("XUẤT DANH SÁCH CSV"))
+            assertTrue("Period statistics table must be visible.",
+                visibleTexts.contains("THỐNG KÊ THEO GIAI ĐOẠN"))
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
             instrumentation.waitForIdleSync()
