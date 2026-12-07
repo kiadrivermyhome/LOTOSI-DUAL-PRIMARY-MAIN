@@ -22,7 +22,7 @@ class CreateSnapshotAndBuildFeatureDatasetUseCaseTest {
         val product = LotteryProduct.MEGA_6_45
         val slot = product.drawSlots.single()
         val zone = ZoneId.of("Asia/Ho_Chi_Minh")
-        val dates = generateSequence(LocalDate.of(2025, 12, 1)) { it.plusDays(1) }
+        val dates = generateSequence(LocalDate.of(2025, 10, 26)) { it.plusDays(1) }
             .takeWhile { !it.isAfter(LocalDate.of(2026, 12, 7)) }
             .filter { product.isScheduled(it.dayOfWeek, slot.slotId) }
             .toList()
