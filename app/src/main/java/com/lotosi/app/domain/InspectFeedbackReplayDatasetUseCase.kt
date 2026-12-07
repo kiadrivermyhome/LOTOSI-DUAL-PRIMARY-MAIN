@@ -267,6 +267,7 @@ class InspectFeedbackReplayDatasetUseCase(
                 evaluation.actualPayload !is LotteryResultPayload.ThreeDigitDraw ||
                 diagnostics == null ||
                 diagnostics.scope != forecast.scope ||
+                !g3EvaluationMatchesFrozenForecast(forecast, evaluation) ||
                 evaluation.evaluatedAt.isBefore(identity.drawAt) ||
                 expectedPool == null ||
                 forecast.poolId != expectedPool.poolId
@@ -278,7 +279,7 @@ class InspectFeedbackReplayDatasetUseCase(
             val temporalInputs = buildList {
                 add(forecast.inputCutoffAt)
                 add(forecast.forecastCreatedAt)
-                forecast.targetDrawAt?.let(::add)
+                forecast.targetDrawAt?.let { add(it) }
                 add(identity.drawAt)
                 add(evaluation.evaluatedAt)
             }
@@ -416,6 +417,77 @@ class InspectFeedbackReplayDatasetUseCase(
             duplicateG3EvaluationConflictCount = duplicateG3EvaluationConflictCount,
             g3Samples = orderedG3Samples
         )
+    }
+
+
+    /**
+     * Bind typed outcome explanations back to the exact frozen Top-10 receipt.
+     * The nested diagnostics codec checks internal consistency; this extra
+     * check prevents a re-hashed Evaluation from substituting a different
+     * pre-draw ranking under the same parent receipt ID.
+     */
+    private fun g3EvaluationMatchesFrozenForecast(
+        forecast: ThreeDigitTopTenForecastReceipt,
+        evaluation: ForecastEvaluationReceipt
+    ): Boolean {
+        val diagnostics = evaluation.threeDigitTopTenDiagnostics ?: return false
+        if (diagnostics.scope != forecast.scope ||
+            diagnostics.methodDetails.size != forecast.methods.size ||
+            diagnostics.methodDetails.map { it.methodId } != forecast.methods.map { it.methodId }
+        ) return false
+
+        val payload = evaluation.actualPayload as? LotteryResultPayload.ThreeDigitDraw
+            ?: return false
+        val actualCodes = when (forecast.scope) {
+            ThreeDigitTopTenForecastScope.SPECIAL_ONLY ->
+                payload.prizeGroups["SPECIAL"].orEmpty()
+            ThreeDigitTopTenForecastScope.V32_ALL_PRIZES ->
+                payload.prizeGroups.values.flatten()
+        }.filter { it.matches(Regex("\\d{3}")) }.distinct().toSet()
+
+        for (index in forecast.methods.indices) {
+            val frozenMethod = forecast.methods[index]
+            val evaluatedMethod = diagnostics.methodDetails[index]
+            if (evaluatedMethod.topTen != frozenMethod.topTen.map { it.code }) return false
+            val frozenByCode = frozenMethod.completeRanking.associateBy { it.code }
+
+            if (evaluatedMethod.codeExplanations.any { explanation ->
+                    val frozen = frozenByCode[explanation.code]
+                    frozen == null ||
+                        explanation.preDrawRank != frozen.rank ||
+                        explanation.preDrawScore != frozen.score ||
+                        explanation.totalOccurrenceCount != frozen.totalOccurrenceCount ||
+                        explanation.recent30OccurrenceCount != frozen.recent30OccurrenceCount ||
+                        explanation.recent100OccurrenceCount != frozen.recent100OccurrenceCount ||
+                        explanation.recent300OccurrenceCount != frozen.recent300OccurrenceCount ||
+                        explanation.decayedWeight != frozen.decayedWeight
+                }
+            ) return false
+
+            if (evaluatedMethod.missedActuals.any { missed ->
+                    val frozen = frozenByCode[missed.code]
+                    frozen == null ||
+                        missed.preDrawRank != frozen.rank ||
+                        missed.preDrawScore != frozen.score ||
+                        missed.totalOccurrenceCount != frozen.totalOccurrenceCount ||
+                        missed.recent30OccurrenceCount != frozen.recent30OccurrenceCount ||
+                        missed.recent100OccurrenceCount != frozen.recent100OccurrenceCount ||
+                        missed.recent300OccurrenceCount != frozen.recent300OccurrenceCount ||
+                        missed.decayedWeight != frozen.decayedWeight
+                }
+            ) return false
+        }
+
+        // Recompute only the existing ablation diagnostic from the frozen
+        // ranking and verified actual set; this does not run a predictor.
+        val expectedAblations = runCatching {
+            ThreeDigitTopTenAblationCalculator.calculate(
+                forecast = forecast,
+                actualCodes = actualCodes,
+                methodDetails = diagnostics.methodDetails
+            ).ablations
+        }.getOrNull() ?: return false
+        return expectedAblations == diagnostics.ablations
     }
 
     private fun sampleIdentityKey(receipt: ForecastEvaluationReceipt): SampleIdentityKey =
