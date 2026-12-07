@@ -91,6 +91,10 @@ class DashboardLaunchInstrumentationTest {
                 "KHAI BÁO CANDIDATE BANK V2" in visibleTexts
             )
             assertTrue(
+                "G3 exact-target one-session manual forecast request must be visible.",
+                "YÊU CẦU DỰ BÁO G3 · MỘT PHIÊN (SHADOW)" in visibleTexts
+            )
+            assertTrue(
                 "G3 OOS report history must be visible as a separate read-only section.",
                 "G3 · LỊCH SỬ OOS REPORT" in visibleTexts
             )

@@ -64,7 +64,8 @@ class MainActivity : ComponentActivity() {
                 app.container.freezeSixNumberShadowForecast,
                 app.container.evaluateMaturedForecastReceipts,
                 app.container.inspectP6PairedTrackInventory,
-                app.container.runStoredP6PairedChampionChallenger
+                app.container.runStoredP6PairedChampionChallenger,
+                app.container.requestG3SessionForecast
             )
         )[DashboardViewModel::class.java]
 
@@ -88,6 +89,9 @@ class MainActivity : ComponentActivity() {
             },
             onRequestForecast = { productId, drawSlot ->
                 viewModel.onEvent(DashboardUiEvent.RequestForecast(productId, drawSlot))
+            },
+            onRequestG3Forecast = { productId, scope ->
+                viewModel.onEvent(DashboardUiEvent.RequestG3Forecast(productId, scope))
             },
             onAuditFeatureStore = {
                 viewModel.onEvent(DashboardUiEvent.AuditFeatureStore)

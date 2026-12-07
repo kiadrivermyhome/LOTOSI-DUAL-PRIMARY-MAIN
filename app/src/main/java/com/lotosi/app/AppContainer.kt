@@ -37,6 +37,7 @@ import com.lotosi.app.domain.EvaluateThreeDigitTopTenForecastUseCase
 import com.lotosi.app.domain.CreateThreeDigitCandidateBankUseCase
 import com.lotosi.app.domain.CreateG3SessionCandidateBankUseCase
 import com.lotosi.app.domain.FreezeG3CandidateBankSessionForecastsUseCase
+import com.lotosi.app.domain.RequestG3SessionForecastUseCase
 import com.lotosi.app.domain.EvaluateG3CandidateBankSessionForecastsUseCase
 import com.lotosi.app.domain.CompareAndPersistThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
@@ -216,6 +217,11 @@ class AppContainer(context: Context) {
         forecastEvaluationRepository,
         canonicalDrawHistoryRepository,
         evaluateG3TopTenForecast,
+        clock
+    )
+    val requestG3SessionForecast = RequestG3SessionForecastUseCase(
+        createG3SessionCandidateBank,
+        freezeG3CandidateBankForecasts,
         clock
     )
     // Semantic catalogs are persisted independently from generated feature vectors.

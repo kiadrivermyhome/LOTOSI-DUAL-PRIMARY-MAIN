@@ -13,7 +13,9 @@ data class G3SessionBankDeclarationRequest(
     val productId: String,
     val scope: ThreeDigitTopTenForecastScope,
     val startDate: LocalDate,
-    val endDate: LocalDate
+    val endDate: LocalDate,
+    /** Original user action time for a single-session manual request. */
+    val requestedAt: Instant? = null
 )
 
 /** Summary of one explicit batch action; pending targets are never scored as misses. */
@@ -41,6 +43,15 @@ sealed interface G3SessionWorkflowResult {
     data class REJECTED(val reason: String) : G3SessionWorkflowResult
 }
 
+/** Narrow orchestration contracts used by the exact-target manual G3 request. */
+fun interface G3SessionCandidateBankDeclarer {
+    fun execute(request: G3SessionBankDeclarationRequest): ThreeDigitCandidateBankCreateResult
+}
+
+fun interface G3SessionCandidateBankFreezer {
+    fun execute(bankId: String): G3SessionWorkflowResult
+}
+
 /**
  * Declares a session-bound Candidate Bank v2 from the product's canonical
  * schedule. Method families and predictor identities come only from the
@@ -50,8 +61,8 @@ class CreateG3SessionCandidateBankUseCase(
     private val createBank: CreateThreeDigitCandidateBankUseCase,
     private val clock: Clock,
     private val sourceCommitSha: String
-) {
-    fun execute(request: G3SessionBankDeclarationRequest): ThreeDigitCandidateBankCreateResult {
+) : G3SessionCandidateBankDeclarer {
+    override fun execute(request: G3SessionBankDeclarationRequest): ThreeDigitCandidateBankCreateResult {
         val product = LotteryProduct.entries.singleOrNull { it.productId == request.productId }
             ?: return rejected("Sản phẩm G3 không tồn tại trong catalog LOTOSI.")
         if (product != LotteryProduct.MAX_3D && product != LotteryProduct.MAX_3D_PRO) {
@@ -84,7 +95,11 @@ class CreateG3SessionCandidateBankUseCase(
             return rejected("Số phiên khai báo vượt giới hạn 10.000.")
         }
 
-        val declaredAt = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+        val currentAt = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+        val declaredAt = request.requestedAt ?: currentAt
+        if (declaredAt.nano % 1_000_000 != 0 || declaredAt.isAfter(currentAt)) {
+            return rejected("Thời điểm yêu cầu G3 phải dùng millisecond và không được nằm trong tương lai.")
+        }
         val trainingFreezeAt = declaredAt.plusMillis(1)
         val firstWindow = ThreeDigitTargetSessionKeyCodec.window(sessions.first())
         if (!trainingFreezeAt.isBefore(firstWindow.windowStartAt)) {
@@ -158,8 +173,8 @@ class FreezeG3CandidateBankSessionForecastsUseCase(
     private val forecastStore: ThreeDigitTopTenForecastStore,
     private val freezeForecast: FreezeThreeDigitTopTenForecastUseCase,
     private val clock: Clock
-) {
-    fun execute(bankId: String): G3SessionWorkflowResult {
+) : G3SessionCandidateBankFreezer {
+    override fun execute(bankId: String): G3SessionWorkflowResult {
         val bank = bankStore.read(bankId)
             ?: return rejected("Không tìm thấy Candidate Bank hoặc Bank không hợp lệ.")
         if (ThreeDigitCandidateBankCodec.validate(bank) != null || bank.formatVersion != 2) {
