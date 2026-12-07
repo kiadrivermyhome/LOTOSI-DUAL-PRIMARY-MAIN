@@ -168,7 +168,7 @@ class InspectFeedbackReplayDatasetUseCase(
             }
 
             val pool = LotteryDataPool.forProduct(forecast.productId)
-            if (pool == null || forecast.poolId != pool.poolId) {
+            if (pool == null) {
                 lineageMismatchCount++
                 continue
             }
