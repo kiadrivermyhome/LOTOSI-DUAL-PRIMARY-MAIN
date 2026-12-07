@@ -47,6 +47,7 @@ import com.lotosi.app.domain.SixNumberHeatBand
 import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
 import com.lotosi.app.domain.SeedStandardFeatureCatalogsUseCase
 import com.lotosi.app.domain.InspectFeedbackReplayDatasetUseCase
+import com.lotosi.app.domain.AuditCanonicalHistoryCoverageUseCase
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -79,7 +80,8 @@ class DashboardViewModel(
     private val evaluateMaturedForecastReceiptsUseCase: EvaluateMaturedForecastReceiptsUseCase? = null,
     private val inspectP6PairedTrackInventoryUseCase: InspectP6PairedTrackInventoryUseCase? = null,
     private val runStoredP6PairedOosComparisonUseCase: RunStoredP6PairedOosComparisonUseCase? = null,
-    private val requestG3SessionForecastUseCase: RequestG3SessionForecastUseCase? = null
+    private val requestG3SessionForecastUseCase: RequestG3SessionForecastUseCase? = null,
+    private val auditCanonicalHistoryCoverageUseCase: AuditCanonicalHistoryCoverageUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -116,6 +118,7 @@ class DashboardViewModel(
             DashboardUiEvent.AuditNeuralTraining -> auditNeuralTraining()
             DashboardUiEvent.AuditFeatureStore -> auditFeatureStore()
             DashboardUiEvent.InspectFeedbackReplayDataset -> inspectFeedbackReplayDataset()
+            DashboardUiEvent.AuditCanonicalHistoryCoverage -> auditCanonicalHistoryCoverage()
             is DashboardUiEvent.RequestForecast ->
                 requestForecast(event.productId, event.drawSlot)
             is DashboardUiEvent.RequestG3Forecast ->
@@ -805,6 +808,29 @@ class DashboardViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 _uiState.value = stateReducer.featureStoreInventoryFailed(_uiState.value, error)
+            }
+        }
+    }
+
+    private fun auditCanonicalHistoryCoverage() {
+        if (_uiState.value.canonicalHistoryCoverage.isLoading) return
+        val useCase = auditCanonicalHistoryCoverageUseCase
+        if (useCase == null) {
+            _uiState.value = stateReducer.canonicalHistoryCoverageFailed(
+                _uiState.value,
+                IllegalStateException("Canonical history coverage auditor is not configured.")
+            )
+            return
+        }
+        _uiState.value = stateReducer.canonicalHistoryCoverageLoading(_uiState.value)
+        viewModelScope.launch {
+            try {
+                val report = withContext(Dispatchers.IO) { useCase.execute() }
+                _uiState.value = stateReducer.canonicalHistoryCoverageLoaded(_uiState.value, report)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.value = stateReducer.canonicalHistoryCoverageFailed(_uiState.value, error)
             }
         }
     }

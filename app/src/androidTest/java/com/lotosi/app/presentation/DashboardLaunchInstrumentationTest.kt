@@ -106,6 +106,14 @@ class DashboardLaunchInstrumentationTest {
                 "P9 audit action must be exposed in the archive.",
                 "KIỂM TRA RECEIPT / CHECKPOINT (P9)" in visibleTexts
             )
+            assertTrue(
+                "Canonical history coverage audit must be exposed as read-only.",
+                "ĐỘ PHỦ LỊCH SỬ CHUẨN · READ-ONLY" in visibleTexts
+            )
+            assertTrue(
+                "Canonical history coverage audit button must be visible.",
+                "KIỂM TRA ĐỘ PHỦ LỊCH SỬ" in visibleTexts
+            )
 
             instrumentation.runOnMainSync {
                 val auditButton = findTextView(content, "KIỂM TRA RECEIPT / CHECKPOINT (P9)")
