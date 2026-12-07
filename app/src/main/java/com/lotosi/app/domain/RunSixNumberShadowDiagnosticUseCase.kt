@@ -7,7 +7,9 @@ data class SixNumberShadowDiagnosticRequest(
     val cutoffAt: Instant,
     val ticketCount: Int = 5,
     /** Optional explicit seed for replay; null generates a fresh random seed. */
-    val randomSeed: Long? = null
+    val randomSeed: Long? = null,
+    /** Exact configured session requested by the user; null is retained only for legacy single-slot callers. */
+    val drawSlot: String? = null
 )
 
 sealed interface SixNumberShadowDiagnosticResult {
@@ -38,8 +40,11 @@ class RunSixNumberShadowDiagnosticUseCase(
         if (product != LotteryProduct.MEGA_6_45 && product != LotteryProduct.POWER_6_55) {
             return rejected("Six-number SHADOW is limited to Mega 6/45 and Power 6/55.")
         }
-        val slot = product.drawSlots.singleOrNull()
-            ?: return rejected("Six-number product must have exactly one configured draw slot.")
+        val slot = if (request.drawSlot == null) {
+            product.drawSlots.singleOrNull()
+        } else {
+            product.drawSlots.singleOrNull { it.slotId == request.drawSlot }
+        } ?: return rejected("Requested draw slot is not configured for the six-number product.")
         if (request.cutoffAt.nano % 1_000_000 != 0) {
             return rejected("SHADOW snapshot cutoff must use exact millisecond precision.")
         }
