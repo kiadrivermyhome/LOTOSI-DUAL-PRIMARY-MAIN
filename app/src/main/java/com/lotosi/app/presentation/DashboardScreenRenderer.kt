@@ -2,6 +2,7 @@ package com.lotosi.app.presentation
 
 import android.content.Context
 import android.app.AlertDialog
+import android.app.DatePickerDialog
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -21,6 +22,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.util.Locale
 import java.time.LocalDate
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.ThreeDigitTopTenForecastScope
 
@@ -44,9 +48,18 @@ internal class DashboardScreenRenderer(
     private val onInspectFeedbackReplayDataset: () -> Unit = {},
     private val onRunP6PairedComparison: (String, List<String>) -> Unit = { _, _ -> },
     private val onRequestG3Forecast: (String, ThreeDigitTopTenForecastScope) -> Unit = { _, _ -> },
-    private val onAuditCanonicalHistoryCoverage: () -> Unit = {}
+    private val onAuditCanonicalHistoryCoverage: () -> Unit = {},
+    private val onExportPairwiseCsv: (String) -> Unit = {}
 ) {
     private enum class Destination { HOME, ARCHIVE, STATISTICS, REPORTS, SETTINGS }
+
+    private var selectedPairCategory: String = "ALL"
+    private var pairwiseFromDate: LocalDate? = null
+    private var pairwiseToDate: LocalDate? = null
+    private var pairwisePage: Int = 0
+    private val pairwisePageSize = 10
+    private val lotosiZone: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
+    private val pairwiseDateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
 
     private val backgroundColor = Color.rgb(7, 18, 42)
     private val headerColor = Color.rgb(10, 27, 59)
