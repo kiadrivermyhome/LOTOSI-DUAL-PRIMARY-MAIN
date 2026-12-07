@@ -58,29 +58,29 @@ class TrainingHistoryWindowPolicyTest {
     }
 
     @Test
-    fun exactly365CalendarDaysPasses() {
-        val decision = TrainingHistoryWindowPolicy.evaluate(megaSnapshot(365L))
+    fun exactly400CalendarDaysPasses() {
+        val decision = TrainingHistoryWindowPolicy.evaluate(megaSnapshot(400L))
         assertTrue(decision.eligible)
-        assertEquals(365L, decision.minimumHistoryDays)
-        assertEquals(365L, decision.observedHistoryDays)
+        assertEquals(400L, decision.minimumHistoryDays)
+        assertEquals(400L, decision.observedHistoryDays)
         assertEquals(cutoffDate.minusDays(365), decision.oldestDrawDate)
     }
 
     @Test
-    fun historyOf364DaysIsRejected() {
-        val decision = TrainingHistoryWindowPolicy.evaluate(megaSnapshot(364L))
+    fun historyOf399DaysIsRejected() {
+        val decision = TrainingHistoryWindowPolicy.evaluate(megaSnapshot(399L))
         assertFalse(decision.eligible)
-        assertEquals(364L, decision.observedHistoryDays)
-        assertTrue(decision.reason.contains("365"))
+        assertEquals(399L, decision.observedHistoryDays)
+        assertTrue(decision.reason.contains("400"))
     }
 
     @Test
-    fun eachLottoSessionMustIndependentlyMeet365Days() {
-        val complete = TrainingHistoryWindowPolicy.evaluate(lottoSnapshot(365L, includeNight = true))
+    fun eachLottoSessionMustIndependentlyMeet400Days() {
+        val complete = TrainingHistoryWindowPolicy.evaluate(lottoSnapshot(400L, includeNight = true))
         assertTrue(complete.eligible)
-        assertEquals(mapOf("DAY_13" to 365L, "NIGHT_21" to 365L), complete.historyDaysBySlot)
+        assertEquals(mapOf("DAY_13" to 400L, "NIGHT_21" to 400L), complete.historyDaysBySlot)
 
-        val oneSessionMissing = TrainingHistoryWindowPolicy.evaluate(lottoSnapshot(365L, includeNight = false))
+        val oneSessionMissing = TrainingHistoryWindowPolicy.evaluate(lottoSnapshot(400L, includeNight = false))
         assertFalse(oneSessionMissing.eligible)
         assertEquals(0L, oneSessionMissing.historyDaysBySlot["NIGHT_21"])
         assertTrue(oneSessionMissing.reason.contains("NIGHT_21"))
