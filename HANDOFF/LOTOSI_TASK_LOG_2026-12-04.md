@@ -1218,3 +1218,14 @@ Updated:
 
 **Disposition at log time:** Metadata registry and Archive display implemented; compile/unit/APK/signing gates PASS. Overall Android CI is not yet accepted until API 35 instrumentation and artifact upload complete.
 
+
+### 6. Final closeout — Model Registry CI
+
+- Android CI [#47720545835](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47720545835): **SUCCESS** on exact application code SHA `edca1443e96e88229d32a90d5e2f23ce842a076b`.
+- All 22 workflow steps completed successfully, including Android 11+ platform verification, Kotlin compilation, full unit tests, Debug APK build, stable signing-certificate verification, KVM setup, Android API 35 SQLite instrumentation, and artifact upload.
+- Artifact: `LOTOSI-Android-CI-Results`; ID `16018115855`; size **3,229,195 bytes**; SHA-256 `b0302a8d6e3a208267aba5aba9387a3a535bb262dac81fd69e66ed56abdef71f`; expires **2026-12-21 00:17:45 UTC**.
+- Clean Source Guard [#47720545813](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47720545813): **SUCCESS** on the same exact application code SHA.
+- The documentation-only follow-up commit `2251413e15a9a4556e7d3c2de20117e78be80af3` also passed Clean Source Guard [#47721213229](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47721213229).
+- Inventory at application code SHA: **270 tree entries / 233 blobs; 92 production Kotlin files; 63 Kotlin unit-test files; 8 instrumentation-test files**. Branch inventory: `main` only.
+
+**Final disposition:** Model Registry metadata inventory and Archive display are accepted. This remains a code-defined read-only metadata registry, not a durable registry store or model loader. Candidate selection, Champion, Training, checkpoint resume and Promotion remain OFF.
