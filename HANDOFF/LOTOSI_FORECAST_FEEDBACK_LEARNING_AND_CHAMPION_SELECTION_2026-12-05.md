@@ -245,3 +245,61 @@ This is the primary implementation direction for LOTOSI. It takes precedence ove
 
 ### Implementation order
 Forecast Freeze / exact verified evaluation → pre-draw explanation and baseline diagnostics → semantic feature dataset → candidate bank and rolling OOS → feedback-informed Challenger SHADOW → qualified rotation/portfolio selection → Champion gates. Build only missing contracts after checking the existing P5/P6 classes and read/write paths; one canonical record per semantic event.
+
+
+---
+
+# USER OPERATING DECISION — MANUAL FORECAST, AUTOMATIC POST-DRAW LEARNING (2026-12-07)
+
+This decision supersedes the earlier wording in Section 1 that said LOTOSI should automatically issue the next forecast. **LOTOSI must not generate or publish a forecast automatically on a timer.**
+
+## A. The only manual action in the forecast/learning loop
+
+- The user presses **YÊU CẦU DỰ BÁO** only when they want a forecast for a specific upcoming draw.
+- The request must identify one exact product + draw slot + target date/draw. LOTOSI resolves that product's configured next eligible draw; it must not silently substitute another product or slot.
+- The target draw must still be in the future. Enforce `inputCutoffAt <= forecastCreatedAt < targetDrawAt`, plus the approved pre-draw cutoff/window. A request at or after the draw cutoff is rejected; LOTOSI must never create a late forecast for a draw whose outcome may already be known.
+- A successful request creates and read-back verifies one immutable Forecast Receipt. Editing/re-requesting before cutoff creates a new run/version and preserves the old receipt. After cutoff, the forecast is immutable.
+- **No scheduled forecast worker, automatic next-draw forecast, or hidden forecast generation is allowed.** When no user request exists, there is no forecast receipt and no forecast score for that target.
+
+## B. Everything after a verified actual result is automatic
+
+The user must not need to press separate buttons for result evaluation, feedback analysis, training, checkpointing, or resume.
+
+1. **Automatic result acquisition:** a persistent background draw-sync job checks each configured product/slot after its result-availability time. It uses the existing discovery, 2-of-3 source verification, raw-evidence SHA-256, schema, chronology, reconciliation, Training Admission and canonical write/read-back gates. Bounded retry is permitted for `NOT_PUBLISHED` or transient provider unavailability. `PENDING`, `CONFLICT`, `INVALID`, `UNVERIFIED`, admission rejection or storage rejection must never enter evaluation/training.
+2. **Automatic exact-target evaluation:** after a new canonical TRUE result is written/read back, enqueue a unique, idempotent evaluation job. It matches only the exact frozen product + draw ID + draw time + slot + target date. If a matching pre-draw Forecast Receipt exists, score it and append/read-back verify the Evaluation Receipt. Replays return the same result; conflicting identities fail closed.
+3. **Automatic feedback analysis:** after Evaluation Receipt verification, build the immutable diagnostic/replay sample from the original frozen forecast, exact verified actual, pre-draw feature vector, hits, false positives, missed actuals, rank/ticket budget and baseline delta. Do not infer causation from one draw and never rewrite the forecast.
+4. **Automatic training preparation:** append the newly admitted TRUE actual to the eligible product training history; build the next time-bounded Dataset Snapshot and Feature Dataset from approved/versioned semantics only. Feature input for target T must use only information available before T. Keep training, validation and untouched OOS separated chronologically.
+5. **Automatic Challenger training:** enqueue/execute a unique background training job for the product stream when—and only when—the semantic Feature Catalog, model architecture/runtime, typed checkpoint codec, optimizer/scheduler/RNG state contract, dataset admission and all required tests are approved. Store immutable Training Receipt and checkpoint with read-back verification. Run as SHADOW Challenger; keep the qualified Champion unchanged.
+6. **Automatic validation, not automatic promotion:** run the predeclared rolling OOS, baseline, uncertainty and multiple-testing gates. A candidate that fails remains rejected/SHADOW. Champion replacement still requires the predeclared acceptance and approval gates. Training must not silently change production predictor weights.
+7. **No forecast is generated at the end of this cycle.** The newly trained/validated model is merely ready for the next manual **YÊU CẦU DỰ BÁO** action.
+
+If no Forecast Receipt exists for a verified target, LOTOSI may still include that admitted actual in the approved historical training dataset, but it must not fabricate a forecast, score or prediction-error sample for that draw.
+
+## C. Product-stream isolation
+
+- Keep one independent training stream per product.
+- LOTTO 5/35 keeps the single `AI_LOTTO` stream shared by DAY_13 and NIGHT_21, ordered by actual chronology. Each forecast/evaluation keeps its exact slot identity.
+- MAX_3D and MAX_3D_PRO remain separate model/data streams.
+- Never mix products, target slots or draw identities to fill missing data.
+
+## D. Background execution and idempotency requirements
+
+Use persistent Android background work (WorkManager or an approved equivalent), not a ViewModel-only coroutine:
+- Unique work key for draw sync: product + slot + target date.
+- Unique work key for evaluation: forecastRunId + exact actual draw identity + evaluationVersion.
+- Unique work key for training: product training stream + source snapshot/fingerprint + model/runtime version.
+- A retry must resume the same logical work and must not duplicate canonical rows, Evaluation Receipts, Training Receipts or checkpoints.
+- The queue must survive process death/reboot and continue when the UI is not open, subject to Android background/network constraints.
+- The Dashboard is a read-only monitor for WAITING_FOR_RESULT, VERIFIED, EVALUATED, TRAINING_QUEUED, TRAINING_RUNNING, SHADOW_VALIDATING, BLOCKED and FAILED states. Do not require manual Evaluate/Train/Resume buttons.
+
+## E. Current implementation status — do not overclaim
+
+The source currently has:
+- `EvaluateMaturedForecastReceiptsUseCase`, which can score matured Forecast Receipts against exact canonical history; the Dashboard currently invokes it from Archive refresh / ViewModel lifecycle.
+- `AdmittedNeuralTrainingPipeline` and immutable checkpoint/receipt stores, but the production AppContainer trainer is deliberately a `completed=false` stub.
+- `InspectFeedbackReplayDatasetUseCase` is a read-only projection, not a trainer.
+- `UpdateAllGamesCoordinator` is an app-scoped updater invoked through the Dashboard event path; the repository has no WorkManager/PeriodicWorkRequest/AlarmManager background worker at this commit.
+
+Therefore the requested behavior is a **target operating contract, not yet active automation**. Implementation remains blocked until persistent result-sync/evaluation work is wired to canonical TRUE writes and an approved production neural runtime + typed resume format exists. Do not mark Automatic Learning ACTIVE until an end-to-end test proves draw admission → exact evaluation → training receipt → checkpoint read-back without a manual UI action.
+
+AI Training and Promotion remain DISABLED until these conditions pass. This decision does not approve an architecture topology, feature formula, model hyperparameter, optimizer, learning rate, tensor shape, or model promotion threshold.
