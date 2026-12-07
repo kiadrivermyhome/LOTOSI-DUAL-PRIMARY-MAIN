@@ -9,6 +9,7 @@ import com.lotosi.app.domain.P9NeuralTrainingAuditReport
 import com.lotosi.app.domain.FeatureStoreInventoryReport
 import com.lotosi.app.domain.FeedbackReplayDatasetReport
 import com.lotosi.app.domain.P6PairedReportInventory
+import com.lotosi.app.domain.P6PairedTrackInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunResult
@@ -458,6 +459,64 @@ internal class DashboardUiStateReducer(
             isLoading = false,
             hasRun = true,
             error = "Không kiểm kê được G3 OOS reports: " +
+                (error.message ?: error.javaClass.simpleName)
+        )
+    )
+
+
+    fun p6PairedTrackInventoryLoading(state: DashboardUiState): DashboardUiState =
+        state.copy(
+            p6PairedTracks = state.p6PairedTracks.copy(isLoading = true, error = null)
+        )
+
+    fun p6PairedTrackInventoryLoaded(
+        state: DashboardUiState,
+        inventory: P6PairedTrackInventory
+    ): DashboardUiState = state.copy(
+        p6PairedTracks = P6PairedTrackInventoryUiState(
+            isLoading = false,
+            hasRun = true,
+            forecastFileCount = inventory.forecastFileCount,
+            validNumericForecastCount = inventory.validNumericForecastCount,
+            invalidForecastCount = inventory.invalidForecastEntries.size,
+            evaluationJournalEntryCount = inventory.evaluationJournalEntryCount,
+            validEvaluationReceiptCount = inventory.validEvaluationReceiptCount,
+            invalidEvaluationCount = inventory.invalidEvaluationEntries.size,
+            tracks = inventory.tracks.map { track ->
+                P6PairedTrackUiState(
+                    modelTrackId = track.modelTrackId,
+                    productId = track.productId,
+                    drawSlot = track.drawSlot,
+                    predictorId = track.predictorId,
+                    predictorVersion = track.predictorVersion,
+                    modelVersion = track.modelVersion,
+                    scorePolicyVersion = track.scorePolicyVersion,
+                    ticketBudget = track.ticketBudget,
+                    evaluationVersion = track.evaluationVersion,
+                    forecastCount = track.forecastCount,
+                    matchedEvaluationCount = track.matchedEvaluationCount,
+                    missingEvaluationCount = track.missingEvaluationCount,
+                    invalidEvaluationCount = track.invalidEvaluationCount,
+                    duplicateTargetCount = track.duplicateTargetCount,
+                    firstTargetAt = track.firstTargetAt?.let { formatEpochMillis(it.toEpochMilli()) },
+                    lastTargetAt = track.lastTargetAt?.let { formatEpochMillis(it.toEpochMilli()) },
+                    latestInputCutoffAt = track.latestInputCutoffAt?.let {
+                        formatEpochMillis(it.toEpochMilli())
+                    },
+                    hasCompleteEvaluationCoverage = track.hasCompleteEvaluationCoverage
+                )
+            }
+        )
+    )
+
+    fun p6PairedTrackInventoryFailed(
+        state: DashboardUiState,
+        error: Throwable
+    ): DashboardUiState = state.copy(
+        p6PairedTracks = state.p6PairedTracks.copy(
+            isLoading = false,
+            hasRun = true,
+            error = "Không kiểm kê được P6 model tracks: " +
                 (error.message ?: error.javaClass.simpleName)
         )
     )

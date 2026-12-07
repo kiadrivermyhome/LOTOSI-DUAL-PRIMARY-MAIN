@@ -22,6 +22,7 @@ import com.lotosi.app.domain.ReadCanonicalPairwiseOverlapHistoryUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
 import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.ReadP6PairedReportInventoryUseCase
+import com.lotosi.app.domain.InspectP6PairedTrackInventoryUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosReportInventoryUseCase
 import com.lotosi.app.domain.CreateG3SessionCandidateBankUseCase
 import com.lotosi.app.domain.FreezeG3CandidateBankSessionForecastsUseCase
@@ -71,7 +72,8 @@ class DashboardViewModel(
     private val inspectFeedbackReplayDatasetUseCase: InspectFeedbackReplayDatasetUseCase? = null,
     private val seedStandardFeatureCatalogsUseCase: SeedStandardFeatureCatalogsUseCase? = null,
     private val freezeSixNumberShadowForecastUseCase: FreezeSixNumberShadowForecastUseCase? = null,
-    private val evaluateMaturedForecastReceiptsUseCase: EvaluateMaturedForecastReceiptsUseCase? = null
+    private val evaluateMaturedForecastReceiptsUseCase: EvaluateMaturedForecastReceiptsUseCase? = null,
+    private val inspectP6PairedTrackInventoryUseCase: InspectP6PairedTrackInventoryUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -259,6 +261,7 @@ class DashboardViewModel(
         refreshG3OosInventory()
         refreshG3OosReportInventory()
         refreshP6PairedReportInventory()
+        refreshP6PairedTrackInventory()
         viewModelScope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
@@ -335,6 +338,33 @@ class DashboardViewModel(
                 },
                 onFailure = { error ->
                     stateReducer.g3OosReportInventoryFailed(_uiState.value, error)
+                }
+            )
+        }
+    }
+
+
+    /** Read-only P6 inventory; no model roles are assigned and no journal is mutated. */
+    private fun refreshP6PairedTrackInventory() {
+        val useCase = inspectP6PairedTrackInventoryUseCase
+        if (useCase == null) {
+            _uiState.value = stateReducer.p6PairedTrackInventoryFailed(
+                _uiState.value,
+                IllegalStateException("P6 paired track inventory is not configured.")
+            )
+            return
+        }
+        _uiState.value = stateReducer.p6PairedTrackInventoryLoading(_uiState.value)
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { useCase.execute() }
+            }
+            _uiState.value = result.fold(
+                onSuccess = { inventory ->
+                    stateReducer.p6PairedTrackInventoryLoaded(_uiState.value, inventory)
+                },
+                onFailure = { error ->
+                    stateReducer.p6PairedTrackInventoryFailed(_uiState.value, error)
                 }
             )
         }

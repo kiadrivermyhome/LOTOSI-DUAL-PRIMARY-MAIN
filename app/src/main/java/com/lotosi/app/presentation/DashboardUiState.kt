@@ -259,6 +259,41 @@ data class G3OosReportInventoryUiState(
     val error: String? = null
 )
 
+
+data class P6PairedTrackUiState(
+    val modelTrackId: String,
+    val productId: String,
+    val drawSlot: String,
+    val predictorId: String,
+    val predictorVersion: String,
+    val modelVersion: String,
+    val scorePolicyVersion: String,
+    val ticketBudget: Int,
+    val evaluationVersion: String?,
+    val forecastCount: Int,
+    val matchedEvaluationCount: Int,
+    val missingEvaluationCount: Int,
+    val invalidEvaluationCount: Int,
+    val duplicateTargetCount: Int,
+    val firstTargetAt: String?,
+    val lastTargetAt: String?,
+    val latestInputCutoffAt: String?,
+    val hasCompleteEvaluationCoverage: Boolean
+)
+
+data class P6PairedTrackInventoryUiState(
+    val isLoading: Boolean = true,
+    val hasRun: Boolean = false,
+    val forecastFileCount: Int = 0,
+    val validNumericForecastCount: Int = 0,
+    val invalidForecastCount: Int = 0,
+    val evaluationJournalEntryCount: Int = 0,
+    val validEvaluationReceiptCount: Int = 0,
+    val invalidEvaluationCount: Int = 0,
+    val tracks: List<P6PairedTrackUiState> = emptyList(),
+    val error: String? = null
+)
+
 data class P6PairedChallengerUiState(
     val challengerTrackId: String,
     val challengerPredictorVersion: String,
@@ -392,6 +427,7 @@ data class DashboardUiState(
     val g3OosRun: G3OosRunUiState = G3OosRunUiState(),
     val g3OosReports: G3OosReportInventoryUiState = G3OosReportInventoryUiState(),
     val p6PairedReports: P6PairedReportInventoryUiState = P6PairedReportInventoryUiState(),
+    val p6PairedTracks: P6PairedTrackInventoryUiState = P6PairedTrackInventoryUiState(),
     val g3WorkflowRunning: Boolean = false,
     val g3WorkflowMessage: String? = null
 )

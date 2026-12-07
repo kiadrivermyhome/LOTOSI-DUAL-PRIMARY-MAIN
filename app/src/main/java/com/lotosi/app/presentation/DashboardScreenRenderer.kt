@@ -152,6 +152,7 @@ internal class DashboardScreenRenderer(
                 current.g3OosRun,
                 current.g3OosReports,
                 current.p6PairedReports,
+                current.p6PairedTracks,
                 current.featureStoreInventory,
                 current.feedbackReplayDataset,
                 current.modelRegistryStreams,
@@ -759,6 +760,7 @@ internal class DashboardScreenRenderer(
         g3OosRun: G3OosRunUiState,
         g3OosReports: G3OosReportInventoryUiState,
         p6PairedReports: P6PairedReportInventoryUiState,
+        p6PairedTracks: P6PairedTrackInventoryUiState,
         featureStoreInventory: FeatureStoreInventoryUiState,
         feedbackReplayDataset: FeedbackReplayDatasetUiState,
         modelRegistryStreams: List<ModelRegistryStreamUiState>,
@@ -1844,6 +1846,81 @@ internal class DashboardScreenRenderer(
             10f, secondaryTextColor
         ))
         addCard(g3ReportsCard)
+
+
+        val p6TracksCard = card()
+        p6TracksCard.addView(styledText("P6 · KIỂM KÊ MODEL TRACKS (READ-ONLY)", 12f, cyanColor, true))
+        when {
+            p6PairedTracks.isLoading ->
+                p6TracksCard.addView(styledText("ĐANG ĐỌC FORECAST / EVALUATION JOURNALS...", 11f, secondaryTextColor))
+            p6PairedTracks.error != null ->
+                p6TracksCard.addView(styledText(p6PairedTracks.error, 11f, errorColor, true))
+            !p6PairedTracks.hasRun ->
+                p6TracksCard.addView(styledText("CHƯA KIỂM KÊ MODEL TRACKS.", 11f, secondaryTextColor))
+            else -> {
+                p6TracksCard.addView(styledText(
+                    "FORECAST FILE " + p6PairedTracks.forecastFileCount +
+                        " · NUMERIC HỢP LỆ " + p6PairedTracks.validNumericForecastCount +
+                        " · LỖI " + p6PairedTracks.invalidForecastCount,
+                    10f, if (p6PairedTracks.invalidForecastCount == 0) successColor else warningColor, true
+                ))
+                p6TracksCard.addView(styledText(
+                    "SHARED EVALUATION JOURNAL " + p6PairedTracks.evaluationJournalEntryCount +
+                        " · HỢP LỆ " + p6PairedTracks.validEvaluationReceiptCount +
+                        " · LỖI " + p6PairedTracks.invalidEvaluationCount,
+                    10f, if (p6PairedTracks.invalidEvaluationCount == 0) successColor else warningColor, true
+                ))
+                if (p6PairedTracks.tracks.isEmpty()) {
+                    p6TracksCard.addView(styledText("CHƯA CÓ NUMERIC FORECAST TRACK ĐỂ ĐỐI CHIẾU.", 11f, secondaryTextColor))
+                }
+                p6PairedTracks.tracks.take(20).forEachIndexed { index, track ->
+                    p6TracksCard.addView(styledText(
+                        (index + 1).toString() + ". " + track.productId + " · " + track.drawSlot +
+                            " · " + track.predictorId + " " + track.predictorVersion,
+                        11f, primaryTextColor, true
+                    ))
+                    p6TracksCard.addView(styledText(
+                        "Track " + track.modelTrackId + " · Model " + track.modelVersion +
+                            " · Policy " + track.scorePolicyVersion + " · Budget " + track.ticketBudget,
+                        9f, mutedTextColor
+                    ))
+                    p6TracksCard.addView(styledText(
+                        "Eval " + (track.evaluationVersion ?: "CHƯA CÓ") +
+                            " · Forecast " + track.forecastCount +
+                            " · Evaluation khớp " + track.matchedEvaluationCount +
+                            " · Thiếu " + track.missingEvaluationCount +
+                            " · Sai liên kết " + track.invalidEvaluationCount +
+                            " · Trùng target " + track.duplicateTargetCount,
+                        10f, secondaryTextColor
+                    ))
+                    p6TracksCard.addView(styledText(
+                        "Target " + (track.firstTargetAt ?: "N/A") + " → " +
+                            (track.lastTargetAt ?: "N/A") + " · Input cutoff mới nhất " +
+                            (track.latestInputCutoffAt ?: "N/A"),
+                        9f, mutedTextColor
+                    ))
+                    p6TracksCard.addView(styledText(
+                        if (track.hasCompleteEvaluationCoverage)
+                            "ĐỦ EVALUATION CHO TRACK NÀY · comparator vẫn phải xác minh track đối ứng"
+                        else
+                            "CHƯA ĐỦ ĐIỀU KIỆN · không dùng track này để so sánh",
+                        9f, if (track.hasCompleteEvaluationCoverage) successColor else warningColor, true
+                    ))
+                    p6TracksCard.addView(divider())
+                }
+                if (p6PairedTracks.tracks.size > 20) {
+                    p6TracksCard.addView(styledText(
+                        "Hiển thị 20 / " + p6PairedTracks.tracks.size + " track.",
+                        10f, mutedTextColor
+                    ))
+                }
+            }
+        }
+        p6TracksCard.addView(styledText(
+            "Chỉ đọc receipt đã lưu và tái kiểm tra score từ canonical TRUE. Không tự gán Champion/Challenger, không tạo dữ liệu và không bật Training/Promotion.",
+            10f, secondaryTextColor
+        ))
+        addCard(p6TracksCard)
 
         val p6Card = card()
         p6Card.addView(styledText("P6 · BÁO CÁO PAIRED CHAMPION–CHALLENGER", 12f, cyanColor, true))
