@@ -40,6 +40,7 @@ import com.lotosi.app.domain.EvaluateMaturedForecastReceiptsUseCase
 import com.lotosi.app.domain.SixNumberShadowForecastFreezeResult
 import com.lotosi.app.domain.SixNumberShadowDiagnosticRequest
 import com.lotosi.app.domain.SixNumberShadowDiagnosticResult
+import com.lotosi.app.domain.SixNumberShadowForecastTargetResolver
 import com.lotosi.app.domain.SixNumberHeatBand
 import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
 import com.lotosi.app.domain.SeedStandardFeatureCatalogsUseCase
@@ -112,8 +113,8 @@ class DashboardViewModel(
             DashboardUiEvent.AuditNeuralTraining -> auditNeuralTraining()
             DashboardUiEvent.AuditFeatureStore -> auditFeatureStore()
             DashboardUiEvent.InspectFeedbackReplayDataset -> inspectFeedbackReplayDataset()
-            is DashboardUiEvent.RunSixNumberShadowDiagnostic ->
-                runSixNumberShadowDiagnostic(event.productId)
+            is DashboardUiEvent.RequestForecast ->
+                requestForecast(event.productId, event.drawSlot)
             is DashboardUiEvent.DeclareG3CandidateBank -> declareG3CandidateBank(event)
             is DashboardUiEvent.FreezeG3Forecasts -> runG3SessionWorkflow(
                 "ĐÓNG BĂNG FORECAST G3",
@@ -125,7 +126,7 @@ class DashboardViewModel(
         }
     }
 
-    private fun runSixNumberShadowDiagnostic(productId: String) {
+    private fun requestForecast(productId: String, drawSlot: String) {
         if (_uiState.value.sixNumberShadow.isRunning) return
         val useCase = runSixNumberShadowDiagnosticUseCase
         if (useCase == null) {
@@ -137,21 +138,41 @@ class DashboardViewModel(
             )
             return
         }
+        val requestedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+        val target = SixNumberShadowForecastTargetResolver.resolve(productId, drawSlot, requestedAt)
+        if (target == null) {
+            _uiState.value = _uiState.value.copy(
+                sixNumberShadow = SixNumberShadowUiState(
+                    productId = productId,
+                    productName = LotteryProduct.entries.singleOrNull { it.productId == productId }?.displayName,
+                    error = "Không thể khóa đúng sản phẩm/phiên/kỳ quay kế tiếp tại thời điểm yêu cầu."
+                )
+            )
+            return
+        }
         _uiState.value = _uiState.value.copy(
             sixNumberShadow = SixNumberShadowUiState(
                 isRunning = true,
                 productId = productId,
-                productName = LotteryProduct.entries.singleOrNull { it.productId == productId }?.displayName
+                productName = LotteryProduct.entries.singleOrNull { it.productId == productId }?.displayName,
+                forecastTargetDate = target.targetDrawDate.toString(),
+                forecastTargetSlot = target.drawSlot,
+                forecastTargetDrawAt = target.targetDrawAt.toString()
             )
         )
         viewModelScope.launch {
             try {
-                val cutoff = clock.instant().truncatedTo(ChronoUnit.MILLIS)
                 val resultAndFreeze = withContext(Dispatchers.IO) {
-                    val result = useCase.execute(SixNumberShadowDiagnosticRequest(productId, cutoff))
+                    val result = useCase.execute(
+                        SixNumberShadowDiagnosticRequest(
+                            productId = productId,
+                            cutoffAt = requestedAt,
+                            drawSlot = drawSlot
+                        )
+                    )
                     val freeze = if (result is SixNumberShadowDiagnosticResult.COMPLETED) {
                         val forecastCreatedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS)
-                        freezeSixNumberShadowForecastUseCase?.execute(result, forecastCreatedAt)
+                        freezeSixNumberShadowForecastUseCase?.execute(result, forecastCreatedAt, target)
                     } else null
                     result to freeze
                 }
@@ -209,11 +230,9 @@ class DashboardViewModel(
                                     is SixNumberShadowForecastFreezeResult.ALREADY_FROZEN -> freezeResult.receipt.receiptSha256
                                     else -> null
                                 },
-                                forecastTargetDate = when (freezeResult) {
-                                    is SixNumberShadowForecastFreezeResult.FROZEN -> freezeResult.receipt.targetDrawDate.toString()
-                                    is SixNumberShadowForecastFreezeResult.ALREADY_FROZEN -> freezeResult.receipt.targetDrawDate.toString()
-                                    else -> null
-                                },
+                                forecastTargetDate = target.targetDrawDate.toString(),
+                                forecastTargetSlot = target.drawSlot,
+                                forecastTargetDrawAt = target.targetDrawAt.toString(),
                                 forecastStatus = when (freezeResult) {
                                     is SixNumberShadowForecastFreezeResult.FROZEN -> "FROZEN_SHADOW"
                                     is SixNumberShadowForecastFreezeResult.ALREADY_FROZEN -> "ALREADY_FROZEN"
@@ -235,6 +254,9 @@ class DashboardViewModel(
                                 productName = LotteryProduct.entries.singleOrNull {
                                     it.productId == productId
                                 }?.displayName,
+                                forecastTargetDate = target.targetDrawDate.toString(),
+                                forecastTargetSlot = target.drawSlot,
+                                forecastTargetDrawAt = target.targetDrawAt.toString(),
                                 error = result.reason
                             )
                         )
