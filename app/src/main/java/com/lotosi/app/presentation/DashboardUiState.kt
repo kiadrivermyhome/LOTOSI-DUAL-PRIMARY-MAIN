@@ -388,6 +388,8 @@ data class SixNumberShadowUiState(
     val forecastRunId: String? = null,
     val forecastReceiptSha256: String? = null,
     val forecastTargetDate: String? = null,
+    val forecastTargetSlot: String? = null,
+    val forecastTargetDrawAt: String? = null,
     val forecastStatus: String? = null,
     val forecastError: String? = null,
     val error: String? = null
