@@ -139,3 +139,13 @@ These observations strengthen the normalization contract but do not prove stable
 - Test positive cases (two valid matching independent primary sources; third source unavailable; third source dissent) and negative cases (no matching pair; malformed Age; identity/product/slot mismatch; chronology rejection; duplicate refresh; existing-row conflict; provider unavailable). Rejected cases may create an audit record, but must not create or overwrite canonical history.
 - Research capture manifests and fixture results are audit/research only. They are not canonical history and must not create a Training Receipt, start AI training, or promote a model.
 - The operator must retain screenshots/log export and device/API details for acceptance; no emulator result may be relabelled as physical-device evidence.
+
+## Android signing material security — 2026-12-08
+
+- Do not commit JKS/PKCS12 keystores, Base64-encoded signing files, private signing keys, or signing passwords to the canonical repository.
+- The previously committed shared LOTOSI debug keystore and its hard-coded password are compromised because they were present in a public repository. Never use that certificate for new builds or as a release certificate.
+- The current debug signing key must be supplied to CI only through repository-scoped GitHub Actions Secrets: `LOTOSI_DEBUG_KEYSTORE_BASE64`, `LOTOSI_SIGNING_STORE_PASSWORD`, `LOTOSI_SIGNING_KEY_PASSWORD`, `LOTOSI_SIGNING_KEY_ALIAS`, and `LOTOSI_DEBUG_CERT_SHA256`.
+- CI must reject a partial signing configuration, validate that the keystore and alias can be opened, sign the Debug APK with the supplied key, and compare the resulting APK certificate fingerprint against the separately configured SHA-256 value.
+- Local developer builds may use Android's local debug key when no shared debug-signing environment is configured. CI must always require the rotated shared debug-signing secrets.
+- Release signing is a separate security boundary. Do not reuse the debug keystore, passwords, alias or certificate for a release build.
+- Deleting the old keystore from the current tree does not erase it from earlier Git commits, clones, caches or downloaded artifacts. Treat it as permanently exposed; rotate the key rather than relying on file deletion or history cleanup.
