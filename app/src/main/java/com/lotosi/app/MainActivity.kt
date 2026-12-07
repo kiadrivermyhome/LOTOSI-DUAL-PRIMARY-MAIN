@@ -1,35 +1,23 @@
 package com.lotosi.app
 
+import android.app.AlertDialog
 import android.graphics.Color
-import android.net.Uri
 import android.os.Bundle
+import android.text.InputType
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import com.lotosi.app.data.LOTOSIBackupDocumentStore
 import com.lotosi.app.presentation.DashboardScreenRenderer
 import com.lotosi.app.presentation.DashboardUiEvent
 import com.lotosi.app.presentation.DashboardViewModel
 import com.lotosi.app.presentation.DashboardViewModelFactory
 import kotlinx.coroutines.launch
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
-    private val createBackupDocument = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/zip")
-    ) { uri ->
-        handleBackupDestination(uri)
-    }
-
-    private val openBackupDocument = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        handleRestoreSource(uri)
-    }
-
     private var dashboardViewModel: DashboardViewModel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -115,81 +103,142 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestBackupDestination() {
-        val timestamp = LocalDateTime.now().format(
-            DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.ROOT)
-        )
-        createBackupDocument.launch("LOTOSI_BACKUP_$timestamp.zip")
+        val passwordInput = createPasswordInput("Mật khẩu tối thiểu 8 ký tự")
+        val confirmationInput = createPasswordInput("Nhập lại mật khẩu")
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), dp(4))
+            addView(passwordInput)
+            addView(confirmationInput, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) })
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Mã hóa bản sao lưu LOTOSI")
+            .setMessage("Tệp luôn được lưu tại Download/LOTOSI/LOTOSI_BACKUP.lotosi. Hãy giữ mật khẩu để phục hồi.")
+            .setView(fields)
+            .setNegativeButton("Hủy", null)
+            .setPositiveButton("Sao lưu", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val password = passwordInput.copyPassword()
+                val confirmation = confirmationInput.copyPassword()
+                when {
+                    password.size !in 8..128 -> {
+                        password.fill('\u0000')
+                        confirmation.fill('\u0000')
+                        passwordInput.error = "Mật khẩu phải có từ 8 đến 128 ký tự."
+                    }
+                    !password.contentEquals(confirmation) -> {
+                        password.fill('\u0000')
+                        confirmation.fill('\u0000')
+                        confirmationInput.error = "Mật khẩu xác nhận không khớp."
+                    }
+                    else -> {
+                        confirmation.fill('\u0000')
+                        dialog.dismiss()
+                        performBackup(password)
+                    }
+                }
+            }
+        }
+        dialog.setOnDismissListener {
+            passwordInput.text?.clear()
+            confirmationInput.text?.clear()
+        }
+        dialog.show()
     }
 
     private fun requestBackupSource() {
-        openBackupDocument.launch(arrayOf("application/zip", "application/octet-stream"))
+        val passwordInput = createPasswordInput("Nhập mật khẩu của bản sao lưu")
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Khôi phục LOTOSI")
+            .setMessage("Chỉ đọc tệp cố định Download/LOTOSI/LOTOSI_BACKUP.lotosi. Nhập đúng mật khẩu để giải mã.")
+            .setView(passwordInput)
+            .setNegativeButton("Hủy", null)
+            .setPositiveButton("Khôi phục", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val password = passwordInput.copyPassword()
+                if (password.size !in 8..128) {
+                    password.fill('\u0000')
+                    passwordInput.error = "Mật khẩu phải có từ 8 đến 128 ký tự."
+                } else {
+                    dialog.dismiss()
+                    performRestore(password)
+                }
+            }
+        }
+        dialog.setOnDismissListener { passwordInput.text?.clear() }
+        dialog.show()
     }
 
-    private fun handleRestoreSource(source: Uri?) {
-        if (source == null) {
-            Toast.makeText(this, "Đã hủy khôi phục bản sao lưu.", Toast.LENGTH_SHORT).show()
-            return
-        }
-
+    private fun performBackup(password: CharArray) {
         val viewModel = requireNotNull(dashboardViewModel) {
             "LOTOSI dashboard ViewModel is not available."
         }
         lifecycleScope.launch {
-            Toast.makeText(
-                this@MainActivity,
-                "Đang kiểm tra và khôi phục bản sao lưu LOTOSI...",
-                Toast.LENGTH_SHORT
-            ).show()
-            val result = runCatching {
-                viewModel.restoreBackup(source)
-            }
-            result.onSuccess { summary ->
-                val message = "Khôi phục thành công · " + summary.recordCount +
-                    " bản ghi · " + summary.evidenceReferenceCount + " liên kết Evidence"
-                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
-            }.onFailure { error ->
+            try {
+                val summary = LOTOSIBackupDocumentStore(applicationContext)
+                    .writeFixedBackup { output ->
+                        viewModel.exportBackup(output, password)
+                    }
+                Toast.makeText(
+                    this@MainActivity,
+                    "Đã sao lưu ${summary.fileCount} tệp · ${summary.archiveBytes / 1024} KB · Download/LOTOSI/LOTOSI_BACKUP.lotosi",
+                    Toast.LENGTH_LONG
+                ).show()
+            } catch (error: Exception) {
                 val detail = error.message?.take(160) ?: "Không rõ nguyên nhân"
-                Toast.makeText(
-                    this@MainActivity,
-                    "Không khôi phục: $detail",
-                    Toast.LENGTH_LONG
-                ).show()
+                Toast.makeText(this@MainActivity, "Sao lưu thất bại: $detail", Toast.LENGTH_LONG).show()
+            } finally {
+                password.fill('\u0000')
             }
         }
     }
 
-    private fun handleBackupDestination(destination: Uri?) {
-        if (destination == null) {
-            Toast.makeText(this, "Đã hủy tạo bản sao lưu.", Toast.LENGTH_SHORT).show()
-            return
-        }
-
+    private fun performRestore(password: CharArray) {
         val viewModel = requireNotNull(dashboardViewModel) {
             "LOTOSI dashboard ViewModel is not available."
         }
         lifecycleScope.launch {
-            Toast.makeText(
-                this@MainActivity,
-                "Đang tạo bản sao lưu LOTOSI...",
-                Toast.LENGTH_SHORT
-            ).show()
-            val result = runCatching {
-                viewModel.exportBackup(destination)
-            }
-            result.onSuccess { summary ->
+            try {
+                val summary = LOTOSIBackupDocumentStore(applicationContext)
+                    .readFixedBackup { input ->
+                        viewModel.restoreBackup(input, password)
+                    }
                 Toast.makeText(
                     this@MainActivity,
-                    "Đã sao lưu ${summary.fileCount} tệp · ${summary.archiveBytes / 1024} KB",
+                    "Khôi phục thành công · ${summary.recordCount} bản ghi · ${summary.evidenceReferenceCount} liên kết Evidence",
                     Toast.LENGTH_LONG
                 ).show()
-            }.onFailure { error ->
-                val detail = error.message?.take(120) ?: "Không rõ nguyên nhân"
-                Toast.makeText(
-                    this@MainActivity,
-                    "Sao lưu thất bại: $detail",
-                    Toast.LENGTH_LONG
-                ).show()
+            } catch (error: Exception) {
+                val detail = error.message?.take(160) ?: "Không rõ nguyên nhân"
+                Toast.makeText(this@MainActivity, "Không khôi phục: $detail", Toast.LENGTH_LONG).show()
+            } finally {
+                password.fill('\u0000')
             }
         }
     }
+
+    private fun createPasswordInput(hintText: String): EditText = EditText(this).apply {
+        hint = hintText
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        setSingleLine(true)
+        importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+    }
+
+    private fun EditText.copyPassword(): CharArray {
+        val editable = text ?: return CharArray(0)
+        return CharArray(editable.length).also { result ->
+            editable.getChars(0, editable.length, result, 0)
+        }
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
 }

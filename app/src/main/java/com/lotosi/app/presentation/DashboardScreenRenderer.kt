@@ -949,7 +949,7 @@ internal class DashboardScreenRenderer(
             ).apply { topMargin = dp(10) }
         )
         val restoreButton = Button(context).apply {
-            text = "KHÔI PHỤC TỪ TỆP SAO LƯU ZIP"
+            text = "KHÔI PHỤC TỆP SAO LƯU CỐ ĐỊNH"
             isAllCaps = false
             textSize = 13f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -967,7 +967,7 @@ internal class DashboardScreenRenderer(
         )
         summaryCard.addView(
             styledText(
-                "Bản sao lưu gồm SQLite, Raw Evidence, Audit, snapshot, Feature Store, checkpoint và training receipt. Chọn thư mục Download hoặc nơi lưu trên điện thoại.",
+                "Tệp duy nhất: Download/LOTOSI/LOTOSI_BACKUP.lotosi. Sao lưu và khôi phục đều yêu cầu mật khẩu; mỗi lần sao lưu thay thế tệp cố định, không tạo bản sao theo thời gian.",
                 10f,
                 secondaryTextColor
             ),
