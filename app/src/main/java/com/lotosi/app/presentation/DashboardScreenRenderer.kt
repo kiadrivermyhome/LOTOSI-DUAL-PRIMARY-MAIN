@@ -39,7 +39,6 @@ internal class DashboardScreenRenderer(
     private val onRunStoredG3Oos: (String, String) -> Unit,
     private val onCreateG3CandidateBank: (String, ThreeDigitTopTenForecastScope, LocalDate, LocalDate) -> Unit = { _, _, _, _ -> },
     private val onFreezeG3Forecasts: (String) -> Unit = {},
-    private val onEvaluateG3Actuals: (String) -> Unit = {},
     private val onRunSixNumberShadowDiagnostic: (String) -> Unit = {},
     private val onAuditFeatureStore: () -> Unit = {},
     private val onInspectFeedbackReplayDataset: () -> Unit = {},
@@ -1617,18 +1616,13 @@ internal class DashboardScreenRenderer(
                                         ViewGroup.LayoutParams.WRAP_CONTENT
                                     ).apply { topMargin = dp(7) }
                                 )
-                                val evaluateActualsButton = Button(context).apply {
-                                    text = "EVALUATION TỪ CANONICAL TRUE"
-                                    isEnabled = !g3WorkflowRunning && !g3OosRun.isRunning
-                                    isAllCaps = false
-                                    textSize = 10f
-                                    setTextColor(primaryTextColor)
-                                    background = roundedDrawable(elevatedColor, cyanColor, 12)
-                                    minHeight = dp(42)
-                                    setOnClickListener { onEvaluateG3Actuals(bank.bankId) }
-                                }
                                 g3Card.addView(
-                                    evaluateActualsButton,
+                                    styledText(
+                                        "EVALUATION TỰ ĐỘNG · WorkManager kiểm tra theo chu kỳ; chỉ ghi nhận khi Canonical TRUE khớp chính xác phiên.",
+                                        10f,
+                                        secondaryTextColor,
+                                        true
+                                    ),
                                     LinearLayout.LayoutParams(
                                         ViewGroup.LayoutParams.MATCH_PARENT,
                                         ViewGroup.LayoutParams.WRAP_CONTENT
