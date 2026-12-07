@@ -29,7 +29,6 @@ import com.lotosi.app.domain.P6PairedChampionChallengerPersistenceResult
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosReportInventoryUseCase
 import com.lotosi.app.domain.CreateG3SessionCandidateBankUseCase
 import com.lotosi.app.domain.FreezeG3CandidateBankSessionForecastsUseCase
-import com.lotosi.app.domain.EvaluateG3CandidateBankSessionForecastsUseCase
 import com.lotosi.app.domain.G3SessionBankDeclarationRequest
 import com.lotosi.app.domain.G3SessionWorkflowResult
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosRunRequest
@@ -69,7 +68,6 @@ class DashboardViewModel(
     private val readG3OosReportInventory: ReadThreeDigitCandidateBankOosReportInventoryUseCase? = null,
     private val createG3SessionCandidateBank: CreateG3SessionCandidateBankUseCase? = null,
     private val freezeG3CandidateBankForecasts: FreezeG3CandidateBankSessionForecastsUseCase? = null,
-    private val evaluateG3CandidateBankForecasts: EvaluateG3CandidateBankSessionForecastsUseCase? = null,
     private val runSixNumberShadowDiagnosticUseCase: RunSixNumberShadowDiagnosticUseCase? = null,
     private val inspectFeatureStoreInventoryUseCase: InspectFeatureStoreInventoryUseCase? = null,
     private val inspectFeedbackReplayDatasetUseCase: InspectFeedbackReplayDatasetUseCase? = null,
@@ -120,10 +118,6 @@ class DashboardViewModel(
             is DashboardUiEvent.FreezeG3Forecasts -> runG3SessionWorkflow(
                 "ĐÓNG BĂNG FORECAST G3",
                 freezeG3CandidateBankForecasts?.let { useCase -> { useCase.execute(event.bankId) } }
-            )
-            is DashboardUiEvent.EvaluateG3Actuals -> runG3SessionWorkflow(
-                "EVALUATION G3 TỪ CANONICAL TRUE",
-                evaluateG3CandidateBankForecasts?.let { useCase -> { useCase.execute(event.bankId) } }
             )
             is DashboardUiEvent.RunStoredG3Oos -> runStoredG3Oos(event.bankId, event.evaluationVersion)
             is DashboardUiEvent.RunP6PairedComparison ->

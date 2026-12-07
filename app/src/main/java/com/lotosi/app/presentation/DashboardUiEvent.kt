@@ -19,7 +19,6 @@ sealed interface DashboardUiEvent {
         val endDate: LocalDate
     ) : DashboardUiEvent
     data class FreezeG3Forecasts(val bankId: String) : DashboardUiEvent
-    data class EvaluateG3Actuals(val bankId: String) : DashboardUiEvent
     data class RunStoredG3Oos(
         val bankId: String,
         val evaluationVersion: String

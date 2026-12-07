@@ -57,7 +57,6 @@ class MainActivity : ComponentActivity() {
                 app.container.readG3OosReportInventory,
                 app.container.createG3SessionCandidateBank,
                 app.container.freezeG3CandidateBankForecasts,
-                app.container.evaluateG3CandidateBankForecasts,
                 app.container.runSixNumberShadowDiagnostic,
                 app.container.inspectFeatureStoreInventory,
                 app.container.inspectFeedbackReplayDataset,
@@ -86,9 +85,6 @@ class MainActivity : ComponentActivity() {
             },
             onFreezeG3Forecasts = { bankId ->
                 viewModel.onEvent(DashboardUiEvent.FreezeG3Forecasts(bankId))
-            },
-            onEvaluateG3Actuals = { bankId ->
-                viewModel.onEvent(DashboardUiEvent.EvaluateG3Actuals(bankId))
             },
             onRunSixNumberShadowDiagnostic = { productId ->
                 viewModel.onEvent(DashboardUiEvent.RunSixNumberShadowDiagnostic(productId))
