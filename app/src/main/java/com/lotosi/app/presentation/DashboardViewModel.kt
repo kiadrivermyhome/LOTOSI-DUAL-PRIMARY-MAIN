@@ -270,6 +270,9 @@ class DashboardViewModel(
                         productName = LotteryProduct.entries.singleOrNull {
                             it.productId == productId
                         }?.displayName,
+                        forecastTargetDate = target.targetDrawDate.toString(),
+                        forecastTargetSlot = target.drawSlot,
+                        forecastTargetDrawAt = target.targetDrawAt.toString(),
                         error = error.message ?: error.javaClass.simpleName
                     )
                 )
