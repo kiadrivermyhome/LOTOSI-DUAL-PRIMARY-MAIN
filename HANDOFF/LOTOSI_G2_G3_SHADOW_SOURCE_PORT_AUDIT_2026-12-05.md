@@ -158,4 +158,5 @@ P4 is a **SHADOW calculation-engine and source-parity milestone**, not a commerc
 5. CI test XML, APK, artifact ZIP integrity and SHA-256 are independently inspected and recorded.
 
 **Current status:** criteria 1–3 and the Android CI steps before API 35 instrumentation have passed. Final P4 acceptance remains pending completion and independent inspection of the Android API 35 instrumentation artifact.
-**Next P4 gates:** obtain ownership/license evidence or an explicit owner attestation for the historic source; inspect final Android CI XML/artifacts for this commit; then keep any further work inside separately approved SHADOW contracts. Production acceptance still requires an explicit predictor/selection approval.
+
+**Next action:** complete the pending Android API 35 instrumentation step; inspect the resulting XML, APK and artifact integrity, then record exact results. Keep production routing, ticket selection and AI promotion in their separate approval scopes.
