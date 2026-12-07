@@ -1,10 +1,49 @@
 package com.lotosi.app.domain
 
+import com.lotosi.app.data.FileFeatureSemanticCatalogRepository
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 
 class SeedStandardFeatureCatalogsUseCaseTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+
+    @Test
+    fun persistsAllSevenStandardCatalogsAsImmutableFilesInFeatureCatalogDirectory() {
+        val directory = temporaryFolder.newFolder("feature-catalog")
+        val repository = FileFeatureSemanticCatalogRepository(directory)
+        val models = StandardFeatureModelCatalogRegistry.models
+
+        val first = SeedStandardFeatureCatalogsUseCase(repository) { models }.execute()
+
+        assertEquals(7, first.catalogCount)
+        assertEquals(7, first.insertedCount)
+        assertEquals(0, first.alreadyIdenticalCount)
+        assertTrue(first.rejections.isEmpty())
+        assertEquals(7, repository.listCatalogIds().size)
+        assertEquals(
+            7,
+            directory.listFiles { file -> file.isFile && file.name.endsWith(".catalog") }?.size
+        )
+        assertEquals(18_612, models.sumOf { it.catalog.definitions.size })
+
+        models.forEach { model ->
+            val restored = repository.read(model.schema, model.catalog.catalogId)
+            assertEquals(model.catalog.catalogId, restored?.catalogId)
+            assertEquals(model.catalog.definitions, restored?.definitions)
+        }
+
+        val replay = SeedStandardFeatureCatalogsUseCase(repository) { models }.execute()
+        assertEquals(0, replay.insertedCount)
+        assertEquals(7, replay.alreadyIdenticalCount)
+        assertTrue(replay.rejections.isEmpty())
+        assertEquals(7, directory.listFiles { file -> file.isFile && file.name.endsWith(".catalog") }?.size)
+    }
 
     private fun model(): StandardFeatureModelCatalog {
         val schema = FeatureSchemaCodec.create(

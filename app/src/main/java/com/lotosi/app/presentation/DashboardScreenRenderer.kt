@@ -1029,9 +1029,31 @@ internal class DashboardScreenRenderer(
 
         addSectionHeading(
             "P3 · FEATURE STORE READINESS",
-            "Lần kiểm tra P3 đầu tiên tạo 7 catalog DRAFT bất biến trên luồng I/O; không tạo feature vector hoặc chạy training."
+            "P3.1 Semantic Catalog → P3.2 Deterministic Builder → P3.3 Feature Store. Catalog được tạo khi chạy kiểm kê lần đầu."
         )
         val p3Card = card()
+        p3Card.addView(
+            styledText(
+                "NGUỒN ĐỊNH NGHĨA: StandardFeatureModelCatalogRegistry.kt",
+                10f,
+                cyanColor,
+                true
+            )
+        )
+        p3Card.addView(
+            styledText(
+                "VỊ TRÍ LƯU TRÊN ĐIỆN THOẠI: filesDir/feature-catalog/{SHA-256}.catalog",
+                10f,
+                secondaryTextColor
+            )
+        )
+        p3Card.addView(
+            styledText(
+                "NÚT TẠO/ĐỌC: KIỂM TRA FEATURE STORE (P3) · seed 7 catalog DRAFT rồi đọc kiểm kê.",
+                10f,
+                secondaryTextColor
+            )
+        )
         when {
             featureStoreInventory.isLoading -> p3Card.addView(
                 styledText("ĐANG KIỂM TRA FEATURE STORE...", 11f, warningColor, true)
@@ -1066,6 +1088,40 @@ internal class DashboardScreenRenderer(
                 p3Card.addView(
                     styledText(
                         "CALCULATORS ${featureStoreInventory.registeredCalculatorCount} · ID TRÙNG ${featureStoreInventory.duplicateCalculatorIdentityCount}",
+                        10f,
+                        secondaryTextColor
+                    )
+                )
+                val p3CatalogConnectionGreen =
+                    featureStoreInventory.catalogFileCount == 7 &&
+                    featureStoreInventory.readableCatalogCount == 7 &&
+                    featureStoreInventory.unresolvedCatalogCount == 0 &&
+                    featureStoreInventory.registeredCalculatorCount == 8 &&
+                    featureStoreInventory.duplicateCalculatorIdentityCount == 0 &&
+                    featureStoreInventory.invalidArtifactCount == 0
+                p3Card.addView(
+                    styledText(
+                        if (p3CatalogConnectionGreen) {
+                            "P3.3 CONNECTION: PASS · 7/7 CATALOG ĐỌC ĐƯỢC · 8 CALCULATOR · 0 ID TRÙNG"
+                        } else {
+                            "P3.3 CONNECTION: CHƯA XÁC NHẬN · KIỂM TRA CATALOG / CALCULATOR / ARTIFACT"
+                        },
+                        10f,
+                        if (p3CatalogConnectionGreen) successColor else warningColor,
+                        true
+                    )
+                )
+                p3Card.addView(
+                    styledText(
+                        "LUỒNG ĐÃ NỐI: Snapshot → Deterministic Builder → FileFeatureArtifactRepository → ReadValidatedFeatureDatasetUseCase.",
+                        10f,
+                        if (p3CatalogConnectionGreen) successColor else secondaryTextColor
+                    )
+                )
+                p3Card.addView(
+                    styledText(
+                        "TỔNG FIELD: " + featureStoreInventory.catalogs.sumOf { it.definitionCount } +
+                            " · APPROVAL / BUILD-READY được theo dõi riêng, không tự chuyển DRAFT thành APPROVED.",
                         10f,
                         secondaryTextColor
                     )

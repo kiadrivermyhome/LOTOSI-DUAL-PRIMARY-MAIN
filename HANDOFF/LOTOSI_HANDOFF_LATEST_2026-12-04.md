@@ -1762,3 +1762,47 @@ The existing G2 action now:
 ## Acceptance boundary
 
 The selector is an implemented **SHADOW candidate**, not a statistically optimized or production-approved ticket policy. The 35/45/20 heat blend is a versioned initial configuration to evaluate using rolling/OOS evidence. Do not represent HOT as a guarantee of future appearance or COLD as a guarantee of being due. No claim of improved lottery odds is made.
+
+
+---
+
+# P3.3 CATALOG LOCATION AND CONNECTION CLOSEOUT — 2026-12-07
+
+## Where the catalog lives
+
+The semantic catalog is **not checked in as a static folder in GitHub**. Its deterministic source templates are defined in:
+
+`app/src/main/java/com/lotosi/app/domain/StandardFeatureModelCatalogRegistry.kt`
+
+At runtime, `AppContainer` constructs `FileFeatureSemanticCatalogRepository` with this Android-private directory:
+
+`context.filesDir/feature-catalog/`
+
+Each catalog is stored as an immutable content-addressed file:
+
+`{catalogId SHA-256}.catalog`
+
+The seven catalog scopes contain 18,612 semantic field definitions in total. They are generated and persisted by `SeedStandardFeatureCatalogsUseCase` only when the user invokes **Archive → KIỂM TRA FEATURE STORE (P3)**. This is deliberate: no large catalog generation or disk write runs in Application startup. The action then reads the same repository through `InspectFeatureStoreInventoryUseCase` and displays every catalog, field count, approval count and build readiness.
+
+## P3.3 connection contract
+
+The exact registered orchestration in `AppContainer` is:
+
+`CreateDatasetSnapshotUseCase → CreateSnapshotAndBuildFeatureDatasetUseCase → BuildPersistFeatureDatasetUseCase → DeterministicFeatureDatasetBuilder → CreateValidatedFeatureArtifactUseCase → FileFeatureArtifactRepository → ReadValidatedFeatureDatasetUseCase`
+
+The P3.3 orchestration now depends on the `DatasetSnapshotCreator` contract rather than the concrete snapshot implementation, and has a dedicated end-to-end test for:
+- canonical immutable snapshot input;
+- deterministic builder execution and same-input replay;
+- schema/catalog/calculator matching;
+- typed Feature Artifact persistence;
+- validated reader read-back of the exact dataset and snapshot lineage;
+- DRAFT catalog rejection before artifact persistence.
+
+The seed test now persists and reads back all seven production catalog templates from a real temporary `feature-catalog/` directory, verifies 18,612 definitions and verifies idempotent second seeding (0 new files, 7 identical files).
+
+## Status interpretation
+
+- **P3.3 CONNECTION = PASS** when the device inventory reports 7/7 readable catalogs, 0 unresolved catalog schemas, 8 unique calculator identities, 0 duplicate calculator identities and 0 invalid Feature Artifacts. The dashboard displays the catalog directory and the end-to-end path.
+- **P3.1 APPROVAL / production BUILD-READY remains separate.** The seven standard catalog templates remain DRAFT. No owner approval metadata is fabricated. The deterministic end-to-end test uses an isolated test-only approved catalog; production builds continue to fail closed until the catalog definitions receive genuine approval evidence.
+
+This closeout does not activate AI Training, checkpoint resume or Promotion.

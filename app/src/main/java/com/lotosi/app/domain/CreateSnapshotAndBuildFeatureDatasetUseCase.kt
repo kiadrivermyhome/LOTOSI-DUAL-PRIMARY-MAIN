@@ -32,7 +32,7 @@ sealed interface CreateSnapshotAndBuildFeatureDatasetResult {
  * It never invents feature formulas or starts training.
  */
 class CreateSnapshotAndBuildFeatureDatasetUseCase(
-    private val createSnapshot: CreateDatasetSnapshotUseCase,
+    private val createSnapshot: DatasetSnapshotCreator,
     private val buildFeatureDataset: BuildPersistFeatureDatasetUseCase
 ) {
     fun execute(

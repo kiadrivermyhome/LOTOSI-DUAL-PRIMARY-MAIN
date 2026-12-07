@@ -160,3 +160,18 @@ Eight deterministic calculator identities cover Frequency, Density, Heavy/Light 
 
 No predictor formula or weights, canonical historical data, training labels, lottery schedule, active source roster, 2-of-3 quorum, neural training runtime, checkpoint resume or model promotion was changed or enabled. No feature dataset or AI training job is created by catalog bootstrap.
 
+---
+
+## P3.3 CATALOG LOCATION / END-TO-END CONNECTION — 2026-12-07
+
+**Catalog source:** `StandardFeatureModelCatalogRegistry.kt` in production source.
+
+**Runtime storage:** Android app-private `context.filesDir/feature-catalog/{catalogId SHA-256}.catalog`, written by `FileFeatureSemanticCatalogRepository`. The files are created on the first explicit Archive action **KIỂM TRA FEATURE STORE (P3)**; they are not static files in the GitHub source tree.
+
+**Contents:** 7 schema-bound catalog scopes / 18,612 definitions; all are currently DRAFT. The inventory resolves schemas from the registered standard registry and displays the seven catalogs independently from generated Feature Artifacts.
+
+**P3.3 wired path:** `CreateDatasetSnapshotUseCase → CreateSnapshotAndBuildFeatureDatasetUseCase → BuildPersistFeatureDatasetUseCase → DeterministicFeatureDatasetBuilder → CreateValidatedFeatureArtifactUseCase → FileFeatureArtifactRepository → ReadValidatedFeatureDatasetUseCase`.
+
+The P3.3 orchestration now has a direct end-to-end test with an isolated test-approved catalog. It verifies deterministic replay, typed artifact persistence and validated read-back. A separate seed test verifies all seven catalog files, 18,612 definitions, read-back and idempotency.
+
+P3.3 connection readiness is distinct from catalog approval: a 7/7 readable catalog inventory, 8 unique calculators, zero unresolved schemas, zero duplicate calculator identities and zero invalid artifacts can be shown as **P3.3 CONNECTION PASS**. Production BUILD-READY remains blocked while the standard catalog definitions are DRAFT; no approval evidence is fabricated.
