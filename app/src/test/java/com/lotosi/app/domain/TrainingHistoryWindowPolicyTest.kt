@@ -67,7 +67,7 @@ class TrainingHistoryWindowPolicyTest {
     }
 
     @Test
-    fun 364CalendarDaysIsRejected() {
+    fun historyOf364DaysIsRejected() {
         val decision = TrainingHistoryWindowPolicy.evaluate(megaSnapshot(364L))
         assertFalse(decision.eligible)
         assertEquals(364L, decision.observedHistoryDays)
