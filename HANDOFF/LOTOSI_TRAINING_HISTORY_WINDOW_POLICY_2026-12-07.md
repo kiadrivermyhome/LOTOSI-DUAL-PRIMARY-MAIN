@@ -10,7 +10,7 @@
 
 A dataset may be persisted as a training Feature Artifact, and a neural training run may be invoked, only when its immutable Dataset Snapshot contains verified canonical result history spanning at least **365 full calendar days** back from the snapshot cutoff date in Asia/Ho_Chi_Minh.
 
-The threshold is evaluated per product training stream:
+The threshold is evaluated per product training stream and per required draw slot. For products with one draw slot, that slot must span the full period. LOTTO_5_35 uses one ALL_SESSIONS snapshot, but DAY_13 and NIGHT_21 must each independently span at least 365 days; one session cannot compensate for missing history in the other.
 - MEGA_6_45
 - POWER_6_55
 - LOTTO_5_35 (one ALL_SESSIONS training stream; DAY_13 and NIGHT_21 remain distinct draw identities)

@@ -527,6 +527,8 @@ class CreateDatasetSnapshotUseCase(
         }.getOrElse { error ->
             return rejected(error.message ?: "Dataset snapshot validation failed.")
         }
+        val historyWindow = TrainingHistoryWindowPolicy.evaluate(snapshot)
+        if (!historyWindow.eligible) return rejected(historyWindow.reason)
 
         return when (val saved = snapshotStore.save(snapshot)) {
             DatasetSnapshotWriteResult.INSERTED,
