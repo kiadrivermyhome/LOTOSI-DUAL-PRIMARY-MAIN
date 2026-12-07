@@ -4,14 +4,18 @@ import java.time.Instant
 
 data class SixNumberShadowDiagnosticRequest(
     val productId: String,
-    val cutoffAt: Instant
+    val cutoffAt: Instant,
+    val ticketCount: Int = 5,
+    /** Optional explicit seed for replay; null generates a fresh random seed. */
+    val randomSeed: Long? = null
 )
 
 sealed interface SixNumberShadowDiagnosticResult {
     data class COMPLETED(
         val snapshotId: String,
         val historyFingerprint: String,
-        val output: SixNumberOnlineLogisticShadowOutput
+        val output: SixNumberOnlineLogisticShadowOutput,
+        val ticketSelection: SixNumberWeightedTicketSelection
     ) : SixNumberShadowDiagnosticResult
 
     data class REJECTED(val reason: String) : SixNumberShadowDiagnosticResult
@@ -39,6 +43,9 @@ class RunSixNumberShadowDiagnosticUseCase(
         if (request.cutoffAt.nano % 1_000_000 != 0) {
             return rejected("SHADOW snapshot cutoff must use exact millisecond precision.")
         }
+        if (request.ticketCount !in 1..100) {
+            return rejected("Weighted SHADOW ticket count must be between 1 and 100.")
+        }
 
         val created = snapshotCreator.execute(
             CreateDatasetSnapshotRequest(
@@ -64,12 +71,27 @@ class RunSixNumberShadowDiagnosticUseCase(
         }
 
         return when (val scored = SixNumberOnlineLogisticShadowEngine.evaluate(snapshot)) {
-            is SixNumberOnlineLogisticShadowResult.READY ->
-                SixNumberShadowDiagnosticResult.COMPLETED(
-                    snapshotId = snapshot.snapshotId,
-                    historyFingerprint = snapshot.historyFingerprint,
-                    output = scored.output
-                )
+            is SixNumberOnlineLogisticShadowResult.READY -> {
+                val seed = request.randomSeed ?: java.security.SecureRandom().nextLong()
+                when (val selection = SixNumberHotColdWeightedTicketSelector.select(
+                    snapshot = snapshot,
+                    scored = scored.output,
+                    request = SixNumberWeightedTicketRequest(
+                        ticketCount = request.ticketCount,
+                        randomSeed = seed
+                    )
+                )) {
+                    is SixNumberWeightedTicketResult.READY ->
+                        SixNumberShadowDiagnosticResult.COMPLETED(
+                            snapshotId = snapshot.snapshotId,
+                            historyFingerprint = snapshot.historyFingerprint,
+                            output = scored.output,
+                            ticketSelection = selection.selection
+                        )
+                    is SixNumberWeightedTicketResult.REJECTED ->
+                        rejected("Weighted ticket selector rejected the scored snapshot: " + selection.reason)
+                }
+            }
             is SixNumberOnlineLogisticShadowResult.REJECTED ->
                 rejected(scored.reason)
         }
