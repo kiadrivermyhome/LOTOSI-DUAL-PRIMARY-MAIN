@@ -17,7 +17,6 @@ import com.lotosi.app.domain.RunStoredP6PairedOosComparisonUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosReportInventoryUseCase
 import com.lotosi.app.domain.CreateG3SessionCandidateBankUseCase
 import com.lotosi.app.domain.FreezeG3CandidateBankSessionForecastsUseCase
-import com.lotosi.app.domain.EvaluateG3CandidateBankSessionForecastsUseCase
 import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
 import com.lotosi.app.domain.FreezeSixNumberShadowForecastUseCase
 import com.lotosi.app.domain.EvaluateMaturedForecastReceiptsUseCase
@@ -41,7 +40,6 @@ class DashboardViewModelFactory(
     private val readG3OosReportInventory: ReadThreeDigitCandidateBankOosReportInventoryUseCase? = null,
     private val createG3SessionCandidateBank: CreateG3SessionCandidateBankUseCase? = null,
     private val freezeG3CandidateBankForecasts: FreezeG3CandidateBankSessionForecastsUseCase? = null,
-    private val evaluateG3CandidateBankForecasts: EvaluateG3CandidateBankSessionForecastsUseCase? = null,
     private val runSixNumberShadowDiagnosticUseCase: RunSixNumberShadowDiagnosticUseCase? = null,
     private val inspectFeatureStoreInventoryUseCase: InspectFeatureStoreInventoryUseCase? = null,
     private val inspectFeedbackReplayDatasetUseCase: InspectFeedbackReplayDatasetUseCase? = null,
@@ -71,7 +69,6 @@ class DashboardViewModelFactory(
             readG3OosReportInventory,
             createG3SessionCandidateBank,
             freezeG3CandidateBankForecasts,
-            evaluateG3CandidateBankForecasts,
             runSixNumberShadowDiagnosticUseCase,
             inspectFeatureStoreInventoryUseCase,
             inspectFeedbackReplayDatasetUseCase,
