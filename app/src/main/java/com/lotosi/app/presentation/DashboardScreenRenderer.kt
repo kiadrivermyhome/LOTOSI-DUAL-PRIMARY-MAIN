@@ -411,9 +411,22 @@ internal class DashboardScreenRenderer(
                     true
                 )
             )
-            shadow.error != null -> sixNumberShadowCard.addView(
-                styledText("SHADOW BỊ TỪ CHỐI: ${shadow.error}", 11f, errorColor)
-            )
+            shadow.error != null -> {
+                shadow.forecastTargetDate?.let {
+                    sixNumberShadowCard.addView(
+                        styledText(
+                            "TARGET ĐÃ KHÓA: " + it + " · " +
+                                shadow.forecastTargetSlot + " · " + shadow.forecastTargetDrawAt,
+                            10f,
+                            warningColor,
+                            true
+                        )
+                    )
+                }
+                sixNumberShadowCard.addView(
+                    styledText("SHADOW BỊ TỪ CHỐI: ${shadow.error}", 11f, errorColor)
+                )
+            }
             shadow.snapshotId != null -> {
                 sixNumberShadowCard.addView(
                     styledText(
@@ -468,11 +481,14 @@ internal class DashboardScreenRenderer(
                     sixNumberShadowCard.addView(
                         styledText("RECEIPT RUN: " + runId, 9f, mutedTextColor)
                     )
+                }
+                shadow.forecastTargetDate?.let { targetDate ->
+                    val receiptHash = shadow.forecastReceiptSha256
                     sixNumberShadowCard.addView(
                         styledText(
-                            "TARGET ĐÃ KHÓA: " + shadow.forecastTargetDate + " · " +
+                            "TARGET ĐÃ KHÓA: " + targetDate + " · " +
                                 shadow.forecastTargetSlot + " · " + shadow.forecastTargetDrawAt +
-                                "\nSHA-256: " + shadow.forecastReceiptSha256?.take(24) + "…",
+                                (receiptHash?.let { "\\nSHA-256: " + it.take(24) + "…" } ?: ""),
                             9f,
                             secondaryTextColor
                         )
