@@ -69,6 +69,8 @@ sealed interface FeatureLookbackWindow {
         val amount: Long,
         val unit: FeatureLookbackDurationUnit
     ) : FeatureLookbackWindow
+    /** All source draws in this exact snapshot strictly before the target draw. */
+    data object AllAvailablePriorHistory : FeatureLookbackWindow
 }
 
 /**
@@ -79,7 +81,8 @@ class FeatureSemanticCatalog internal constructor(
     val catalogId: String,
     val catalogVersion: String,
     val schemaId: String,
-    definitions: List<FeatureSemanticDefinition>
+    definitions: List<FeatureSemanticDefinition>,
+    internal val formatVersion: Int
 ) {
     val definitions: List<FeatureSemanticDefinition> = definitions.toList()
 }
@@ -97,7 +100,7 @@ object FeatureSemanticCatalogCodec {
     private val TOKEN = Regex("[A-Za-z][A-Za-z0-9._-]{0,63}")
     private const val MAX_DEFINITIONS = FeatureSchemaCodec.MAX_FEATURE_FIELDS
     private const val CATALOG_MAGIC = 0x4C544643
-    private const val CATALOG_FORMAT_VERSION = 1
+    private const val CATALOG_FORMAT_VERSION = 2
     const val MAX_CATALOG_BYTES = 8 * 1024 * 1024
 
     fun create(
@@ -107,7 +110,7 @@ object FeatureSemanticCatalogCodec {
     ): FeatureSemanticCatalog {
         validateContent(schema, catalogVersion, definitions)?.let { error(it) }
         val id = sha256(encodeContent(catalogVersion, schema.schemaId, definitions))
-        return FeatureSemanticCatalog(id, catalogVersion, schema.schemaId, definitions)
+        return FeatureSemanticCatalog(id, catalogVersion, schema.schemaId, definitions, CATALOG_FORMAT_VERSION)
     }
 
     fun validate(
@@ -118,9 +121,15 @@ object FeatureSemanticCatalogCodec {
         if (catalog.schemaId != schema.schemaId) {
             return "Feature semantic catalog is bound to a different storage schema."
         }
+        if (catalog.formatVersion !in 1..CATALOG_FORMAT_VERSION) {
+            return "Feature semantic catalog format is unsupported."
+        }
+        if (catalog.formatVersion == 1 &&
+            catalog.definitions.any { it.lookback == FeatureLookbackWindow.AllAvailablePriorHistory }
+        ) return "Legacy catalog format cannot encode expanding prior-history windows."
         validateContent(schema, catalog.catalogVersion, catalog.definitions)?.let { return it }
         val expected = sha256(
-            encodeContent(catalog.catalogVersion, catalog.schemaId, catalog.definitions)
+            encodeContent(catalog.catalogVersion, catalog.schemaId, catalog.definitions, catalog.formatVersion)
         )
         if (catalog.catalogId != expected) {
             return "Feature semantic catalog ID does not match its metadata."
@@ -131,7 +140,7 @@ object FeatureSemanticCatalogCodec {
     /** Canonical, integrity-checked bytes for durable catalog storage. */
     fun encode(schema: FeatureSchemaDefinition, catalog: FeatureSemanticCatalog): ByteArray {
         validate(schema, catalog)?.let { error(it) }
-        return encodeContent(catalog.catalogVersion, catalog.schemaId, catalog.definitions)
+        return encodeContent(catalog.catalogVersion, catalog.schemaId, catalog.definitions, catalog.formatVersion)
     }
 
     /** Decodes only the exact schema-bound, canonical catalog encoding. */
@@ -143,7 +152,8 @@ object FeatureSemanticCatalogCodec {
             require(input.readInt() == CATALOG_MAGIC) {
                 "Feature semantic catalog magic is invalid."
             }
-            require(input.readInt() == CATALOG_FORMAT_VERSION) {
+            val formatVersion = input.readInt()
+            require(formatVersion in 1..CATALOG_FORMAT_VERSION) {
                 "Feature semantic catalog format is unsupported."
             }
             val catalogVersion = input.readUTF()
@@ -171,6 +181,12 @@ object FeatureSemanticCatalogCodec {
                         input.readLong(),
                         FeatureLookbackDurationUnit.valueOf(input.readUTF())
                     )
+                    3 -> {
+                        require(formatVersion >= 2) {
+                            "Expanding prior-history lookback requires catalog format v2."
+                        }
+                        FeatureLookbackWindow.AllAvailablePriorHistory
+                    }
                     else -> error("Feature semantic lookback encoding is invalid.")
                 }
                 val cutoffPolicy = FeatureCutoffPolicy.valueOf(input.readUTF())
@@ -209,8 +225,10 @@ object FeatureSemanticCatalogCodec {
             require(input.read() == -1) {
                 "Trailing bytes in feature semantic catalog."
             }
-            create(schema, catalogVersion, definitions)
+            val id = sha256(encodeContent(catalogVersion, schemaId, definitions, formatVersion))
+            FeatureSemanticCatalog(id, catalogVersion, schemaId, definitions, formatVersion)
         }
+        validate(schema, catalog)?.let { error(it) }
         require(encode(schema, catalog).contentEquals(bytes)) {
             "Feature semantic catalog encoding is not canonical."
         }
@@ -278,6 +296,7 @@ object FeatureSemanticCatalogCodec {
                 if (lookback.count !in 1..1_000_000) return "Feature draw-count lookback is invalid."
             is FeatureLookbackWindow.CalendarDuration ->
                 if (lookback.amount <= 0L) return "Feature calendar-duration lookback is invalid."
+            FeatureLookbackWindow.AllAvailablePriorHistory -> Unit
         }
         val minimum = definition.minimumInclusive
         val maximum = definition.maximumInclusive
@@ -312,11 +331,12 @@ object FeatureSemanticCatalogCodec {
     private fun encodeContent(
         catalogVersion: String,
         schemaId: String,
-        definitions: List<FeatureSemanticDefinition>
+        definitions: List<FeatureSemanticDefinition>,
+        formatVersion: Int = CATALOG_FORMAT_VERSION
     ): ByteArray = ByteArrayOutputStream().also { bytes ->
         DataOutputStream(bytes).use { output ->
             output.writeInt(0x4C544643) // LTFC
-            output.writeInt(1)
+            output.writeInt(formatVersion)
             output.writeUTF(catalogVersion)
             output.writeUTF(schemaId)
             output.writeInt(definitions.size)
@@ -339,6 +359,12 @@ object FeatureSemanticCatalogCodec {
                         output.writeByte(2)
                         output.writeLong(lookback.amount)
                         output.writeUTF(lookback.unit.name)
+                    }
+                    FeatureLookbackWindow.AllAvailablePriorHistory -> {
+                        require(formatVersion >= 2) {
+                            "Expanding prior-history lookback requires catalog format v2."
+                        }
+                        output.writeByte(3)
                     }
                 }
                 output.writeUTF(definition.cutoffPolicy.name)

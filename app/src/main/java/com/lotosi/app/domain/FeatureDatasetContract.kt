@@ -156,7 +156,7 @@ object FeatureDatasetCodec {
     private const val FORMAT_VERSION = 1
     const val MAX_SAMPLES = 100_000
     const val MAX_SOURCE_DRAWS_PER_SAMPLE = 10_000
-    const val MAX_FEATURE_DATASET_BYTES = 16 * 1024 * 1024
+    const val MAX_FEATURE_DATASET_BYTES = 64 * 1024 * 1024
     private val SHA256 = Regex("[a-f0-9]{64}")
 
     fun create(

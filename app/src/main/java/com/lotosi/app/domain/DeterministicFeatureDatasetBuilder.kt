@@ -38,6 +38,10 @@ class FeatureCalculationContext internal constructor(
     val calendarZone: ZoneId
 ) {
     val inputDraws: List<DatasetSnapshotDraw> = inputDraws.map(::copyDraw)
+    private val candidateStatistics = CandidateFeatureStatisticsIndex.build(this.inputDraws)
+
+    fun candidateStatistics(subjectId: String): CandidateFeatureStatistics? =
+        candidateStatistics[subjectId]
 
     private fun copyDraw(draw: DatasetSnapshotDraw): DatasetSnapshotDraw {
         val payload = when (val value = draw.payload) {
@@ -146,35 +150,40 @@ class DeterministicFeatureDatasetBuilder(
         val orderedDraws = snapshot.draws
 
         for (targetDraw in orderedDraws) {
-            val fieldWindows = catalog.definitions.map { definition ->
-                definition to selectInputs(
+            val lookbacks = catalog.definitions.map { it.lookback }.distinct()
+            val inputsByLookback = lookbacks.associateWith { lookback ->
+                selectInputs(
                     orderedDraws = orderedDraws,
                     target = targetDraw,
-                    lookback = definition.lookback
+                    lookback = lookback
                 )
             }
-            val missingWindow = fieldWindows.firstOrNull { it.second.isEmpty() }
-            if (missingWindow != null) {
+            val missingLookback = lookbacks.firstOrNull { inputsByLookback[it].isNullOrEmpty() }
+            if (missingLookback != null) {
+                val missingField = catalog.definitions.first { it.lookback == missingLookback }
                 skipped += FeatureDatasetBuildSkip(
                     targetDraw.identity,
-                    "Insufficient pre-target draws for field ${missingWindow.first.fieldId} lookback."
+                    "Insufficient pre-target draws for field " + missingField.fieldId + " lookback."
                 )
                 continue
             }
 
-            val fieldValues = ArrayList<Double>(catalog.definitions.size)
-            val lineage = linkedMapOf<DrawIdentity, DatasetSnapshotDraw>()
-            var sampleSkipReason: String? = null
-
-            for ((definition, fieldInputs) in fieldWindows) {
-                fieldInputs.forEach { input -> lineage[input.identity] = input }
-                val fieldCutoff = fieldInputs.last().identity.drawAt
-                val context = FeatureCalculationContext(
+            val contextsByLookback = inputsByLookback.mapValues { (_, fieldInputs) ->
+                FeatureCalculationContext(
                     targetIdentity = targetDraw.identity,
-                    featureCutoffAt = fieldCutoff,
+                    featureCutoffAt = fieldInputs.last().identity.drawAt,
                     inputDraws = fieldInputs,
                     calendarZone = calendarZone
                 )
+            }
+            val fieldValues = ArrayList<Double>(catalog.definitions.size)
+            val lineage = linkedMapOf<DrawIdentity, DatasetSnapshotDraw>()
+            inputsByLookback.values.flatten().forEach { input -> lineage[input.identity] = input }
+            var sampleSkipReason: String? = null
+
+            for (definition in catalog.definitions) {
+                val fieldInputs = inputsByLookback.getValue(definition.lookback)
+                val context = contextsByLookback.getValue(definition.lookback)
                 val key = FeatureFormulaIdentity(definition.formulaId, definition.formulaVersion)
                 val value = try {
                     calculatorMap.getValue(key).calculate(definition, context)
@@ -277,6 +286,7 @@ class DeterministicFeatureDatasetBuilder(
                 }.toInstant()
                 previous.filter { !it.identity.drawAt.isBefore(lowerBound) }
             }
+            FeatureLookbackWindow.AllAvailablePriorHistory -> previous
         }
     }
 }

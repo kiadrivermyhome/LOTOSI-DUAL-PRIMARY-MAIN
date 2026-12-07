@@ -978,7 +978,7 @@ internal class DashboardScreenRenderer(
 
         addSectionHeading(
             "P3 · FEATURE STORE READINESS",
-            "Kiểm tra semantic catalog, approval evidence, calculator mapping và artifact lineage. Chỉ đọc, không tạo feature hoặc chạy training."
+            "Registry khởi tạo 5 catalog DRAFT bất biến; kiểm tra approval, calculator mapping và artifact lineage. Không tạo feature hoặc chạy training."
         )
         val p3Card = card()
         when {

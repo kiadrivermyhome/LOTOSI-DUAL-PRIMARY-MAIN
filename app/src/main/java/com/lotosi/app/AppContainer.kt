@@ -63,6 +63,7 @@ import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
 import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
 import com.lotosi.app.domain.InspectFeedbackReplayDatasetUseCase
 import com.lotosi.app.domain.FeatureValueCalculator
+import com.lotosi.app.domain.StandardFeatureModelCatalogRegistry
 import java.time.Clock
 import java.time.ZoneId
 
@@ -200,6 +201,12 @@ class AppContainer(context: Context) {
     val featureSemanticCatalogRepository = FileFeatureSemanticCatalogRepository(
         java.io.File(context.filesDir, "feature-catalog")
     )
+    // Idempotently seed immutable DRAFT catalogs by content identity. This writes metadata only;
+    // no feature vectors, canonical draws or training records are generated.
+    val standardFeatureModelCatalogs = StandardFeatureModelCatalogRegistry.models
+    val featureCatalogBootstrapResults = standardFeatureModelCatalogs.map { model ->
+        featureSemanticCatalogRepository.append(model.schema, model.catalog)
+    }
     // Feature Store is independently persisted; only schema-bound artifacts pass its read gate.
     val featureArtifactRepository = FileFeatureArtifactRepository(
         java.io.File(context.filesDir, "feature-store")
@@ -221,8 +228,8 @@ class AppContainer(context: Context) {
     val deterministicFeatureDatasetBuilder = DeterministicFeatureDatasetBuilder(
         ZoneId.of("Asia/Ho_Chi_Minh")
     )
-    // This workflow is connected but remains fail-closed until reviewed catalog
-    // entries and calculators are explicitly supplied for the requested schema.
+    // This workflow remains fail-closed until the corresponding DRAFT catalog is reviewed
+    // and explicit approval evidence is supplied for the requested model stream.
     val buildPersistFeatureDataset = BuildPersistFeatureDatasetUseCase(
         datasetSnapshotRepository,
         deterministicFeatureDatasetBuilder,
@@ -233,15 +240,17 @@ class AppContainer(context: Context) {
         createDatasetSnapshot,
         buildPersistFeatureDataset
     )
-    // No production feature formulas/calculators have been approved yet.
-    // Keep this registry empty; P3 inventory reports that blocker explicitly.
-    private val approvedProductionFeatureCalculators: List<FeatureValueCalculator> = emptyList()
+    // Deterministic formula implementations are registered for audit and replay.
+    // They do not self-approve DRAFT catalogs and therefore cannot open production builds.
+    private val registeredFeatureCalculators: List<FeatureValueCalculator> =
+        StandardFeatureModelCatalogRegistry.calculators
     val inspectFeatureStoreInventory = InspectFeatureStoreInventoryUseCase(
         catalogStore = featureSemanticCatalogRepository,
         artifactStore = featureArtifactRepository,
         snapshotStore = datasetSnapshotRepository,
         featureDatasetReader = readValidatedFeatureDataset,
-        calculators = approvedProductionFeatureCalculators
+        calculators = registeredFeatureCalculators,
+        knownSchemas = standardFeatureModelCatalogs.map { it.schema }
     )
     // Read-only feedback projection over existing Forecast/Evaluation journals and canonical TRUE history.
     val inspectFeedbackReplayDataset = InspectFeedbackReplayDatasetUseCase(

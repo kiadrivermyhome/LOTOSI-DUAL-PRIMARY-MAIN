@@ -122,7 +122,8 @@ class InspectFeatureStoreInventoryUseCaseTest {
         catalogs: Map<String, FeatureSemanticCatalog> = emptyMap(),
         artifacts: Map<String, FeatureArtifact> = emptyMap(),
         snapshots: Map<String, DatasetSnapshot> = mapOf(snapshot.snapshotId to snapshot),
-        calculators: List<FeatureValueCalculator> = emptyList()
+        calculators: List<FeatureValueCalculator> = emptyList(),
+        knownSchemas: List<FeatureSchemaDefinition> = emptyList()
     ): InspectFeatureStoreInventoryUseCase {
         val snapshotStore = MemorySnapshots(snapshots)
         val artifactStore = MemoryArtifacts(artifacts)
@@ -131,7 +132,8 @@ class InspectFeatureStoreInventoryUseCaseTest {
             artifactStore = artifactStore,
             snapshotStore = snapshotStore,
             featureDatasetReader = ReadValidatedFeatureDatasetUseCase(snapshotStore, artifactStore),
-            calculators = calculators
+            calculators = calculators,
+            knownSchemas = knownSchemas
         )
     }
 
@@ -207,6 +209,27 @@ class InspectFeatureStoreInventoryUseCaseTest {
         assertEquals(1, report.catalogFileCount)
         assertEquals(0, report.readableCatalogCount)
         assertEquals(1, report.unresolvedCatalogCount)
+        assertEquals(0, report.fullyApprovedCatalogCount)
+        assertEquals(0, report.buildReadyCatalogCount)
+    }
+
+
+    @Test
+    fun catalogCanBeResolvedFromRegisteredModelSchemaBeforeAnyFeatureArtifactExists() {
+        val catalog = FeatureSemanticCatalogCodec.create(
+            schema,
+            "catalog-known-schema-v1",
+            listOf(definition(FeatureDefinitionApproval.DRAFT))
+        )
+        val report = useCase(
+            catalogs = mapOf(catalog.catalogId to catalog),
+            knownSchemas = listOf(schema)
+        ).execute()
+
+        assertEquals(1, report.catalogFileCount)
+        assertEquals(1, report.readableCatalogCount)
+        assertEquals(0, report.unresolvedCatalogCount)
+        assertEquals(0, report.artifactFileCount)
         assertEquals(0, report.fullyApprovedCatalogCount)
         assertEquals(0, report.buildReadyCatalogCount)
     }
