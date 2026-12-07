@@ -1153,3 +1153,68 @@ Updated:
 
 **Disposition:** Read-only Feedback Replay inspection connected to Archive and tests added. Await Android CI #47717958304 for compile, unit, APK and API 35 instrumentation acceptance.
 
+## TASK RECORD — 2026-12-07 — MODEL REGISTRY METADATA / ARCHIVE INVENTORY
+
+**Task ID:** MODEL-REGISTRY-METADATA-2026-12-07  
+**Code commit:** `edca1443e96e88229d32a90d5e2f23ce842a076b`  
+**Repository:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN` · **Branch:** `main` only
+
+### 1. Implemented
+
+Added a code-defined, read-only metadata registry for the five product model streams and exposed it in Archive.
+
+| Model stream | Product / pool | Current inventory |
+|---|---|---|
+| `AI_POWER` | Power 6/55 / POWER_POOL | Existing six-number online-logistic SHADOW per-number scorer |
+| `AI_MEGA` | Mega 6/45 / MEGA_POOL | Same source-backed scorer identity, isolated product stream |
+| `AI_LOTTO` | Lotto 5/35 / LOTTO_POOL | One shared `ALL_SESSIONS` stream (DAY_13 + NIGHT_21); no predictor registered |
+| `AI_MAX3D` | Max 3D / THREED_SHARED_POOL | SPECIAL-only methods, V3.2 all-prize pooled method, separate random-control baseline |
+| `AI_MAX3D_PRO` | Max 3D Pro / MAX_3D_PRO_POOL | Same source families but independent product/model/pool stream |
+
+Exact source identities and method IDs are taken from the existing SHADOW engines and `ThreeDigitCandidateBankCodec.supportedMethodIds`. Random-control is explicitly a baseline diagnostic, not a prediction candidate.
+
+### 2. Safety and scope
+
+- Metadata-only and code-defined. No durable Model Registry files/store or model loader were introduced.
+- No Champion is assigned.
+- Candidate selection, Training and Promotion remain OFF.
+- Lotto 5/35 retains one shared training-stream identity across both sessions.
+- Max 3D and Max 3D Pro retain independent model and pool identities.
+- SPECIAL-only and V3.2 all-prize pooled scopes remain separate.
+- No scorer formula, weights, predictor behavior, training data, canonical history, provider/quorum policy or forecast/evaluation journal changed.
+
+### 3. Files
+
+New:
+- `app/src/main/java/com/lotosi/app/domain/LOTOSIModelRegistry.kt`
+- `app/src/test/java/com/lotosi/app/domain/LOTOSIModelRegistryTest.kt`
+
+Updated:
+- `app/src/main/java/com/lotosi/app/presentation/DashboardUiState.kt`
+- `app/src/main/java/com/lotosi/app/presentation/DashboardUiStateReducer.kt`
+- `app/src/main/java/com/lotosi/app/presentation/DashboardScreenRenderer.kt`
+- `app/src/test/java/com/lotosi/app/presentation/DashboardUiStateReducerTest.kt`
+
+### 4. Verification checkpoint — exact code SHA
+
+- Clean Source Guard [#47720545813](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47720545813): **SUCCESS** on `edca1443...`.
+- Android CI [#47720545835](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47720545835): **IN PROGRESS** on the same exact SHA.
+- Android 11+ minimum platform: **PASS**.
+- Kotlin compilation: **PASS**.
+- Full unit tests, including new Model Registry and Dashboard mapping tests: **PASS**.
+- Debug APK build: **PASS**.
+- Stable debug signing certificate: **PASS**.
+- KVM setup: **PASS**.
+- Android API 35 SQLite instrumentation: **IN PROGRESS** at this log checkpoint.
+- APK/report artifact upload: **PENDING**.
+
+### 5. Source inventory at code commit
+
+- Git tree: **270 entries / 233 blobs**.
+- Kotlin production files: **92**.
+- Kotlin unit-test files: **63**.
+- Kotlin instrumentation-test files: **8**.
+- Branch inventory: `main` only.
+
+**Disposition at log time:** Metadata registry and Archive display implemented; compile/unit/APK/signing gates PASS. Overall Android CI is not yet accepted until API 35 instrumentation and artifact upload complete.
+
