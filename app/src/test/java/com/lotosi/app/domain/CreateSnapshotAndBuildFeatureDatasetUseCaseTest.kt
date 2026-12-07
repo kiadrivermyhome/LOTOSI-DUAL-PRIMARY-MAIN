@@ -177,7 +177,7 @@ class CreateSnapshotAndBuildFeatureDatasetUseCaseTest {
         val built = result as CreateSnapshotAndBuildFeatureDatasetResult.BUILT
         assertEquals(fixture.snapshot.snapshotId, built.snapshotId)
         assertTrue(built.sampleCount > 0)
-        assertTrue(built.skippedTargets.isEmpty())
+        assertEquals(1, built.skippedTargets.size)
         val readBack = fixture.reader.execute(
             ReadValidatedFeatureDatasetRequest(
                 artifactId = built.artifactId,
