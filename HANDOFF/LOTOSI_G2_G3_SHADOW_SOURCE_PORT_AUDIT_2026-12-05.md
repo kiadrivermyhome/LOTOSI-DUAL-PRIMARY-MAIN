@@ -157,6 +157,18 @@ P4 is a **SHADOW calculation-engine and source-parity milestone**, not a commerc
 4. Android 11+ platform gate, Kotlin compilation, full unit-test task, Debug APK/signing checks and Android API 35 SQLite instrumentation pass on the same exact commit.
 5. CI test XML, APK, artifact ZIP integrity and SHA-256 are independently inspected and recorded.
 
-**Current status:** criteria 1–3 and the Android CI steps before API 35 instrumentation have passed. Final P4 acceptance remains pending completion and independent inspection of the Android API 35 instrumentation artifact.
+**Current status (closed 2026-12-07):** P4 technical acceptance criteria 1–5 are **PASS**. All four SHADOW engines and 24 focused parity tests are covered; Clean Source Guard and the complete Android CI on the exact P4 test commit passed. P4 is complete as a SHADOW calculation/source-parity milestone, not a production forecast release.
 
-**Next action:** complete the pending Android API 35 instrumentation step; inspect the resulting XML, APK and artifact integrity, then record exact results. Keep production routing, ticket selection and AI promotion in their separate approval scopes.
+### Final P4 CI closeout — exact artifact evidence
+
+- P4 code/test commit: `b64e632a27c0d277818993cc9f0a18440bb70b2e`.
+- Android CI #47736179480: **SUCCESS** on that exact commit. Android 11+ gate, Kotlin compile, unit tests, Debug APK, signing verification and Android API 35 SQLite instrumentation all completed successfully.
+- Clean Source Guard #47736179407: **SUCCESS** on the same exact commit.
+- Independently parsed test reports: **459 unit tests + 23 Android API 35 instrumentation tests = 482/482 PASS**; failures=0, errors=0, skipped=0.
+- Test-report inventory: 65 unit XML suites + 1 instrumentation XML.
+- The 24 scoped P4 parity tests were present and passed: G2=5, V3.2=9, prospective SPECIAL-only=5, Monte Carlo random-control=5.
+- Artifact ID: `16023962250`; ZIP size **3,291,365 bytes**; **192 entries**; ZIP CRC **PASS**; SHA-256 `0382f6acc2a89601e702cfcd349e8e6704ec8eb50406cfbe1a35c2223ed94273`.
+- Debug APK: **8,229,872 bytes**; SHA-256 `6937365511efdf85cf9561c6598b0331de54045c3e419927da9eec1451513b04`.
+- CI artifact digest returned by GitHub matches the independently calculated ZIP SHA-256.
+
+P4 is therefore **DONE for SHADOW engine/source parity**. Production routing, ticket/combination policy, a dedicated Lotto 5/35 predictor, positional feedback, AI training, checkpoint resume and Promotion remain separate scopes and remain disabled/not connected.
