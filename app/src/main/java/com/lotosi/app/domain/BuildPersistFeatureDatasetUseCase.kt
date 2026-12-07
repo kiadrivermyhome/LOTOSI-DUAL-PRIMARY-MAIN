@@ -37,6 +37,8 @@ class BuildPersistFeatureDatasetUseCase(
         ) {
             return rejected("Feature build source snapshot failed integrity verification.")
         }
+        val historyWindow = TrainingHistoryWindowPolicy.evaluate(snapshot)
+        if (!historyWindow.eligible) return rejected(historyWindow.reason)
 
         val first = builder.build(
             snapshot,

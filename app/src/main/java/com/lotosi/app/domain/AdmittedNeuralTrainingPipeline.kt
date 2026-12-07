@@ -112,6 +112,8 @@ class AdmittedNeuralTrainingPipeline(
                 "Training blocked: snapshot payload or immutable evidence references do not match the admitted draw."
             )
         }
+        val historyWindow = TrainingHistoryWindowPolicy.evaluate(snapshot)
+        if (!historyWindow.eligible) return blocked(historyWindow.reason)
 
         val decision = admission.execute(admissionRequest)
         if (!decision.eligible) return NeuralTrainingPipelineResult.Blocked(decision)

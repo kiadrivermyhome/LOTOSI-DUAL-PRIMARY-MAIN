@@ -15,14 +15,19 @@ class BuildPersistFeatureDatasetUseCaseTest {
 
     private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
 
-    private fun snapshot(): DatasetSnapshot {
-        val firstAt = Instant.parse("2026-12-01T11:00:00Z")
+    private fun snapshot(historyDays: Long = 366L): DatasetSnapshot {
+        val cutoffAt = Instant.parse("2026-12-04T11:00:00Z")
+        val firstAt = cutoffAt.atZone(zone).toLocalDate()
+            .minusDays(historyDays)
+            .atTime(18, 0)
+            .atZone(zone)
+            .toInstant()
         val secondAt = Instant.parse("2026-12-02T11:00:00Z")
         return DatasetSnapshotCodec.create(
             productId = "MEGA_6_45",
             poolId = LotteryDataPool.MEGA_POOL.poolId,
             drawSlot = "EVENING",
-            cutoffAt = Instant.parse("2026-12-04T11:00:00Z"),
+            cutoffAt = cutoffAt,
             draws = listOf(
                 draw("draw-001", firstAt, listOf("1", "2", "3", "4", "5", "6")),
                 draw("draw-002", secondAt, listOf("7", "8", "9", "10", "11", "12"))
@@ -155,6 +160,30 @@ class BuildPersistFeatureDatasetUseCaseTest {
             )
         )
         assertTrue(persisted is ReadValidatedFeatureDatasetResult.VALID)
+    }
+
+    @Test
+    fun historyShorterThan365DaysIsBlockedBeforeArtifactPersistence() {
+        val source = snapshot(historyDays = 364L)
+        val repository = FileFeatureArtifactRepository(
+            temporaryFolder.newFolder("short-history-feature-workflow")
+        )
+        val result = workflow(
+            source,
+            DeterministicFeatureDatasetBuilder(zone),
+            repository
+        ).execute(
+            BuildPersistFeatureDatasetRequest(
+                source.snapshotId,
+                schema(),
+                catalog(schema()),
+                calculators()
+            )
+        )
+
+        assertTrue(result is BuildPersistFeatureDatasetResult.REJECTED)
+        assertTrue((result as BuildPersistFeatureDatasetResult.REJECTED).reason.contains("365"))
+        assertTrue(repository.listArtifactIds().isEmpty())
     }
 
     @Test
