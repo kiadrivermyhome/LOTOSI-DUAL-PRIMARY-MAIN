@@ -39,7 +39,7 @@ class DashboardPairwiseOverlapUiInstrumentationTest {
             val content = activity.findViewById<ViewGroup>(android.R.id.content)
 
             instrumentation.runOnMainSync {
-                val archiveTab = findTextView(content, "KHO DỮ LIỆU")
+                val archiveTab = findNavigationItem(content, "KHO DỮ LIỆU")
                 assertNotNull("Archive navigation item is missing.", archiveTab)
                 archiveTab!!.performClick()
             }
@@ -96,7 +96,7 @@ class DashboardPairwiseOverlapUiInstrumentationTest {
             )
 
             instrumentation.runOnMainSync {
-                val statisticsTab = findTextView(content, "THỐNG KÊ")
+                val statisticsTab = findNavigationItem(content, "THỐNG KÊ")
                 assertNotNull("Statistics navigation item is missing.", statisticsTab)
                 statisticsTab!!.performClick()
             }
@@ -141,6 +141,13 @@ class DashboardPairwiseOverlapUiInstrumentationTest {
             }
         }
         return output
+    }
+
+    private fun findNavigationItem(content: ViewGroup, value: String): TextView? {
+        val dashboardRoot = content.getChildAt(0) as? ViewGroup ?: return null
+        val navigationBar = dashboardRoot.getChildAt(dashboardRoot.childCount - 1) as? ViewGroup
+            ?: return null
+        return findTextView(navigationBar, value)
     }
 
     private fun findTextView(view: View, value: String): TextView? {
