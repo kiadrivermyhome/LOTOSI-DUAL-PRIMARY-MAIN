@@ -35,6 +35,14 @@ class RequestG3SessionForecastUseCaseTest {
         override fun readAll(): List<ThreeDigitTopTenForecastReadResult> = emptyList()
     }
 
+    private class InvalidForecastStore : ThreeDigitTopTenForecastStore {
+        override fun append(receipt: ThreeDigitTopTenForecastReceipt) =
+            ThreeDigitTopTenForecastWriteResult.REJECTED("not used by this test")
+        override fun read(forecastRunId: String): ThreeDigitTopTenForecastReceipt? = null
+        override fun readAll(): List<ThreeDigitTopTenForecastReadResult> =
+            listOf(ThreeDigitTopTenForecastReadResult.Invalid("broken-receipt", "digest mismatch"))
+    }
+
     private class RecordingFreezer(
         private val result: (String) -> G3SessionWorkflowResult
     ) : G3SessionCandidateBankFreezer {
@@ -226,6 +234,37 @@ class RequestG3SessionForecastUseCaseTest {
         assertEquals(0, createCalls)
         assertEquals(null, freezer.requestedBankId)
         assertEquals(1, store.listBankIds().size)
+    }
+
+
+    @Test
+    fun corruptForecastJournalBlocksNewBankAndFreeze() {
+        val requestedAt = Instant.parse("2026-12-07T00:30:00Z")
+        val store = InMemoryBankStore()
+        var createCalls = 0
+        val declarer = G3SessionCandidateBankDeclarer {
+            createCalls++
+            ThreeDigitCandidateBankCreateResult.REJECTED("must not be called")
+        }
+        val freezer = RecordingFreezer { G3SessionWorkflowResult.REJECTED("must not be called") }
+        val useCase = RequestG3SessionForecastUseCase(
+            declarer,
+            freezer,
+            store,
+            InvalidForecastStore(),
+            Clock.fixed(requestedAt, ZoneId.of("UTC"))
+        )
+
+        val result = useCase.execute(
+            LotteryProduct.MAX_3D_PRO.productId,
+            ThreeDigitTopTenForecastScope.SPECIAL_ONLY
+        )
+
+        assertTrue(result is G3ManualForecastRequestResult.REJECTED)
+        assertTrue((result as G3ManualForecastRequestResult.REJECTED).reason.contains("Forecast journal"))
+        assertEquals(0, createCalls)
+        assertEquals(0, store.listBankIds().size)
+        assertEquals(null, freezer.requestedBankId)
     }
 
     @Test

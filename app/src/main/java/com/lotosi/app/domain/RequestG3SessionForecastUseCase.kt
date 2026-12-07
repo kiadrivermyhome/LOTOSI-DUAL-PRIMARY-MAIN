@@ -102,13 +102,21 @@ class RequestG3SessionForecastUseCase(
             if (validation != null) {
                 return rejected("Candidate Bank journal có mục không hợp lệ; fail-closed: $validation")
             }
-            if (existing.formatVersion == 2 &&
-                existing.productId == productId &&
+            val alreadyContainsTarget = when (existing.formatVersion) {
+                2 -> target.sessionKey in existing.expectedTargetSessions
+                1 -> existing.expectedTargetDrawAts.any { targetAt ->
+                    targetAt.atZone(ZoneId.of(ThreeDigitTargetSessionKeyCodec.ZONE_ID))
+                        .toLocalDate() == target.sessionKey.targetLocalDate
+                }
+                else -> false
+            }
+            if (existing.productId == productId &&
                 existing.scope == scope &&
-                target.sessionKey in existing.expectedTargetSessions
+                existing.drawSlot == target.sessionKey.drawSlot &&
+                alreadyContainsTarget
             ) {
                 return rejected(
-                    "Phiên này đã được khai báo trong Bank ${existing.bankId.take(12)}…; không tạo Bank/Forecast trùng. Dùng thao tác đóng băng Bank hiện có.",
+                    "Phiên này đã được khai báo trong Bank v${existing.formatVersion} ${existing.bankId.take(12)}…; không tạo Bank/Forecast trùng. Dùng thao tác đóng băng Bank hiện có.",
                     target,
                     existing.bankId
                 )
