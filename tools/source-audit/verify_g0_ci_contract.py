@@ -55,12 +55,12 @@ def verify_workflow(source: str, filename: str, job_id: str) -> None:
                 f"{filename}: {event} must not path-skip a G0 check"
             )
 
-    jobs_header = re.search(r"(?m)^  jobs:[ \t]*$", source)
+    jobs_header = re.search(r"(?m)^jobs:[ \t]*$", source)
     if jobs_header is None:
         raise AssertionError(f"{filename}: missing jobs section")
     jobs_section = source[jobs_header.end() :]
     if not re.search(
-        rf"(?m)^    {re.escape(job_id)}:[ \t]*$",
+        rf"(?m)^  {re.escape(job_id)}:[ \t]*$",
         jobs_section,
     ):
         raise AssertionError(
