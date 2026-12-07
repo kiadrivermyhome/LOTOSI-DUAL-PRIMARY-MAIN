@@ -2184,14 +2184,22 @@ Exact Android CI artifact:
 - Debug APK: **10,988,024 bytes**, SHA-256 `16fd9abae7b0a7e3a0228ee890170ed4c7f8e834f23d73e40f94e29240df58de`.
 - Shared debug signing certificate verification: **PASS**; actual SHA-256 matched the expected LOTOSI certificate `ec2f5ba8ff2286606a0a242253d1d4c4dc7032a1e7da4153eb6de0996d5d346c`.
 
-## 12.4 Post-merge verification
-At this handoff update:
-- Main merge commit is `882d9799b24541bba583530566baf98a0588a0b2`.
-- Clean Source Guard [#47799420575](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47799420575): **SUCCESS**.
-- Android CI [#47799420746](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47799420746): running on exact merge commit.
-- CodeQL [#47799420627](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47799420627): running on exact merge commit.
+## 12.4 Post-merge verification — exact main commit
 
-Do not claim post-merge Android/CodeQL PASS until these exact-main runs finish successfully. The PR-head suite above is already fully PASS.
+Main merge commit `882d9799b24541bba583530566baf98a0588a0b2` has now passed all three gates on the exact commit:
+- Android CI [#47799420746](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47799420746): **SUCCESS**, including Kotlin compile, **500/500 unit tests**, Debug APK, shared signing certificate verification and **23/23 Android API 35 instrumentation tests**.
+- Clean Source Guard [#47799420575](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47799420575): **SUCCESS**.
+- CodeQL [#47799420627](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/47799420627): **SUCCESS**.
+
+Exact post-merge Android artifact:
+- Artifact ID `16049194730`, ZIP size **4,109,976 bytes**, **206** entries, ZIP CRC **PASS**.
+- ZIP SHA-256 `62815e5e7a356f7e2f54807f0d54b94bd8e93b68849ecc16ac02b85e7006cfd2`, matching GitHub's upload digest.
+- Unit reports: **500/500 PASS** across 72 JUnit XML suites; failures=0, errors=0, skipped=0.
+- API 35 instrumentation: **23/23 PASS**, failures=0, errors=0, skipped=0.
+- Debug APK: **10,988,024 bytes**, SHA-256 `89de915416d449b7a912ad676e8ab26ca946e82ad375ecb88bd55b118aeedd87`.
+- Shared debug signing certificate verification: **PASS**; actual SHA-256 matched `ec2f5ba8ff2286606a0a242253d1d4c4dc7032a1e7da4153eb6de0996d5d346c`.
+
+This closes PR #9's exact-main verification. The PR-head suite and post-merge main suite both passed. No production algorithm, weights, sources, quorum or training input changed.
 
 ## 12.5 Remaining no-go boundaries
 - G2 manual RequestForecast currently supports only Mega 6/45 and Power 6/55 SHADOW.
