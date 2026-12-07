@@ -26,7 +26,7 @@ class FreezeSixNumberShadowForecastUseCaseTest {
         val slot = product.drawSlots.single()
         val max = requireNotNull(product.mainNumberMax)
         val dateRows = generateSequence(LocalDate.of(2026, 10, 1)) { it.plusDays(1) }
-            .filter { !it.isAfter(cutoff.atZone(zone).toLocalDate()) }
+            .takeWhile { !it.isAfter(cutoff.atZone(zone).toLocalDate()) }
             .filter { product.isScheduled(it.dayOfWeek, slot.slotId) }
             .map { date -> date.atTime(slot.windowStart).atZone(zone).toInstant() }
             .filter { !it.isAfter(cutoff) }
