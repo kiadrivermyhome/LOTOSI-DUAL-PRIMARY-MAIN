@@ -2085,3 +2085,49 @@ The PR is test-only. It does not implement a neural architecture/runtime, model-
 
 ## 9.5 Branch inventory
 At this closeout, `main` is the only protected canonical source branch. One unprotected temporary validation ref, `p3/calculator-parity-codeql-gate`, remains at the same commit as `main`; it is not a second baseline and contains no divergent source. No additional branch was created.
+
+
+# 10. USER DECISION — MANUAL FORECAST / AUTOMATIC LEARNING (2026-12-07)
+
+## 10.1 Required operating behavior
+- The user presses **YÊU CẦU DỰ BÁO** only when requesting a forecast before a specific upcoming draw. The request is exact product + slot + target date/draw and must pass the pre-draw cutoff. It creates an immutable, read-back-verified Forecast Receipt.
+- LOTOSI must not generate forecasts automatically by schedule, timer, background worker or after training. No request means no forecast receipt and no forecast score for that target.
+- After results arrive, all subsequent work must be automatic with no separate manual Evaluate, Analyze, Train, Save Checkpoint or Resume button.
+
+## 10.2 Automatic event chain
+Verified canonical actual result (exact product/drawId/drawAt/slot; 2-of-3 TRUE; raw-evidence SHA-256; schema; chronology; reconciliation; admission; canonical read-back)
+→ automatic exact-target evaluation when a matching immutable pre-draw Forecast Receipt exists
+→ immutable Evaluation Receipt + read-back
+→ automatic feedback diagnostics / replay sample
+→ automatic approved training-snapshot and Feature Dataset preparation
+→ automatic SHADOW Challenger training + immutable Training Receipt/checkpoint, only after approved runtime/catalog/codec gates
+→ automatic OOS/baseline validation
+→ no automatic Champion promotion and no automatic next forecast. Next forecast still requires the user's explicit request.
+
+A verified actual with no matching Forecast Receipt may enter approved historical training data, but must not be assigned a made-up forecast or evaluation score. Invalid, pending, conflicting, unverified or non-admitted results must never reach the training queue.
+
+## 10.3 Product isolation
+- Independent training stream by product.
+- LOTTO_5_35 uses one shared `AI_LOTTO` stream across DAY_13 and NIGHT_21, chronologically; exact slot remains attached to each forecast/evaluation.
+- MAX_3D and MAX_3D_PRO remain separate streams.
+- No cross-product/cross-slot substitution.
+
+## 10.4 Exact source audit — current main
+At `main` commit `4996ede210eaa8c1ac929e0634606de3ca03b698`:
+- `EvaluateMaturedForecastReceiptsUseCase` implements exact canonical-result scoring, but Dashboard invokes it from Archive refresh/ViewModel lifecycle; this is not yet a durable post-write background worker.
+- `DashboardUiEvent` has no production general `RequestForecast` or automatic-learning event. Existing six-number/G3 operations are SHADOW paths.
+- `InspectFeedbackReplayDatasetUseCase` is read-only.
+- `AdmittedNeuralTrainingPipeline` is not wired to a production trainer. AppContainer returns `completed=false`.
+- No WorkManager, PeriodicWorkRequest or AlarmManager implementation exists in the current tree.
+- `UpdateAllGamesCoordinator` is app-scoped and sequential, but its run is reached via the Dashboard event path; it is not itself a persistent background scheduler.
+
+## 10.5 Required implementation sequence
+1. Add manual `RequestForecast` command with exact target selection and hard pre-draw rejection; no scheduled forecast-generation job.
+2. Add persistent result-sync work scheduled per configured product/slot after the approved result-availability time; bounded retries and current provenance/2-of-3/canonical gates must remain unchanged.
+3. Emit a typed `CanonicalDrawAdmitted` event only after successful canonical write/read-back; deduplicate it by exact draw identity.
+4. Chain unique background jobs for evaluation → feedback diagnostics → training snapshot/feature build → SHADOW training → OOS report. Queue must survive app/process death.
+5. Keep automatic training blocked until model architecture/runtime, semantic Feature Catalog, versioned tensor/checkpoint format and optimizer/scheduler/RNG restore contract are approved.
+6. Add instrumentation tests that prove there is no manual Evaluate/Train action required and no job runs on PENDING/CONFLICT/INVALID data; test duplicate/retry/process-death/reboot and late-forecast rejection.
+7. Keep Champion selection/promotion approval-gated; never auto-promote or auto-generate the next forecast.
+
+**Current state:** policy specified; implementation not active. Do not claim the user-requested automatic learning is already running. No production source, predictor algorithm, model weights, training input, canonical draw history or source/quorum settings were changed by this decision.
