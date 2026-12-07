@@ -8,6 +8,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.lotosi.app.data.LOTOSIBackupDocumentStore
@@ -19,6 +20,28 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var dashboardViewModel: DashboardViewModel? = null
+    private var pendingPairwiseCsv: String? = null
+
+    private val savePairwiseCsvLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+            val csv = pendingPairwiseCsv
+            pendingPairwiseCsv = null
+            if (uri != null && csv != null) {
+                try {
+                    contentResolver.openOutputStream(uri)?.use { output ->
+                        output.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
+                        output.write(csv.toByteArray(Charsets.UTF_8))
+                    } ?: throw IllegalStateException("Không mở được tệp CSV để ghi.")
+                    Toast.makeText(this, "Đã xuất danh sách A/B/C dạng CSV.", Toast.LENGTH_LONG).show()
+                } catch (error: Exception) {
+                    Toast.makeText(
+                        this,
+                        "Xuất CSV thất bại: " + (error.message ?: "Không rõ nguyên nhân"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,6 +114,7 @@ class MainActivity : ComponentActivity() {
             onAuditCanonicalHistoryCoverage = {
                 viewModel.onEvent(DashboardUiEvent.AuditCanonicalHistoryCoverage)
             },
+            onExportPairwiseCsv = { csv -> requestPairwiseCsvExport(csv) },
             onRunP6PairedComparison = { championId, challengerIds ->
                 viewModel.onEvent(DashboardUiEvent.RunP6PairedComparison(championId, challengerIds))
             }
@@ -100,6 +124,11 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             viewModel.uiState.collect(screen::render)
         }
+    }
+
+    private fun requestPairwiseCsvExport(csv: String) {
+        pendingPairwiseCsv = csv
+        savePairwiseCsvLauncher.launch("LOTOSI_ABC_results.csv")
     }
 
     private fun requestBackupDestination() {
