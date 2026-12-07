@@ -2,6 +2,7 @@ package com.lotosi.app.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.WorkManager
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,6 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.FileInputStream
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class LOTOSIBackupRestoreCoordinatorTest {
@@ -23,6 +25,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
 
     @Before
     fun setUp() {
+        stopAutomaticSyncForTest()
         context.deleteDatabase(DATABASE_NAME)
         repository = SqliteCanonicalDrawHistoryRepository(context)
         preferences = context.getSharedPreferences(CHECKPOINT_PREFERENCES_NAME, android.content.Context.MODE_PRIVATE)
@@ -33,6 +36,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
 
     @After
     fun tearDown() {
+        stopAutomaticSyncForTest()
         repository.close()
         context.deleteDatabase(DATABASE_NAME)
         fixtureDirectory.deleteRecursively()
@@ -97,6 +101,28 @@ class LOTOSIBackupRestoreCoordinatorTest {
         assertFalse(fixtureDirectory.exists() && File(fixtureDirectory, "marker.txt").exists())
     }
 
+    /**
+     * Application startup schedules a real periodic worker. It shares the exact
+     * checkpoint preferences exercised by this restore test, so cancel and await
+     * that work before resetting the fixture or asserting an exact restored map.
+     */
+    private fun stopAutomaticSyncForTest() {
+        WorkManager.getInstance(context)
+            .cancelUniqueWork(LOTOSIAutomaticDrawSyncScheduler.UNIQUE_WORK_NAME)
+            .result
+            .get(WORK_MANAGER_OPERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+
+        val remaining = WorkManager.getInstance(context)
+            .getWorkInfosForUniqueWork(LOTOSIAutomaticDrawSyncScheduler.UNIQUE_WORK_NAME)
+            .get(WORK_MANAGER_OPERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+
+        check(remaining.none { it.state == androidx.work.WorkInfo.State.ENQUEUED ||
+            it.state == androidx.work.WorkInfo.State.BLOCKED ||
+            it.state == androidx.work.WorkInfo.State.RUNNING }) {
+            "Automatic draw sync must be stopped before checkpoint restore instrumentation."
+        }
+    }
+
     private fun createEmptyStoreBackup(): File {
         val directory = File(context.cacheDir, "backup-restore-test-" + System.nanoTime())
         check(directory.mkdirs())
@@ -134,5 +160,6 @@ class LOTOSIBackupRestoreCoordinatorTest {
         const val CHECKPOINT_PREFERENCES_NAME = "lotosi-draw-sync-checkpoints-v1"
         const val ATTEMPT_KEY = "attempt:POWER_6_55:EVENING:2026-12-05"
         const val NOT_PUBLISHED_KEY = "not_published:MAX_3D:EVENING:2026-12-05"
+        const val WORK_MANAGER_OPERATION_TIMEOUT_SECONDS = 30L
     }
 }
