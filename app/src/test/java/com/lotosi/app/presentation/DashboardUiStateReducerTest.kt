@@ -240,10 +240,27 @@ class DashboardUiStateReducerTest {
                     specialSixCount = null,
                     classifiedPairCount = 17
                 )
+            ),
+            mapOf(
+                "LOTTO_5_35" to listOf(
+                    PairwiseOverlapPairUiState(
+                        firstDrawId = "lotto-day-001",
+                        firstDrawSlot = "DAY_13",
+                        firstDrawAtEpochMs = 1_798_000_000_000L,
+                        secondDrawId = "lotto-night-001",
+                        secondDrawSlot = "NIGHT_21",
+                        secondDrawAtEpochMs = 1_798_030_000_000L,
+                        matchingNumbers = listOf("01", "12", "23"),
+                        matchingNumberCount = 3,
+                        category = "A"
+                    )
+                )
             )
         )
         assertFalse(loaded.pairwiseOverlap.isLoading)
         assertTrue(loaded.pairwiseOverlap.hasRun)
+        assertEquals(1, loaded.pairwiseOverlap.pairsByProduct["LOTTO_5_35"]?.size)
+        assertEquals("DAY_13", loaded.pairwiseOverlap.pairsByProduct["LOTTO_5_35"]?.single()?.firstDrawSlot)
         assertEquals(12, loaded.pairwiseOverlap.products.single().aCount)
         assertEquals(4, loaded.pairwiseOverlap.products.single().bCount)
         assertEquals(1, loaded.pairwiseOverlap.products.single().cCount)
