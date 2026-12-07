@@ -34,6 +34,7 @@ import com.lotosi.app.domain.P6OosStatisticalDiagnosticsCalculator
 import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
 import com.lotosi.app.domain.SixNumberShadowDiagnosticRequest
 import com.lotosi.app.domain.SixNumberShadowDiagnosticResult
+import com.lotosi.app.domain.SixNumberHeatBand
 import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
 import com.lotosi.app.domain.SeedStandardFeatureCatalogsUseCase
 import com.lotosi.app.domain.InspectFeedbackReplayDatasetUseCase
@@ -155,6 +156,33 @@ class DashboardViewModel(
                                 trainingDrawCount = result.output.trainingDrawCount,
                                 rankedNumbers = result.output.rankedNumbers().take(20).map {
                                     SixNumberShadowRankUiState(it.number, it.score)
+                                },
+                                selectorVersion = result.ticketSelection.strategyVersion,
+                                randomSeed = result.ticketSelection.randomSeed,
+                                hotCandidateCount = result.ticketSelection.candidateProfiles.count {
+                                    it.heatBand == SixNumberHeatBand.HOT
+                                },
+                                neutralCandidateCount = result.ticketSelection.candidateProfiles.count {
+                                    it.heatBand == SixNumberHeatBand.NEUTRAL
+                                },
+                                coldCandidateCount = result.ticketSelection.candidateProfiles.count {
+                                    it.heatBand == SixNumberHeatBand.COLD
+                                },
+                                weightedTickets = result.ticketSelection.tickets.mapIndexed { index, ticket ->
+                                    SixNumberShadowTicketUiState(
+                                        ticketIndex = index + 1,
+                                        numbers = ticket.profiles.map {
+                                            SixNumberShadowTicketNumberUiState(
+                                                number = it.number,
+                                                heatBand = it.heatBand.name,
+                                                modelScore = it.modelScore
+                                            )
+                                        },
+                                        totalModelScore = ticket.totalModelScore,
+                                        hotCount = ticket.hotCount,
+                                        neutralCount = ticket.neutralCount,
+                                        coldCount = ticket.coldCount
+                                    )
                                 }
                             )
                         )
