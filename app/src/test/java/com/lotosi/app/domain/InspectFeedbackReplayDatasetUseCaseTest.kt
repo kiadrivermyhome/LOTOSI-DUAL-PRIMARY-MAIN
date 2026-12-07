@@ -379,12 +379,9 @@ class InspectFeedbackReplayDatasetUseCaseTest {
     fun rejectsDuplicateTypedG3ForecastRunIdsWithoutSelectingOneReceipt() {
         val fixture = buildG3Fixture()
         val target = g3Target()
-        val alternate = g3SpecialForecast(target).let { receipt ->
-            val replacement = receipt.copy(
-                receiptSha256 = sha("not-a-valid-content-digest")
-            )
-            // Build another valid content-addressed receipt with the same run ID
-            // but a different snapshot lineage.
+        // Build another valid content-addressed receipt with the same run ID
+        // but a different snapshot lineage.
+        val alternate = run {
             val outputForecast = g3SpecialForecast(target)
             val output = ThreeDigitProspectiveShadowOutput(
                 mode = "SHADOW",
