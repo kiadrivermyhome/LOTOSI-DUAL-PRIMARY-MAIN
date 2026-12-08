@@ -32,6 +32,19 @@ import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.ThreeDigitTopTenForecastScope
 
 /**
+ * Quotes CSV cells and neutralizes spreadsheet formula prefixes from externally
+ * sourced identifiers/text. Quoting alone does not prevent formula execution.
+ */
+internal fun encodePairwiseCsvCell(value: String): String {
+    val firstRelevant = value.trimStart(' ').firstOrNull()
+    val formulaPrefix = firstRelevant == '=' || firstRelevant == '+' ||
+        firstRelevant == '-' || firstRelevant == '@' ||
+        firstRelevant == '\t' || firstRelevant == '\r' || firstRelevant == '\n'
+    val safeValue = if (formulaPrefix) "'$value" else value
+    return "\""\" + safeValue.replace("\"", "\"\"") + "\"\""
+}
+
+/**
  * One trend point per complete second-draw identity. Lotto 5/35 can have
  * two sessions on the same date; drawId alone is not a unique identity.
  */
@@ -1460,7 +1473,6 @@ internal class DashboardScreenRenderer(
         product: PairwiseOverlapProductUiState,
         pairs: List<PairwiseOverlapPairUiState>
     ): String {
-        fun cell(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
         val rows = mutableListOf(
             listOf(
                 "product", "category", "matching_count", "matching_numbers",
@@ -1475,7 +1487,7 @@ internal class DashboardScreenRenderer(
                 Instant.ofEpochMilli(pair.firstDrawAtEpochMs).atZone(lotosiZone).toString(),
                 pair.secondDrawId, pair.secondDrawSlot,
                 Instant.ofEpochMilli(pair.secondDrawAtEpochMs).atZone(lotosiZone).toString()
-            ).joinToString(",") { cell(it) }
+            ).joinToString(",") { encodePairwiseCsvCell(it) }
         }
         return rows.joinToString("\r\n")
     }
