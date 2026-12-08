@@ -32,6 +32,46 @@ import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.ThreeDigitTopTenForecastScope
 
 /**
+ * One trend point per complete second-draw identity. Lotto 5/35 can have
+ * two sessions on the same date; drawId alone is not a unique identity.
+ */
+internal data class PairwiseTrendPoint(
+    val drawId: String,
+    val drawSlot: String,
+    val drawAtEpochMs: Long,
+    val a: Float,
+    val b: Float,
+    val c: Float
+)
+
+internal fun buildPairwiseTrendPoints(
+    pairs: List<PairwiseOverlapPairUiState>
+): List<PairwiseTrendPoint> {
+    return pairs
+        .filter { it.category == "A" || it.category == "B" || it.category == "C" }
+        .groupBy { Triple(it.secondDrawId, it.secondDrawSlot, it.secondDrawAtEpochMs) }
+        .map { (identity, rows) ->
+            val denominator = rows.size.toFloat()
+            fun percentage(category: String): Float =
+                rows.count { it.category == category } * 100f / denominator
+
+            PairwiseTrendPoint(
+                drawId = identity.first,
+                drawSlot = identity.second,
+                drawAtEpochMs = identity.third,
+                a = percentage("A"),
+                b = percentage("B"),
+                c = percentage("C")
+            )
+        }
+        .sortedWith(
+            compareBy<PairwiseTrendPoint> { it.drawAtEpochMs }
+                .thenBy { it.drawSlot }
+                .thenBy { it.drawId }
+        )
+}
+
+/**
  * Deep Navy / Sapphire dashboard shell.
  * All displayed values come from DashboardUiState; this class performs no I/O.
  */
@@ -1272,28 +1312,7 @@ internal class DashboardScreenRenderer(
             "XU HƯỚNG TỶ LỆ · 10 KỲ ĐÍCH GẦN NHẤT CÓ CẶP A/B/C",
             "Mỗi điểm là tỷ trọng A/B/C của các cặp có cùng kỳ quay thứ hai. Trục dọc: phần trăm."
         )
-        data class TrendPoint(
-            val drawId: String,
-            val drawAt: Long,
-            val a: Float,
-            val b: Float,
-            val c: Float
-        )
-        val trendPoints = abcPairs.groupBy { it.secondDrawId }
-            .map { (drawId, pairs) ->
-                val denominator = pairs.size.toFloat()
-                fun ratio(category: String): Float =
-                    if (denominator > 0f) pairs.count { it.category == category } * 100f / denominator else 0f
-                TrendPoint(
-                    drawId = drawId,
-                    drawAt = pairs.maxOf { it.secondDrawAtEpochMs },
-                    a = ratio("A"),
-                    b = ratio("B"),
-                    c = ratio("C")
-                )
-            }
-            .sortedBy { it.drawAt }
-            .takeLast(10)
+        val trendPoints = buildPairwiseTrendPoints(abcPairs).takeLast(10)
 
         if (trendPoints.isEmpty()) {
             addCard(messageCard(
@@ -1395,7 +1414,7 @@ internal class DashboardScreenRenderer(
         }
         chartCard.addView(legend)
         chartCard.addView(styledText(
-            "Từ kỳ ${trendPoints.first().drawId} đến kỳ ${trendPoints.last().drawId} · ${trendPoints.size} kỳ đích có dữ liệu.",
+            "Từ kỳ ${trendPoints.first().drawId} · ${trendPoints.first().drawSlot} đến kỳ ${trendPoints.last().drawId} · ${trendPoints.last().drawSlot} · ${trendPoints.size} kỳ đích có dữ liệu.",
             9f, secondaryTextColor
         ))
         addCard(chartCard)
