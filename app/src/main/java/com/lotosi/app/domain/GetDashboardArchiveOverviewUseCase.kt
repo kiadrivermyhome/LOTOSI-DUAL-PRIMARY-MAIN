@@ -96,23 +96,54 @@ class GetDashboardArchiveOverviewUseCase(
             )
         }
 
-        // Preserve the former dashboard comparator exactly:
-        // savedAt (falling back to drawAt for legacy rows), then drawAt descending.
-        val latestRecords = records
-            .sortedWith(
-                compareByDescending<DashboardArchiveHistoryRecord> {
-                    it.savedAtEpochMs ?: it.identity.drawAt.toEpochMilli()
-                }.thenByDescending { it.identity.drawAt }
-            )
-            .take(50)
-            .map { row ->
-                DashboardArchiveRecord(
-                    identity = row.identity,
-                    payload = row.payload,
-                    savedAtEpochMs = row.savedAtEpochMs,
-                    evidenceCount = row.evidenceCount
-                )
+        // Sort independently for each product so high-frequency products do not
+        // monopolize the bounded archive preview.
+        val sortedRecords = records.sortedWith(
+            compareByDescending<DashboardArchiveHistoryRecord> {
+                it.savedAtEpochMs ?: it.identity.drawAt.toEpochMilli()
+            }.thenByDescending { it.identity.drawAt }
+        )
+        val selectedByProduct = products.associate { product ->
+            val productRows = sortedRecords.filter {
+                it.identity.productId == product.productId
             }
+            val selectedRows = if (product.productId == LotteryProduct.LOTTO_5_35.productId) {
+                // One shared Lotto history pool, while retaining both canonical session identities.
+                val selectedBySlot = product.drawSlots.map { slot ->
+                    productRows.filter { it.identity.drawSlot == slot.slotId }
+                        .take(LOTTO_RECENT_RECORDS_PER_SLOT)
+                }
+                buildList {
+                    repeat(LOTTO_RECENT_RECORDS_PER_SLOT) { index ->
+                        selectedBySlot.forEach { slotRows ->
+                            slotRows.getOrNull(index)?.let(::add)
+                        }
+                    }
+                }
+            } else {
+                productRows.take(RECENT_RECORDS_PER_PRODUCT)
+            }
+            product.productId to selectedRows
+        }
+
+        // Round-robin product order so all five games appear near the top.
+        val balancedRows = buildList {
+            val maxRowsPerProduct = selectedByProduct.values.maxOfOrNull { it.size } ?: 0
+            repeat(maxRowsPerProduct) { index ->
+                products.forEach { product ->
+                    selectedByProduct[product.productId]?.getOrNull(index)?.let(::add)
+                }
+            }
+        }.take(MAX_RECENT_ARCHIVE_RECORDS)
+
+        val latestRecords = balancedRows.map { row ->
+            DashboardArchiveRecord(
+                identity = row.identity,
+                payload = row.payload,
+                savedAtEpochMs = row.savedAtEpochMs,
+                evidenceCount = row.evidenceCount
+            )
+        }
 
         return DashboardArchiveOverview(
             totalRecords = historyStats.recordCount,
@@ -130,5 +161,11 @@ class GetDashboardArchiveOverviewUseCase(
             latestAuditAtIso = historyStats.lastAuditAtIso,
             recentRecords = latestRecords
         )
+    }
+
+    private companion object {
+        const val MAX_RECENT_ARCHIVE_RECORDS = 50
+        const val RECENT_RECORDS_PER_PRODUCT = 10
+        const val LOTTO_RECENT_RECORDS_PER_SLOT = 5
     }
 }
