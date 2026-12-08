@@ -269,13 +269,6 @@ class DatasetSnapshotUseCaseTest {
             combined.draws.map { it.identity.drawSlot }.toSet()
         )
         assertEquals(null, DatasetSnapshotCodec.validate(combined))
-        val historyDecision = TrainingHistoryWindowPolicy.evaluate(combined)
-        assertTrue(historyDecision.eligible)
-        assertEquals(
-            setOf("DAY_13", "NIGHT_21"),
-            historyDecision.historyDaysBySlot.keys
-        )
-        assertTrue(historyDecision.historyDaysBySlot.values.all { it >= 365L })
 
         val explicitDayOnly = useCase.execute(
             CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff, "DAY_13")
@@ -301,9 +294,9 @@ class DatasetSnapshotUseCaseTest {
     }
 
     @Test
-    fun lottoSharedSnapshotRejectsMissingRequiredNightSessionBeforePersistence() {
+    fun lottoSharedSnapshotRequiresOnlyOneCombined180DayPoolNotSeparateDayAndNightWindows() {
         val rows = listOf(
-            lottoRow("day-history", "2025-12-04T06:00:00Z", "DAY_13"),
+            lottoRow("day-history", "2026-06-07T06:00:00Z", "DAY_13"),
             lottoRow("day-latest", "2026-12-01T06:00:00Z", "DAY_13")
         )
         val store = MemoryStore()
@@ -311,29 +304,18 @@ class DatasetSnapshotUseCaseTest {
             CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff)
         )
 
-        assertTrue("A shared Lotto snapshot must not omit NIGHT_21 history: $result",
-            result is DatasetSnapshotCreateResult.REJECTED)
-        assertTrue((result as DatasetSnapshotCreateResult.REJECTED).reason.contains("NIGHT_21=0"))
-        assertTrue(store.allSnapshots().isEmpty())
-    }
-
-    @Test
-    fun lottoSharedSnapshotRejectsWhenEitherSessionHasOnly364Days() {
-        val rows = listOf(
-            lottoRow("day-history", "2025-12-04T06:00:00Z", "DAY_13"),
-            lottoRow("day-latest", "2026-12-01T06:00:00Z", "DAY_13"),
-            lottoRow("night-history", "2025-12-05T14:00:00Z", "NIGHT_21"),
-            lottoRow("night-latest", "2026-12-01T14:00:00Z", "NIGHT_21")
+        assertTrue(
+            "A 180-day combined Lotto pool must not require a separate NIGHT_21 history window: $result",
+            result is DatasetSnapshotCreateResult.CREATED
         )
-        val store = MemoryStore()
-        val result = useCase(rows, FakeReader(rows), store).execute(
-            CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff)
-        )
-
-        assertTrue("One session below 365 days must block the shared snapshot: $result",
-            result is DatasetSnapshotCreateResult.REJECTED)
-        assertTrue((result as DatasetSnapshotCreateResult.REJECTED).reason.contains("NIGHT_21=364"))
-        assertTrue(store.allSnapshots().isEmpty())
+        val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
+        assertEquals(DatasetSnapshotScope.ALL_SESSIONS, snapshot.drawSlot)
+        assertEquals(setOf("DAY_13"), snapshot.draws.map { it.identity.drawSlot }.toSet())
+        val decision = TrainingHistoryWindowPolicy.evaluate(snapshot)
+        assertEquals(180L, decision.minimumHistoryDays)
+        assertEquals(180L, decision.observedHistoryDays)
+        assertTrue(decision.eligible)
+        assertEquals(1, store.allSnapshots().size)
     }
 
     @Test
