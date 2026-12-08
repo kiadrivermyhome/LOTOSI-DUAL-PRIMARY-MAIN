@@ -1900,6 +1900,37 @@ internal class DashboardScreenRenderer(
             "LƯU Ý AN TOÀN",
             "Hãy giữ mật khẩu ở nơi an toàn. LOTOSI không lưu hoặc khôi phục lại mật khẩu. Khôi phục chỉ được phép khi kho canonical hiện tại trống; dữ liệu đang có sẽ không bị ghi đè."
         ))
+
+        val securityCard = card()
+        securityCard.addView(styledText("BẢO MẬT NỀN TẢNG", 13f, cyanColor, true))
+        listOf(
+            "HTTPS-only · HTTP không mã hóa bị chặn",
+            "TLS trust · chỉ chấp nhận chứng chỉ CA hệ thống",
+            "Provider allowlist · host và redirect được xác minh từng bước",
+            "Android Cloud Backup / Device Transfer · đã tắt",
+            "Quyền truy cập · chỉ launcher Activity được export",
+            "Release · tắt debug, bật R8 và resource shrinking"
+        ).forEach { item ->
+            securityCard.addView(
+                styledText("✓  $item", 10f, successColor, true),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(7) }
+            )
+        }
+        securityCard.addView(
+            styledText(
+                "Bản sao lưu thủ công LOTOSI là luồng riêng: một tệp AES-256-GCM, có manifest SHA-256 và kiểm tra trước khi phục hồi.",
+                10f,
+                secondaryTextColor
+            ),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        )
+        addCard(securityCard)
     }
 
     private fun renderArchive(

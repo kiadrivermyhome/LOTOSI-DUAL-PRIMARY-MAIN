@@ -171,6 +171,22 @@ class DashboardLaunchInstrumentationTest {
                 1,
                 visibleTexts.count { it == "CẬP NHẬT TẤT CẢ TRÒ CHƠI" }
             )
+
+            instrumentation.runOnMainSync {
+                val settingsTab = findTextView(content, "CÀI ĐẶT")
+                assertNotNull("Settings navigation item is missing.", settingsTab)
+                settingsTab!!.performClick()
+            }
+            instrumentation.waitForIdleSync()
+            visibleTexts = mutableListOf()
+            content = activity.findViewById<ViewGroup>(android.R.id.content)
+            instrumentation.runOnMainSync { collectText(content, visibleTexts) }
+            assertTrue("Settings must show the platform security status card.",
+                visibleTexts.contains("BẢO MẬT NỀN TẢNG"))
+            assertTrue("Settings must surface HTTPS-only policy.",
+                visibleTexts.any { it.contains("HTTPS-only") })
+            assertTrue("Settings must explain the separate encrypted manual backup.",
+                visibleTexts.any { it.contains("AES-256-GCM") })
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
             instrumentation.waitForIdleSync()

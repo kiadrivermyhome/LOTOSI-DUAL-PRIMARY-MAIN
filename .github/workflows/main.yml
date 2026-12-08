@@ -107,6 +107,9 @@ jobs:
       - name: Verify production release hardening
         run: gradle --no-daemon :app:verifyReleaseHardening
 
+      - name: Build hardened Release variant (R8 + resource shrinking)
+        run: gradle --no-daemon :app:assembleRelease
+
       - name: Verify Kotlin compilation
         run: gradle --no-daemon :app:compileDebugKotlin
 

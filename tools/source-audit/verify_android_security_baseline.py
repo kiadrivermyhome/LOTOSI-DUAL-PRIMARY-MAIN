@@ -91,7 +91,17 @@ def verify(root: Path) -> list[str]:
             f"only system CA trust is allowed; found {cert_sources}")
     require(network.find("debug-overrides") is None,
             "debug trust overrides must not be present")
-    checks.append("Network security rejects cleartext and user-installed CA trust")
+    transport_path = root / "app/src/main/java/com/lotosi/app/data/ApprovedPrimarySourceHttpClient.kt"
+    require(transport_path.is_file(), "approved primary-source HTTPS client is missing")
+    transport = transport_path.read_text(encoding="utf-8")
+    require('url.protocol.equals("https", true)' in transport,
+            "provider transport must require HTTPS at each request/redirect")
+    require("instanceFollowRedirects = false" in transport and
+            "isAllowed(destination, allowed)" in transport,
+            "provider redirects must be disabled by default and validated hop by hop")
+    require('host.endsWith("." + it)' in transport,
+            "provider host allowlist must reject lookalike domains")
+    checks.append("Network security rejects cleartext, untrusted CAs and unapproved provider hosts")
 
     backup = parse_xml(root / "app/src/main/res/xml/backup_rules.xml")
     backup_excludes = {

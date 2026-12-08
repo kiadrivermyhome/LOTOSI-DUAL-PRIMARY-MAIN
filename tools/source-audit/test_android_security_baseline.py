@@ -92,6 +92,15 @@ class AndroidSecurityBaselineTests(unittest.TestCase):
         (self.root / "app/src/main/res/values/styles.xml").write_text(STYLES, encoding="utf-8")
         (self.root / "app/build.gradle.kts").write_text(GRADLE, encoding="utf-8")
         (self.root / "app/proguard-rules.pro").write_text("# worker keep rule\n", encoding="utf-8")
+        transport_path = self.root / "app/src/main/java/com/lotosi/app/data/ApprovedPrimarySourceHttpClient.kt"
+        transport_path.parent.mkdir(parents=True)
+        transport_path.write_text(
+            'url.protocol.equals("https", true)\n'
+            'instanceFollowRedirects = false\n'
+            'isAllowed(destination, allowed)\n'
+            'host.endsWith("." + it)\n',
+            encoding="utf-8"
+        )
 
     def tearDown(self):
         self.temp.cleanup()
@@ -128,6 +137,17 @@ class AndroidSecurityBaselineTests(unittest.TestCase):
         )
         path.write_text(changed, encoding="utf-8")
         with self.assertRaisesRegex(SecurityBaselineError, "only the launcher"):
+            verify(self.root)
+
+    def test_provider_transport_must_require_https(self):
+        path = self.root / "app/src/main/java/com/lotosi/app/data/ApprovedPrimarySourceHttpClient.kt"
+        path.write_text(
+            path.read_text(encoding="utf-8").replace(
+                'url.protocol.equals("https", true)', 'url.protocol.equals("http", true)'
+            ),
+            encoding="utf-8"
+        )
+        with self.assertRaisesRegex(SecurityBaselineError, "require HTTPS"):
             verify(self.root)
 
     def test_release_minification_cannot_be_disabled(self):
