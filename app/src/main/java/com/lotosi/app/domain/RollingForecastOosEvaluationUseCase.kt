@@ -64,17 +64,28 @@ class RollingForecastOosEvaluationUseCase(
             ForecastReceiptCodec.validate(receipt)?.let { return rejected(it) }
         }
         val first = request.forecastReceipts.first()
+        // LOTTO_5_35 has one shared ALL_SESSIONS model stream. Its immutable
+        // forecast receipts still retain DAY_13/NIGHT_21 target identities,
+        // so a single OOS batch may contain both configured target slots.
+        val sharedLottoStream = first.productId == LotteryProduct.LOTTO_5_35.productId
+        val lottoTargetSlots = LotteryProduct.LOTTO_5_35.drawSlots.map { it.slotId }.toSet()
+        val targetSlotsConsistent = request.forecastReceipts.all { receipt ->
+            if (sharedLottoStream) receipt.drawSlot in lottoTargetSlots
+            else receipt.drawSlot == first.drawSlot
+        }
         if (request.forecastReceipts.any { receipt ->
                 receipt.productId != first.productId ||
-                    receipt.drawSlot != first.drawSlot ||
                     receipt.predictorId != first.predictorId ||
                     receipt.predictorVersion != first.predictorVersion ||
                     receipt.modelVersion != first.modelVersion ||
                     receipt.scorePolicyVersion != first.scorePolicyVersion ||
                     receipt.ticketBudget != first.ticketBudget ||
                     receipt.candidates.size != first.ticketBudget
-            }
-        ) return rejected("OOS receipts do not share one product/slot/model/policy and exact ticket budget.")
+            } || !targetSlotsConsistent
+        ) return rejected(
+            "OOS receipts do not share one product/model/policy and exact ticket budget, " +
+                "or contain a target slot outside the product's shared stream."
+        )
         if (request.forecastReceipts.any { it.inputCutoffAt.isAfter(request.trainingFreezeAt) }) {
             return rejected("An OOS forecast input cutoff is later than the frozen training cutoff.")
         }
@@ -178,7 +189,7 @@ class RollingForecastOosEvaluationUseCase(
         return RollingForecastOosResult.COMPLETED(
             summary = RollingForecastOosSummary(
                 productId = first.productId,
-                drawSlot = first.drawSlot,
+                drawSlot = if (sharedLottoStream) DatasetSnapshotScope.ALL_SESSIONS else first.drawSlot,
                 predictorId = first.predictorId,
                 predictorVersion = first.predictorVersion,
                 modelVersion = first.modelVersion,
