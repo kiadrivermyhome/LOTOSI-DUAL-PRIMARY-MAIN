@@ -26,6 +26,12 @@ jobs:
       - name: Verify no legacy source remains in operational paths
         run: python tools/source-audit/scan_operational_sources.py
 
+      - name: Test Android platform security baseline verifier
+        run: python tools/source-audit/test_android_security_baseline.py
+
+      - name: Verify Android platform security baseline
+        run: python tools/source-audit/verify_android_security_baseline.py
+
       - name: Lock the 2-of-3 quorum threshold
         run: bash scripts/verify_quorum_lock.sh
 

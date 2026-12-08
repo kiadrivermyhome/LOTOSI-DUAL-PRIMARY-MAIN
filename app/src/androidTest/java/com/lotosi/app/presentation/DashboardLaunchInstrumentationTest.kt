@@ -1,6 +1,9 @@
 package com.lotosi.app.presentation
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.graphics.Color
+import android.util.TypedValue
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -10,6 +13,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.MainActivity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,6 +38,15 @@ class DashboardLaunchInstrumentationTest {
 
         try {
             instrumentation.waitForIdleSync()
+            assertEquals("Status bar must use the LOTOSI navy surface.", Color.rgb(3, 11, 29), activity.window.statusBarColor)
+            assertEquals("Navigation bar must use the LOTOSI navy surface.", Color.rgb(3, 11, 29), activity.window.navigationBarColor)
+            val accent = TypedValue()
+            assertTrue("LOTOSI dark theme must expose the cyan accent.", activity.theme.resolveAttribute(android.R.attr.colorAccent, accent, true))
+            assertEquals(Color.rgb(0, 211, 255), accent.data)
+            assertFalse(
+                "Android OS backup must remain disabled; LOTOSI uses its explicit encrypted backup.",
+                context.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP != 0
+            )
             var content = activity.findViewById<ViewGroup>(android.R.id.content)
             var visibleTexts = mutableListOf<String>()
             instrumentation.runOnMainSync { collectText(content, visibleTexts) }

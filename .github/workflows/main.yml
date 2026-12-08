@@ -104,6 +104,9 @@ jobs:
       - name: Verify Android 11+ minimum platform
         run: gradle --no-daemon :app:verifyMinimumAndroidPlatform
 
+      - name: Verify production release hardening
+        run: gradle --no-daemon :app:verifyReleaseHardening
+
       - name: Verify Kotlin compilation
         run: gradle --no-daemon :app:compileDebugKotlin
 

@@ -57,6 +57,11 @@ class LOTOSIBackupRestoreCoordinatorTest {
         assertEquals(0, result.evidenceReferenceCount)
         assertEquals(0, result.auditAttemptCount)
         assertEquals(1, result.filesRestored)
+        assertEquals(3, result.recoverableFileCount)
+        assertEquals(1, result.applicationFileCount)
+        assertEquals(0, result.filesAlreadyPresent)
+        assertTrue(result.databaseRestored)
+        assertTrue(result.syncCheckpointIncluded)
         assertTrue(result.archiveSha256.matches(Regex("[a-f0-9]{64}")))
         assertEquals(
             "restore-marker-v1",

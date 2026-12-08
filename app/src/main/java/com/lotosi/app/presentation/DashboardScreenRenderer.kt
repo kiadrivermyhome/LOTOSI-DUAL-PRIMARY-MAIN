@@ -1136,7 +1136,7 @@ internal class DashboardScreenRenderer(
                 val metrics = listOf(
                     Triple("A · 3 SỐ", selectedProduct.aCount, cyanColor),
                     Triple("B · 4 SỐ", selectedProduct.bCount, warningColor),
-                    Triple("C · 5 SỐ", selectedProduct.cCount, Color.rgb(195, 95, 255))
+                    Triple("C · 5 SỐ", selectedProduct.cCount, groupCColor)
                 )
                 metrics.forEachIndexed { index, metric ->
                     val item = LinearLayout(context).apply {
@@ -1535,7 +1535,7 @@ internal class DashboardScreenRenderer(
                 val tint = when (index) {
                     2 -> cyanColor
                     3 -> warningColor
-                    4 -> Color.rgb(195, 95, 255)
+                    4 -> groupCColor
                     else -> primaryTextColor
                 }
                 val cell = styledText(value, if (index == 0) 10f else 9f, tint, index == 1)
@@ -1580,7 +1580,7 @@ internal class DashboardScreenRenderer(
             private val series = listOf(
                 cyanColor to trendPoints.map { it.a },
                 warningColor to trendPoints.map { it.b },
-                Color.rgb(195, 95, 255) to trendPoints.map { it.c }
+                groupCColor to trendPoints.map { it.c }
             )
 
             override fun onDraw(canvas: Canvas) {
@@ -1649,7 +1649,7 @@ internal class DashboardScreenRenderer(
         listOf(
             "● A · 3 số" to cyanColor,
             "● B · 4 số" to warningColor,
-            "● C · 5 số" to Color.rgb(195, 95, 255)
+            "● C · 5 số" to groupCColor
         ).forEach { item ->
             legend.addView(
                 styledText(item.first, 10f, item.second, true),
@@ -3456,7 +3456,11 @@ internal class DashboardScreenRenderer(
     private fun metricCard(label: String, value: String): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(9), dp(11), dp(9), dp(11))
-        background = roundedDrawable(elevatedColor, borderColor, 14)
+        background = roundedGlossDrawable(
+            intArrayOf(Color.rgb(0, 100, 152), Color.rgb(5, 37, 77)),
+            cyanColor,
+            14
+        )
         addView(styledText(label, 9f, secondaryTextColor, true))
         addView(
             styledText(value, 20f, cyanColor, true),
@@ -3584,9 +3588,11 @@ internal class DashboardScreenRenderer(
         LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
 
     private fun roundedDrawable(fill: Int, stroke: Int, radiusDp: Int): GradientDrawable =
-        GradientDrawable().apply {
+        GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(blend(fill, Color.WHITE, 0.055f), fill)
+        ).apply {
             shape = GradientDrawable.RECTANGLE
-            setColor(fill)
             cornerRadius = dp(radiusDp).toFloat()
             setStroke(dp(1), stroke)
         }

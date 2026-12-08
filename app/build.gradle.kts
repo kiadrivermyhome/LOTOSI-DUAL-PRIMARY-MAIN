@@ -61,6 +61,16 @@ android {
                 signingConfig = signingConfigs.getByName("sharedDebug")
             }
         }
+        getByName("release") {
+            isDebuggable = false
+            isJniDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
     }
 
     buildFeatures {
@@ -100,6 +110,19 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
+}
+
+tasks.register("verifyReleaseHardening") {
+    group = "verification"
+    description = "Verifies the production variant is non-debuggable and R8/resource shrinking are enabled."
+    doLast {
+        val release = android.buildTypes.getByName("release")
+        check(!release.isDebuggable) { "LOTOSI release must not be debuggable." }
+        check(!release.isJniDebuggable) { "LOTOSI release must not permit JNI debugging." }
+        check(release.isMinifyEnabled && release.isShrinkResources) {
+            "LOTOSI release must enable code minification and resource shrinking."
+        }
+    }
 }
 
 tasks.register("verifyMinimumAndroidPlatform") {
