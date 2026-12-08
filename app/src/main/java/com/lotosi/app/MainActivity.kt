@@ -255,7 +255,8 @@ class MainActivity : ComponentActivity() {
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("SAO LƯU LOTOSI HOÀN TẤT")
                     .setMessage(
-                        "Tệp dữ liệu đã lưu: ${summary.fileCount}\n" +
+                        "Tệp sao lưu mã hóa trên Download: 1\n" +
+                            "Tệp dữ liệu bên trong gói: ${summary.fileCount}\n" +
                             "Tệp có SHA-256 trong manifest: ${summary.entries.size}/${summary.fileCount}\n" +
                             "Tệp ứng dụng: $applicationFileCount\n" +
                             "Cơ sở dữ liệu SQLite: ${if (databaseIncluded) "Có" else "Không"}\n" +
