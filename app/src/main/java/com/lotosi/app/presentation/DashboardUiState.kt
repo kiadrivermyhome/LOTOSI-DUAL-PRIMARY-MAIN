@@ -40,7 +40,6 @@ data class CanonicalHistoryCoverageSlotUiState(
     val oldestCanonicalDrawDate: String?,
     val newestCanonicalDrawDate: String?,
     val historySpanDays: Long,
-    val minimumHistoryDays: Long,
     val meetsMinimumTrainingHistorySpan: Boolean,
     val scheduledDateCandidateCount: Int,
     val coveredDateCount: Int,
@@ -49,7 +48,8 @@ data class CanonicalHistoryCoverageSlotUiState(
     val recordsOutsideCurrentScheduleCount: Int,
     val todaySessionNotYetDue: Boolean,
     val gapDatePreview: List<String>,
-    val ambiguousDatePreview: List<String>
+    val ambiguousDatePreview: List<String>,
+    val minimumHistoryDays: Long = 365L
 )
 
 data class CanonicalHistoryCoverageUiState(
