@@ -866,7 +866,8 @@ internal class DashboardUiStateReducer(
                     completedSlots = event.completedTasks,
                     summary = "ĐÃ XỬ LÝ ${event.completedTasks}/${event.totalTasks} PHIÊN · " +
                         "BACKFILL ${outcome.backfillProcessedCount}/${outcome.backfillTargetCount} · " +
-                        "LƯU MỚI ${event.counts.saved} · CHỜ ${event.counts.pending} · " +
+                        "LƯU MỚI ${event.counts.saved} · ĐÃ CÓ SẴN ${event.counts.alreadyCurrent} · " +
+                        "CHỜ ${event.counts.pending} · CHƯA CÔNG BỐ ${event.counts.noData} · " +
                         "MÂU THUẪN ${event.counts.conflicts} · LỖI ${event.counts.failed}"
                 )
             )
@@ -882,9 +883,10 @@ internal class DashboardUiStateReducer(
                     currentSlotLabel = null,
                     completedAt = formatEpochMillis(summary.finishedAt.toEpochMilli()),
                     summary = "HOÀN TẤT ${summary.completedTasks}/${summary.tasks.size} PHIÊN · " +
-                        "BACKFILL LƯU ${counts.saved} · CHỜ ${counts.pending} · " +
-                        "MÂU THUẪN ${counts.conflicts} · CHƯA CÔNG BỐ ${counts.noData} · " +
-                        "LỖI ${counts.failed} · CÒN BACKFILL ${summary.remainingBackfillDraws} NGÀY"
+                        "LƯU MỚI ${counts.saved} · ĐÃ CÓ SẴN ${counts.alreadyCurrent} · " +
+                        "CHỜ ${counts.pending} · CHƯA CÔNG BỐ ${counts.noData} · " +
+                        "MÂU THUẪN ${counts.conflicts} · LỖI ${counts.failed} · " +
+                        "CÒN BACKFILL ${summary.remainingBackfillDraws} NGÀY"
                 )
             )
         }

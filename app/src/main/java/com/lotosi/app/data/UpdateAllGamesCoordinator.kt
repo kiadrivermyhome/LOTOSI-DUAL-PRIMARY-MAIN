@@ -243,10 +243,18 @@ class UpdateAllGamesCoordinator(
                 backfillTargetCount = totalMissing,
                 remainingBackfillDraws = backfillPlan.skippedCooldownCount,
                 summaryMessage = if (pending) {
-                    "Backfill tạm hoãn: ${backfillPlan.skippedCooldownCount} ngày đang trong thời gian retry."
+                    "Đã có sẵn ${backfillPlan.alreadyStoredCount} kỳ; " +
+                        "chưa công bố ${backfillPlan.confirmedNotPublishedCount}; " +
+                        "chờ retry ${backfillPlan.skippedCooldownCount} ngày."
                 } else {
-                    "Đã kiểm tra cửa sổ lịch sử; không còn ngày cần tải."
-                }
+                    "Đã có sẵn ${backfillPlan.alreadyStoredCount} kỳ; " +
+                        "chưa công bố ${backfillPlan.confirmedNotPublishedCount}; không còn ngày cần tải."
+                },
+                backfillCounts = UpdateAllGamesCounts(
+                    alreadyCurrent = backfillPlan.alreadyStoredCount,
+                    pending = backfillPlan.skippedCooldownCount,
+                    noData = backfillPlan.confirmedNotPublishedCount
+                )
             )
         }
 
@@ -365,9 +373,12 @@ class UpdateAllGamesCoordinator(
             aggregate.noData > 0 -> UpdateAllGamesDisposition.NO_DATA
             else -> UpdateAllGamesDisposition.ALREADY_CURRENT
         }
+        val storedBeforeRun = backfillPlan.alreadyStoredCount
+        val confirmedNotPublishedBeforeRun = backfillPlan.confirmedNotPublishedCount
         val detail = "Backfill ${processed}/${totalMissing} ngày thiếu/đang chờ; " +
-            "lưu mới ${aggregate.saved}, chờ xác minh ${aggregate.pending}, " +
-            "mâu thuẫn ${aggregate.conflicts}, chưa công bố ${aggregate.noData}, " +
+            "lưu mới ${aggregate.saved}, đã có sẵn ${storedBeforeRun + aggregate.alreadyCurrent}, " +
+            "chờ xác minh ${aggregate.pending + backfillPlan.skippedCooldownCount}, " +
+            "mâu thuẫn ${aggregate.conflicts}, chưa công bố ${aggregate.noData + confirmedNotPublishedBeforeRun}, " +
             "lỗi ${aggregate.failed}; còn ${remaining} ngày cần xử lý."
         return UpdateAllGamesSessionOutcome(
             disposition = sessionDisposition,
@@ -377,7 +388,11 @@ class UpdateAllGamesCoordinator(
             backfillTargetCount = totalMissing,
             backfillProcessedCount = processed,
             remainingBackfillDraws = remaining,
-            backfillCounts = aggregate,
+            backfillCounts = aggregate.copy(
+                alreadyCurrent = aggregate.alreadyCurrent + storedBeforeRun,
+                pending = aggregate.pending + backfillPlan.skippedCooldownCount,
+                noData = aggregate.noData + confirmedNotPublishedBeforeRun
+            ),
             summaryMessage = detail
         )
     }

@@ -403,6 +403,17 @@ internal class DashboardScreenRenderer(
             }
         )
         summaryCard.addView(styledText(update.summary, 12f, primaryTextColor))
+        val storedCountLabel = when {
+            current.archive.isLoading -> "TỔNG BẢN GHI CANONICAL TRONG SQLITE: ĐANG ĐỐI CHIẾU..."
+            current.archive.error != null -> "TỔNG BẢN GHI CANONICAL TRONG SQLITE: CHƯA ĐỌC ĐƯỢC"
+            else -> "TỔNG BẢN GHI CANONICAL ĐÃ LƯU TRONG SQLITE: ${current.archive.totalRecords}"
+        }
+        summaryCard.addView(styledText(
+            storedCountLabel,
+            11f,
+            if (current.archive.error == null) cyanColor else errorColor,
+            true
+        ))
         update.currentSlotLabel?.let {
             summaryCard.addView(styledText("ĐANG XỬ LÝ: $it", 12f, cyanColor, true))
         }
@@ -3327,7 +3338,7 @@ internal class DashboardScreenRenderer(
 
         addSectionHeading(
             "LỊCH SỬ KỲ QUAY",
-            "Tối đa 50 bản ghi gần nhất, sắp xếp theo ngày giờ quay mới nhất trước. Hàng 1–6 luôn là sáu kỳ gần nhất trong danh sách."
+            "Tối đa 50 bản ghi từ 5 sản phẩm / 6 phiên. Sắp xếp toàn cục theo NGÀY QUAY mới nhất trước; hàng 1–6 là sáu kỳ gần hôm nay nhất. Không dùng thời điểm lưu để xếp thứ tự."
         )
         when {
             archive.isLoading -> addCard(messageCard("ĐANG TẢI LỊCH SỬ", "Danh sách sẽ hiển thị sau khi đọc kho hoàn tất."))

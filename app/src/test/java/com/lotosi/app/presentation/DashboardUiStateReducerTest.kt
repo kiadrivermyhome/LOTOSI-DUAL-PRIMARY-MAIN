@@ -192,7 +192,14 @@ class DashboardUiStateReducerTest {
                 UpdateAllGamesRunSummary(
                     tasks = tasks,
                     completedTasks = 6,
-                    counts = UpdateAllGamesCounts(saved = 2, pending = 1, noData = 3),
+                    counts = UpdateAllGamesCounts(
+                        saved = 2,
+                        alreadyCurrent = 4,
+                        pending = 1,
+                        noData = 3,
+                        conflicts = 2,
+                        failed = 1
+                    ),
                     startedAt = now,
                     finishedAt = now.plusSeconds(90)
                 )
@@ -201,6 +208,12 @@ class DashboardUiStateReducerTest {
         assertFalse(state.updateAll.isRunning)
         assertEquals(6, state.updateAll.completedSlots)
         assertTrue(state.updateAll.summary.startsWith("HOÀN TẤT 6/6 PHIÊN"))
+        assertTrue(state.updateAll.summary.contains("LƯU MỚI 2"))
+        assertTrue(state.updateAll.summary.contains("ĐÃ CÓ SẴN 4"))
+        assertTrue(state.updateAll.summary.contains("CHỜ 1"))
+        assertTrue(state.updateAll.summary.contains("CHƯA CÔNG BỐ 3"))
+        assertTrue(state.updateAll.summary.contains("MÂU THUẪN 2"))
+        assertTrue(state.updateAll.summary.contains("LỖI 1"))
         assertTrue(state.updateAll.completedAt != null)
     }
 

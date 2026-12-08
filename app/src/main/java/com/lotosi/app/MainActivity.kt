@@ -288,22 +288,29 @@ class MainActivity : ComponentActivity() {
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("KHÔI PHỤC LOTOSI HOÀN TẤT")
                     .setMessage(
-                        "Tệp trong gói đã kiểm tra SHA-256: ${summary.recoverableFileCount}\n" +
-                            "Tệp ứng dụng trong bản sao lưu: ${summary.applicationFileCount}\n" +
+                        "Tệp nội dung đã kiểm tra SHA-256: ${summary.recoverableFileCount}\n" +
+                            "Tệp ứng dụng trong gói: ${summary.applicationFileCount}\n" +
                             "Tệp ứng dụng mới phục hồi: ${summary.filesRestored}\n" +
-                            "Tệp đã có sẵn, nội dung trùng khớp: ${summary.filesAlreadyPresent}\n" +
+                            "Tệp ứng dụng đã có sẵn, nội dung trùng khớp: ${summary.filesAlreadyPresent}\n" +
                             "Cơ sở dữ liệu SQLite: ${if (summary.databaseRestored) "Đã phục hồi" else "Chưa phục hồi"}\n" +
                             "Bản ghi kết quả: ${summary.recordCount}\n" +
                             "Liên kết Evidence: ${summary.evidenceReferenceCount}\n" +
                             "Nhật ký đối chiếu: ${summary.auditAttemptCount}\n" +
                             "Checkpoint đồng bộ: ${if (summary.syncCheckpointIncluded) "Có trong gói" else "Không có trong gói"}\n" +
-                            "SHA-256: ${summary.archiveSha256}"
+                            "SHA-256 gói: ${summary.archiveSha256}"
                     )
                     .setPositiveButton("ĐÓNG", null)
                     .show()
             } catch (error: Exception) {
-                val detail = error.message?.take(160) ?: "Không rõ nguyên nhân"
-                Toast.makeText(this@MainActivity, "Không khôi phục: $detail", Toast.LENGTH_LONG).show()
+                val presentation = LOTOSIBackupRestoreErrorMessage.from(error)
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(presentation.title)
+                    .setMessage(presentation.message)
+                    .setPositiveButton(
+                        if (presentation.isWrongPassword) "NHẬP LẠI MẬT KHẨU" else "THỬ LẠI"
+                    ) { _, _ -> requestBackupSource() }
+                    .setNegativeButton("ĐÓNG", null)
+                    .show()
             } finally {
                 password.fill('\u0000')
             }
