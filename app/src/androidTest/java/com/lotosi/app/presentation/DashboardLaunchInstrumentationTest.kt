@@ -68,6 +68,10 @@ class DashboardLaunchInstrumentationTest {
             )
             assertTrue("Home destination must be visible.", visibleTexts.any { it.contains("TRANG CHỦ") })
             assertTrue("Archive destination must be visible.", visibleTexts.any { it.contains("KHO DỮ LIỆU") })
+            assertTrue(
+                "Home must show the latest-result table for the configured draw slots.",
+                visibleTexts.contains("KẾT QUẢ KỲ MỚI NHẤT")
+            )
 
             instrumentation.runOnMainSync {
                 val archiveTab = findTextView(content, "KHO DỮ LIỆU")

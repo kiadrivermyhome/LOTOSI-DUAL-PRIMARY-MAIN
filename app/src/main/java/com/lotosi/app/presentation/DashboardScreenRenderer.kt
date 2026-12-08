@@ -712,6 +712,123 @@ internal class DashboardScreenRenderer(
                 )
             )
         }
+
+        addSectionHeading(
+            "KẾT QUẢ KỲ MỚI NHẤT",
+            "Một kết quả mới nhất cho từng sản phẩm/phiên quay. Lotto 5/35 giữ riêng hai phiên 13:00 và 21:00."
+        )
+        val drawDateParser = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+        val latestByConfiguredSlot = current.products.mapNotNull { product ->
+            val latest = current.archive.recentRecords
+                .asSequence()
+                .filter { it.productId == product.productId && it.drawSlot == product.slotId }
+                .maxByOrNull { record ->
+                    runCatching { LocalDate.parse(record.drawAt, drawDateParser).toEpochDay() }
+                        .getOrDefault(Long.MIN_VALUE)
+                }
+            latest?.let { product to it }
+        }
+        val latestResultsCard = card()
+        val latestHeader = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(5), dp(9), dp(5), dp(9))
+            background = roundedGradientDrawable(
+                intArrayOf(Color.rgb(0, 91, 164), Color.rgb(0, 39, 87)),
+                cyanColor,
+                9
+            )
+        }
+        listOf("TRÒ CHƠI / PHIÊN", "KỲ MỚI NHẤT", "TRẠNG THÁI").forEachIndexed { index, label ->
+            latestHeader.addView(
+                styledText(label, 8.5f, primaryTextColor, true).apply {
+                    gravity = Gravity.CENTER
+                    maxLines = 2
+                },
+                LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    listOf(1.18f, 0.92f, 0.82f)[index]
+                ).apply { if (index > 0) marginStart = dp(3) }
+            )
+        }
+        latestResultsCard.addView(latestHeader)
+        if (latestByConfiguredSlot.isEmpty()) {
+            latestResultsCard.addView(
+                styledText(
+                    "Chưa có kỳ quay canonical TRUE trong kho để hiển thị.",
+                    11f,
+                    secondaryTextColor
+                ),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(10) }
+            )
+        } else {
+            latestByConfiguredSlot.forEachIndexed { index, (product, record) ->
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(5), dp(10), dp(5), dp(10))
+                    background = roundedDrawable(
+                        if (index % 2 == 0) Color.rgb(7, 35, 72) else Color.rgb(4, 25, 55),
+                        blend(borderColor, backgroundColor, 0.42f),
+                        8
+                    )
+                }
+                val gameCell = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(styledText(product.name, 10f, primaryTextColor, true))
+                    addView(
+                        styledText(product.slotId, 8.5f, cyanColor, true),
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(3) }
+                    )
+                }
+                val drawCell = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    addView(styledText("#" + record.drawId.removePrefix("#"), 10f, primaryTextColor, true))
+                    addView(
+                        styledText(record.drawAt, 8.5f, secondaryTextColor),
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(3) }
+                    )
+                }
+                val statusCell = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    addView(styledText("✓ ĐÃ LƯU", 9f, successColor, true))
+                    addView(
+                        styledText("${record.evidenceCount}/3", 8f, mutedTextColor),
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(3) }
+                    )
+                }
+                listOf(gameCell, drawCell, statusCell).forEachIndexed { cellIndex, cell ->
+                    row.addView(
+                        cell,
+                        LinearLayout.LayoutParams(
+                            0,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            listOf(1.18f, 0.92f, 0.82f)[cellIndex]
+                        ).apply { if (cellIndex > 0) marginStart = dp(3) }
+                    )
+                }
+                latestResultsCard.addView(row)
+                if (index < latestByConfiguredSlot.lastIndex) latestResultsCard.addView(divider())
+            }
+        }
+        addCard(latestResultsCard)
+
         val shortcut = Button(context).apply {
             text = "▥  KẾT QUẢ TRÙNG A – B – C"
             isAllCaps = false
