@@ -36,7 +36,7 @@ import com.lotosi.app.domain.ThreeDigitTopTenForecastScope
  * sourced identifiers/text. Quoting alone does not prevent formula execution.
  */
 internal fun encodePairwiseCsvCell(value: String): String {
-    val firstRelevant = value.trimStart(' ').firstOrNull()
+    val firstRelevant = value.firstOrNull { !it.isWhitespace() }
     val formulaPrefix = firstRelevant == '=' || firstRelevant == '+' ||
         firstRelevant == '-' || firstRelevant == '@' ||
         firstRelevant == '\t' || firstRelevant == '\r' || firstRelevant == '\n'
