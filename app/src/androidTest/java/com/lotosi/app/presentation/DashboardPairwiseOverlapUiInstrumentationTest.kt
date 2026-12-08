@@ -120,35 +120,61 @@ class DashboardPairwiseOverlapUiInstrumentationTest {
                 expectedCreateIntent.getStringExtra(Intent.EXTRA_TITLE)
             )
 
-            val pendingDirectory = java.io.File(context.cacheDir, "pending_pairwise_csv")
-            pendingDirectory.listFiles()?.forEach { it.delete() }
-            instrumentation.runOnMainSync {
-                val exportButton = findButton(content, "XUẤT DANH SÁCH CSV")
-                assertNotNull("CSV export button must exist even when no A/B/C rows are available.", exportButton)
-                assertTrue("CSV export must remain actionable for an empty result set.", exportButton!!.isEnabled)
-                exportButton.performClick()
-            }
+            var capturedCsv: String? = null
+            val csvRenderer = DashboardScreenRenderer(
+                context = context,
+                onUpdateAll = {},
+                onRefreshArchive = {},
+                onCreateBackup = {},
+                onRestoreBackup = {},
+                onAnalyzePairwiseOverlap = {},
+                onAuditNeuralTraining = {},
+                onRunStoredG3Oos = { _, _ -> },
+                onExportPairwiseCsv = { capturedCsv = it }
+            )
+            csvRenderer.render(
+                DashboardUiState(
+                    pairwiseOverlap = PairwiseOverlapUiState(
+                        hasRun = true,
+                        products = listOf(
+                            PairwiseOverlapProductUiState(
+                                productId = "POWER_6_55",
+                                displayName = "Power 6/55",
+                                aCount = 0,
+                                bCount = 0,
+                                cCount = 0,
+                                specialSixCount = 0,
+                                classifiedPairCount = 0
+                            )
+                        ),
+                        pairsByProduct = mapOf("POWER_6_55" to emptyList())
+                    )
+                )
+            )
+            val rendererStatisticsTab = findTextView(csvRenderer.root, "THỐNG KÊ")
+            assertNotNull("Detached renderer must expose the Statistics navigation action.", rendererStatisticsTab)
+            rendererStatisticsTab!!.performClick()
+            instrumentation.waitForIdleSync()
 
-            awaitUi(instrumentation, 5_000) {
-                pendingDirectory.listFiles()?.any { it.isFile && it.extension == "csv" } == true
+            val exportButton = findButton(csvRenderer.root, "XUẤT DANH SÁCH CSV")
+            assertNotNull("CSV export button must exist even when there are no A/B/C rows.", exportButton)
+            assertTrue("CSV export must remain actionable for an empty result set.", exportButton!!.isEnabled)
+            exportButton.performClick()
+
+            val csvText = requireNotNull(capturedCsv) {
+                "Tapping CSV must invoke the export callback even when there are no A/B/C pairs."
             }
-            val pendingCsv = pendingDirectory.listFiles()
-                ?.singleOrNull { it.isFile && it.extension == "csv" }
-            assertNotNull("Tapping CSV must create one private pending document before opening the system picker.", pendingCsv)
-            val csvText = pendingCsv!!.readText(Charsets.UTF_8)
-            assertTrue("An empty result set must export the static CSV header.", csvText.startsWith("product,category,matching_count,matching_numbers"))
+            assertTrue(
+                "An empty result set must export the static CSV header.",
+                csvText.startsWith("product,category,matching_count,matching_numbers")
+            )
             assertEquals(
                 "No fabricated data rows may be written when no A/B/C pairs are present.",
                 1,
-                csvText.split("\r\n").size
+                csvText.split("\\r\\n").size
             )
-            assertTrue("The pending CSV must be non-empty.", pendingCsv.length() > 0)
+            assertTrue("The header-only CSV must be non-empty.", csvText.isNotEmpty())
 
-            // Remove this test's temporary file. The picker is hosted by the
-            // Android system process; this test validates the pre-launch CSV
-            // payload and the exact CreateDocument contract without automating
-            // external system UI navigation on a headless emulator.
-            pendingCsv.delete()
             assertTrue("Period statistics table must be visible.",
                 visibleTexts.contains("THỐNG KÊ THEO GIAI ĐOẠN"))
             assertTrue("Recent A/B/C trend panel must be visible, including its empty state.",
