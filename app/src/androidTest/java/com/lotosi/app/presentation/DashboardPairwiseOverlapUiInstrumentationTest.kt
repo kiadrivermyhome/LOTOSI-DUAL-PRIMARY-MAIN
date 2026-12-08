@@ -137,14 +137,20 @@ class DashboardPairwiseOverlapUiInstrumentationTest {
                 ?.singleOrNull { it.isFile && it.extension == "csv" }
             assertNotNull("Tapping CSV must create one private pending document before opening the system picker.", pendingCsv)
             val csvText = pendingCsv!!.readText(Charsets.UTF_8)
-            assertTrue("An empty result set must export the static CSV header.", csvText.startsWith("\uFEFFproduct,category,matching_count,matching_numbers"))
+            assertTrue("An empty result set must export the static CSV header.", csvText.startsWith("product,category,matching_count,matching_numbers"))
             assertEquals(
                 "No fabricated data rows may be written when no A/B/C pairs are present.",
                 1,
-                csvText.split("\\r\\n").size
+                csvText.split("\r\n").size
             )
             assertTrue("The pending CSV must be non-empty.", pendingCsv.length() > 0)
-            pendingCsv.delete()
+
+            // Cancel the open system picker. MainActivity must clean up its pending
+            // private file after receiving the null ActivityResult.
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            awaitUi(instrumentation, 5_000) {
+                !pendingCsv.exists() && activity.hasWindowFocus()
+            }
             assertTrue("Period statistics table must be visible.",
                 visibleTexts.contains("THỐNG KÊ THEO GIAI ĐOẠN"))
             assertTrue("Recent A/B/C trend panel must be visible, including its empty state.",

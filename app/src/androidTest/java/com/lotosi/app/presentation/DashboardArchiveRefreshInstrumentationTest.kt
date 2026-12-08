@@ -151,7 +151,7 @@ class DashboardArchiveRefreshInstrumentationTest {
         assertEquals(2, finalState.archive.evidenceRecordCount)
         assertEquals(1, finalState.archive.auditAttemptCount)
         assertEquals(6, finalState.updateAll.completedSlots)
-        assertTrue(finalState.updateAll.summary.contains("LƯU MỚI 1"))
+        assertTrue(finalState.updateAll.summary.contains("BACKFILL LƯU 1"))
 
         // All three sources were queried during discovery, but the exact two raw
         // captures were reused by ManualRefreshCoordinator without a second fetch.
