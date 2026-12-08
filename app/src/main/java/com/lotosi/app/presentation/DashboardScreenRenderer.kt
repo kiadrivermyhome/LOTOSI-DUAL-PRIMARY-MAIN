@@ -41,7 +41,7 @@ internal fun encodePairwiseCsvCell(value: String): String {
         firstRelevant == '-' || firstRelevant == '@' ||
         firstRelevant == '\t' || firstRelevant == '\r' || firstRelevant == '\n'
     val safeValue = if (formulaPrefix) "'$value" else value
-    return "\""\" + safeValue.replace("\"", "\"\"") + "\"\""
+    return "\"${safeValue.replace("\"", "\"\"")}\""
 }
 
 /**
