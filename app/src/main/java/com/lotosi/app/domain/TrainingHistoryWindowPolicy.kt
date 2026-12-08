@@ -90,20 +90,16 @@ object TrainingHistoryWindowPolicy {
             it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
         }
         val insufficientScopes = historyDaysBySlot.filterValues { it < minimumDays }
-        val insufficientSessionSlots = historyDaysBySessionSlot.filterValues { it < minimumDays }
         val validScope = requiredScope.isNotEmpty()
-        val eligible = validScope &&
-            insufficientScopes.isEmpty() &&
-            missingSessionSlots.isEmpty() &&
-            insufficientSessionSlots.isEmpty()
+        // Lotto admission is based on one combined history window. Each actual
+        // session must be represented, but neither session owns a separate
+        // minimum-duration window or an independent training stream.
+        val eligible = validScope && insufficientScopes.isEmpty() && missingSessionSlots.isEmpty()
         val reason = when {
             isLotto && !unifiedLotto ->
                 "Lotto 5/35 must use one ALL_SESSIONS snapshot combining DAY_13 and NIGHT_21."
             isLotto && missingSessionSlots.isNotEmpty() ->
                 "Lotto history is missing required draw sessions: ${missingSessionSlots.joinToString(", ")}."
-            isLotto && insufficientSessionSlots.isNotEmpty() ->
-                "Lotto history does not cover the required $minimumDays days for every session: " +
-                    insufficientSessionSlots.entries.joinToString(", ") { (slot, days) -> "$slot=$days days" } + "."
             eligible ->
                 "History window passed: the " +
                     (if (isLotto) "combined ALL_SESSIONS stream" else "required product stream") +
