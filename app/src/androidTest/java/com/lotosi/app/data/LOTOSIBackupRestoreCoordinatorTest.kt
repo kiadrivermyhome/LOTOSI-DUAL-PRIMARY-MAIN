@@ -12,7 +12,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.FileInputStream
+import java.time.Instant
 import java.util.concurrent.TimeUnit
+import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.LotteryResultPayload
+import com.lotosi.app.domain.SourceObservation
+import com.lotosi.app.domain.TwoOfThreeVerifier
+import com.lotosi.app.domain.VerifiedPoolRecord
 
 @RunWith(AndroidJUnit4::class)
 class LOTOSIBackupRestoreCoordinatorTest {
@@ -70,6 +77,38 @@ class LOTOSIBackupRestoreCoordinatorTest {
         assertEquals(1_765_000_000_000L, preferences.getLong(ATTEMPT_KEY, Long.MIN_VALUE))
         assertTrue(preferences.getBoolean(NOT_PUBLISHED_KEY, false))
         assertEquals(0, repository.storageStats().recordCount)
+    }
+
+    @Test
+    fun restoresActualCanonicalDrawAndEvidenceReferencesAfterFullBackupRoundTrip() {
+        val archive = createBackupWithCanonicalDraw()
+        val before = repository.storageStats()
+        assertEquals(1, before.recordCount)
+        assertEquals(2, before.evidenceReferenceCount)
+
+        repository.close()
+        context.deleteDatabase(DATABASE_NAME)
+        repository = SqliteCanonicalDrawHistoryRepository(context)
+
+        val result = LOTOSIBackupRestoreCoordinator(context, repository)
+            .restoreFrom(FileInputStream(archive), TEST_PASSWORD.toCharArray())
+
+        assertEquals(before.recordCount, result.recordCount)
+        assertEquals(before.evidenceReferenceCount, result.evidenceReferenceCount)
+        assertTrue(result.databaseRestored)
+        assertEquals(1, repository.storageStats().recordCount)
+        assertEquals(2, repository.storageStats().evidenceReferenceCount)
+        val restored = repository.readHistory(productId = LotteryProduct.POWER_6_55.productId)
+        assertEquals(1, restored.size)
+        assertEquals("backup-roundtrip-power-0001", restored.single().identity.drawId)
+        assertEquals(
+            listOf("05", "12", "18", "27", "41", "53"),
+            (restored.single().payload as LotteryResultPayload.NumberDraw).mainNumbers
+        )
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN.name, PrimarySource.MINH_CHINH.name),
+            restored.single().evidenceSha256BySource.keys
+        )
     }
 
     @Test
@@ -140,6 +179,51 @@ class LOTOSIBackupRestoreCoordinatorTest {
             it.state == androidx.work.WorkInfo.State.RUNNING }) {
             "Automatic draw sync must be stopped before checkpoint restore instrumentation."
         }
+    }
+
+    private fun createBackupWithCanonicalDraw(): File {
+        val identity = DrawIdentity(
+            productId = LotteryProduct.POWER_6_55.productId,
+            drawId = "backup-roundtrip-power-0001",
+            drawAt = Instant.parse("2026-11-28T11:00:00Z"),
+            drawSlot = "EVENING"
+        )
+        val payload = LotteryResultPayload.NumberDraw(
+            productId = LotteryProduct.POWER_6_55.productId,
+            mainNumbers = listOf("05", "12", "18", "27", "41", "53"),
+            specialNumber = null
+        )
+        val observations = listOf(
+            SourceObservation(
+                source = PrimarySource.XSKT_COM_VN,
+                identity = identity,
+                normalizedResult = "05 12 18 27 41 53",
+                retrievedAt = Instant.parse("2026-11-28T12:00:00Z"),
+                parserVersion = "backup-restore-fixture-v1",
+                sha256 = "a".repeat(64)
+            ),
+            SourceObservation(
+                source = PrimarySource.MINH_CHINH,
+                identity = identity,
+                normalizedResult = "05 12 18 27 41 53",
+                retrievedAt = Instant.parse("2026-11-28T12:01:00Z"),
+                parserVersion = "backup-restore-fixture-v1",
+                sha256 = "b".repeat(64)
+            )
+        )
+        val verification = TwoOfThreeVerifier().verify(identity, observations)
+        val record = VerifiedPoolRecord.createAfterAdmission(
+            identity = identity,
+            payload = payload,
+            verification = verification,
+            evidenceRecordIds = mapOf(
+                PrimarySource.XSKT_COM_VN to "a".repeat(64),
+                PrimarySource.MINH_CHINH to "b".repeat(64)
+            ),
+            acceptedSources = verification.agreeingSources
+        )
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
+        return createEmptyStoreBackup()
     }
 
     private fun createEmptyStoreBackup(): File {
