@@ -234,7 +234,8 @@ class UpdateAllGamesCoordinatorTest {
         latestDrawDiscovery = discovery,
         manualRefresh = manual,
         drawSyncCheckpoints = checkpoints,
-        clock = clock
+        clock = clock,
+        maxBackfillDatesPerSession = 1
     )
 
     private class RecordingHistoryReader : ProductSlotCanonicalHistoryReader {
