@@ -96,13 +96,15 @@ class GetDashboardArchiveOverviewUseCase(
             )
         }
 
-        // Sort independently for each product so high-frequency products do not
-        // monopolize the bounded archive preview.
-        val sortedRecords = records.sortedWith(
-            compareByDescending<DashboardArchiveHistoryRecord> {
-                it.savedAtEpochMs ?: it.identity.drawAt.toEpochMilli()
-            }.thenByDescending { it.identity.drawAt }
-        )
+        // Archive chronology is based on the actual draw timestamp, never on
+        // when a provider result happened to be saved to this device.
+        // Stable tie-breakers keep identical timestamps deterministic.
+        val newestDrawFirst = compareByDescending<DashboardArchiveHistoryRecord> {
+            it.identity.drawAt
+        }.thenBy { it.identity.productId }
+            .thenBy { it.identity.drawSlot }
+            .thenBy { it.identity.drawId }
+        val sortedRecords = records.sortedWith(newestDrawFirst)
         val selectedByProduct = products.associate { product ->
             val productRows = sortedRecords.filter {
                 it.identity.productId == product.productId
@@ -126,7 +128,8 @@ class GetDashboardArchiveOverviewUseCase(
             product.productId to selectedRows
         }
 
-        // Round-robin product order so all five games appear near the top.
+        // Keep the bounded, balanced per-game/session preview, then present
+        // the selected rows in one global newest-draw-first chronology.
         val balancedRows = buildList {
             val maxRowsPerProduct = selectedByProduct.values.maxOfOrNull { it.size } ?: 0
             repeat(maxRowsPerProduct) { index ->
@@ -134,7 +137,8 @@ class GetDashboardArchiveOverviewUseCase(
                     selectedByProduct[product.productId]?.getOrNull(index)?.let(::add)
                 }
             }
-        }.take(MAX_RECENT_ARCHIVE_RECORDS)
+        }.sortedWith(newestDrawFirst)
+            .take(MAX_RECENT_ARCHIVE_RECORDS)
 
         val latestRecords = balancedRows.map { row ->
             DashboardArchiveRecord(

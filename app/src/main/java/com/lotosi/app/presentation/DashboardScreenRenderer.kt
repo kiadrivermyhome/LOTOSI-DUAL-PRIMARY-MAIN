@@ -3327,7 +3327,7 @@ internal class DashboardScreenRenderer(
 
         addSectionHeading(
             "LỊCH SỬ KỲ QUAY",
-            "Tối đa 50 bản ghi gần nhất theo thứ tự lưu trữ đã quy định."
+            "Tối đa 50 bản ghi gần nhất, sắp xếp theo ngày giờ quay mới nhất trước. Hàng 1–6 luôn là sáu kỳ gần nhất trong danh sách."
         )
         when {
             archive.isLoading -> addCard(messageCard("ĐANG TẢI LỊCH SỬ", "Danh sách sẽ hiển thị sau khi đọc kho hoàn tất."))
