@@ -235,12 +235,14 @@ internal class DashboardUiStateReducer(
 
     fun pairwiseLoaded(
         state: DashboardUiState,
-        products: List<PairwiseOverlapProductUiState>
+        products: List<PairwiseOverlapProductUiState>,
+        pairsByProduct: Map<String, List<PairwiseOverlapPairUiState>> = emptyMap()
     ): DashboardUiState = state.copy(
         pairwiseOverlap = PairwiseOverlapUiState(
             isLoading = false,
             hasRun = true,
-            products = products
+            products = products,
+            pairsByProduct = pairsByProduct
         )
     )
 
@@ -782,6 +784,25 @@ internal class DashboardUiStateReducer(
             }
         }
 
+
+        is UpdateAllGamesEvent.BackfillProgress -> {
+            val label = "${event.task.displayName} · ${event.task.drawSlot}"
+            state.copy(
+                updateAll = state.updateAll.copy(
+                    currentSlotLabel = "$label · ${event.currentDate}",
+                    summary = "BACKFILL LỊCH SỬ 365 NGÀY · ${event.index}/${event.total} · $label · ${event.currentDate}"
+                )
+            ).updateRow(event.task.rowId) {
+                it.copy(
+                    isDiscovering = true,
+                    isRefreshing = false,
+                    inspectedDate = event.currentDate.toString(),
+                    reason = "Đang kiểm tra đúng kỳ quay ngày ${event.currentDate}; không thay bằng kết quả của ngày khác.",
+                    lastRefreshStatus = "BACKFILLING"
+                )
+            }
+        }
+
         is UpdateAllGamesEvent.VerificationStarted -> {
             val discovery = event.discovery
             val candidate = discovery.refreshCandidate
@@ -806,15 +827,13 @@ internal class DashboardUiStateReducer(
             val discovery = outcome.discovery
             val report = outcome.refreshReport
             val plan = outcome.plan
-            val status = when {
-                outcome.errorMessage != null -> "FAILED_RETRY_COOLDOWN"
-                report != null -> report.status.name
-                discovery != null -> when (discovery.status) {
-                    LatestDrawDiscoveryStatus.PENDING -> "PENDING_RETRY_COOLDOWN"
-                    LatestDrawDiscoveryStatus.CONFLICT -> "CONFLICT"
-                    else -> discovery.status.name
-                }
-                else -> plan?.status ?: "FAILED_RETRY_COOLDOWN"
+            val status = when (outcome.disposition) {
+                com.lotosi.app.data.UpdateAllGamesDisposition.SAVED -> "SAVED"
+                com.lotosi.app.data.UpdateAllGamesDisposition.ALREADY_CURRENT -> "ALREADY_CURRENT"
+                com.lotosi.app.data.UpdateAllGamesDisposition.PENDING -> "PENDING_RETRY_COOLDOWN"
+                com.lotosi.app.data.UpdateAllGamesDisposition.CONFLICT -> "CONFLICT"
+                com.lotosi.app.data.UpdateAllGamesDisposition.NO_DATA -> "NO_DATA"
+                com.lotosi.app.data.UpdateAllGamesDisposition.FAILED -> "FAILED_RETRY_COOLDOWN"
             }
             val next = state.updateRow(event.task.rowId) {
                 it.copy(
@@ -826,7 +845,8 @@ internal class DashboardUiStateReducer(
                         ?: plan?.inspectedDate?.toString(),
                     inspectedDrawId = report?.identity?.drawId
                         ?: discovery?.report?.candidateIdentities?.singleOrNull()?.drawId,
-                    reason = report?.detail
+                    reason = outcome.summaryMessage
+                        ?: report?.detail
                         ?: outcome.errorMessage
                         ?: discovery?.reason
                         ?: plan?.reason,
@@ -841,9 +861,9 @@ internal class DashboardUiStateReducer(
             next.copy(
                 updateAll = next.updateAll.copy(
                     completedSlots = event.completedTasks,
-                    summary = "ĐÃ XỬ LÝ ${event.completedTasks}/${event.totalTasks} · " +
-                        "LƯU MỚI ${event.counts.saved} · ĐÃ ĐỦ ${event.counts.alreadyCurrent} · " +
-                        "CHỜ ${event.counts.pending} · CHƯA CÓ KỲ ${event.counts.noData} · " +
+                    summary = "ĐÃ XỬ LÝ ${event.completedTasks}/${event.totalTasks} PHIÊN · " +
+                        "BACKFILL ${outcome.backfillProcessedCount}/${outcome.backfillTargetCount} · " +
+                        "LƯU MỚI ${event.counts.saved} · CHỜ ${event.counts.pending} · " +
                         "MÂU THUẪN ${event.counts.conflicts} · LỖI ${event.counts.failed}"
                 )
             )
@@ -859,9 +879,9 @@ internal class DashboardUiStateReducer(
                     currentSlotLabel = null,
                     completedAt = formatEpochMillis(summary.finishedAt.toEpochMilli()),
                     summary = "HOÀN TẤT ${summary.completedTasks}/${summary.tasks.size} PHIÊN · " +
-                        "LƯU MỚI ${counts.saved} · ĐÃ ĐỦ ${counts.alreadyCurrent} · " +
-                        "CHỜ XÁC MINH ${counts.pending} · CHƯA CÓ KỲ ${counts.noData} · " +
-                        "MÂU THUẪN ${counts.conflicts} · LỖI ${counts.failed}"
+                        "BACKFILL LƯU ${counts.saved} · CHỜ ${counts.pending} · " +
+                        "MÂU THUẪN ${counts.conflicts} · CHƯA CÔNG BỐ ${counts.noData} · " +
+                        "LỖI ${counts.failed} · CÒN BACKFILL ${summary.remainingBackfillDraws} NGÀY"
                 )
             )
         }

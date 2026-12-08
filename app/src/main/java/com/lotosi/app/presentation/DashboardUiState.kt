@@ -76,10 +76,23 @@ data class PairwiseOverlapProductUiState(
     val classifiedPairCount: Int
 )
 
+data class PairwiseOverlapPairUiState(
+    val firstDrawId: String,
+    val firstDrawSlot: String,
+    val firstDrawAtEpochMs: Long,
+    val secondDrawId: String,
+    val secondDrawSlot: String,
+    val secondDrawAtEpochMs: Long,
+    val matchingNumbers: List<String>,
+    val matchingNumberCount: Int,
+    val category: String
+)
+
 data class PairwiseOverlapUiState(
     val isLoading: Boolean = false,
     val hasRun: Boolean = false,
     val products: List<PairwiseOverlapProductUiState> = emptyList(),
+    val pairsByProduct: Map<String, List<PairwiseOverlapPairUiState>> = emptyMap(),
     val error: String? = null
 )
 

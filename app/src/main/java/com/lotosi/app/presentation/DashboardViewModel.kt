@@ -747,14 +747,16 @@ class DashboardViewModel(
         _uiState.value = stateReducer.pairwiseLoading(_uiState.value)
         viewModelScope.launch {
             try {
-                val summaries = withContext(Dispatchers.IO) {
-                    LotteryDataPool.entries.filter { it.abcEnabled }.map { pool ->
+                val analysis = withContext(Dispatchers.IO) {
+                    val summaries = mutableListOf<PairwiseOverlapProductUiState>()
+                    val pairsByProduct = linkedMapOf<String, List<PairwiseOverlapPairUiState>>()
+                    LotteryDataPool.entries.filter { it.abcEnabled }.forEach { pool ->
                         val productId = pool.supportedProductIds.single()
                         val product = LotteryProduct.entries.single { it.productId == productId }
                         when (val result = useCase.execute(CanonicalPairwiseOverlapQuery(pool.poolId))) {
                             is CanonicalPairwiseOverlapQueryResult.Success -> {
                                 val counts = result.countsByCategory
-                                PairwiseOverlapProductUiState(
+                                summaries += PairwiseOverlapProductUiState(
                                     productId = productId,
                                     displayName = product.displayName,
                                     aCount = counts[CanonicalPairOverlapCategory.A] ?: 0,
@@ -766,13 +768,31 @@ class DashboardViewModel(
                                     ) counts[CanonicalPairOverlapCategory.SPECIAL_SIX] ?: 0 else null,
                                     classifiedPairCount = result.pairs.size
                                 )
+                                pairsByProduct[productId] = result.pairs.map { pair ->
+                                    PairwiseOverlapPairUiState(
+                                        firstDrawId = pair.firstIdentity.drawId,
+                                        firstDrawSlot = pair.firstIdentity.drawSlot,
+                                        firstDrawAtEpochMs = pair.firstIdentity.drawAt.toEpochMilli(),
+                                        secondDrawId = pair.secondIdentity.drawId,
+                                        secondDrawSlot = pair.secondIdentity.drawSlot,
+                                        secondDrawAtEpochMs = pair.secondIdentity.drawAt.toEpochMilli(),
+                                        matchingNumbers = pair.matchingNumbers.sorted(),
+                                        matchingNumberCount = pair.matchingNumberCount,
+                                        category = pair.category.name
+                                    )
+                                }
                             }
                             is CanonicalPairwiseOverlapQueryResult.Rejected ->
                                 throw IllegalStateException(product.displayName + ": " + result.reason)
                         }
                     }
+                    summaries to pairsByProduct
                 }
-                _uiState.value = stateReducer.pairwiseLoaded(_uiState.value, summaries)
+                _uiState.value = stateReducer.pairwiseLoaded(
+                    _uiState.value,
+                    analysis.first,
+                    analysis.second
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

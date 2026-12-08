@@ -240,10 +240,27 @@ class DashboardUiStateReducerTest {
                     specialSixCount = null,
                     classifiedPairCount = 17
                 )
+            ),
+            mapOf(
+                "LOTTO_5_35" to listOf(
+                    PairwiseOverlapPairUiState(
+                        firstDrawId = "lotto-day-001",
+                        firstDrawSlot = "DAY_13",
+                        firstDrawAtEpochMs = 1_798_000_000_000L,
+                        secondDrawId = "lotto-night-001",
+                        secondDrawSlot = "NIGHT_21",
+                        secondDrawAtEpochMs = 1_798_030_000_000L,
+                        matchingNumbers = listOf("01", "12", "23"),
+                        matchingNumberCount = 3,
+                        category = "A"
+                    )
+                )
             )
         )
         assertFalse(loaded.pairwiseOverlap.isLoading)
         assertTrue(loaded.pairwiseOverlap.hasRun)
+        assertEquals(1, loaded.pairwiseOverlap.pairsByProduct["LOTTO_5_35"]?.size)
+        assertEquals("DAY_13", loaded.pairwiseOverlap.pairsByProduct["LOTTO_5_35"]?.single()?.firstDrawSlot)
         assertEquals(12, loaded.pairwiseOverlap.products.single().aCount)
         assertEquals(4, loaded.pairwiseOverlap.products.single().bCount)
         assertEquals(1, loaded.pairwiseOverlap.products.single().cCount)
@@ -772,6 +789,72 @@ class DashboardUiStateReducerTest {
         assertFalse(failed.p6PairedReports.isLoading)
         assertTrue(failed.p6PairedReports.hasRun)
         assertTrue(requireNotNull(failed.p6PairedReports.error).contains("journal unavailable"))
+    }
+
+    @Test
+    fun pairwiseCsvCellsNeutralizeSpreadsheetFormulaPrefixes() {
+        assertEquals("\"'=1+1\"", encodePairwiseCsvCell("=1+1"))
+        assertEquals("\"'+1\"", encodePairwiseCsvCell("+1"))
+        assertEquals("\"'-1\"", encodePairwiseCsvCell("-1"))
+        assertEquals("\"'  @SUM(A1:A2)\"", encodePairwiseCsvCell("  @SUM(A1:A2)"))
+        assertEquals("\"'\u00A0=1+1\"", encodePairwiseCsvCell("\u00A0=1+1"))
+        assertEquals("\"'" + '\t' + "=cmd\"", encodePairwiseCsvCell("\t=cmd"))
+        assertEquals("\"'" + '\r' + "=cmd\"", encodePairwiseCsvCell("\r=cmd"))
+    }
+
+    @Test
+    fun pairwiseCsvCellsPreserveSafeValuesAndEscapeQuotes() {
+        assertEquals("\"LOTTO_5_35\"", encodePairwiseCsvCell("LOTTO_5_35"))
+        assertEquals("\"draw \"\"one\"\"\"", encodePairwiseCsvCell("draw \"one\""))
+    }
+
+    @Test
+    fun pairwiseTrendKeepsLottoDayAndNightSessionsDistinctWhenDrawIdsRepeat() {
+        fun pair(
+            firstId: String,
+            slot: String,
+            targetAt: Long,
+            category: String
+        ) = PairwiseOverlapPairUiState(
+            firstDrawId = firstId,
+            firstDrawSlot = "DAY_13",
+            firstDrawAtEpochMs = targetAt - 100,
+            secondDrawId = "lotto-2026-12-01",
+            secondDrawSlot = slot,
+            secondDrawAtEpochMs = targetAt,
+            matchingNumbers = when (category) {
+                "A" -> listOf("01", "02", "03")
+                "B" -> listOf("01", "02", "03", "04")
+                else -> listOf("01", "02", "03", "04", "05")
+            },
+            matchingNumberCount = when (category) {
+                "A" -> 3
+                "B" -> 4
+                else -> 5
+            },
+            category = category
+        )
+
+        val points = buildPairwiseTrendPoints(
+            listOf(
+                pair("source-a", "DAY_13", 1_000L, "A"),
+                pair("source-b", "DAY_13", 1_000L, "B"),
+                pair("source-c", "NIGHT_21", 2_000L, "C")
+            )
+        )
+
+        assertEquals(2, points.size)
+        val day = points.single { it.drawSlot == "DAY_13" }
+        val night = points.single { it.drawSlot == "NIGHT_21" }
+
+        assertEquals("lotto-2026-12-01", day.drawId)
+        assertEquals(day.drawId, night.drawId)
+        assertEquals(50f, day.a, 0.001f)
+        assertEquals(50f, day.b, 0.001f)
+        assertEquals(0f, day.c, 0.001f)
+        assertEquals(0f, night.a, 0.001f)
+        assertEquals(0f, night.b, 0.001f)
+        assertEquals(100f, night.c, 0.001f)
     }
 
     @Test

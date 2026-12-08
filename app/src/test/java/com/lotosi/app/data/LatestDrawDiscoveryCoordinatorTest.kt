@@ -190,6 +190,33 @@ class LatestDrawDiscoveryCoordinatorTest {
         assertEquals(6, calls.size)
     }
 
+    @Test
+    fun exactDateBackfillNeverSubstitutesAnOlderPublishedDraw() = runBlocking {
+        val calls = mutableListOf<Pair<PrimarySource, LocalDate>>()
+        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+            FakeAdapter(source) { request ->
+                calls += source to request.localDate
+                when {
+                    request.localDate == latestDate -> SourceFetchResult.NotPublished
+                    request.localDate == olderDate && source != PrimarySource.XSKT_COM_VN ->
+                        found(source, identity("01596", "2026-12-02T11:00:00Z"))
+                    else -> SourceFetchResult.NotPublished
+                }
+            }
+        }
+        val now = LocalDate.of(2026, 12, 5).atTime(19, 0)
+            .atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant()
+
+        val result = LatestDrawDiscoveryCoordinator(adapters, maxLookbackDays = 14)
+            .discoverExact(query, latestDate, now)
+
+        assertEquals(LatestDrawDiscoveryStatus.NO_DATA, result.status)
+        assertEquals(latestDate, result.inspectedDate)
+        assertNull(result.refreshCandidate)
+        assertEquals(3, calls.size)
+        assertTrue(calls.all { it.second == latestDate })
+    }
+
     private val vietnamZone = ZoneId.of("Asia/Ho_Chi_Minh")
 
     private fun fixedClock(date: LocalDate, time: LocalTime): Clock =

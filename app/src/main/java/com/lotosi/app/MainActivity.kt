@@ -8,10 +8,13 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.lotosi.app.data.LOTOSIBackupDocumentStore
 import com.lotosi.app.presentation.DashboardScreenRenderer
+import com.lotosi.app.presentation.PairwiseCsvDocumentWriter
+import com.lotosi.app.presentation.PendingPairwiseCsvFileStore
 import com.lotosi.app.presentation.DashboardUiEvent
 import com.lotosi.app.presentation.DashboardViewModel
 import com.lotosi.app.presentation.DashboardViewModelFactory
@@ -19,9 +22,38 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var dashboardViewModel: DashboardViewModel? = null
+    private var pendingPairwiseCsvPath: String? = null
+    private val pairwiseCsvFileStore by lazy { PendingPairwiseCsvFileStore(cacheDir) }
+
+    private val savePairwiseCsvLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+            val pendingPath = pendingPairwiseCsvPath
+            pendingPairwiseCsvPath = null
+            if (uri == null) {
+                pairwiseCsvFileStore.delete(pendingPath)
+            } else {
+                try {
+                    val csv = pairwiseCsvFileStore.read(pendingPath)
+                        ?: throw IllegalStateException("Dữ liệu CSV tạm không còn khả dụng. Vui lòng xuất lại.")
+                    contentResolver.openOutputStream(uri)?.use { output ->
+                        PairwiseCsvDocumentWriter.write(output, csv)
+                    } ?: throw IllegalStateException("Không mở được tệp CSV để ghi.")
+                    Toast.makeText(this, "Đã xuất danh sách A/B/C dạng CSV.", Toast.LENGTH_LONG).show()
+                } catch (error: Exception) {
+                    Toast.makeText(
+                        this,
+                        "Xuất CSV thất bại: " + (error.message ?: "Không rõ nguyên nhân"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                } finally {
+                    pairwiseCsvFileStore.delete(pendingPath)
+                }
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingPairwiseCsvPath = savedInstanceState?.getString(STATE_PENDING_PAIRWISE_CSV_PATH)
 
         window.statusBarColor = Color.rgb(7, 18, 42)
         window.navigationBarColor = Color.rgb(7, 18, 42)
@@ -91,6 +123,7 @@ class MainActivity : ComponentActivity() {
             onAuditCanonicalHistoryCoverage = {
                 viewModel.onEvent(DashboardUiEvent.AuditCanonicalHistoryCoverage)
             },
+            onExportPairwiseCsv = { csv -> requestPairwiseCsvExport(csv) },
             onRunP6PairedComparison = { championId, challengerIds ->
                 viewModel.onEvent(DashboardUiEvent.RunP6PairedComparison(championId, challengerIds))
             }
@@ -99,6 +132,32 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             viewModel.uiState.collect(screen::render)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        pendingPairwiseCsvPath?.let { outState.putString(STATE_PENDING_PAIRWISE_CSV_PATH, it) }
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun requestPairwiseCsvExport(csv: String) {
+        val previousPath = pendingPairwiseCsvPath
+        pendingPairwiseCsvPath = null
+        pairwiseCsvFileStore.delete(previousPath)
+
+        var newPath: String? = null
+        try {
+            newPath = pairwiseCsvFileStore.save(csv)
+            pendingPairwiseCsvPath = newPath
+            savePairwiseCsvLauncher.launch("LOTOSI_ABC_results.csv")
+        } catch (error: Exception) {
+            pendingPairwiseCsvPath = null
+            pairwiseCsvFileStore.delete(newPath)
+            Toast.makeText(
+                this,
+                "Không thể chuẩn bị tệp CSV: " + (error.message ?: "Không rõ nguyên nhân"),
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -241,4 +300,7 @@ class MainActivity : ComponentActivity() {
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
 
+    private companion object {
+        const val STATE_PENDING_PAIRWISE_CSV_PATH = "state_pending_pairwise_csv_path"
+    }
 }
