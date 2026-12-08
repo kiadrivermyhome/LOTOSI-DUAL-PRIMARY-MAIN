@@ -15,7 +15,6 @@ data class CanonicalHistorySlotCoverage(
     val oldestCanonicalDrawDate: LocalDate?,
     val newestCanonicalDrawDate: LocalDate?,
     val historySpanDays: Long,
-    val minimumHistoryDays: Long,
     val meetsMinimumTrainingHistorySpan: Boolean,
     val scheduledDateCandidateCount: Int,
     val coveredDateCount: Int,
@@ -24,7 +23,8 @@ data class CanonicalHistorySlotCoverage(
     val recordsOutsideCurrentScheduleCount: Int,
     val todaySessionNotYetDue: Boolean,
     val gapDatePreview: List<LocalDate>,
-    val ambiguousDatePreview: List<LocalDate>
+    val ambiguousDatePreview: List<LocalDate>,
+    val minimumHistoryDays: Long = TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS
 )
 
 data class CanonicalHistoryCoverageReport(
