@@ -1,5 +1,8 @@
 package com.lotosi.app.data
 
+import android.content.ContentUris
+import android.net.Uri
+import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
@@ -14,6 +17,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.LotteryResultPayload
@@ -32,6 +36,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
 
     @Before
     fun setUp() {
+        clearFixedBackupRows()
         stopAutomaticSyncForTest()
         context.deleteDatabase(DATABASE_NAME)
         repository = SqliteCanonicalDrawHistoryRepository(context)
@@ -48,6 +53,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
         context.deleteDatabase(DATABASE_NAME)
         fixtureDirectory.deleteRecursively()
         preferences.edit().clear().commit()
+        clearFixedBackupRows()
     }
 
     @Test
@@ -109,6 +115,56 @@ class LOTOSIBackupRestoreCoordinatorTest {
             setOf(PrimarySource.XSKT_COM_VN.name, PrimarySource.MINH_CHINH.name),
             restored.single().evidenceSha256BySource.keys
         )
+    }
+
+    @Test
+    fun mediaStoreBackupCanBeReadBackAndRestoredWithCanonicalHistory() = runBlocking {
+        seedCanonicalDraw()
+        check(fixtureDirectory.mkdirs())
+        File(fixtureDirectory, "device-roundtrip-marker.txt").writeText("device-roundtrip-v1")
+        check(preferences.edit()
+            .putLong(ATTEMPT_KEY, 1_765_000_000_000L)
+            .putBoolean(NOT_PUBLISHED_KEY, true)
+            .commit())
+
+        val before = repository.storageStats()
+        val store = LOTOSIBackupDocumentStore(context)
+        val backupSummary = store.writeFixedBackup { output ->
+            LOTOSIBackupCoordinator(context, repository)
+                .exportTo(output, TEST_PASSWORD.toCharArray())
+        }
+
+        val stored = store.inspectFixedBackup()
+        assertTrue(stored.isUnique)
+        assertEquals(1, stored.matchCount)
+        assertEquals(backupSummary.archiveBytes, stored.byteCount)
+        assertEquals(backupSummary.archiveSha256, stored.sha256)
+
+        repository.close()
+        context.deleteDatabase(DATABASE_NAME)
+        repository = SqliteCanonicalDrawHistoryRepository(context)
+        preferences.edit().clear().commit()
+        fixtureDirectory.deleteRecursively()
+
+        val restored = store.readFixedBackup { input ->
+            LOTOSIBackupRestoreCoordinator(context, repository)
+                .restoreFrom(input, TEST_PASSWORD.toCharArray())
+        }
+
+        assertTrue(restored.databaseRestored)
+        assertEquals(before.recordCount, restored.recordCount)
+        assertEquals(before.evidenceReferenceCount, restored.evidenceReferenceCount)
+        assertEquals(before.auditAttemptCount, restored.auditAttemptCount)
+        assertEquals(backupSummary.archiveSha256, restored.archiveSha256)
+        assertEquals(1, repository.storageStats().recordCount)
+        assertEquals(2, repository.storageStats().evidenceReferenceCount)
+        assertEquals(
+            "device-roundtrip-v1",
+            File(fixtureDirectory, "device-roundtrip-marker.txt").readText()
+        )
+        assertEquals(1_765_000_000_000L, preferences.getLong(ATTEMPT_KEY, Long.MIN_VALUE))
+        assertTrue(preferences.getBoolean(NOT_PUBLISHED_KEY, false))
+        assertTrue(store.inspectFixedBackup().isUnique)
     }
 
     @Test
@@ -182,6 +238,11 @@ class LOTOSIBackupRestoreCoordinatorTest {
     }
 
     private fun createBackupWithCanonicalDraw(): File {
+        seedCanonicalDraw()
+        return createEmptyStoreBackup()
+    }
+
+    private fun seedCanonicalDraw() {
         val identity = DrawIdentity(
             productId = LotteryProduct.POWER_6_55.productId,
             drawId = "backup-roundtrip-power-0001",
@@ -223,7 +284,6 @@ class LOTOSIBackupRestoreCoordinatorTest {
             acceptedSources = verification.agreeingSources
         )
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
-        return createEmptyStoreBackup()
     }
 
     private fun createEmptyStoreBackup(): File {
@@ -258,6 +318,28 @@ class LOTOSIBackupRestoreCoordinatorTest {
         val encryptedArchive = File(directory, "LOTOSI_BACKUP.lotosi")
         LOTOSIBackupCipher.encryptFile(archive, encryptedArchive, TEST_PASSWORD.toCharArray())
         return encryptedArchive
+    }
+
+    private val backupCollectionUri: Uri
+        get() = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+
+    private fun clearFixedBackupRows() {
+        val selection =
+            "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+        val rows = mutableListOf<Uri>()
+        context.contentResolver.query(
+            backupCollectionUri,
+            arrayOf(MediaStore.MediaColumns._ID),
+            selection,
+            arrayOf(LOTOSIBackupDocumentStore.BACKUP_FILE_NAME, LOTOSIBackupDocumentStore.RELATIVE_PATH),
+            null
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+            while (cursor.moveToNext()) {
+                rows += ContentUris.withAppendedId(backupCollectionUri, cursor.getLong(idColumn))
+            }
+        }
+        rows.forEach { context.contentResolver.delete(it, null, null) }
     }
 
     private companion object {
