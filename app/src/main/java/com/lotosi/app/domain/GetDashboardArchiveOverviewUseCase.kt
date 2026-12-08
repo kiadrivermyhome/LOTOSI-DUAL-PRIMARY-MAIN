@@ -61,14 +61,14 @@ data class DashboardArchiveOverview(
     val newestDrawAtEpochMs: Long?,
     val latestSavedAtEpochMs: Long?,
     val evidenceRecordCount: Int,
-    val evidenceRawBlobCount: Int,
     val canonicalEvidenceReferenceCount: Int,
     val evidenceStorageBytes: Long,
     val databaseBytes: Long,
     val totalStorageBytes: Long,
     val auditAttemptCount: Int,
     val latestAuditAtIso: String?,
-    val recentRecords: List<DashboardArchiveRecord>
+    val recentRecords: List<DashboardArchiveRecord>,
+    val evidenceRawBlobCount: Int = 0
 )
 
 /**
