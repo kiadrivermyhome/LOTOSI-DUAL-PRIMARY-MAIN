@@ -175,7 +175,6 @@ jobs:
           if [[ "$alias_found" != true ]]; then
             if [[ ${#private_key_aliases[@]} -eq 1 ]]; then
               effective_alias="${private_key_aliases[0]}"
-              printf 'LOTOSI_SIGNING_KEY_ALIAS=%s\n' "$effective_alias" >> "$GITHUB_ENV"
               echo "::warning::Configured alias did not match. The keystore contains exactly one private-key alias; CI will use that verified alias: $effective_alias"
             else
               echo "::error::Configured alias does not match. Available private-key aliases:"
@@ -186,6 +185,9 @@ jobs:
           fi
 
           keytool -J-Duser.language=en -J-Duser.country=US -list -keystore "$keystore" -storepass "$LOTOSI_SIGNING_STORE_PASSWORD" -alias "$effective_alias" >/dev/null 2>&1
+          # Always export the validated alias, whether configured or auto-detected.
+          # Downstream Gradle steps require this value even when no fallback was needed.
+          printf 'LOTOSI_SIGNING_KEY_ALIAS=%s\n' "$effective_alias" >> "$GITHUB_ENV"
           printf 'LOTOSI_DEBUG_KEYSTORE_PATH=%s\n' "$keystore" >> "$GITHUB_ENV"
           echo "::notice::Rotated LOTOSI debug keystore and STORE password validated. Signing alias is $effective_alias; KEY password will be tested during APK signing."
 
