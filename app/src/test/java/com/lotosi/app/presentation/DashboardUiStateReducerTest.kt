@@ -792,6 +792,20 @@ class DashboardUiStateReducerTest {
     }
 
     @Test
+    fun pairwiseCsvCellsNeutralizeSpreadsheetFormulaPrefixes() {
+        assertEquals("\"'=1+1\"", encodePairwiseCsvCell("=1+1"))
+        assertEquals("\"'  @SUM(A1:A2)\"", encodePairwiseCsvCell("  @SUM(A1:A2)"))
+        assertEquals("\"'\\t=cmd\"", encodePairwiseCsvCell("\t=cmd"))
+        assertEquals("\"'\\r=cmd\"", encodePairwiseCsvCell("\r=cmd"))
+    }
+
+    @Test
+    fun pairwiseCsvCellsPreserveSafeValuesAndEscapeQuotes() {
+        assertEquals("\"LOTTO_5_35\"", encodePairwiseCsvCell("LOTTO_5_35"))
+        assertEquals("\"draw \"\"one\"\"\"", encodePairwiseCsvCell("draw \"one\""))
+    }
+
+    @Test
     fun pairwiseTrendKeepsLottoDayAndNightSessionsDistinctWhenDrawIdsRepeat() {
         fun pair(
             firstId: String,
