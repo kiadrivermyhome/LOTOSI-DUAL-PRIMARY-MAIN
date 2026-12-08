@@ -2547,14 +2547,27 @@ internal class DashboardScreenRenderer(
                 styledText(
                     "${stream.statusLabel} · INPUT ${stream.trainingInputScopeLabel}",
                     10f,
-                    if (stream.statusLabel == "NO PREDICTOR REGISTERED") warningColor else secondaryTextColor,
+                    if (stream.statusLabel.contains("PENDING") ||
+                        stream.statusLabel == "NO PREDICTOR REGISTERED"
+                    ) warningColor else secondaryTextColor,
                     true
                 )
             )
             if (stream.entries.isEmpty()) {
+                stream.predictionContractLabel?.let { contract ->
+                    modelRegistryCard.addView(
+                        styledText(
+                            "OUTPUT CONTRACT · $contract",
+                            10f,
+                            primaryTextColor,
+                            true
+                        )
+                    )
+                }
                 modelRegistryCard.addView(
                     styledText(
-                        "Chưa đăng ký predictor cho stream này; không tự suy ra model từ sản phẩm.",
+                        stream.registrationDetail
+                            ?: "Chưa đăng ký predictor cho stream này; không tự suy ra model từ sản phẩm.",
                         10f,
                         warningColor
                     )
