@@ -121,45 +121,46 @@ class DashboardPairwiseOverlapUiInstrumentationTest {
             )
 
             var capturedCsv: String? = null
-            val csvRenderer = DashboardScreenRenderer(
-                context = context,
-                onUpdateAll = {},
-                onRefreshArchive = {},
-                onCreateBackup = {},
-                onRestoreBackup = {},
-                onAnalyzePairwiseOverlap = {},
-                onAuditNeuralTraining = {},
-                onRunStoredG3Oos = { _, _ -> },
-                onExportPairwiseCsv = { capturedCsv = it }
-            )
-            csvRenderer.render(
-                DashboardUiState(
-                    pairwiseOverlap = PairwiseOverlapUiState(
-                        hasRun = true,
-                        products = listOf(
-                            PairwiseOverlapProductUiState(
-                                productId = "POWER_6_55",
-                                displayName = "Power 6/55",
-                                aCount = 0,
-                                bCount = 0,
-                                cCount = 0,
-                                specialSixCount = 0,
-                                classifiedPairCount = 0
-                            )
-                        ),
-                        pairsByProduct = mapOf("POWER_6_55" to emptyList())
+            instrumentation.runOnMainSync {
+                val csvRenderer = DashboardScreenRenderer(
+                    context = context,
+                    onUpdateAll = {},
+                    onRefreshArchive = {},
+                    onCreateBackup = {},
+                    onRestoreBackup = {},
+                    onAnalyzePairwiseOverlap = {},
+                    onAuditNeuralTraining = {},
+                    onRunStoredG3Oos = { _, _ -> },
+                    onExportPairwiseCsv = { capturedCsv = it }
+                )
+                csvRenderer.render(
+                    DashboardUiState(
+                        pairwiseOverlap = PairwiseOverlapUiState(
+                            hasRun = true,
+                            products = listOf(
+                                PairwiseOverlapProductUiState(
+                                    productId = "POWER_6_55",
+                                    displayName = "Power 6/55",
+                                    aCount = 0,
+                                    bCount = 0,
+                                    cCount = 0,
+                                    specialSixCount = 0,
+                                    classifiedPairCount = 0
+                                )
+                            ),
+                            pairsByProduct = mapOf("POWER_6_55" to emptyList())
+                        )
                     )
                 )
-            )
-            val rendererStatisticsTab = findTextView(csvRenderer.root, "THỐNG KÊ")
-            assertNotNull("Detached renderer must expose the Statistics navigation action.", rendererStatisticsTab)
-            rendererStatisticsTab!!.performClick()
-            instrumentation.waitForIdleSync()
+                val rendererStatisticsTab = findTextView(csvRenderer.root, "THỐNG KÊ")
+                assertNotNull("Detached renderer must expose the Statistics navigation action.", rendererStatisticsTab)
+                rendererStatisticsTab!!.performClick()
 
-            val exportButton = findButton(csvRenderer.root, "XUẤT DANH SÁCH CSV")
-            assertNotNull("CSV export button must exist even when there are no A/B/C rows.", exportButton)
-            assertTrue("CSV export must remain actionable for an empty result set.", exportButton!!.isEnabled)
-            exportButton.performClick()
+                val exportButton = findButton(csvRenderer.root, "XUẤT DANH SÁCH CSV")
+                assertNotNull("CSV export button must exist even when there are no A/B/C rows.", exportButton)
+                assertTrue("CSV export must remain actionable for an empty result set.", exportButton!!.isEnabled)
+                exportButton.performClick()
+            }
 
             val csvText = requireNotNull(capturedCsv) {
                 "Tapping CSV must invoke the export callback even when there are no A/B/C pairs."
