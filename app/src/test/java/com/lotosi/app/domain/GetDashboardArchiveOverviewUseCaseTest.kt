@@ -116,8 +116,12 @@ class GetDashboardArchiveOverviewUseCaseTest {
             listOf("POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"),
             overview.recentRecords.take(5).map { it.identity.productId }
         )
-        productIds.plus("LOTTO_5_35").forEach { productId ->
-            val selected = overview.recentRecords.filter { it.identity.productId == productId }
+        val archiveStreams = productIds.map { productId ->
+            overview.recentRecords.filter { it.identity.productId == productId }
+        } + listOf("DAY_13", "NIGHT_21").map { slot ->
+            lottoRows.filter { it.identity.drawSlot == slot }
+        }
+        archiveStreams.forEach { selected ->
             assertTrue(selected.zipWithNext().all { (first, second) ->
                 (first.savedAtEpochMs ?: first.identity.drawAt.toEpochMilli()) >=
                     (second.savedAtEpochMs ?: second.identity.drawAt.toEpochMilli())
