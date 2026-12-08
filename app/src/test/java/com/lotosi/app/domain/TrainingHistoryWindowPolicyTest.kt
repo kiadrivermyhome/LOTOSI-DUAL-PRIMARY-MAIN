@@ -81,12 +81,17 @@ class TrainingHistoryWindowPolicyTest {
         assertEquals(180L, complete.minimumHistoryDays)
         assertEquals(180L, complete.observedHistoryDays)
         assertEquals(mapOf(DatasetSnapshotScope.ALL_SESSIONS to 180L), complete.historyDaysBySlot)
+        assertEquals(mapOf("DAY_13" to 2, "NIGHT_21" to 2), complete.drawCountBySessionSlot)
+        assertEquals(mapOf("DAY_13" to 180L, "NIGHT_21" to 180L), complete.historyDaysBySessionSlot)
+        assertTrue(complete.missingSessionSlots.isEmpty())
 
-        val combinedDaySessionOnly = TrainingHistoryWindowPolicy.evaluate(
+        val daySessionOnly = TrainingHistoryWindowPolicy.evaluate(
             lottoSnapshot(180L, includeNight = false)
         )
-        assertTrue("Lotto history is one pooled stream, not two independent windows.", combinedDaySessionOnly.eligible)
-        assertEquals(mapOf(DatasetSnapshotScope.ALL_SESSIONS to 180L), combinedDaySessionOnly.historyDaysBySlot)
+        assertFalse("A shared model cannot train on a snapshot missing NIGHT_21.", daySessionOnly.eligible)
+        assertEquals(listOf("NIGHT_21"), daySessionOnly.missingSessionSlots)
+        assertEquals(mapOf("DAY_13" to 2, "NIGHT_21" to 0), daySessionOnly.drawCountBySessionSlot)
+        assertTrue(daySessionOnly.reason.contains("missing required draw sessions"))
 
         val insufficient = TrainingHistoryWindowPolicy.evaluate(lottoSnapshot(179L, includeNight = true))
         assertFalse(insufficient.eligible)
