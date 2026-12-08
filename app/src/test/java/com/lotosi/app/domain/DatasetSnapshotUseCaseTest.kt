@@ -297,9 +297,8 @@ class DatasetSnapshotUseCaseTest {
     fun lottoSharedSnapshotRequires180DayCoverageForBothSessions() {
         val bothSessions = listOf(
             lottoRow("day-history", "2026-06-07T06:00:00Z", "DAY_13"),
-            lottoRow("night-history", "2026-06-07T14:00:00Z", "NIGHT_21"),
             lottoRow("day-latest", "2026-12-01T06:00:00Z", "DAY_13"),
-            lottoRow("night-latest", "2026-12-01T14:00:00Z", "NIGHT_21")
+            lottoRow("night-recent", "2026-12-03T14:00:00Z", "NIGHT_21")
         )
         val store = MemoryStore()
         val result = useCase(bothSessions, FakeReader(bothSessions), store).execute(
@@ -317,9 +316,12 @@ class DatasetSnapshotUseCaseTest {
         val decision = TrainingHistoryWindowPolicy.evaluate(snapshot)
         assertEquals(180L, decision.minimumHistoryDays)
         assertEquals(180L, decision.observedHistoryDays)
-        assertEquals(mapOf("DAY_13" to 180L, "NIGHT_21" to 180L), decision.historyDaysBySessionSlot)
-        assertEquals(mapOf("DAY_13" to 2, "NIGHT_21" to 2), decision.drawCountBySessionSlot)
-        assertTrue(decision.eligible)
+        assertEquals(mapOf("DAY_13" to 180L, "NIGHT_21" to 1L), decision.historyDaysBySessionSlot)
+        assertEquals(mapOf("DAY_13" to 2, "NIGHT_21" to 1), decision.drawCountBySessionSlot)
+        assertTrue(
+            "One combined 180-day stream should not impose an independent history duration on each session.",
+            decision.eligible
+        )
         assertEquals(1, store.allSnapshots().size)
 
         val dayOnly = listOf(
