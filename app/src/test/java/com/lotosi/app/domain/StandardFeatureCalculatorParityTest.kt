@@ -189,6 +189,37 @@ class StandardFeatureCalculatorParityTest {
         )
         val lottoContext = context(lottoId, "NIGHT_21", lottoHistory)
         assertEquals(
+            setOf("DAY_13", "NIGHT_21"),
+            lottoContext.inputDraws.map { it.identity.drawSlot }.toSet()
+        )
+        // MAIN statistics aggregate both draw sessions in the same ALL_SESSIONS input window.
+        assertEquals(
+            2.0,
+            value(lottoId, "NUMBER_CHANNELS", "MAIN.01.FREQUENCY.15D", lottoContext),
+            0.0
+        )
+        assertEquals(
+            1.0,
+            value(lottoId, "NUMBER_CHANNELS", "MAIN.12.FREQUENCY.15D", lottoContext),
+            0.0
+        )
+        // The same numeric token in BONUS must not leak into the MAIN channel.
+        assertEquals(
+            0.0,
+            value(lottoId, "NUMBER_CHANNELS", "MAIN.11.FREQUENCY.15D", lottoContext),
+            0.0
+        )
+        assertEquals(
+            1.0,
+            value(lottoId, "NUMBER_CHANNELS", "BONUS.11.FREQUENCY.15D", lottoContext),
+            0.0
+        )
+        assertEquals(
+            1.0,
+            value(lottoId, "NUMBER_CHANNELS", "BONUS.12.FREQUENCY.15D", lottoContext),
+            0.0
+        )
+        assertEquals(
             1.0,
             value(lottoId, "NUMBER_CHANNELS", "MAIN.12.FREQUENCY.15D", lottoContext),
             0.0
