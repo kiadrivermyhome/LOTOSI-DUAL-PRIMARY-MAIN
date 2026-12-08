@@ -96,6 +96,7 @@ jobs:
 
       - name: Extract SHA-256-verified parser DOM fixtures
         run: python tools/source-audit/extract_parser_dom_fixtures.py provider-capture app/src/test/resources/provider-fixtures/LOTOSI_Parser_DOM_Fixtures_2026-12-04.bin
+
       # Scanner regression tests are owned by source-policy.yml; Android CI scans the actual extracted provider fixture below.
       - name: Scan extracted provider fixture and admission paths
         run: python tools/source-audit/scan_operational_sources.py --extra-path app/src/test/resources/provider-fixtures/LOTOSI_Parser_DOM_Fixtures_2026-12-04.bin
@@ -109,21 +110,106 @@ jobs:
       - name: Run unit tests including captured provider DOM contracts
         run: gradle --no-daemon :app:testDebugUnitTest
 
+      - name: Prepare rotated LOTOSI debug signing material
+        shell: bash
+        env:
+          LOTOSI_DEBUG_KEYSTORE_BASE64: ${{ secrets.LOTOSI_DEBUG_KEYSTORE_BASE64 }}
+          LOTOSI_SIGNING_STORE_PASSWORD: ${{ secrets.LOTOSI_SIGNING_STORE_PASSWORD }}
+          LOTOSI_SIGNING_KEY_PASSWORD: ${{ secrets.LOTOSI_SIGNING_KEY_PASSWORD }}
+          LOTOSI_SIGNING_KEY_ALIAS: ${{ secrets.LOTOSI_SIGNING_KEY_ALIAS }}
+          LOTOSI_DEBUG_CERT_SHA256: ${{ secrets.LOTOSI_DEBUG_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${LOTOSI_DEBUG_KEYSTORE_BASE64:?Missing Actions secret LOTOSI_DEBUG_KEYSTORE_BASE64}"
+          : "${LOTOSI_SIGNING_STORE_PASSWORD:?Missing Actions secret LOTOSI_SIGNING_STORE_PASSWORD}"
+          : "${LOTOSI_SIGNING_KEY_PASSWORD:?Missing Actions secret LOTOSI_SIGNING_KEY_PASSWORD}"
+          : "${LOTOSI_SIGNING_KEY_ALIAS:?Missing Actions secret LOTOSI_SIGNING_KEY_ALIAS}"
+          : "${LOTOSI_DEBUG_CERT_SHA256:?Missing Actions secret LOTOSI_DEBUG_CERT_SHA256}"
+
+          expected="$(printf '%s' "$LOTOSI_DEBUG_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::LOTOSI_DEBUG_CERT_SHA256 must contain a SHA-256 certificate fingerprint."
+            exit 1
+          fi
+
+          signing_dir="$RUNNER_TEMP/lotosi-signing"
+          install -d -m 700 "$signing_dir"
+          keystore="$signing_dir/lotosi-debug-rotated.jks"
+          if ! printf '%s' "$LOTOSI_DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore" 2>"$signing_dir/base64-error.txt"; then
+            echo "::error::LOTOSI_DEBUG_KEYSTORE_BASE64 is not valid Base64. Recreate the secret from the .jks file."
+            exit 1
+          fi
+          chmod 600 "$keystore"
+          if [[ ! -s "$keystore" ]]; then
+            echo "::error::Decoded keystore is empty. Check LOTOSI_DEBUG_KEYSTORE_BASE64."
+            exit 1
+          fi
+
+          keytool_output="$signing_dir/keytool-list.txt"
+          if ! keytool -J-Duser.language=en -J-Duser.country=US -list -keystore "$keystore" -storepass "$LOTOSI_SIGNING_STORE_PASSWORD" >"$keytool_output" 2>&1; then
+            if grep -Eqi 'password was incorrect|tampered with|failed to decrypt|cannot recover key' "$keytool_output"; then
+              echo "::error::Keystore decoded, but STORE password was rejected. Check LOTOSI_SIGNING_STORE_PASSWORD."
+            elif grep -Eqi 'invalid keystore format|unrecognized keystore format|keystore tampered' "$keytool_output"; then
+              echo "::error::Decoded file is not a readable keystore. Recreate LOTOSI_DEBUG_KEYSTORE_BASE64 from the correct JKS file."
+            else
+              echo "::error::Keytool could not read the decoded keystore. Check Base64 and STORE password."
+            fi
+            exit 1
+          fi
+
+          mapfile -t private_key_aliases < <(awk -F, '/PrivateKeyEntry/ { alias=$1; sub(/^[[:space:]]+/, "", alias); sub(/[[:space:]]+$/, "", alias); print alias }' "$keytool_output")
+          if [[ ${#private_key_aliases[@]} -eq 0 ]]; then
+            echo "::error::The decoded keystore contains no PrivateKeyEntry; it cannot sign the LOTOSI APK."
+            exit 1
+          fi
+
+          effective_alias="$LOTOSI_SIGNING_KEY_ALIAS"
+          alias_found=false
+          for available_alias in "${private_key_aliases[@]}"; do
+            if [[ "$available_alias" == "$LOTOSI_SIGNING_KEY_ALIAS" ]]; then
+              alias_found=true
+              break
+            fi
+          done
+
+          if [[ "$alias_found" != true ]]; then
+            if [[ ${#private_key_aliases[@]} -eq 1 ]]; then
+              effective_alias="${private_key_aliases[0]}"
+              echo "::warning::Configured alias did not match. The keystore contains exactly one private-key alias; CI will use that verified alias: $effective_alias"
+            else
+              echo "::error::Configured alias does not match. Available private-key aliases:"
+              printf ' - %s\n' "${private_key_aliases[@]}"
+              echo "::error::Set LOTOSI_SIGNING_KEY_ALIAS to one of the listed aliases."
+              exit 1
+            fi
+          fi
+
+          keytool -J-Duser.language=en -J-Duser.country=US -list -keystore "$keystore" -storepass "$LOTOSI_SIGNING_STORE_PASSWORD" -alias "$effective_alias" >/dev/null 2>&1
+          # Always export the validated alias, whether configured or auto-detected.
+          # Downstream Gradle steps require this value even when no fallback was needed.
+          printf 'LOTOSI_SIGNING_KEY_ALIAS=%s\n' "$effective_alias" >> "$GITHUB_ENV"
+          printf 'LOTOSI_DEBUG_KEYSTORE_PATH=%s\n' "$keystore" >> "$GITHUB_ENV"
+          echo "::notice::Rotated LOTOSI debug keystore and STORE password validated. Signing alias is $effective_alias; KEY password will be tested during APK signing."
+
       - name: Build Debug APK
+        env:
+          LOTOSI_SIGNING_STORE_PASSWORD: ${{ secrets.LOTOSI_SIGNING_STORE_PASSWORD }}
+          LOTOSI_SIGNING_KEY_PASSWORD: ${{ secrets.LOTOSI_SIGNING_KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleDebug
 
-      - name: Verify stable LOTOSI debug signing certificate
+      - name: Verify rotated LOTOSI debug signing certificate
         shell: bash
+        env:
+          LOTOSI_DEBUG_CERT_SHA256: ${{ secrets.LOTOSI_DEBUG_CERT_SHA256 }}
         run: |
           set -euo pipefail
           apk="app/build/outputs/apk/debug/app-debug.apk"
-          expected="ec2f5ba8ff2286606a0a242253d1d4c4dc7032a1e7da4153eb6de0996d5d346c"
+          expected="$(printf '%s' "$LOTOSI_DEBUG_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           actual="$("$apksigner" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ { print tolower($2) }')"
-          echo "Expected LOTOSI shared debug certificate: $expected"
-          echo "Actual APK signing certificate:          $actual"
           test -n "$actual"
           test "$actual" = "$expected"
+          echo "Rotated LOTOSI debug signing certificate verified."
 
       - name: Enable KVM for Android Emulator
         run: |
@@ -133,6 +219,9 @@ jobs:
 
       - name: Run SQLite integration tests on Android API 35
         uses: reactivecircus/android-emulator-runner@v2.38.0
+        env:
+          LOTOSI_SIGNING_STORE_PASSWORD: ${{ secrets.LOTOSI_SIGNING_STORE_PASSWORD }}
+          LOTOSI_SIGNING_KEY_PASSWORD: ${{ secrets.LOTOSI_SIGNING_KEY_PASSWORD }}
         with:
           api-level: 35
           target: google_apis

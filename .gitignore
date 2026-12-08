@@ -1,0 +1,11 @@
+# Gradle and Android build outputs
+.gradle/
+**/build/
+local.properties
+
+# Local signing material: never commit private keys or encoded keystores
+*.jks
+*.keystore
+*.keystore.b64
+*.p12
+*.pfx

@@ -1,5 +1,3 @@
-import java.util.Base64
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -10,19 +8,35 @@ val lotosiSourceCommit = providers.gradleProperty("lotosiSourceCommit").orNull
     ?: System.getenv("GITHUB_SHA")
     ?: "UNAVAILABLE"
 
-val sharedDebugKeystoreBase64 = rootProject.file(".ci/signing/lotosi-debug.keystore.b64")
-val sharedDebugKeystoreFile = layout.buildDirectory.file("signing/lotosi-debug.keystore").get().asFile
-val prepareSharedDebugKeystore = tasks.register("prepareSharedDebugKeystore") {
-    inputs.file(sharedDebugKeystoreBase64)
-    outputs.file(sharedDebugKeystoreFile)
-    doLast {
-        check(sharedDebugKeystoreBase64.isFile) {
-            "Missing repository-managed LOTOSI debug signing material."
-        }
-        val encoded = sharedDebugKeystoreBase64.readText().filterNot(Char::isWhitespace)
-        sharedDebugKeystoreFile.parentFile.mkdirs()
-        sharedDebugKeystoreFile.writeBytes(Base64.getDecoder().decode(encoded))
-    }
+// Shared CI signing is enabled only when all four values are present.
+// Local builds without these variables continue to use Android's local debug key.
+val sharedDebugKeystorePath =
+    providers.environmentVariable("LOTOSI_DEBUG_KEYSTORE_PATH").orNull?.takeIf { it.isNotBlank() }
+val sharedDebugStorePassword =
+    providers.environmentVariable("LOTOSI_SIGNING_STORE_PASSWORD").orNull?.takeIf { it.isNotBlank() }
+val sharedDebugKeyAlias =
+    providers.environmentVariable("LOTOSI_SIGNING_KEY_ALIAS").orNull?.takeIf { it.isNotBlank() }
+val sharedDebugKeyPassword =
+    providers.environmentVariable("LOTOSI_SIGNING_KEY_PASSWORD").orNull?.takeIf { it.isNotBlank() }
+
+val sharedDebugSigningValues = listOf(
+    sharedDebugKeystorePath,
+    sharedDebugStorePassword,
+    sharedDebugKeyAlias,
+    sharedDebugKeyPassword
+)
+val hasAnySharedDebugSigningValue = sharedDebugSigningValues.any { !it.isNullOrBlank() }
+val hasCompleteSharedDebugSigningValues = sharedDebugSigningValues.all { !it.isNullOrBlank() }
+
+if (hasAnySharedDebugSigningValue && !hasCompleteSharedDebugSigningValues) {
+    throw GradleException(
+        "Incomplete LOTOSI debug signing configuration. Configure the keystore path, store password, key alias and key password together."
+    )
+}
+
+val sharedDebugKeystoreFile = sharedDebugKeystorePath?.let { file(it) }
+if (hasCompleteSharedDebugSigningValues && sharedDebugKeystoreFile?.isFile != true) {
+    throw GradleException("The configured LOTOSI debug keystore file is missing.")
 }
 
 android {
@@ -30,18 +44,22 @@ android {
     compileSdk = 35
 
     signingConfigs {
-        create("sharedDebug") {
-            storeFile = sharedDebugKeystoreFile
-            storeType = "JKS"
-            storePassword = "LOTOSI-DEBUG-ONLY-2026"
-            keyAlias = "lotosi-debug"
-            keyPassword = "LOTOSI-DEBUG-ONLY-2026"
+        if (hasCompleteSharedDebugSigningValues) {
+            create("sharedDebug") {
+                storeFile = sharedDebugKeystoreFile!!
+                storeType = "JKS"
+                storePassword = sharedDebugStorePassword!!
+                keyAlias = sharedDebugKeyAlias!!
+                keyPassword = sharedDebugKeyPassword!!
+            }
         }
     }
 
     buildTypes {
         getByName("debug") {
-            signingConfig = signingConfigs.getByName("sharedDebug")
+            if (hasCompleteSharedDebugSigningValues) {
+                signingConfig = signingConfigs.getByName("sharedDebug")
+            }
         }
     }
 
@@ -71,10 +89,6 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
-}
-
-tasks.named("preBuild") {
-    dependsOn(prepareSharedDebugKeystore)
 }
 
 dependencies {
