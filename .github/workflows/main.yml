@@ -145,28 +145,54 @@ jobs:
             exit 1
           fi
 
-          keytool_output="$signing_dir/keytool-check.txt"
-          if ! keytool -list -keystore "$keystore" -storepass "$LOTOSI_SIGNING_STORE_PASSWORD" -alias "$LOTOSI_SIGNING_KEY_ALIAS" >"$keytool_output" 2>&1; then
+          keytool_output="$signing_dir/keytool-list.txt"
+          if ! keytool -J-Duser.language=en -J-Duser.country=US -list -keystore "$keystore" -storepass "$LOTOSI_SIGNING_STORE_PASSWORD" >"$keytool_output" 2>&1; then
             if grep -Eqi 'password was incorrect|tampered with|failed to decrypt|cannot recover key' "$keytool_output"; then
-              echo "::error::Keystore decoded, but STORE password was rejected. Update LOTOSI_SIGNING_STORE_PASSWORD using the password used when this exact JKS file was created."
-            elif grep -Eqi 'does not exist|alias.*not found' "$keytool_output"; then
-              echo "::error::Keystore decoded and STORE password accepted, but alias was not found. Set LOTOSI_SIGNING_KEY_ALIAS to the alias contained in this JKS."
+              echo "::error::Keystore decoded, but STORE password was rejected. Check LOTOSI_SIGNING_STORE_PASSWORD."
             elif grep -Eqi 'invalid keystore format|unrecognized keystore format|keystore tampered' "$keytool_output"; then
-              echo "::error::Decoded file is not a readable keystore, or its contents were corrupted. Recreate LOTOSI_DEBUG_KEYSTORE_BASE64 from the original JKS file."
+              echo "::error::Decoded file is not a readable keystore. Recreate LOTOSI_DEBUG_KEYSTORE_BASE64 from the correct JKS file."
             else
-              echo "::error::Keytool could not validate this keystore. The log intentionally hides raw keytool output; check that the Base64, STORE password, and alias all belong to the same JKS file."
+              echo "::error::Keytool could not read the decoded keystore. Check Base64 and STORE password."
             fi
             exit 1
           fi
 
+          mapfile -t private_key_aliases < <(awk -F, '/PrivateKeyEntry/ { alias=$1; sub(/^[[:space:]]+/, "", alias); sub(/[[:space:]]+$/, "", alias); print alias }' "$keytool_output")
+          if [[ ${#private_key_aliases[@]} -eq 0 ]]; then
+            echo "::error::The decoded keystore contains no PrivateKeyEntry; it cannot sign the LOTOSI APK."
+            exit 1
+          fi
+
+          effective_alias="$LOTOSI_SIGNING_KEY_ALIAS"
+          alias_found=false
+          for available_alias in "${private_key_aliases[@]}"; do
+            if [[ "$available_alias" == "$LOTOSI_SIGNING_KEY_ALIAS" ]]; then
+              alias_found=true
+              break
+            fi
+          done
+
+          if [[ "$alias_found" != true ]]; then
+            if [[ ${#private_key_aliases[@]} -eq 1 ]]; then
+              effective_alias="${private_key_aliases[0]}"
+              printf 'LOTOSI_SIGNING_KEY_ALIAS=%s\n' "$effective_alias" >> "$GITHUB_ENV"
+              echo "::warning::Configured alias did not match. The keystore contains exactly one private-key alias; CI will use that verified alias: $effective_alias"
+            else
+              echo "::error::Configured alias does not match. Available private-key aliases:"
+              printf ' - %s\n' "${private_key_aliases[@]}"
+              echo "::error::Set LOTOSI_SIGNING_KEY_ALIAS to one of the listed aliases."
+              exit 1
+            fi
+          fi
+
+          keytool -J-Duser.language=en -J-Duser.country=US -list -keystore "$keystore" -storepass "$LOTOSI_SIGNING_STORE_PASSWORD" -alias "$effective_alias" >/dev/null 2>&1
           printf 'LOTOSI_DEBUG_KEYSTORE_PATH=%s\n' "$keystore" >> "$GITHUB_ENV"
-          echo "::notice::Rotated LOTOSI debug keystore was decoded and the STORE password plus alias were validated. KEY password will be tested during APK signing."
+          echo "::notice::Rotated LOTOSI debug keystore and STORE password validated. Signing alias is $effective_alias; KEY password will be tested during APK signing."
 
       - name: Build Debug APK
         env:
           LOTOSI_SIGNING_STORE_PASSWORD: ${{ secrets.LOTOSI_SIGNING_STORE_PASSWORD }}
           LOTOSI_SIGNING_KEY_PASSWORD: ${{ secrets.LOTOSI_SIGNING_KEY_PASSWORD }}
-          LOTOSI_SIGNING_KEY_ALIAS: ${{ secrets.LOTOSI_SIGNING_KEY_ALIAS }}
         run: gradle --no-daemon :app:assembleDebug
 
       - name: Verify rotated LOTOSI debug signing certificate
@@ -194,7 +220,6 @@ jobs:
         env:
           LOTOSI_SIGNING_STORE_PASSWORD: ${{ secrets.LOTOSI_SIGNING_STORE_PASSWORD }}
           LOTOSI_SIGNING_KEY_PASSWORD: ${{ secrets.LOTOSI_SIGNING_KEY_PASSWORD }}
-          LOTOSI_SIGNING_KEY_ALIAS: ${{ secrets.LOTOSI_SIGNING_KEY_ALIAS }}
         with:
           api-level: 35
           target: google_apis
