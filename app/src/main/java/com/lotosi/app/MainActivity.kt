@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.lotosi.app.data.LOTOSIBackupDocumentStore
 import com.lotosi.app.presentation.DashboardScreenRenderer
+import com.lotosi.app.presentation.PairwiseCsvDocumentWriter
 import com.lotosi.app.presentation.DashboardUiEvent
 import com.lotosi.app.presentation.DashboardViewModel
 import com.lotosi.app.presentation.DashboardViewModelFactory
@@ -29,8 +30,7 @@ class MainActivity : ComponentActivity() {
             if (uri != null && csv != null) {
                 try {
                     contentResolver.openOutputStream(uri)?.use { output ->
-                        output.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
-                        output.write(csv.toByteArray(Charsets.UTF_8))
+                        PairwiseCsvDocumentWriter.write(output, csv)
                     } ?: throw IllegalStateException("Không mở được tệp CSV để ghi.")
                     Toast.makeText(this, "Đã xuất danh sách A/B/C dạng CSV.", Toast.LENGTH_LONG).show()
                 } catch (error: Exception) {
