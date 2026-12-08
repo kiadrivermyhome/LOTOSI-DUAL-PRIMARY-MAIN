@@ -85,6 +85,21 @@ internal fun buildPairwiseTrendPoints(
 }
 
 /**
+ * Orders pairwise results by the target draw newest-first. Source-draw time
+ * provides a deterministic tie-break when several comparisons share a target.
+ */
+internal fun sortPairwiseResultsNewestFirst(
+    pairs: List<PairwiseOverlapPairUiState>
+): List<PairwiseOverlapPairUiState> = pairs.sortedWith(
+    compareByDescending<PairwiseOverlapPairUiState> { it.secondDrawAtEpochMs }
+        .thenByDescending { it.secondDrawSlot }
+        .thenByDescending { it.secondDrawId }
+        .thenByDescending { it.firstDrawAtEpochMs }
+        .thenByDescending { it.firstDrawId }
+        .thenBy { it.category }
+)
+
+/**
  * Deep Navy / Sapphire dashboard shell.
  * All displayed values come from DashboardUiState; this class performs no I/O.
  */
@@ -113,23 +128,25 @@ internal class DashboardScreenRenderer(
     private var pairwiseFromDate: LocalDate? = null
     private var pairwiseToDate: LocalDate? = null
     private var pairwisePage: Int = 0
-    private val pairwisePageSize = 10
+    private val pairwisePageSize = 50
     private val lotosiZone: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
     private val pairwiseDateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
 
-    private val backgroundColor = Color.rgb(7, 18, 42)
-    private val headerColor = Color.rgb(10, 27, 59)
-    private val surfaceColor = Color.rgb(15, 34, 69)
-    private val elevatedColor = Color.rgb(20, 44, 86)
-    private val sapphireColor = Color.rgb(53, 101, 235)
-    private val cyanColor = Color.rgb(61, 211, 239)
-    private val primaryTextColor = Color.rgb(241, 246, 255)
-    private val secondaryTextColor = Color.rgb(164, 184, 213)
-    private val mutedTextColor = Color.rgb(119, 143, 178)
-    private val borderColor = Color.rgb(42, 77, 130)
-    private val successColor = Color.rgb(70, 213, 163)
-    private val warningColor = Color.rgb(246, 195, 99)
-    private val errorColor = Color.rgb(255, 112, 130)
+    // LOTOSI reference palette: midnight navy, electric cyan, sapphire and vivid status accents.
+    private val backgroundColor = Color.rgb(3, 11, 29)
+    private val headerColor = Color.rgb(4, 22, 52)
+    private val surfaceColor = Color.rgb(5, 31, 66)
+    private val elevatedColor = Color.rgb(7, 48, 91)
+    private val sapphireColor = Color.rgb(0, 105, 244)
+    private val cyanColor = Color.rgb(0, 211, 255)
+    private val primaryTextColor = Color.rgb(245, 249, 255)
+    private val secondaryTextColor = Color.rgb(190, 210, 234)
+    private val mutedTextColor = Color.rgb(126, 153, 190)
+    private val borderColor = Color.rgb(0, 145, 216)
+    private val successColor = Color.rgb(0, 222, 112)
+    private val warningColor = Color.rgb(255, 194, 0)
+    private val errorColor = Color.rgb(255, 62, 91)
+    private val groupCColor = Color.rgb(190, 72, 255)
 
     private var state = DashboardUiState()
     private var destination = Destination.HOME
@@ -1091,11 +1108,25 @@ internal class DashboardScreenRenderer(
                     typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                     setTextColor(if (selectedPairCategory == option.first) primaryTextColor else secondaryTextColor)
                     setPadding(dp(7), dp(10), dp(7), dp(10))
-                    background = roundedDrawable(
-                        if (selectedPairCategory == option.first) sapphireColor else surfaceColor,
-                        if (selectedPairCategory == option.first) cyanColor else borderColor,
-                        14
-                    )
+                    val accent = when (option.first) {
+                        "A" -> sapphireColor
+                        "B" -> warningColor
+                        "C" -> groupCColor
+                        else -> cyanColor
+                    }
+                    background = if (selectedPairCategory == option.first) {
+                        roundedGradientDrawable(
+                            when (option.first) {
+                                "B" -> intArrayOf(Color.rgb(255, 188, 0), Color.rgb(190, 105, 0))
+                                "C" -> intArrayOf(Color.rgb(177, 55, 255), Color.rgb(90, 22, 173))
+                                else -> intArrayOf(Color.rgb(0, 196, 255), sapphireColor)
+                            },
+                            accent,
+                            14
+                        )
+                    } else {
+                        roundedDrawable(surfaceColor, blend(borderColor, backgroundColor, 0.55f), 14)
+                    }
                     setOnClickListener {
                         selectedPairCategory = option.first
                         pairwisePage = 0
@@ -1138,57 +1169,125 @@ internal class DashboardScreenRenderer(
 
         val abcPairs = allPairs.filter { it.category == "A" || it.category == "B" || it.category == "C" }
         renderPairwisePeriodStatistics(product, abcPairs)
-        val filtered = abcPairs.asSequence()
-            .filter { selectedPairCategory == "ALL" || it.category == selectedPairCategory }
-            .filter { pair ->
-                val date = Instant.ofEpochMilli(pair.secondDrawAtEpochMs).atZone(lotosiZone).toLocalDate()
-                (pairwiseFromDate == null || !date.isBefore(pairwiseFromDate)) &&
-                    (pairwiseToDate == null || !date.isAfter(pairwiseToDate))
-            }
-            .sortedByDescending { it.secondDrawAtEpochMs }
-            .toList()
+        val filtered = sortPairwiseResultsNewestFirst(
+            abcPairs.filter { selectedPairCategory == "ALL" || it.category == selectedPairCategory }
+                .filter { pair ->
+                    val date = Instant.ofEpochMilli(pair.secondDrawAtEpochMs).atZone(lotosiZone).toLocalDate()
+                    (pairwiseFromDate == null || !date.isBefore(pairwiseFromDate)) &&
+                        (pairwiseToDate == null || !date.isAfter(pairwiseToDate))
+                }
+        )
         val pageCount = ((filtered.size + pairwisePageSize - 1) / pairwisePageSize).coerceAtLeast(1)
         pairwisePage = pairwisePage.coerceIn(0, pageCount - 1)
         val pageRows = filtered.drop(pairwisePage * pairwisePageSize).take(pairwisePageSize)
 
         val rowsCard = card()
         rowsCard.addView(styledText(
-            product.displayName + " · " + filtered.size + " cặp phù hợp · " + abcPairs.size + " cặp A/B/C",
+            product.displayName + " · " + filtered.size + " cặp phù hợp · " +
+                "hiển thị ${pageRows.size}/50 mỗi trang",
             11f, cyanColor, true
         ))
+        rowsCard.addView(styledText(
+            "MỚI NHẤT ĐỨNG ĐẦU · 1–6 là các kết quả gần hôm nay nhất",
+            10f, successColor, true
+        ), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(5); bottomMargin = dp(8) })
         if (filtered.isEmpty()) {
             rowsCard.addView(styledText(
                 "Không có cặp kết quả phù hợp. Chỉ dữ liệu canonical TRUE mới được hiển thị.",
                 11f, secondaryTextColor
             ))
         } else {
+            val header = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(9), dp(4), dp(9))
+                background = roundedGradientDrawable(
+                    intArrayOf(Color.rgb(0, 87, 158), Color.rgb(0, 42, 91)),
+                    cyanColor,
+                    9
+                )
+            }
+            listOf("KỲ QUAY", "NGÀY", "SỐ TRÙNG", "NHÓM").forEachIndexed { index, label ->
+                val cell = styledText(label, 8f, primaryTextColor, true).apply {
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                }
+                header.addView(
+                    cell,
+                    LinearLayout.LayoutParams(
+                        0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        listOf(0.92f, 1.05f, 1.35f, 0.62f)[index]
+                    ).apply { if (index > 0) marginStart = dp(2) }
+                )
+            }
+            rowsCard.addView(header, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(4) })
+
             pageRows.forEachIndexed { index, pair ->
-                if (index > 0) rowsCard.addView(divider())
-                val firstAt = Instant.ofEpochMilli(pair.firstDrawAtEpochMs).atZone(lotosiZone)
-                    .format(pairwiseDateFormatter)
-                val secondAt = Instant.ofEpochMilli(pair.secondDrawAtEpochMs).atZone(lotosiZone)
-                    .format(pairwiseDateFormatter)
+                val secondDate = Instant.ofEpochMilli(pair.secondDrawAtEpochMs)
+                    .atZone(lotosiZone).toLocalDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                val firstDate = Instant.ofEpochMilli(pair.firstDrawAtEpochMs)
+                    .atZone(lotosiZone).toLocalDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
                 val categoryColor = when (pair.category) {
                     "A" -> cyanColor
                     "B" -> warningColor
-                    else -> Color.rgb(195, 95, 255)
+                    else -> groupCColor
                 }
-                rowsCard.addView(styledText(
-                    "CẶP " + pair.category + " · " + pair.matchingNumberCount + " SỐ TRÙNG",
-                    11f, categoryColor, true
-                ))
-                rowsCard.addView(styledText(
-                    "Kỳ 1: " + pair.firstDrawId + " · " + pair.firstDrawSlot + " · " + firstAt,
-                    10f, secondaryTextColor
-                ))
-                rowsCard.addView(styledText(
-                    "Kỳ 2: " + pair.secondDrawId + " · " + pair.secondDrawSlot + " · " + secondAt,
-                    10f, secondaryTextColor
-                ))
-                rowsCard.addView(styledText(
-                    "SỐ TRÙNG: " + pair.matchingNumbers.joinToString("  "),
-                    13f, primaryTextColor, true
-                ))
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(4), dp(10), dp(4), dp(9))
+                    background = roundedDrawable(
+                        if (index % 2 == 0) Color.rgb(7, 34, 70) else Color.rgb(4, 24, 54),
+                        blend(borderColor, backgroundColor, 0.38f),
+                        7
+                    )
+                }
+                val drawId = pair.secondDrawId.let { if (it.startsWith("#")) it else "#$it" }
+                val cells = listOf(drawId, secondDate, pair.matchingNumbers.joinToString(" "), pair.category)
+                cells.forEachIndexed { cellIndex, value ->
+                    val cell = styledText(
+                        value,
+                        if (cellIndex == 2) 9f else 8.5f,
+                        when (cellIndex) {
+                            2 -> primaryTextColor
+                            3 -> categoryColor
+                            else -> secondaryTextColor
+                        },
+                        cellIndex == 0 || cellIndex == 3
+                    ).apply {
+                        gravity = Gravity.CENTER
+                        maxLines = if (cellIndex == 2) 2 else 1
+                    }
+                    row.addView(
+                        cell,
+                        LinearLayout.LayoutParams(
+                            0,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            listOf(0.92f, 1.05f, 1.35f, 0.62f)[cellIndex]
+                        ).apply { if (cellIndex > 0) marginStart = dp(2) }
+                    )
+                }
+                val rowPanel = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(row)
+                    addView(styledText(
+                        "ĐỐI CHIẾU KỲ GỐC: #${pair.firstDrawId} · $firstDate · ${pair.firstDrawSlot}  |  KỲ ĐÍCH: ${pair.secondDrawSlot}",
+                        8f,
+                        mutedTextColor
+                    ), LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(3); bottomMargin = dp(4) })
+                }
+                rowsCard.addView(rowPanel)
+                if (index < pageRows.lastIndex) rowsCard.addView(divider())
             }
         }
         addCard(rowsCard)
@@ -1777,7 +1876,11 @@ internal class DashboardScreenRenderer(
             textSize = 13f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(primaryTextColor)
-            background = roundedDrawable(elevatedColor, borderColor, 14)
+            background = roundedGlossDrawable(
+            intArrayOf(Color.rgb(0, 100, 152), Color.rgb(5, 37, 77)),
+            cyanColor,
+            14
+        )
             minHeight = dp(48)
             setOnClickListener { onRefreshArchive() }
         }
@@ -3226,7 +3329,11 @@ internal class DashboardScreenRenderer(
     private fun card(): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(17), dp(16), dp(17), dp(16))
-        background = roundedDrawable(surfaceColor, borderColor, 20)
+        background = roundedGlossDrawable(
+            intArrayOf(Color.rgb(6, 48, 91), Color.rgb(4, 24, 55), Color.rgb(7, 35, 73)),
+            cyanColor,
+            20
+        )
     }
 
     private fun metricCard(label: String, value: String): LinearLayout = LinearLayout(context).apply {
@@ -3286,7 +3393,11 @@ internal class DashboardScreenRenderer(
     private fun styleNavigation(view: TextView, selected: Boolean) {
         view.setTextColor(if (selected) cyanColor else secondaryTextColor)
         view.background = if (selected) {
-            roundedDrawable(elevatedColor, sapphireColor, 13)
+            roundedGradientDrawable(
+                intArrayOf(Color.rgb(0, 176, 255), sapphireColor),
+                cyanColor,
+                13
+            )
         } else {
             RippleDrawable(
                 ColorStateList.valueOf(borderColor),
@@ -3365,6 +3476,13 @@ internal class DashboardScreenRenderer(
 
     private fun roundedGradientDrawable(colors: IntArray, stroke: Int, radiusDp: Int): GradientDrawable =
         GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setStroke(dp(1), stroke)
+        }
+
+    private fun roundedGlossDrawable(colors: IntArray, stroke: Int, radiusDp: Int): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
             setStroke(dp(1), stroke)

@@ -55,8 +55,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         pendingPairwiseCsvPath = savedInstanceState?.getString(STATE_PENDING_PAIRWISE_CSV_PATH)
 
-        window.statusBarColor = Color.rgb(7, 18, 42)
-        window.navigationBarColor = Color.rgb(7, 18, 42)
+        window.statusBarColor = Color.rgb(3, 11, 29)
+        window.navigationBarColor = Color.rgb(3, 11, 29)
         window.decorView.systemUiVisibility = 0
 
         val app = application as LOTOSIApplication
