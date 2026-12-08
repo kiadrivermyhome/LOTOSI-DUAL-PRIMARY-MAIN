@@ -794,9 +794,11 @@ class DashboardUiStateReducerTest {
     @Test
     fun pairwiseCsvCellsNeutralizeSpreadsheetFormulaPrefixes() {
         assertEquals("\"'=1+1\"", encodePairwiseCsvCell("=1+1"))
+        assertEquals("\"'+1\"", encodePairwiseCsvCell("+1"))
+        assertEquals("\"'-1\"", encodePairwiseCsvCell("-1"))
         assertEquals("\"'  @SUM(A1:A2)\"", encodePairwiseCsvCell("  @SUM(A1:A2)"))
-        assertEquals("\"'\\t=cmd\"", encodePairwiseCsvCell("\t=cmd"))
-        assertEquals("\"'\\r=cmd\"", encodePairwiseCsvCell("\r=cmd"))
+        assertEquals("\"'" + '\t' + "=cmd\"", encodePairwiseCsvCell("\t=cmd"))
+        assertEquals("\"'" + '\r' + "=cmd\"", encodePairwiseCsvCell("\r=cmd"))
     }
 
     @Test
