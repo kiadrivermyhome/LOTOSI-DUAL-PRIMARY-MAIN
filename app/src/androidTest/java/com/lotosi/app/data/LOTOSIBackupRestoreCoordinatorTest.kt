@@ -252,7 +252,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
         val payload = LotteryResultPayload.NumberDraw(
             productId = LotteryProduct.POWER_6_55.productId,
             mainNumbers = listOf("05", "12", "18", "27", "41", "53"),
-            specialNumber = null
+            specialNumber = "54"
         )
         val observations = listOf(
             SourceObservation(
