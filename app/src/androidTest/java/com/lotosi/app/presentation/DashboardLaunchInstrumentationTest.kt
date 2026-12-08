@@ -38,8 +38,12 @@ class DashboardLaunchInstrumentationTest {
 
         try {
             instrumentation.waitForIdleSync()
-            assertEquals("Status bar must use the LOTOSI navy surface.", Color.rgb(3, 11, 29), activity.window.statusBarColor)
-            assertEquals("Navigation bar must use the LOTOSI navy surface.", Color.rgb(3, 11, 29), activity.window.navigationBarColor)
+            // Android 15 enforces edge-to-edge and reports a transparent status-bar
+            // color even when the app requests its legacy navy system-bar surface.
+            if (android.os.Build.VERSION.SDK_INT < 35) {
+                assertEquals("Status bar must use the LOTOSI navy surface.", Color.rgb(3, 11, 29), activity.window.statusBarColor)
+                assertEquals("Navigation bar must use the LOTOSI navy surface.", Color.rgb(3, 11, 29), activity.window.navigationBarColor)
+            }
             val accent = TypedValue()
             assertTrue("LOTOSI dark theme must expose the cyan accent.", activity.theme.resolveAttribute(android.R.attr.colorAccent, accent, true))
             assertEquals(Color.rgb(0, 211, 255), accent.data)
