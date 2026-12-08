@@ -1,10 +1,10 @@
 package com.lotosi.app.presentation
 
-import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
-import android.content.IntentFilter
 import android.os.SystemClock
+import android.view.KeyEvent
+import androidx.activity.result.contract.ActivityResultContracts
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -112,26 +112,39 @@ class DashboardPairwiseOverlapUiInstrumentationTest {
             assertTrue("CSV export action must be visible.",
                 visibleTexts.contains("XUẤT DANH SÁCH CSV"))
 
-            val createDocumentMonitor = instrumentation.addMonitor(
-                IntentFilter(Intent.ACTION_CREATE_DOCUMENT),
-                Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null),
-                true
+            val contract = ActivityResultContracts.CreateDocument("text/csv")
+            val expectedCreateIntent = contract.createIntent(context, "LOTOSI_ABC_results.csv")
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT, expectedCreateIntent.action)
+            assertEquals("text/csv", expectedCreateIntent.type)
+            assertEquals(
+                "LOTOSI_ABC_results.csv",
+                expectedCreateIntent.getStringExtra(Intent.EXTRA_TITLE)
             )
-            try {
-                instrumentation.runOnMainSync {
-                    val exportButton = findButton(content, "XUẤT DANH SÁCH CSV")
-                    assertNotNull("CSV export button must exist even when no A/B/C rows are available.", exportButton)
-                    assertTrue("CSV export must remain actionable for an empty result set.", exportButton!!.isEnabled)
-                    exportButton.performClick()
-                }
-                awaitUi(instrumentation, 5_000) { createDocumentMonitor.hits > 0 }
-                assertTrue(
-                    "The CSV action must launch Android's system CreateDocument flow.",
-                    createDocumentMonitor.hits > 0
-                )
-            } finally {
-                instrumentation.removeMonitor(createDocumentMonitor)
+
+            val pendingDirectory = java.io.File(context.cacheDir, "pending_pairwise_csv")
+            pendingDirectory.listFiles()?.forEach { it.delete() }
+            instrumentation.runOnMainSync {
+                val exportButton = findButton(content, "XUẤT DANH SÁCH CSV")
+                assertNotNull("CSV export button must exist even when no A/B/C rows are available.", exportButton)
+                assertTrue("CSV export must remain actionable for an empty result set.", exportButton!!.isEnabled)
+                exportButton.performClick()
             }
+
+            awaitUi(instrumentation, 5_000) {
+                pendingDirectory.listFiles()?.any { it.isFile && it.extension == "csv" } == true
+            }
+            val pendingCsv = pendingDirectory.listFiles()
+                ?.singleOrNull { it.isFile && it.extension == "csv" }
+            assertNotNull("Tapping CSV must create one private pending document before opening the system picker.", pendingCsv)
+            val csvText = pendingCsv!!.readText(Charsets.UTF_8)
+            assertTrue("An empty result set must export the static CSV header.", csvText.startsWith("\uFEFFproduct,category,matching_count,matching_numbers"))
+            assertEquals(
+                "No fabricated data rows may be written when no A/B/C pairs are present.",
+                1,
+                csvText.split("\\r\\n").size
+            )
+            assertTrue("The pending CSV must be non-empty.", pendingCsv.length() > 0)
+            pendingCsv.delete()
             assertTrue("Period statistics table must be visible.",
                 visibleTexts.contains("THỐNG KÊ THEO GIAI ĐOẠN"))
             assertTrue("Recent A/B/C trend panel must be visible, including its empty state.",

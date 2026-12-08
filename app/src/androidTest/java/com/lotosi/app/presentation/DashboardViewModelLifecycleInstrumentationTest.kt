@@ -106,7 +106,7 @@ class DashboardViewModelLifecycleInstrumentationTest {
             firstStarted.await(15, TimeUnit.SECONDS)
         )
         assertEquals(
-            setOf("POWER_6_55::EVENING"),
+            setOf("POWER_6_55::EVENING::2026-12-05"),
             firstQueries.toSet()
         )
         assertFalse(
@@ -139,8 +139,8 @@ class DashboardViewModelLifecycleInstrumentationTest {
             secondStarted.await(15, TimeUnit.SECONDS)
         )
         assertEquals(
-            "The interrupted POWER_6_55 session must remain in cooldown after recreation.",
-            setOf("MAX_3D_PRO::EVENING"),
+            "The interrupted 2026-12-05 draw must stay in cooldown; backfill must continue with the previous scheduled Power draw.",
+            setOf("POWER_6_55::EVENING::2026-12-03"),
             secondQueries.toSet()
         )
 
@@ -202,7 +202,7 @@ class DashboardViewModelLifecycleInstrumentationTest {
         private val queries: ConcurrentLinkedQueue<String>
     ) : PrimarySourceDiscoveryAdapter, PrimarySourceAdapter {
         override suspend fun discover(query: PrimarySourceDiscoveryQuery): SourceFetchResult {
-            queries += "${query.productId}::${query.drawSlot}"
+            queries += "${query.productId}::${query.drawSlot}::${query.localDate}"
             started.countDown()
             try {
                 awaitCancellation()

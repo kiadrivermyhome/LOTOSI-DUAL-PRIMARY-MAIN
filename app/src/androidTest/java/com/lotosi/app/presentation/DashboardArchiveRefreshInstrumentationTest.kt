@@ -100,7 +100,8 @@ class DashboardArchiveRefreshInstrumentationTest {
             historyReader = history,
             latestDrawDiscovery = discovery,
             manualRefresh = manualRefresh,
-            drawSyncCheckpoints = InMemoryDrawSyncCheckpointStore()
+            drawSyncCheckpoints = InMemoryDrawSyncCheckpointStore(),
+            maxBackfillDatesPerSession = 1
         )
         val productCatalog = GetProductCatalogUseCase()
         val archiveOverview = GetDashboardArchiveOverviewUseCase(
