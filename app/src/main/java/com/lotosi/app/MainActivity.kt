@@ -55,8 +55,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         pendingPairwiseCsvPath = savedInstanceState?.getString(STATE_PENDING_PAIRWISE_CSV_PATH)
 
-        window.statusBarColor = Color.rgb(7, 18, 42)
-        window.navigationBarColor = Color.rgb(7, 18, 42)
+        window.statusBarColor = Color.rgb(3, 11, 29)
+        window.navigationBarColor = Color.rgb(3, 11, 29)
         window.decorView.systemUiVisibility = 0
 
         val app = application as LOTOSIApplication
@@ -245,11 +245,27 @@ class MainActivity : ComponentActivity() {
                     .writeFixedBackup { output ->
                         viewModel.exportBackup(output, password)
                     }
-                Toast.makeText(
-                    this@MainActivity,
-                    "Đã sao lưu ${summary.fileCount} tệp · ${summary.archiveBytes / 1024} KB · Download/LOTOSI/LOTOSI_BACKUP.lotosi",
-                    Toast.LENGTH_LONG
-                ).show()
+                val applicationFileCount = summary.entries.count { it.path.startsWith("app_files/") }
+                val databaseIncluded = summary.entries.any {
+                    it.path == "database/lotosi-canonical-history.db"
+                }
+                val checkpointIncluded = summary.entries.any {
+                    it.path.startsWith("shared_prefs/")
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("SAO LƯU LOTOSI HOÀN TẤT")
+                    .setMessage(
+                        "Tệp dữ liệu đã lưu: ${summary.fileCount}\n" +
+                            "Tệp có SHA-256 trong manifest: ${summary.entries.size}/${summary.fileCount}\n" +
+                            "Tệp ứng dụng: $applicationFileCount\n" +
+                            "Cơ sở dữ liệu SQLite: ${if (databaseIncluded) "Có" else "Không"}\n" +
+                            "Checkpoint đồng bộ: ${if (checkpointIncluded) "Có" else "Không"}\n" +
+                            "Dung lượng gói mã hóa: ${summary.archiveBytes / 1024} KB\n" +
+                            "SHA-256: ${summary.archiveSha256}\n\n" +
+                            "Download/LOTOSI/LOTOSI_BACKUP.lotosi"
+                    )
+                    .setPositiveButton("ĐÓNG", null)
+                    .show()
             } catch (error: Exception) {
                 val detail = error.message?.take(160) ?: "Không rõ nguyên nhân"
                 Toast.makeText(this@MainActivity, "Sao lưu thất bại: $detail", Toast.LENGTH_LONG).show()
@@ -269,11 +285,22 @@ class MainActivity : ComponentActivity() {
                     .readFixedBackup { input ->
                         viewModel.restoreBackup(input, password)
                     }
-                Toast.makeText(
-                    this@MainActivity,
-                    "Khôi phục thành công · ${summary.recordCount} bản ghi · ${summary.evidenceReferenceCount} liên kết Evidence",
-                    Toast.LENGTH_LONG
-                ).show()
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("KHÔI PHỤC LOTOSI HOÀN TẤT")
+                    .setMessage(
+                        "Tệp trong gói đã kiểm tra SHA-256: ${summary.recoverableFileCount}\n" +
+                            "Tệp ứng dụng trong bản sao lưu: ${summary.applicationFileCount}\n" +
+                            "Tệp ứng dụng mới phục hồi: ${summary.filesRestored}\n" +
+                            "Tệp đã có sẵn, nội dung trùng khớp: ${summary.filesAlreadyPresent}\n" +
+                            "Cơ sở dữ liệu SQLite: ${if (summary.databaseRestored) "Đã phục hồi" else "Chưa phục hồi"}\n" +
+                            "Bản ghi kết quả: ${summary.recordCount}\n" +
+                            "Liên kết Evidence: ${summary.evidenceReferenceCount}\n" +
+                            "Nhật ký đối chiếu: ${summary.auditAttemptCount}\n" +
+                            "Checkpoint đồng bộ: ${if (summary.syncCheckpointIncluded) "Có trong gói" else "Không có trong gói"}\n" +
+                            "SHA-256: ${summary.archiveSha256}"
+                    )
+                    .setPositiveButton("ĐÓNG", null)
+                    .show()
             } catch (error: Exception) {
                 val detail = error.message?.take(160) ?: "Không rõ nguyên nhân"
                 Toast.makeText(this@MainActivity, "Không khôi phục: $detail", Toast.LENGTH_LONG).show()

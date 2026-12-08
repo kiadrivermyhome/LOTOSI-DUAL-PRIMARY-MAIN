@@ -23,7 +23,8 @@ data class CanonicalHistorySlotCoverage(
     val recordsOutsideCurrentScheduleCount: Int,
     val todaySessionNotYetDue: Boolean,
     val gapDatePreview: List<LocalDate>,
-    val ambiguousDatePreview: List<LocalDate>
+    val ambiguousDatePreview: List<LocalDate>,
+    val minimumHistoryDays: Long = TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS
 )
 
 data class CanonicalHistoryCoverageReport(
@@ -63,6 +64,24 @@ class AuditCanonicalHistoryCoverageUseCase(
         LotteryProduct.entries.forEach { product ->
             val pool = LotteryDataPool.forProduct(product.productId)
                 ?: error("No canonical pool is configured for ${product.productId}.")
+            val combinedLottoRecords = if (product.productId == "LOTTO_5_35") {
+                val combinedFrom = product.firstDrawDate.atStartOfDay(LOTOSI_ZONE).toInstant()
+                val combinedTo = today.plusDays(1).atStartOfDay(LOTOSI_ZONE).toInstant().minusMillis(1)
+                when (val read = readCanonicalPoolHistory.execute(
+                    CanonicalPoolHistoryQuery(
+                        poolId = pool.poolId,
+                        fromEpochMs = combinedFrom.toEpochMilli(),
+                        toEpochMs = combinedTo.toEpochMilli(),
+                        drawSlot = null
+                    )
+                )) {
+                    is CanonicalPoolHistoryQueryResult.Success -> read.records
+                    is CanonicalPoolHistoryQueryResult.Rejected ->
+                        error("Combined Lotto history read rejected: ${read.reason}")
+                }
+            } else {
+                emptyList()
+            }
             product.drawSlots.forEach { slot ->
                 val from = product.firstDrawDate.atStartOfDay(LOTOSI_ZONE).toInstant()
                 val to = today.plusDays(1).atStartOfDay(LOTOSI_ZONE).toInstant().minusMillis(1)
@@ -106,13 +125,16 @@ class AuditCanonicalHistoryCoverageUseCase(
                     val recordDate = record.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
                     recordDate !in scheduledDates
                 }
-                val oldestCanonicalDrawDate = records.minOfOrNull {
+                val historyRecordsForWindow = if (product.productId == "LOTTO_5_35") {
+                    combinedLottoRecords
+                } else {
+                    records
+                }
+                val oldestCanonicalDrawDate = historyRecordsForWindow.minOfOrNull {
                     it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
                 }
-                val historySpanDays = TrainingHistoryWindowPolicy.historySpanDays(
-                    today,
-                    oldestCanonicalDrawDate
-                )
+                val historySpanDays = TrainingHistoryWindowPolicy.historySpanDays(today, oldestCanonicalDrawDate)
+                val minimumHistoryDays = TrainingHistoryWindowPolicy.minimumHistoryDays(product.productId)
 
                 slotReports += CanonicalHistorySlotCoverage(
                     productId = product.productId,
@@ -126,8 +148,8 @@ class AuditCanonicalHistoryCoverageUseCase(
                         it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
                     },
                     historySpanDays = historySpanDays,
-                    meetsMinimumTrainingHistorySpan =
-                        historySpanDays >= TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS,
+                    minimumHistoryDays = minimumHistoryDays,
+                    meetsMinimumTrainingHistorySpan = historySpanDays >= minimumHistoryDays,
                     scheduledDateCandidateCount = dueCandidates.size,
                     coveredDateCount = covered,
                     gapCandidateCount = gaps.size,

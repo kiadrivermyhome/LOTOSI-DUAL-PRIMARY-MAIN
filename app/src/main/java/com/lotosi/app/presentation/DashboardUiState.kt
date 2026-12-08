@@ -22,6 +22,7 @@ data class ArchiveOverviewUiState(
     val drawDateRange: String = "Chưa có bản ghi",
     val latestSavedAt: String = "Chưa có dữ liệu lưu",
     val evidenceRecordCount: Int = 0,
+    val evidenceRawBlobCount: Int = 0,
     val evidenceStorageSize: String = "0 B",
     val databaseSize: String = "0 B",
     val totalStorageSize: String = "0 B",
@@ -47,7 +48,8 @@ data class CanonicalHistoryCoverageSlotUiState(
     val recordsOutsideCurrentScheduleCount: Int,
     val todaySessionNotYetDue: Boolean,
     val gapDatePreview: List<String>,
-    val ambiguousDatePreview: List<String>
+    val ambiguousDatePreview: List<String>,
+    val minimumHistoryDays: Long = 365L
 )
 
 data class CanonicalHistoryCoverageUiState(
