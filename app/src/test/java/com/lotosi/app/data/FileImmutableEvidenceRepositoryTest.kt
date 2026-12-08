@@ -61,6 +61,30 @@ class FileImmutableEvidenceRepositoryTest {
         assertEquals(1, repository.listRecordIds().size)
     }
 
+    @Test
+    fun identicalRawBodiesShareOneCompressedBlobAcrossDistinctCaptureMetadata() {
+        val directory = temporaryFolder.newFolder()
+        val repository = FileImmutableEvidenceRepository(directory)
+        val raw = ("<html><body>Repeated provider markup and result payload</body></html>".repeat(8_000))
+            .toByteArray()
+        val firstRecord = record(raw)
+        val secondRecord = firstRecord.copy(
+            observation = firstRecord.observation.copy(
+                retrievedAt = firstRecord.observation.retrievedAt.plusSeconds(60)
+            )
+        )
+
+        val firstId = repository.append(firstRecord)
+        val secondId = repository.append(secondRecord)
+
+        assertNotEquals(firstId, secondId)
+        assertEquals(2, repository.listRecordIds().size)
+        assertEquals(1, directory.listFiles()!!.count { it.name.endsWith(".raw.gz") })
+        assertArrayEquals(raw, repository.read(firstId)!!.rawEvidence)
+        assertArrayEquals(raw, repository.read(secondId)!!.rawEvidence)
+        assertTrue(repository.storageStats().totalBytes < raw.size.toLong())
+    }
+
     @Test fun changedEvidenceCreatesNewImmutableRecord() {
         val repository = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
         val first = repository.append(record("first".toByteArray()))
@@ -117,6 +141,11 @@ class FileImmutableEvidenceRepositoryTest {
         assertEquals(retrievedAt.toEpochMilli(), restored.observation.retrievedAt.toEpochMilli())
         assertEquals("https://xskt.com.vn/requested", restored.requestedUrl)
         assertTrue(restored.responseHeaders.isEmpty())
+
+        repository.readEvidenceInventoryStats()
+        assertFalse(java.io.File(directory, "$recordId.evidence").exists())
+        assertTrue(java.io.File(directory, "$recordId.evidence.gz").isFile)
+        assertArrayEquals(raw, repository.read(recordId)!!.rawEvidence)
     }
 
     @Test fun malformedAgeCannotBePersistedAsImmutableEvidence() {

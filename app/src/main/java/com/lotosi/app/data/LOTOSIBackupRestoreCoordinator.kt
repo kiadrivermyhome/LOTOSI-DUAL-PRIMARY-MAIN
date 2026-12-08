@@ -20,8 +20,16 @@ data class LOTOSIBackupRestoreSummary(
     val recordCount: Int,
     val evidenceReferenceCount: Int,
     val auditAttemptCount: Int,
+    /** Newly copied files below filesDir; excludes the SQLite database. */
     val filesRestored: Int,
-    val archiveSha256: String
+    val archiveSha256: String,
+    /** Content files extracted and SHA-256 verified, including the SQLite snapshot. */
+    val recoverableFileCount: Int = 0,
+    /** App-private files already present with identical contents before restore. */
+    val filesAlreadyPresent: Int = 0,
+    val applicationFileCount: Int = 0,
+    val databaseRestored: Boolean = false,
+    val syncCheckpointIncluded: Boolean = false
 )
 
 /**
@@ -72,6 +80,7 @@ class LOTOSIBackupRestoreCoordinator(
                 Triple(relative, sourceFile, destination)
             }
 
+            val filesAlreadyPresentBeforeRestore = fileDestinations.count { it.third.exists() }
             val preferencesFile = archiveFiles[CHECKPOINT_PREFERENCES_ARCHIVE_PATH]
             val importedPreferences = preferencesFile?.let(::readCheckpointPreferences)
             val preferences = context.getSharedPreferences(
@@ -108,7 +117,12 @@ class LOTOSIBackupRestoreCoordinator(
                     evidenceReferenceCount = restored.evidenceReferenceCount,
                     auditAttemptCount = restored.auditAttemptCount,
                     filesRestored = createdFiles.size,
-                    archiveSha256 = sha256(encryptedArchive)
+                    archiveSha256 = sha256(encryptedArchive),
+                    recoverableFileCount = archiveFiles.size,
+                    filesAlreadyPresent = filesAlreadyPresentBeforeRestore,
+                    applicationFileCount = appFiles.size,
+                    databaseRestored = true,
+                    syncCheckpointIncluded = preferencesFile != null
                 )
             } catch (error: Exception) {
                 if (preferencesChanged) {

@@ -54,6 +54,27 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
         )
     )
 
+    private fun lottoRecord(slotId: String, date: java.time.LocalDate) = CanonicalDrawHistoryRecord(
+        identity = DrawIdentity(
+            LotteryProduct.LOTTO_5_35.productId,
+            "lotto-$slotId-$date",
+            date.atTime(LotteryProduct.LOTTO_5_35.drawSlots.single { it.slotId == slotId }.windowStart)
+                .atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant(),
+            slotId
+        ),
+        poolId = LotteryDataPool.LOTTO_POOL.poolId,
+        payload = LotteryResultPayload.NumberDraw(
+            LotteryProduct.LOTTO_5_35.productId,
+            listOf("1", "2", "3", "4", "5"),
+            "12"
+        ),
+        verificationStatus = VerificationStatus.TRUE.name,
+        evidenceSha256BySource = mapOf(
+            PrimarySource.XSKT_COM_VN.name to "a".repeat(64),
+            PrimarySource.MINH_CHINH.name to "b".repeat(64)
+        )
+    )
+
     private fun audit(rows: List<CanonicalDrawHistoryRecord> = emptyList()) =
         AuditCanonicalHistoryCoverageUseCase(
             ReadCanonicalPoolHistoryUseCase(HistoryReader(rows)),
@@ -136,6 +157,20 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
         assertTrue(night.todaySessionNotYetDue)
         assertEquals(day.scheduledDateCandidateCount, night.scheduledDateCandidateCount)
         assertFalse(day.drawSlot == night.drawSlot)
+    }
+
+    @Test
+    fun lottoDayAndNightCoverageUseOneCombined180DayHistorySpan() {
+        val cutoff = java.time.LocalDate.of(2026, 12, 7)
+        val day = lottoRecord("DAY_13", cutoff.minusDays(180))
+        val night = lottoRecord("NIGHT_21", cutoff)
+        val report = audit(listOf(day, night))
+        val lottoRows = report.slots.filter { it.productId == LotteryProduct.LOTTO_5_35.productId }
+
+        assertEquals(2, lottoRows.size)
+        assertTrue(lottoRows.all { it.minimumHistoryDays == 180L })
+        assertTrue(lottoRows.all { it.historySpanDays == 180L })
+        assertTrue(lottoRows.all { it.meetsMinimumTrainingHistorySpan })
     }
 
     @Test

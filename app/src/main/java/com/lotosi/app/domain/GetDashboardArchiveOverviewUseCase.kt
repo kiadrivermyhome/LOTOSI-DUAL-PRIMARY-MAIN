@@ -26,7 +26,8 @@ data class DashboardCanonicalHistoryStats(
 data class DashboardEvidenceInventoryStats(
     val recordCount: Int,
     val totalBytes: Long,
-    val newestFileModifiedAtEpochMs: Long?
+    val newestFileModifiedAtEpochMs: Long?,
+    val rawBlobCount: Int = 0
 )
 
 /** Domain read boundary for the dashboard's canonical archive inventory. */
@@ -60,6 +61,7 @@ data class DashboardArchiveOverview(
     val newestDrawAtEpochMs: Long?,
     val latestSavedAtEpochMs: Long?,
     val evidenceRecordCount: Int,
+    val evidenceRawBlobCount: Int,
     val canonicalEvidenceReferenceCount: Int,
     val evidenceStorageBytes: Long,
     val databaseBytes: Long,
@@ -119,6 +121,7 @@ class GetDashboardArchiveOverviewUseCase(
             newestDrawAtEpochMs = historyStats.newestDrawAtEpochMs,
             latestSavedAtEpochMs = historyStats.lastSavedAtEpochMs,
             evidenceRecordCount = evidenceStats.recordCount,
+            evidenceRawBlobCount = evidenceStats.rawBlobCount,
             canonicalEvidenceReferenceCount = historyStats.evidenceReferenceCount,
             evidenceStorageBytes = evidenceStats.totalBytes,
             databaseBytes = historyStats.databaseBytes,

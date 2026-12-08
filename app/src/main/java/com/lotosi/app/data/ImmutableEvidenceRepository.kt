@@ -6,6 +6,8 @@ import com.lotosi.app.domain.SourceEvidenceStore
 import com.lotosi.app.domain.StoredSourceEvidence
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -15,72 +17,56 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.time.Instant
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 data class ImmutableEvidenceStorageStats(
     val recordCount: Int,
     val totalBytes: Long,
-    val newestFileModifiedAtEpochMs: Long?
+    val newestFileModifiedAtEpochMs: Long?,
+    val rawBlobCount: Int = 0
 )
 
 /**
- * Content-addressed, append-only evidence storage.
- * A record ID is the SHA-256 of its complete encoded content. Existing records
- * are never overwritten; identical appends are idempotent.
+ * Append-only, content-addressed source evidence.
+ *
+ * v1-v3 records embed their raw body and remain readable. New v4 records store
+ * provenance metadata separately from a SHA-256-addressed GZIP raw-body blob.
+ * Identical HTTP bodies therefore share one compressed blob while every
+ * capture retains its own source, URL, timestamp, parser version and record ID.
  */
 class FileImmutableEvidenceRepository(private val directory: File) :
     SourceEvidenceStore,
     com.lotosi.app.domain.DashboardEvidenceInventoryReader {
+
     override fun append(record: StoredSourceEvidence): String {
-        require(record.sourceUrl.isNotBlank())
-        require(record.requestedUrl.isNotBlank())
-        require(record.httpStatusCode == 200) { "Only successfully parsed HTTP 200 responses can be admitted as source evidence." }
-        validateResponseHeaders(record.responseHeaders)
-        require(record.rawEvidence.isNotEmpty())
-        require(record.rawEvidence.size <= MAX_EVIDENCE_BYTES)
+        validate(record)
+        ensureDirectory()
 
-        require(record.observation.sha256.equals(sha256(record.rawEvidence), ignoreCase = true)) {
-            "Observation digest does not match raw source evidence."
-        }
-        val encoded = encode(record)
+        val encoded = encodeV4Metadata(record)
         val id = sha256(encoded)
-        if (fileFor(id).exists()) {
-            read(id) ?: error("Existing evidence record is unreadable or corrupt.")
-            return id
+        if (read(id) != null) return id
+        check(!recordFileFor(id).exists() && !compressedRecordFileFor(id).exists()) {
+            "Existing evidence record is unreadable or corrupt."
         }
 
-        if (!directory.exists() && !directory.mkdirs()) {
-            error("Cannot create evidence directory.")
-        }
-        val temporary = File(directory, ".$id.tmp")
-        try {
-            FileOutputStream(temporary).use { stream ->
-                val buffered = BufferedOutputStream(stream)
-                buffered.write(encoded)
-                buffered.flush()
-                stream.fd.sync()
-            }
-            try {
-                Files.move(temporary.toPath(), fileFor(id).toPath(), StandardCopyOption.ATOMIC_MOVE)
-            } catch (_: java.nio.file.FileAlreadyExistsException) {
-                // Another writer committed the same content-addressed record.
-            }
-        } finally {
-            if (temporary.exists()) temporary.delete()
-        }
+        writeRawBlobIfAbsent(record.rawEvidence, record.observation.sha256)
+        writeAtomically(encoded, recordFileFor(id))
         read(id) ?: error("Evidence commit could not be verified.")
         return id
     }
 
     override fun read(recordId: String): StoredSourceEvidence? {
-        if (!recordId.matches(Regex("[a-f0-9]{64}"))) return null
-        val file = fileFor(recordId)
-        if (!file.isFile) return null
-        if (runCatching { sha256(file.readBytes()) != recordId }.getOrDefault(true)) return null
+        if (!recordId.matches(SHA256_PATTERN)) return null
+        val encoded = readEncodedRecord(recordId) ?: return null
+        if (sha256(encoded) != recordId) return null
+
         return runCatching {
-            DataInputStream(BufferedInputStream(FileInputStream(file))).use { input ->
+            DataInputStream(BufferedInputStream(ByteArrayInputStream(encoded))).use { input ->
                 require(input.readInt() == MAGIC)
                 val formatVersion = input.readInt()
                 require(formatVersion in MIN_SUPPORTED_FORMAT_VERSION..FORMAT_VERSION)
+
                 val source = PrimarySource.valueOf(input.readUTF())
                 val productId = input.readUTF()
                 val drawId = input.readUTF()
@@ -90,6 +76,7 @@ class FileImmutableEvidenceRepository(private val directory: File) :
                 val retrievedAt = readInstant(input, formatVersion)
                 val parserVersion = input.readUTF()
                 val sourceSha = input.readUTF()
+
                 val requestedUrl: String
                 val sourceUrl: String
                 val httpStatusCode: Int
@@ -116,14 +103,27 @@ class FileImmutableEvidenceRepository(private val directory: File) :
                     httpStatusCode = 200
                     responseHeaders = emptyMap()
                 }
+
                 val length = input.readInt()
                 require(length in 1..MAX_EVIDENCE_BYTES)
-                val raw = ByteArray(length)
-                input.readFully(raw)
+                val raw = if (formatVersion >= 4) {
+                    readRawBlob(sourceSha, length)
+                } else {
+                    ByteArray(length).also(input::readFully)
+                }
                 require(input.read() == -1) { "Trailing bytes in evidence record." }
+                require(sha256(raw).equals(sourceSha, ignoreCase = true)) {
+                    "Raw source evidence digest failed verification."
+                }
+
                 val identity = DrawIdentity(productId, drawId, drawAt, drawSlot)
                 val observation = SourceObservation(
-                    source, identity, normalizedResult, retrievedAt, parserVersion, sourceSha
+                    source = source,
+                    identity = identity,
+                    normalizedResult = normalizedResult,
+                    retrievedAt = retrievedAt,
+                    parserVersion = parserVersion,
+                    sha256 = sourceSha
                 )
                 StoredSourceEvidence(
                     observation = observation,
@@ -137,40 +137,115 @@ class FileImmutableEvidenceRepository(private val directory: File) :
         }.getOrNull()
     }
 
-    /** Read-only storage inventory; evidence files are never pruned by this repository. */
+    /**
+     * Losslessly GZIP-compresses legacy v1-v3 evidence records in place.
+     * The original encoded bytes and their SHA-256 IDs are preserved exactly.
+     * A source file is deleted only after decompression and hash read-back pass.
+     */
+    fun compactLegacyEvidenceFiles(): Int {
+        if (!directory.isDirectory) return 0
+        var compacted = 0
+
+        directory.listFiles().orEmpty()
+            .filter { it.isFile && it.name.matches(LEGACY_RECORD_FILE_PATTERN) }
+            .forEach { original ->
+                runCatching {
+                    val id = original.name.removeSuffix(".evidence")
+                    val encoded = original.readBytes()
+                    require(sha256(encoded) == id) {
+                        "Legacy evidence content hash mismatch; original was retained."
+                    }
+
+                    val formatVersion = DataInputStream(ByteArrayInputStream(encoded)).use { input ->
+                        require(input.readInt() == MAGIC)
+                        input.readInt()
+                    }
+                    if (formatVersion < 1 || formatVersion >= FORMAT_VERSION) return@runCatching
+
+                    val compressed = compressedRecordFileFor(id)
+                    if (compressed.exists()) {
+                        val priorCompressed = readGzipBounded(compressed, MAX_ENCODED_EVIDENCE_BYTES)
+                        require(priorCompressed.contentEquals(encoded) && sha256(priorCompressed) == id) {
+                            "Existing compressed evidence is corrupt; original was retained."
+                        }
+                    } else {
+                        writeGzipAtomically(encoded, compressed)
+                    }
+
+                    val verified = readGzipBounded(compressed, MAX_ENCODED_EVIDENCE_BYTES)
+                    require(verified.contentEquals(encoded) && sha256(verified) == id) {
+                        "Compressed legacy evidence failed exact read-back; original was retained."
+                    }
+                    check(original.delete()) {
+                        "Could not remove verified uncompressed legacy evidence."
+                    }
+                    compacted++
+                }
+            }
+        return compacted
+    }
+
+    /** Read-only inventory after safe, lossless compaction of legacy evidence files. */
     fun storageStats(): ImmutableEvidenceStorageStats {
-        val records = directory.listFiles()
-            .orEmpty()
-            .filter { it.isFile && it.name.matches(Regex("[a-f0-9]{64}\\.evidence")) }
+        val files = directory.listFiles().orEmpty().filter { it.isFile }
+        val records = files.filter {
+            it.name.matches(RECORD_FILE_PATTERN) || it.name.matches(COMPRESSED_RECORD_FILE_PATTERN)
+        }
+        val rawBlobs = files.filter { it.name.matches(RAW_BLOB_FILE_PATTERN) }
         return ImmutableEvidenceStorageStats(
             recordCount = records.size,
-            totalBytes = records.sumOf { it.length() },
-            newestFileModifiedAtEpochMs = records.maxOfOrNull { it.lastModified() }
+            totalBytes = (records + rawBlobs).sumOf { it.length() },
+            newestFileModifiedAtEpochMs = records.maxOfOrNull { it.lastModified() },
+            rawBlobCount = rawBlobs.size
         )
     }
 
-    override fun readEvidenceInventoryStats(): com.lotosi.app.domain.DashboardEvidenceInventoryStats =
-        storageStats().let { stats ->
+    override fun readEvidenceInventoryStats(): com.lotosi.app.domain.DashboardEvidenceInventoryStats {
+        compactLegacyEvidenceFiles()
+        return storageStats().let { stats ->
             com.lotosi.app.domain.DashboardEvidenceInventoryStats(
                 recordCount = stats.recordCount,
                 totalBytes = stats.totalBytes,
-                newestFileModifiedAtEpochMs = stats.newestFileModifiedAtEpochMs
+                newestFileModifiedAtEpochMs = stats.newestFileModifiedAtEpochMs,
+                rawBlobCount = stats.rawBlobCount
             )
         }
+    }
 
     override fun listRecordIds(): List<String> {
         if (!directory.isDirectory) return emptyList()
-        return directory.listFiles()
-            .orEmpty()
-            .filter { it.isFile && it.name.matches(Regex("[a-f0-9]{64}\\.evidence")) }
-            .map { it.name.removeSuffix(".evidence") }
+        return directory.listFiles().orEmpty()
+            .filter {
+                it.isFile && (
+                    it.name.matches(RECORD_FILE_PATTERN) ||
+                        it.name.matches(COMPRESSED_RECORD_FILE_PATTERN)
+                    )
+            }
+            .map { file ->
+                file.name.removeSuffix(".evidence.gz").removeSuffix(".evidence")
+            }
+            .distinct()
             .sorted()
     }
 
-    private fun encode(record: StoredSourceEvidence): ByteArray {
+    private fun validate(record: StoredSourceEvidence) {
+        require(record.sourceUrl.isNotBlank())
+        require(record.requestedUrl.isNotBlank())
+        require(record.httpStatusCode == 200) {
+            "Only successfully parsed HTTP 200 responses can be admitted as source evidence."
+        }
+        validateResponseHeaders(record.responseHeaders)
+        require(record.rawEvidence.isNotEmpty())
+        require(record.rawEvidence.size <= MAX_EVIDENCE_BYTES)
+        require(record.observation.sha256.equals(sha256(record.rawEvidence), ignoreCase = true)) {
+            "Observation digest does not match raw source evidence."
+        }
+    }
+
+    private fun encodeV4Metadata(record: StoredSourceEvidence): ByteArray {
         val observation = record.observation
-        val identity: DrawIdentity = observation.identity
-        val bytes = java.io.ByteArrayOutputStream()
+        val identity = observation.identity
+        val bytes = ByteArrayOutputStream()
         DataOutputStream(BufferedOutputStream(bytes)).use { output ->
             output.writeInt(MAGIC)
             output.writeInt(FORMAT_VERSION)
@@ -192,9 +267,118 @@ class FileImmutableEvidenceRepository(private val directory: File) :
                 output.writeUTF(value)
             }
             output.writeInt(record.rawEvidence.size)
-            output.write(record.rawEvidence)
         }
         return bytes.toByteArray()
+    }
+
+    private fun writeRawBlobIfAbsent(raw: ByteArray, digest: String) {
+        require(digest.matches(SHA256_PATTERN))
+        val target = rawBlobFileFor(digest)
+        if (target.isFile) {
+            val existing = readRawBlob(digest, raw.size)
+            require(existing.contentEquals(raw)) {
+                "Existing content-addressed raw evidence blob differs."
+            }
+            return
+        }
+
+        writeGzipAtomically(raw, target)
+        val restored = readRawBlob(digest, raw.size)
+        require(restored.contentEquals(raw)) {
+            "Raw evidence blob failed compressed read-back."
+        }
+    }
+
+    private fun readRawBlob(digest: String, expectedLength: Int): ByteArray {
+        require(digest.matches(SHA256_PATTERN))
+        val file = rawBlobFileFor(digest)
+        require(file.isFile) { "Raw evidence blob is missing." }
+        val raw = readGzipBounded(file, MAX_EVIDENCE_BYTES)
+        require(raw.size == expectedLength) { "Raw evidence blob length mismatch." }
+        require(sha256(raw) == digest) { "Raw evidence blob SHA-256 mismatch." }
+        return raw
+    }
+
+    private fun readEncodedRecord(id: String): ByteArray? {
+        val plain = recordFileFor(id)
+        if (plain.isFile) {
+            val bytes = runCatching { plain.readBytes() }.getOrNull()
+            if (bytes != null && sha256(bytes) == id) return bytes
+        }
+
+        val compressed = compressedRecordFileFor(id)
+        if (compressed.isFile) {
+            val bytes = runCatching {
+                readGzipBounded(compressed, MAX_ENCODED_EVIDENCE_BYTES)
+            }.getOrNull()
+            if (bytes != null && sha256(bytes) == id) return bytes
+        }
+        return null
+    }
+
+    private fun writeAtomically(bytes: ByteArray, destination: File) {
+        val temporary = File(directory, ".${destination.name}.tmp")
+        try {
+            FileOutputStream(temporary).use { stream ->
+                val buffered = BufferedOutputStream(stream)
+                buffered.write(bytes)
+                buffered.flush()
+                stream.fd.sync()
+            }
+            try {
+                Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: java.nio.file.FileAlreadyExistsException) {
+                // A concurrent writer committed the same content-addressed record.
+            }
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    private fun writeGzipAtomically(bytes: ByteArray, destination: File) {
+        val temporary = File(directory, ".${destination.name}.tmp")
+        try {
+            FileOutputStream(temporary).use { stream ->
+                val buffered = BufferedOutputStream(stream)
+                val gzip = GZIPOutputStream(buffered)
+                gzip.write(bytes)
+                gzip.finish()
+                gzip.flush()
+                stream.fd.sync()
+                gzip.close()
+            }
+            try {
+                Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: java.nio.file.FileAlreadyExistsException) {
+                // A concurrent writer committed the same content-addressed blob.
+            }
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    private fun readGzipBounded(file: File, maximumBytes: Int): ByteArray {
+        val output = ByteArrayOutputStream()
+        GZIPInputStream(BufferedInputStream(FileInputStream(file))).use { gzip ->
+            val buffer = ByteArray(COPY_BUFFER_BYTES)
+            while (true) {
+                val read = gzip.read(buffer)
+                if (read < 0) break
+                if (read == 0) continue
+                require(output.size() + read <= maximumBytes) {
+                    "Compressed evidence expanded beyond its size limit."
+                }
+                output.write(buffer, 0, read)
+            }
+        }
+        return output.toByteArray()
+    }
+
+    private fun ensureDirectory() {
+        if (!directory.exists() && !directory.mkdirs()) {
+            error("Cannot create evidence directory.")
+        }
+        require(directory.isDirectory) { "Evidence storage path is not a directory." }
     }
 
     private fun validateResponseHeaders(headers: Map<String, String>) {
@@ -228,7 +412,9 @@ class FileImmutableEvidenceRepository(private val directory: File) :
         return Instant.ofEpochSecond(seconds, nanos.toLong())
     }
 
-    private fun fileFor(id: String) = File(directory, "$id.evidence")
+    private fun recordFileFor(id: String) = File(directory, "$id.evidence")
+    private fun compressedRecordFileFor(id: String) = File(directory, "$id.evidence.gz")
+    private fun rawBlobFileFor(digest: String) = File(directory, "$digest.raw.gz")
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -236,14 +422,21 @@ class FileImmutableEvidenceRepository(private val directory: File) :
 
     private companion object {
         const val MAGIC = 0x4C4F5445
-        const val FORMAT_VERSION = 3
+        const val FORMAT_VERSION = 4
         const val MIN_SUPPORTED_FORMAT_VERSION = 1
         const val MAX_RESPONSE_HEADERS = 32
         const val MAX_RESPONSE_HEADER_VALUE_CHARS = 4096
+        const val MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
+        const val MAX_ENCODED_EVIDENCE_BYTES = MAX_EVIDENCE_BYTES + 256 * 1024
+        const val COPY_BUFFER_BYTES = 64 * 1024
+        val SHA256_PATTERN = Regex("[a-f0-9]{64}")
+        val RECORD_FILE_PATTERN = Regex("[a-f0-9]{64}\\.evidence")
+        val COMPRESSED_RECORD_FILE_PATTERN = Regex("[a-f0-9]{64}\\.evidence\\.gz")
+        val LEGACY_RECORD_FILE_PATTERN = Regex("[a-f0-9]{64}\\.evidence")
+        val RAW_BLOB_FILE_PATTERN = Regex("[a-f0-9]{64}\\.raw\\.gz")
         val FORBIDDEN_RESPONSE_HEADERS = setOf(
             "set-cookie", "set-cookie2", "cookie", "authorization",
             "proxy-authorization", "www-authenticate", "proxy-authenticate"
         )
-        const val MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
     }
 }

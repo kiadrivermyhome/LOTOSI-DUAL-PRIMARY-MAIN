@@ -26,9 +26,9 @@ data class SyncDateBackfillPlan(
 )
 
 /**
- * Builds a past-only backfill plan for the 365 days preceding the run date.
- * Up to seven extra days align the oldest scheduled draw with the minimum
- * 365-day training-span rule for products that do not draw every day.
+ * Builds past-only backfill plans. Standard products use 365 days; Lotto 5/35
+ * uses one pooled 180-day ALL_SESSIONS history window. Its DAY_13 and NIGHT_21
+ * requests remain separate so each canonical draw is fetched and validated exactly.
  */
 class SyncDatePlanner(
     private val drawSyncCheckpoints: DrawSyncCheckpointStore,
@@ -53,7 +53,12 @@ class SyncDatePlanner(
 
         val localNow = LocalDateTime.ofInstant(now, zoneId)
         val today = localNow.toLocalDate()
-        val cutoffDate = today.minusDays(historyWindowDays)
+        val effectiveHistoryWindowDays = if (query.productId == "LOTTO_5_35") {
+            com.lotosi.app.domain.TrainingHistoryWindowPolicy.MINIMUM_LOTTO_HISTORY_DAYS
+        } else {
+            historyWindowDays
+        }
+        val cutoffDate = today.minusDays(effectiveHistoryWindowDays)
         val windowStart = maxOf(product.firstDrawDate, cutoffDate.minusDays(scheduleAlignmentDays))
         val todaySlotIsDue = today.dayOfWeek in product.drawDays &&
             !localNow.toLocalTime().isBefore(slot.resultAvailableAt)

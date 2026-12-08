@@ -117,6 +117,7 @@ internal class DashboardUiStateReducer(
             latestSavedAt = overview.latestSavedAtEpochMs?.let(::formatEpochMillis)
                 ?: "Chưa ghi nhận — dữ liệu cũ không có thời điểm lưu",
             evidenceRecordCount = overview.evidenceRecordCount,
+            evidenceRawBlobCount = overview.evidenceRawBlobCount,
             evidenceStorageSize = formatBytes(overview.evidenceStorageBytes),
             databaseSize = formatBytes(overview.databaseBytes),
             totalStorageSize = formatBytes(overview.totalStorageBytes),
@@ -204,6 +205,7 @@ internal class DashboardUiStateReducer(
                     oldestCanonicalDrawDate = slot.oldestCanonicalDrawDate?.toString(),
                     newestCanonicalDrawDate = slot.newestCanonicalDrawDate?.toString(),
                     historySpanDays = slot.historySpanDays,
+                    minimumHistoryDays = slot.minimumHistoryDays,
                     meetsMinimumTrainingHistorySpan = slot.meetsMinimumTrainingHistorySpan,
                     scheduledDateCandidateCount = slot.scheduledDateCandidateCount,
                     coveredDateCount = slot.coveredDateCount,
@@ -787,10 +789,11 @@ internal class DashboardUiStateReducer(
 
         is UpdateAllGamesEvent.BackfillProgress -> {
             val label = "${event.task.displayName} · ${event.task.drawSlot}"
+            val windowLabel = if (event.task.productId == "LOTTO_5_35") "180 NGÀY · ALL_SESSIONS" else "365 NGÀY"
             state.copy(
                 updateAll = state.updateAll.copy(
                     currentSlotLabel = "$label · ${event.currentDate}",
-                    summary = "BACKFILL LỊCH SỬ 365 NGÀY · ${event.index}/${event.total} · $label · ${event.currentDate}"
+                    summary = "BACKFILL LỊCH SỬ $windowLabel · ${event.index}/${event.total} · $label · ${event.currentDate}"
                 )
             ).updateRow(event.task.rowId) {
                 it.copy(

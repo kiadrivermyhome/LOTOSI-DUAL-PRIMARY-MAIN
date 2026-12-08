@@ -199,7 +199,7 @@ class DashboardViewModel(
                                 historyFingerprint = result.historyFingerprint,
                                 inputCutoffAt = result.output.inputCutoffAt.toString(),
                                 trainingDrawCount = result.output.trainingDrawCount,
-                                rankedNumbers = result.output.rankedNumbers().take(20).map {
+                                rankedNumbers = result.output.rankedNumbers().take(7).map {
                                     SixNumberShadowRankUiState(it.number, it.score)
                                 },
                                 selectorVersion = result.ticketSelection.strategyVersion,

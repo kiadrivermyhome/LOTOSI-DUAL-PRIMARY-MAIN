@@ -532,7 +532,7 @@ internal class DashboardScreenRenderer(
                 )
                 sixNumberShadowCard.addView(
                     styledText(
-                        "TOP 20 THEO ĐIỂM · " + shadow.rankedNumbers.joinToString("  ") {
+                        "TOP 7 THEO ĐIỂM · " + shadow.rankedNumbers.joinToString("  ") {
                             "%02d".format(Locale.ROOT, it.number)
                         },
                         12f,
@@ -666,7 +666,8 @@ internal class DashboardScreenRenderer(
                 storedHistoryCard.addView(
                     styledText(
                         "BẢN GHI CHUẨN: " + current.archive.totalRecords +
-                            "  ·  RAW EVIDENCE: " + current.archive.evidenceRecordCount +
+                            "  ·  EVIDENCE RECORDS: " + current.archive.evidenceRecordCount +
+                            "  ·  RAW BLOBS: " + current.archive.evidenceRawBlobCount +
                             "  ·  AUDIT: " + current.archive.auditAttemptCount,
                         12f,
                         primaryTextColor,
@@ -1663,7 +1664,7 @@ internal class DashboardScreenRenderer(
             archive.isLoading -> storageCard.addView(styledText("ĐANG ĐỌC KHO...", 11f, warningColor))
             archive.error != null -> storageCard.addView(styledText(archive.error, 11f, errorColor))
             else -> {
-                storageCard.addView(styledText("Bản ghi: ${archive.totalRecords} · Raw Evidence: ${archive.evidenceRecordCount} · Audit: ${archive.auditAttemptCount}", 11f, primaryTextColor))
+                storageCard.addView(styledText("Bản ghi: ${archive.totalRecords} · Evidence records: ${archive.evidenceRecordCount} · Raw blobs duy nhất: ${archive.evidenceRawBlobCount} · Audit: ${archive.auditAttemptCount}", 11f, primaryTextColor))
                 storageCard.addView(styledText("SQLite: ${archive.databaseSize} · Evidence: ${archive.evidenceStorageSize} · Tổng: ${archive.totalStorageSize}", 10f, secondaryTextColor))
                 storageCard.addView(styledText("Khoảng ngày: ${archive.drawDateRange}", 10f, secondaryTextColor))
                 storageCard.addView(styledText("Lưu gần nhất: ${archive.latestSavedAt}", 10f, secondaryTextColor))
@@ -1739,6 +1740,13 @@ internal class DashboardScreenRenderer(
                 weightedLayout().apply { marginStart = dp(8) }
             )
             summaryCard.addView(metrics)
+            summaryCard.addView(
+                styledText(
+                    "Raw body đã nén và dùng chung theo SHA-256: ${archive.evidenceRawBlobCount} blob cho ${archive.evidenceRecordCount} evidence records.",
+                    10f,
+                    secondaryTextColor
+                )
+            )
 
             summaryCard.addView(styledText("KHOẢNG NGÀY KỲ QUAY", 10f, mutedTextColor, true))
             summaryCard.addView(styledText(archive.drawDateRange, 13f, primaryTextColor, true))
@@ -1858,8 +1866,8 @@ internal class DashboardScreenRenderer(
                     )
                     coverageCard.addView(
                         styledText(
-                            "LỊCH SỬ ${slot.historySpanDays}/365 NGÀY · " +
-                                if (slot.meetsMinimumTrainingHistorySpan) "ĐẠT MỐC TỐI THIỂU" else "CHƯA ĐỦ 365 NGÀY",
+                            "LỊCH SỬ ${slot.historySpanDays}/${slot.minimumHistoryDays} NGÀY · " +
+                                if (slot.meetsMinimumTrainingHistorySpan) "ĐẠT MỐC TỐI THIỂU" else "CHƯA ĐỦ ${slot.minimumHistoryDays} NGÀY",
                             10f,
                             if (slot.meetsMinimumTrainingHistorySpan) secondaryTextColor else warningColor,
                             true
@@ -1915,7 +1923,7 @@ internal class DashboardScreenRenderer(
         )
         coverageCard.addView(
             styledText(
-                "Điều kiện tối thiểu cho dữ liệu học: từng stream cần lịch sử canonical TRUE kéo dài ít nhất 365 ngày đến ngày kiểm tra. Khoảng thời gian này không chứng minh lịch sử không có gap; mọi gap cần đối chiếu nguồn độc lập 2/3 trước khi backfill.",
+                "Lotto 5/35 dùng một stream ALL_SESSIONS gộp DAY_13 + NIGHT_21, yêu cầu tối thiểu 180 ngày. Các sản phẩm còn lại yêu cầu 365 ngày. Hai slot Lotto vẫn giữ danh tính riêng khi lưu và xác minh. Gap chỉ là ứng viên, cần đối chiếu nguồn trước khi backfill.",
                 9f,
                 secondaryTextColor
             )
