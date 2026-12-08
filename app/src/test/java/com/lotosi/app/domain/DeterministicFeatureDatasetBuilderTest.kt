@@ -443,7 +443,7 @@ class DeterministicFeatureDatasetBuilderTest {
             listOf("DAY_13", "NIGHT_21"),
             built.samples.map { it.targetIdentity.drawSlot }
         )
-        assertEquals(listOf("1", "2"), built.samples.map { it.values.single().toInt().toString() })
+        assertEquals(listOf(2.0, 2.0), built.samples.map { it.values.single() })
         assertEquals(
             listOf("DAY_13", "NIGHT_21"),
             built.samples[0].sourceDraws.map { it.drawSlot }
