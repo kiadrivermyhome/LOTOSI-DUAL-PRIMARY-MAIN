@@ -135,12 +135,32 @@ jobs:
           signing_dir="$RUNNER_TEMP/lotosi-signing"
           install -d -m 700 "$signing_dir"
           keystore="$signing_dir/lotosi-debug-rotated.jks"
-          printf '%s' "$LOTOSI_DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore"
+          if ! printf '%s' "$LOTOSI_DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore" 2>"$signing_dir/base64-error.txt"; then
+            echo "::error::LOTOSI_DEBUG_KEYSTORE_BASE64 is not valid Base64. Recreate the secret from the .jks file."
+            exit 1
+          fi
           chmod 600 "$keystore"
-          test -s "$keystore"
-          keytool -list -keystore "$keystore" -storepass "$LOTOSI_SIGNING_STORE_PASSWORD" -alias "$LOTOSI_SIGNING_KEY_ALIAS" >/dev/null 2>&1
+          if [[ ! -s "$keystore" ]]; then
+            echo "::error::Decoded keystore is empty. Check LOTOSI_DEBUG_KEYSTORE_BASE64."
+            exit 1
+          fi
+
+          keytool_output="$signing_dir/keytool-check.txt"
+          if ! keytool -list -keystore "$keystore" -storepass "$LOTOSI_SIGNING_STORE_PASSWORD" -alias "$LOTOSI_SIGNING_KEY_ALIAS" >"$keytool_output" 2>&1; then
+            if grep -Eqi 'password was incorrect|tampered with|failed to decrypt|cannot recover key' "$keytool_output"; then
+              echo "::error::Keystore decoded, but STORE password was rejected. Update LOTOSI_SIGNING_STORE_PASSWORD using the password used when this exact JKS file was created."
+            elif grep -Eqi 'does not exist|alias.*not found' "$keytool_output"; then
+              echo "::error::Keystore decoded and STORE password accepted, but alias was not found. Set LOTOSI_SIGNING_KEY_ALIAS to the alias contained in this JKS."
+            elif grep -Eqi 'invalid keystore format|unrecognized keystore format|keystore tampered' "$keytool_output"; then
+              echo "::error::Decoded file is not a readable keystore, or its contents were corrupted. Recreate LOTOSI_DEBUG_KEYSTORE_BASE64 from the original JKS file."
+            else
+              echo "::error::Keytool could not validate this keystore. The log intentionally hides raw keytool output; check that the Base64, STORE password, and alias all belong to the same JKS file."
+            fi
+            exit 1
+          fi
+
           printf 'LOTOSI_DEBUG_KEYSTORE_PATH=%s\n' "$keystore" >> "$GITHUB_ENV"
-          echo "::notice::Rotated LOTOSI debug keystore was loaded and validated without logging secret values."
+          echo "::notice::Rotated LOTOSI debug keystore was decoded and the STORE password plus alias were validated. KEY password will be tested during APK signing."
 
       - name: Build Debug APK
         env:
