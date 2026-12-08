@@ -28,7 +28,7 @@ class PairwiseCsvDocumentWriterTest {
         PairwiseCsvDocumentWriter.write(output, "header\r\nvalue")
 
         assertFalse(output.wasClosed)
-        assertEquals("header\r\nvalue", output.toString("UTF-8"))
+        assertEquals("\uFEFFheader\r\nvalue", output.toString("UTF-8"))
     }
 
     private class TrackingOutputStream : ByteArrayOutputStream() {
