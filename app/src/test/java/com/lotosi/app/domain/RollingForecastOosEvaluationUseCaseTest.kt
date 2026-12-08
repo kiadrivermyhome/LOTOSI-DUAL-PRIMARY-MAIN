@@ -104,6 +104,78 @@ class RollingForecastOosEvaluationUseCaseTest {
         )
     )
 
+    private fun lottoReceipt(
+        date: LocalDate,
+        slotId: String,
+        runId: String,
+        candidateNumbers: List<String>,
+        bonus: String
+    ): ForecastReceipt {
+        val slot = LotteryProduct.LOTTO_5_35.drawSlots.single { it.slotId == slotId }
+        val targetAt = date.atTime(slot.windowStart).atZone(zone).toInstant()
+        val forecastAt = targetAt.minusSeconds(3_600)
+        return ForecastReceiptCodec.create(
+            ForecastReceiptRequest(
+                forecastRunId = runId,
+                forecastCreatedAt = forecastAt,
+                productId = "LOTTO_5_35",
+                drawSlot = slotId,
+                targetDrawDate = date,
+                targetDrawId = "lotto-$date-$slotId",
+                targetDrawAt = targetAt,
+                inputCutoffAt = freeze,
+                inputSnapshotId = sha("lotto-all-sessions-snapshot"),
+                historyFingerprint = sha("lotto-all-sessions-history"),
+                featureArtifactId = null,
+                featureSchemaId = null,
+                predictorId = "lotto-shadow-contract-test",
+                predictorVersion = "contract-test-v1",
+                modelVersion = "ai-lotto-shadow-v1",
+                scorePolicyVersion = "lotto-main-bonus-separate-v1",
+                ticketBudget = 1,
+                candidates = listOf(
+                    ForecastCandidate(
+                        1,
+                        0.75,
+                        LotteryResultPayload.NumberDraw(
+                            "LOTTO_5_35",
+                            candidateNumbers,
+                            specialNumber = bonus
+                        )
+                    )
+                )
+            )
+        )
+    }
+
+    private fun lottoActual(
+        date: LocalDate,
+        slotId: String,
+        mainNumbers: List<String>,
+        bonus: String
+    ): CanonicalDrawHistoryRecord {
+        val slot = LotteryProduct.LOTTO_5_35.drawSlots.single { it.slotId == slotId }
+        return CanonicalDrawHistoryRecord(
+            identity = DrawIdentity(
+                "LOTTO_5_35",
+                "lotto-$date-$slotId",
+                date.atTime(slot.windowStart).atZone(zone).toInstant(),
+                slotId
+            ),
+            poolId = LotteryDataPool.LOTTO_POOL.poolId,
+            payload = LotteryResultPayload.NumberDraw(
+                "LOTTO_5_35",
+                mainNumbers,
+                specialNumber = bonus
+            ),
+            verificationStatus = VerificationStatus.TRUE.name,
+            evidenceSha256BySource = mapOf(
+                PrimarySource.XSKT_COM_VN.name to sha("xskt:$date:$slotId"),
+                PrimarySource.MINH_CHINH.name to sha("minhchinh:$date:$slotId")
+            )
+        )
+    }
+
     private fun request(
         receipts: List<ForecastReceipt> = forecasts(),
         draws: List<CanonicalDrawHistoryRecord> = actuals()
@@ -141,6 +213,101 @@ class RollingForecastOosEvaluationUseCaseTest {
         )
         assertEquals(2, summary.statisticalDiagnostics.sampleCount)
         assertEquals(2, store.readAll().size)
+    }
+
+    @Test
+    fun lottoOosCombinesBothTargetSessionsUnderOneAllSessionsModelTrack() {
+        val date = LocalDate.of(2026, 12, 6)
+        val receipts = listOf(
+            lottoReceipt(
+                date, "DAY_13", "lotto-oos-day-001",
+                listOf("1", "2", "3", "4", "5"), "7"
+            ),
+            lottoReceipt(
+                date, "NIGHT_21", "lotto-oos-night-001",
+                listOf("6", "7", "8", "9", "10"), "11"
+            )
+        )
+        val actuals = listOf(
+            lottoActual(date, "DAY_13", listOf("1", "6", "12", "18", "24"), "7"),
+            lottoActual(date, "NIGHT_21", listOf("6", "13", "19", "25", "31"), "12")
+        )
+        val store = FileForecastEvaluationRepository(
+            temporaryFolder.newFolder("lotto-all-sessions-oos")
+        )
+        val request = RollingForecastOosEvaluationRequest(
+            forecastReceipts = receipts,
+            canonicalActuals = actuals,
+            trainingFreezeAt = freeze,
+            oosStartAt = Instant.parse("2026-12-06T06:00:00Z"),
+            oosEndAt = Instant.parse("2026-12-06T14:00:00Z"),
+            evaluatedAt = Instant.parse("2026-12-06T15:00:00Z"),
+            evaluationVersion = "lotto-rolling-oos-v1"
+        )
+
+        val result = RollingForecastOosEvaluationUseCase(
+            EvaluateForecastAgainstCanonicalDrawUseCase(),
+            store
+        ).execute(request)
+
+        assertTrue(result is RollingForecastOosResult.COMPLETED)
+        val completed = result as RollingForecastOosResult.COMPLETED
+        assertEquals("LOTTO_5_35", completed.summary.productId)
+        assertEquals(DatasetSnapshotScope.ALL_SESSIONS, completed.summary.drawSlot)
+        assertEquals(2, completed.summary.forecastCount)
+        assertEquals(1, completed.summary.ticketBudgetPerDraw)
+        assertEquals(2, completed.summary.evaluatedTicketCount)
+        assertEquals(1.0, completed.summary.averageMainHitsPerTicket!!, 0.0)
+        assertEquals(25.0 / 35.0, completed.summary.averageBaselineMainHitsPerTicket!!, 1e-12)
+        assertEquals(
+            listOf("DAY_13", "NIGHT_21"),
+            completed.evaluations.map { it.actualIdentity.drawSlot }
+        )
+        assertEquals(2, store.readAll().size)
+    }
+
+    @Test
+    fun lottoOosRejectsActualFromWrongSessionAndPersistsNothing() {
+        val date = LocalDate.of(2026, 12, 6)
+        val receipts = listOf(
+            lottoReceipt(
+                date, "DAY_13", "lotto-oos-day-wrong-session",
+                listOf("1", "2", "3", "4", "5"), "7"
+            ),
+            lottoReceipt(
+                date, "NIGHT_21", "lotto-oos-night-wrong-session",
+                listOf("6", "7", "8", "9", "10"), "11"
+            )
+        )
+        val dayActual = lottoActual(
+            date, "DAY_13", listOf("1", "6", "12", "18", "24"), "7"
+        )
+        val nightActual = lottoActual(
+            date, "NIGHT_21", listOf("6", "13", "19", "25", "31"), "12"
+        )
+        val wrongSessionDayActual = dayActual.copy(
+            identity = dayActual.identity.copy(drawSlot = "NIGHT_21")
+        )
+        val store = FileForecastEvaluationRepository(
+            temporaryFolder.newFolder("lotto-wrong-session-oos")
+        )
+        val request = RollingForecastOosEvaluationRequest(
+            forecastReceipts = receipts,
+            canonicalActuals = listOf(wrongSessionDayActual, nightActual),
+            trainingFreezeAt = freeze,
+            oosStartAt = Instant.parse("2026-12-06T06:00:00Z"),
+            oosEndAt = Instant.parse("2026-12-06T14:00:00Z"),
+            evaluatedAt = Instant.parse("2026-12-06T15:00:00Z"),
+            evaluationVersion = "lotto-rolling-oos-v1"
+        )
+
+        val result = RollingForecastOosEvaluationUseCase(
+            EvaluateForecastAgainstCanonicalDrawUseCase(),
+            store
+        ).execute(request)
+
+        assertTrue(result is RollingForecastOosResult.REJECTED)
+        assertTrue(store.readAll().isEmpty())
     }
 
     @Test
