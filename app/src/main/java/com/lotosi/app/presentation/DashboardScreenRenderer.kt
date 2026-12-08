@@ -255,7 +255,7 @@ internal class DashboardScreenRenderer(
                 current.g3WorkflowMessage,
                 current.g3WorkflowRunning
             )
-            Destination.STATISTICS -> renderStatistics(current.pairwiseOverlap)
+            Destination.STATISTICS -> renderStatistics(current.pairwiseOverlap, current.archive.recentRecords)
             Destination.REPORTS -> renderReports(current)
             Destination.SETTINGS -> renderSettings(current.archive)
         }
@@ -1079,7 +1079,10 @@ internal class DashboardScreenRenderer(
         dialog.show()
     }
 
-    private fun renderStatistics(overlap: PairwiseOverlapUiState) {
+    private fun renderStatistics(
+        overlap: PairwiseOverlapUiState,
+        recentRecords: List<ArchiveRecordUiState>
+    ) {
         addPageHeading(
             "THỐNG KÊ TRÙNG A – B – C",
             "Phân loại cặp kết quả đã lưu theo số lượng số trùng."
@@ -1118,6 +1121,55 @@ internal class DashboardScreenRenderer(
             )
         }
         if (overlap.products.isNotEmpty()) addCard(productChips)
+
+        data class MeaningItem(
+            val key: String,
+            val title: String,
+            val description: String,
+            val color: Int
+        )
+        val meaningCard = card()
+        meaningCard.addView(styledText("Ý NGHĨA NHÓM KẾT QUẢ", 14f, cyanColor, true))
+        listOf(
+            MeaningItem("A", "A – TRÙNG ĐÚNG 3 SỐ", "Cặp kỳ quay có đúng 3 số chính trùng nhau.", cyanColor),
+            MeaningItem("B", "B – TRÙNG ĐÚNG 4 SỐ", "Cặp kỳ quay có đúng 4 số chính trùng nhau.", warningColor),
+            MeaningItem("C", "C – TRÙNG ĐÚNG 5 SỐ", "Cặp kỳ quay có đúng 5 số chính trùng nhau.", groupCColor)
+        ).forEachIndexed { index, item ->
+            val meaningRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = roundedDrawable(
+                    blend(item.color, surfaceColor, 0.16f),
+                    item.color,
+                    13
+                )
+            }
+            val group = TextView(context).apply {
+                text = item.key
+                gravity = Gravity.CENTER
+                textSize = 20f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(item.color)
+                    setStroke(dp(1), Color.WHITE)
+                }
+            }
+            meaningRow.addView(group, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) })
+            val copy = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(styledText(item.title, 12f, primaryTextColor, true))
+                addView(styledText(item.description, 10f, secondaryTextColor))
+            }
+            meaningRow.addView(copy, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            meaningCard.addView(meaningRow, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = if (index == 0) dp(8) else dp(6) })
+        }
+        addCard(meaningCard)
 
         val summary = card()
         summary.addView(styledText("KẾT QUẢ PHÂN LOẠI", 12f, cyanColor, true))
@@ -1208,13 +1260,183 @@ internal class DashboardScreenRenderer(
         )
         addCard(summary)
         if (selectedProduct != null && overlap.hasRun && overlap.error == null) {
-            renderPairwiseDetailList(
-                selectedProduct,
-                overlap.pairsByProduct[selectedProduct.productId].orEmpty()
-            )
+            val selectedPairs = overlap.pairsByProduct[selectedProduct.productId].orEmpty()
+            renderLatestPairwiseResult(selectedProduct, selectedPairs, recentRecords)
+            renderPairwiseSummaryVisuals(selectedProduct)
+            renderPairwiseDetailList(selectedProduct, selectedPairs)
         }
     }
 
+
+    private fun renderLatestPairwiseResult(
+        product: PairwiseOverlapProductUiState,
+        allPairs: List<PairwiseOverlapPairUiState>,
+        recentRecords: List<ArchiveRecordUiState>
+    ) {
+        val dateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+        val latestRecord = recentRecords
+            .asSequence()
+            .filter { it.productId == product.productId }
+            .maxWithOrNull(
+                compareBy<ArchiveRecordUiState> {
+                    runCatching { LocalDate.parse(it.drawAt, dateFormatter).toEpochDay() }
+                        .getOrDefault(Long.MIN_VALUE)
+                }.thenBy {
+                    when (it.drawSlot) {
+                        "NIGHT_21" -> 2
+                        "DAY_13" -> 1
+                        else -> 0
+                    }
+                }.thenBy { it.drawId }
+            )
+
+        val latestCard = card()
+        latestCard.addView(styledText("KẾT QUẢ KỲ GẦN NHẤT", 14f, cyanColor, true))
+        if (latestRecord == null) {
+            latestCard.addView(styledText(
+                "Chưa có kết quả đã xác minh của ${product.displayName} trong kho.",
+                11f, secondaryTextColor
+            ))
+            addCard(latestCard)
+            return
+        }
+
+        latestCard.addView(styledText(
+            "Kỳ: #${latestRecord.drawId}  |  Ngày: ${latestRecord.drawAt}  |  ${latestRecord.drawSlot}",
+            11f, secondaryTextColor, true
+        ))
+        val mainNumbers = latestRecord.result
+            .substringBefore(" | Bonus:")
+            .split("-")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val balls = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        mainNumbers.forEachIndexed { index, number ->
+            val ball = TextView(context).apply {
+                text = number
+                gravity = Gravity.CENTER
+                textSize = 12f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(Color.rgb(8, 24, 44))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.WHITE)
+                    setStroke(dp(2), Color.rgb(220, 32, 45))
+                }
+            }
+            balls.addView(ball, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+                marginStart = if (index == 0) 0 else dp(4)
+                marginEnd = if (index == mainNumbers.lastIndex) 0 else dp(4)
+            })
+        }
+        latestCard.addView(balls, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(52)
+        ).apply { topMargin = dp(10); bottomMargin = dp(7) })
+
+        val matchingPairs = allPairs.filter {
+            it.secondDrawId == latestRecord.drawId &&
+                it.category in setOf("A", "B", "C")
+        }
+        val latestCounts = listOf("A", "B", "C").associateWith { category ->
+            matchingPairs.count { it.category == category }
+        }
+        val matchSummary = if (matchingPairs.isEmpty()) {
+            "Chưa có cặp A/B/C được phân loại cho kỳ này."
+        } else {
+            "Đối chiếu kỳ gần nhất: A ${latestCounts["A"]} cặp · " +
+                "B ${latestCounts["B"]} cặp · C ${latestCounts["C"]} cặp"
+        }
+        latestCard.addView(styledText(matchSummary, 11f, primaryTextColor, true))
+        latestCard.addView(styledText(
+            "Chỉ hiển thị số chính; số Bonus/Special không tham gia phân loại A/B/C.",
+            9f, mutedTextColor
+        ))
+        addCard(latestCard)
+    }
+
+    private fun renderPairwiseSummaryVisuals(product: PairwiseOverlapProductUiState) {
+        addSectionHeading(
+            "TỔNG HỢP TOÀN BỘ",
+            "Tỷ lệ A/B/C trên tổng số cặp kỳ quay đã phân loại của ${product.displayName}."
+        )
+        val total = product.aCount + product.bCount + product.cCount
+        val visualCard = card()
+        val contentRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val donut = object : View(context) {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = dp(19).toFloat()
+                strokeCap = Paint.Cap.BUTT
+            }
+            private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = primaryTextColor
+                textAlign = Paint.Align.CENTER
+                textSize = dp(16).toFloat()
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val diameter = (minOf(width, height) - dp(24)).coerceAtLeast(dp(30)).toFloat()
+                val left = (width - diameter) / 2f + dp(9)
+                val top = (height - diameter) / 2f + dp(9)
+                val bounds = android.graphics.RectF(left, top, left + diameter - dp(18), top + diameter - dp(18))
+                val counts = listOf(product.aCount, product.bCount, product.cCount)
+                val colors = listOf(cyanColor, warningColor, groupCColor)
+                if (total > 0) {
+                    var start = -90f
+                    counts.forEachIndexed { index, count ->
+                        val sweep = 360f * count.toFloat() / total.toFloat()
+                        paint.color = colors[index]
+                        canvas.drawArc(bounds, start, sweep, false, paint)
+                        start += sweep
+                    }
+                } else {
+                    paint.color = borderColor
+                    canvas.drawArc(bounds, 0f, 360f, false, paint)
+                }
+                canvas.drawText(
+                    if (total > 0) total.toString() else "0",
+                    width / 2f,
+                    height / 2f + centerPaint.textSize / 3f,
+                    centerPaint
+                )
+            }
+        }
+        contentRow.addView(donut, LinearLayout.LayoutParams(dp(148), dp(148)))
+        val legend = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        listOf(
+            Triple("A – Trùng 3 số", product.aCount, cyanColor),
+            Triple("B – Trùng 4 số", product.bCount, warningColor),
+            Triple("C – Trùng 5 số", product.cCount, groupCColor)
+        ).forEach { item ->
+            val percentage = if (total > 0) {
+                String.format(Locale.ROOT, "%.1f%%", item.second * 100.0 / total)
+            } else "0.0%"
+            legend.addView(styledText(
+                "${item.first}: ${item.second} ($percentage)",
+                10f, item.third, true
+            ), LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(9) })
+        }
+        contentRow.addView(legend, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        visualCard.addView(contentRow)
+        visualCard.addView(styledText(
+            "Tổng cộng: $total cặp · 100% khi có dữ liệu.",
+            10f, secondaryTextColor
+        ))
+        addCard(visualCard)
+    }
 
     private fun renderPairwiseDetailList(
         product: PairwiseOverlapProductUiState,
