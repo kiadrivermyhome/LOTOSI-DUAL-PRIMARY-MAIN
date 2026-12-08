@@ -12,7 +12,6 @@ permissions:
   contents: read
   packages: read
   pull-requests: read
-  security-events: write
 
 concurrency:
   group: lotosi-codeql-${{ github.event.pull_request.number || github.ref }}
@@ -57,7 +56,18 @@ jobs:
       - name: Build the canonical Android source for CodeQL extraction
         run: gradle --no-daemon :app:assembleDebug
 
-      - name: Upload CodeQL analysis
+      - name: Analyze Java and Kotlin and retain SARIF locally
         uses: github/codeql-action/analyze@v4
         with:
           category: "/language:java-kotlin"
+          output: codeql-results
+          upload: never
+
+      - name: Upload CodeQL SARIF results as workflow artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LOTOSI-CodeQL-SARIF
+          path: codeql-results/
+          if-no-files-found: warn
+          retention-days: 14
