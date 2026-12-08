@@ -36,22 +36,48 @@ class GetDashboardArchiveOverviewUseCaseTest {
     }
 
     @Test
-    fun capsRecentRowsAtFiftyAndPreservesAllArchiveAndStorageMetrics() {
-        val rows = (1L..55L).map { index ->
-            row(
-                drawId = "draw-$index",
-                drawAt = index * 1_000L,
-                savedAt = index * 10_000L,
-                evidenceCount = if (index % 2L == 0L) 2 else 3
-            )
+    fun balancesRecentArchiveRowsAcrossAllProductsAndBothLottoSessions() {
+        val productIds = listOf("POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D")
+        val rows = buildList {
+            var next = 0L
+            productIds.forEach { productId ->
+                repeat(11) { index ->
+                    next++
+                    add(
+                        row(
+                            drawId = "$productId-$index",
+                            drawAt = next * 1_000L,
+                            savedAt = next * 10_000L,
+                            evidenceCount = if (index % 2 == 0) 2 else 3,
+                            productId = productId,
+                            drawSlot = "EVENING"
+                        )
+                    )
+                }
+            }
+            listOf("DAY_13", "NIGHT_21").forEach { slot ->
+                repeat(11) { index ->
+                    next++
+                    add(
+                        row(
+                            drawId = "LOTTO_5_35-$slot-$index",
+                            drawAt = next * 1_000L,
+                            savedAt = next * 10_000L,
+                            evidenceCount = if (index % 2 == 0) 2 else 3,
+                            productId = "LOTTO_5_35",
+                            drawSlot = slot
+                        )
+                    )
+                }
+            }
         }
         val historyStats = DashboardCanonicalHistoryStats(
-            recordCount = 55,
-            recordsByProduct = mapOf("MEGA_6_45" to 2, "POWER_6_55" to 3),
-            oldestDrawAtEpochMs = 1_000L,
-            newestDrawAtEpochMs = 55_000L,
-            lastSavedAtEpochMs = 550_000L,
-            evidenceReferenceCount = 110,
+            recordCount = rows.size,
+            recordsByProduct = rows.groupingBy { it.identity.productId }.eachCount(),
+            oldestDrawAtEpochMs = rows.minOf { it.identity.drawAt.toEpochMilli() },
+            newestDrawAtEpochMs = rows.maxOf { it.identity.drawAt.toEpochMilli() },
+            lastSavedAtEpochMs = rows.mapNotNull { it.savedAtEpochMs }.maxOrNull(),
+            evidenceReferenceCount = rows.sumOf { it.evidenceCount },
             auditAttemptCount = 7,
             lastAuditAtIso = "2026-12-05T04:00:00Z",
             databaseBytes = 8_192L
@@ -64,19 +90,43 @@ class GetDashboardArchiveOverviewUseCaseTest {
 
         val overview = useCase(rows, historyStats, evidenceStats).execute()
 
-        assertEquals(55, overview.totalRecords)
+        assertEquals(66, overview.totalRecords)
         assertEquals(50, overview.recentRecords.size)
-        assertEquals("draw-55", overview.recentRecords.first().identity.drawId)
-        assertEquals("draw-6", overview.recentRecords.last().identity.drawId)
         assertEquals(
             listOf("POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"),
             overview.productCounts.map { it.productId }
         )
-        assertEquals(listOf(3, 0, 2, 0, 0), overview.productCounts.map { it.recordCount })
+        assertEquals(listOf(11, 11, 11, 11, 22), overview.productCounts.map { it.recordCount })
+
+        val displayedCounts = overview.recentRecords.groupingBy { it.identity.productId }.eachCount()
+        assertEquals(
+            mapOf(
+                "POWER_6_55" to 10,
+                "MAX_3D_PRO" to 10,
+                "MEGA_6_45" to 10,
+                "MAX_3D" to 10,
+                "LOTTO_5_35" to 10
+            ),
+            displayedCounts
+        )
+        val lottoRows = overview.recentRecords.filter { it.identity.productId == "LOTTO_5_35" }
+        assertEquals(5, lottoRows.count { it.identity.drawSlot == "DAY_13" })
+        assertEquals(5, lottoRows.count { it.identity.drawSlot == "NIGHT_21" })
+        assertEquals(
+            listOf("POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"),
+            overview.recentRecords.take(5).map { it.identity.productId }
+        )
+        productIds.plus("LOTTO_5_35").forEach { productId ->
+            val selected = overview.recentRecords.filter { it.identity.productId == productId }
+            assertTrue(selected.zipWithNext().all { (first, second) ->
+                (first.savedAtEpochMs ?: first.identity.drawAt.toEpochMilli()) >=
+                    (second.savedAtEpochMs ?: second.identity.drawAt.toEpochMilli())
+            })
+        }
         assertEquals(1_000L, overview.oldestDrawAtEpochMs)
-        assertEquals(55_000L, overview.newestDrawAtEpochMs)
-        assertEquals(550_000L, overview.latestSavedAtEpochMs)
-        assertEquals(110, overview.canonicalEvidenceReferenceCount)
+        assertEquals(66_000L, overview.newestDrawAtEpochMs)
+        assertEquals(660_000L, overview.latestSavedAtEpochMs)
+        assertEquals(rows.sumOf { it.evidenceCount }, overview.canonicalEvidenceReferenceCount)
         assertEquals(111, overview.evidenceRecordCount)
         assertEquals(16_384L, overview.evidenceStorageBytes)
         assertEquals(8_192L, overview.databaseBytes)
@@ -114,17 +164,23 @@ class GetDashboardArchiveOverviewUseCaseTest {
         drawId: String,
         drawAt: Long,
         savedAt: Long?,
-        evidenceCount: Int = 2
+        evidenceCount: Int = 2,
+        productId: String = "MEGA_6_45",
+        drawSlot: String = "EVENING"
     ) = DashboardArchiveHistoryRecord(
         identity = DrawIdentity(
-            productId = "MEGA_6_45",
+            productId = productId,
             drawId = drawId,
             drawAt = Instant.ofEpochMilli(drawAt),
-            drawSlot = "EVENING"
+            drawSlot = drawSlot
         ),
         payload = LotteryResultPayload.NumberDraw(
-            productId = "MEGA_6_45",
-            mainNumbers = listOf("1", "2", "3", "4", "5", "6")
+            productId = productId,
+            mainNumbers = if (productId == "LOTTO_5_35") {
+                listOf("1", "2", "3", "4", "5")
+            } else {
+                listOf("1", "2", "3", "4", "5", "6")
+            }
         ),
         savedAtEpochMs = savedAt,
         evidenceCount = evidenceCount

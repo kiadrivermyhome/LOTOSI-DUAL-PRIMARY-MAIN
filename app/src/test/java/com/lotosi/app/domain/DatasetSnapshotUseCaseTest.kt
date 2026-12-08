@@ -294,9 +294,9 @@ class DatasetSnapshotUseCaseTest {
     }
 
     @Test
-    fun lottoSharedSnapshotUsesOne180DayStreamWithoutSeparateDayAndNightMinimums() {
+    fun lottoSharedSnapshotMustHave365DaysInBothSessionsBeforePersistence() {
         val rows = listOf(
-            lottoRow("day-history", "2026-06-07T06:00:00Z", "DAY_13"),
+            lottoRow("day-history", "2025-12-01T06:00:00Z", "DAY_13"),
             lottoRow("day-latest", "2026-12-01T06:00:00Z", "DAY_13")
         )
         val store = MemoryStore()
@@ -304,15 +304,9 @@ class DatasetSnapshotUseCaseTest {
             CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff)
         )
 
-        assertTrue(
-            "One combined Lotto stream must not require a separate 180-day window for each session: $result",
-            result is DatasetSnapshotCreateResult.CREATED
-        )
-        val created = result as DatasetSnapshotCreateResult.CREATED
-        assertEquals(DatasetSnapshotScope.ALL_SESSIONS, created.snapshot.drawSlot)
-        assertEquals(setOf("DAY_13"), created.snapshot.draws.map { it.identity.drawSlot }.toSet())
-        assertEquals(180L, TrainingHistoryWindowPolicy.evaluate(created.snapshot).observedHistoryDays)
-        assertEquals(1, store.allSnapshots().size)
+        assertTrue(result is DatasetSnapshotCreateResult.REJECTED)
+        assertTrue((result as DatasetSnapshotCreateResult.REJECTED).reason.contains("NIGHT_21"))
+        assertTrue(store.allSnapshots().isEmpty())
     }
 
     @Test
