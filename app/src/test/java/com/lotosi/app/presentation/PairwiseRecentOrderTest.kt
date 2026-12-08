@@ -54,8 +54,8 @@ class PairwiseRecentOrderTest {
     fun sameTargetDrawUsesNewestSourceDrawAsDeterministicTieBreak() {
         val target = 10_000L
         val unordered = listOf(
-            pair("source-old", target, sourceEpoch = 2_000L).copy(secondDrawId = "target-shared"),
-            pair("source-new", target, sourceEpoch = 8_000L).copy(secondDrawId = "target-shared")
+            pair("old", target, sourceEpoch = 2_000L).copy(secondDrawId = "target-shared"),
+            pair("new", target, sourceEpoch = 8_000L).copy(secondDrawId = "target-shared")
         )
 
         val ordered = sortPairwiseResultsNewestFirst(unordered)
