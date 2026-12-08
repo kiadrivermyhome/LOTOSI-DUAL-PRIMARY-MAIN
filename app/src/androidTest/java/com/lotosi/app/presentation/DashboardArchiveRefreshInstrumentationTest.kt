@@ -153,7 +153,7 @@ class DashboardArchiveRefreshInstrumentationTest {
         assertEquals(6, finalState.updateAll.completedSlots)
         assertTrue(
             "The final update summary must report one newly saved backfill draw.",
-            finalState.updateAll.summary.contains("lưu mới 1")
+            finalState.updateAll.summary.contains("LƯU MỚI 1")
         )
 
         // All three sources were queried during discovery, but the exact two raw
