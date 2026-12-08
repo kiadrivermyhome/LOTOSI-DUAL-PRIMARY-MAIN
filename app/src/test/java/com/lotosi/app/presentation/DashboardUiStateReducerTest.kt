@@ -792,6 +792,55 @@ class DashboardUiStateReducerTest {
     }
 
     @Test
+    fun pairwiseTrendKeepsLottoDayAndNightSessionsDistinctWhenDrawIdsRepeat() {
+        fun pair(
+            firstId: String,
+            slot: String,
+            targetAt: Long,
+            category: String
+        ) = PairwiseOverlapPairUiState(
+            firstDrawId = firstId,
+            firstDrawSlot = "DAY_13",
+            firstDrawAtEpochMs = targetAt - 100,
+            secondDrawId = "lotto-2026-12-01",
+            secondDrawSlot = slot,
+            secondDrawAtEpochMs = targetAt,
+            matchingNumbers = when (category) {
+                "A" -> listOf("01", "02", "03")
+                "B" -> listOf("01", "02", "03", "04")
+                else -> listOf("01", "02", "03", "04", "05")
+            },
+            matchingNumberCount = when (category) {
+                "A" -> 3
+                "B" -> 4
+                else -> 5
+            },
+            category = category
+        )
+
+        val points = buildPairwiseTrendPoints(
+            listOf(
+                pair("source-a", "DAY_13", 1_000L, "A"),
+                pair("source-b", "DAY_13", 1_000L, "B"),
+                pair("source-c", "NIGHT_21", 2_000L, "C")
+            )
+        )
+
+        assertEquals(2, points.size)
+        val day = points.single { it.drawSlot == "DAY_13" }
+        val night = points.single { it.drawSlot == "NIGHT_21" }
+
+        assertEquals("lotto-2026-12-01", day.drawId)
+        assertEquals(day.drawId, night.drawId)
+        assertEquals(50f, day.a, 0.001f)
+        assertEquals(50f, day.b, 0.001f)
+        assertEquals(0f, day.c, 0.001f)
+        assertEquals(0f, night.a, 0.001f)
+        assertEquals(0f, night.b, 0.001f)
+        assertEquals(100f, night.c, 0.001f)
+    }
+
+    @Test
     fun archiveErrorClearsLoadingAndReportsTheReadFailure() {
         val loading = reducer.archiveLoading(reducer.initialState())
         val failed = reducer.archiveFailed(loading, IllegalStateException("fixture read failure"))
