@@ -797,7 +797,7 @@ class DashboardUiStateReducerTest {
         assertEquals("\"'+1\"", encodePairwiseCsvCell("+1"))
         assertEquals("\"'-1\"", encodePairwiseCsvCell("-1"))
         assertEquals("\"'  @SUM(A1:A2)\"", encodePairwiseCsvCell("  @SUM(A1:A2)"))
-        assertEquals("\"\'\\u00A0=1+1\"", encodePairwiseCsvCell("\\u00A0=1+1"))
+        assertEquals("\"'\u00A0=1+1\"", encodePairwiseCsvCell("\u00A0=1+1"))
         assertEquals("\"'" + '\t' + "=cmd\"", encodePairwiseCsvCell("\t=cmd"))
         assertEquals("\"'" + '\r' + "=cmd\"", encodePairwiseCsvCell("\r=cmd"))
     }
