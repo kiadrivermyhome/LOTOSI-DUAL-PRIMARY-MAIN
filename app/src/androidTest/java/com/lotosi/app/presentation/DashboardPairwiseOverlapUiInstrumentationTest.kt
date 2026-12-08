@@ -172,7 +172,7 @@ class DashboardPairwiseOverlapUiInstrumentationTest {
             assertEquals(
                 "No fabricated data rows may be written when no A/B/C pairs are present.",
                 1,
-                csvText.split("\\r\\n").size
+                csvText.split("\r\n").size
             )
             assertTrue("The header-only CSV must be non-empty.", csvText.isNotEmpty())
 
