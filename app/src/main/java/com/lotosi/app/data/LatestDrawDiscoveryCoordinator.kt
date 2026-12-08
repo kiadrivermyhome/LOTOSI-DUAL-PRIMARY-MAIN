@@ -67,6 +67,19 @@ class LatestDrawDiscoveryCoordinator(
         query: LatestDrawDiscoveryQuery,
         fromDate: LocalDate,
         now: Instant
+    ): LatestDrawDiscoveryRun = discoverInternal(query, fromDate, now, exactDateOnly = false)
+
+    override suspend fun discoverExact(
+        query: LatestDrawDiscoveryQuery,
+        drawDate: LocalDate,
+        now: Instant
+    ): LatestDrawDiscoveryRun = discoverInternal(query, drawDate, now, exactDateOnly = true)
+
+    private suspend fun discoverInternal(
+        query: LatestDrawDiscoveryQuery,
+        fromDate: LocalDate,
+        now: Instant,
+        exactDateOnly: Boolean
     ): LatestDrawDiscoveryRun {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: return noData(query, null, "Unknown LOTOSI product.", LatestDrawDiscoveryStatus.INVALID_QUERY)
@@ -77,6 +90,12 @@ class LatestDrawDiscoveryCoordinator(
         // Do not re-read wall time between selecting and discovering the same draw.
         val localNow = LocalDateTime.ofInstant(now, zoneId)
         val today = localNow.toLocalDate()
+        if (exactDateOnly && fromDate.isBefore(product.firstDrawDate)) {
+            return noData(query, fromDate, "Requested date precedes the product's first draw.", LatestDrawDiscoveryStatus.INVALID_QUERY)
+        }
+        if (exactDateOnly && fromDate.dayOfWeek !in product.drawDays) {
+            return noData(query, fromDate, "Requested date is not a configured draw date.", LatestDrawDiscoveryStatus.INVALID_QUERY)
+        }
         if (fromDate.isAfter(today)) {
             return noData(
                 query, fromDate,
@@ -86,7 +105,14 @@ class LatestDrawDiscoveryCoordinator(
         }
         val currentDateEligible = fromDate == today &&
             !localNow.toLocalTime().isBefore(slot.resultAvailableAt)
-        val scanFromDate = if (fromDate == today && !currentDateEligible) {
+        if (exactDateOnly && fromDate == today && !currentDateEligible) {
+            return noData(
+                query, fromDate,
+                "The current draw has not reached its result-availability cutoff.",
+                LatestDrawDiscoveryStatus.PENDING
+            )
+        }
+        val scanFromDate = if (!exactDateOnly && fromDate == today && !currentDateEligible) {
             today.minusDays(1)
         } else {
             fromDate
@@ -107,7 +133,8 @@ class LatestDrawDiscoveryCoordinator(
         val missingSources = PrimarySource.ACTIVE_PRIMARY_SOURCES - configuredSources.toSet()
 
         var lastOutcomes: Map<PrimarySource, String> = emptyMap()
-        for (offset in 0 until maxLookbackDays) {
+        val scanLimit = if (exactDateOnly) 1 else maxLookbackDays
+        for (offset in 0 until scanLimit) {
             val date = scanFromDate.minusDays(offset.toLong())
             if (date.dayOfWeek !in product.drawDays) continue
 
@@ -218,10 +245,14 @@ class LatestDrawDiscoveryCoordinator(
         return LatestDrawDiscoveryRun(
             query = query,
             status = LatestDrawDiscoveryStatus.NO_DATA,
-            inspectedDate = null,
+            inspectedDate = if (exactDateOnly) scanFromDate else null,
             report = null,
             sourceOutcomes = lastOutcomes,
-            reason = "No published draw was found within the configured $maxLookbackDays-day discovery window."
+            reason = if (exactDateOnly) {
+                "All configured sources report no published result for exact date $scanFromDate."
+            } else {
+                "No published draw was found within the configured $maxLookbackDays-day discovery window."
+            }
         )
     }
 
