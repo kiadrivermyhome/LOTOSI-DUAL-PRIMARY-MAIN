@@ -57,6 +57,48 @@ class TrainingHistoryWindowPolicyTest {
         )
     }
 
+    private fun lottoSnapshotWithRecentNight(historyDays: Long): DatasetSnapshot {
+        val productId = "LOTTO_5_35"
+        val daySlot = LotteryProduct.LOTTO_5_35.drawSlots.single { it.slotId == "DAY_13" }
+        val nightSlot = LotteryProduct.LOTTO_5_35.drawSlots.single { it.slotId == "NIGHT_21" }
+        val draws = listOf(
+            DatasetSnapshotDraw(
+                DrawIdentity(
+                    productId, "lotto-day-old",
+                    cutoffDate.minusDays(historyDays).atTime(daySlot.windowStart).atZone(zone).toInstant(),
+                    "DAY_13"
+                ),
+                LotteryResultPayload.NumberDraw(productId, listOf("1", "2", "3", "4", "5"), "12"),
+                sourceIds
+            ),
+            DatasetSnapshotDraw(
+                DrawIdentity(
+                    productId, "lotto-day-latest",
+                    cutoffDate.atTime(daySlot.windowStart).atZone(zone).toInstant(),
+                    "DAY_13"
+                ),
+                LotteryResultPayload.NumberDraw(productId, listOf("6", "7", "8", "9", "10"), "11"),
+                sourceIds
+            ),
+            DatasetSnapshotDraw(
+                DrawIdentity(
+                    productId, "lotto-night-recent",
+                    cutoffDate.minusDays(1).atTime(nightSlot.windowStart).atZone(zone).toInstant(),
+                    "NIGHT_21"
+                ),
+                LotteryResultPayload.NumberDraw(productId, listOf("11", "12", "13", "14", "15"), "10"),
+                sourceIds
+            )
+        ).sortedBy { it.identity.drawAt }
+        return DatasetSnapshotCodec.create(
+            productId = productId,
+            poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId,
+            drawSlot = DatasetSnapshotScope.ALL_SESSIONS,
+            cutoffAt = cutoffDate.atTime(23, 59).atZone(zone).toInstant(),
+            draws = draws
+        )
+    }
+
     @Test
     fun exactly365CalendarDaysPasses() {
         val decision = TrainingHistoryWindowPolicy.evaluate(megaSnapshot(365L))
@@ -84,6 +126,18 @@ class TrainingHistoryWindowPolicyTest {
         assertEquals(mapOf("DAY_13" to 2, "NIGHT_21" to 2), complete.drawCountBySessionSlot)
         assertEquals(mapOf("DAY_13" to 180L, "NIGHT_21" to 180L), complete.historyDaysBySessionSlot)
         assertTrue(complete.missingSessionSlots.isEmpty())
+
+        val recentNight = TrainingHistoryWindowPolicy.evaluate(
+            lottoSnapshotWithRecentNight(180L)
+        )
+        assertTrue(
+            "The combined stream owns one 180-day minimum; NIGHT_21 must be present but need not have an independent 180-day window.",
+            recentNight.eligible
+        )
+        assertEquals(180L, recentNight.observedHistoryDays)
+        assertEquals(180L, recentNight.historyDaysBySessionSlot.getValue("DAY_13"))
+        assertEquals(1L, recentNight.historyDaysBySessionSlot.getValue("NIGHT_21"))
+        assertEquals(mapOf("DAY_13" to 2, "NIGHT_21" to 1), recentNight.drawCountBySessionSlot)
 
         val daySessionOnly = TrainingHistoryWindowPolicy.evaluate(
             lottoSnapshot(180L, includeNight = false)
