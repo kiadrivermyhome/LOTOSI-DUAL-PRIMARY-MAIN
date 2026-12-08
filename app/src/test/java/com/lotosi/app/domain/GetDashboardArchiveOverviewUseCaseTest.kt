@@ -52,8 +52,10 @@ class GetDashboardArchiveOverviewUseCaseTest {
 
         val overview = useCase(rows = rows).execute()
 
+        // Equal draw timestamps are ordered by productId ascending first
+        // (LOTTO, MEGA, POWER), then by slot and draw ID.
         assertEquals(
-            listOf("A", "B", "DAY", "LATE", "Z"),
+            listOf("DAY", "LATE", "A", "B", "Z"),
             overview.recentRecords.map { it.identity.drawId }
         )
     }
