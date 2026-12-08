@@ -1,7 +1,9 @@
 package com.lotosi.app.presentation
 
+import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -109,6 +111,27 @@ class DashboardPairwiseOverlapUiInstrumentationTest {
                     visibleTexts.any { it.startsWith("ĐẾN NGÀY") })
             assertTrue("CSV export action must be visible.",
                 visibleTexts.contains("XUẤT DANH SÁCH CSV"))
+
+            val createDocumentMonitor = instrumentation.addMonitor(
+                IntentFilter(Intent.ACTION_CREATE_DOCUMENT),
+                Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null),
+                true
+            )
+            try {
+                instrumentation.runOnMainSync {
+                    val exportButton = findButton(content, "XUẤT DANH SÁCH CSV")
+                    assertNotNull("CSV export button must exist even when no A/B/C rows are available.", exportButton)
+                    assertTrue("CSV export must remain actionable for an empty result set.", exportButton!!.isEnabled)
+                    exportButton.performClick()
+                }
+                awaitUi(instrumentation, 5_000) { createDocumentMonitor.hits > 0 }
+                assertTrue(
+                    "The CSV action must launch Android's system CreateDocument flow.",
+                    createDocumentMonitor.hits > 0
+                )
+            } finally {
+                instrumentation.removeMonitor(createDocumentMonitor)
+            }
             assertTrue("Period statistics table must be visible.",
                 visibleTexts.contains("THỐNG KÊ THEO GIAI ĐOẠN"))
             assertTrue("Recent A/B/C trend panel must be visible, including its empty state.",

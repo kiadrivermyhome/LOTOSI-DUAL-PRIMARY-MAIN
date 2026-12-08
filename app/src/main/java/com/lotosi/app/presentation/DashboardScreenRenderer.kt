@@ -1219,7 +1219,7 @@ internal class DashboardScreenRenderer(
 
         val export = Button(context).apply {
             text = "XUẤT DANH SÁCH CSV"
-            isEnabled = filtered.isNotEmpty()
+            isEnabled = true
             isAllCaps = false
             textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -1227,7 +1227,21 @@ internal class DashboardScreenRenderer(
             background = roundedGradientDrawable(
                 intArrayOf(Color.rgb(0, 165, 217), sapphireColor), cyanColor, 14
             )
-            setOnClickListener { onExportPairwiseCsv(buildPairwiseCsv(product, filtered)) }
+            contentDescription = if (filtered.isEmpty()) {
+                "Xuất CSV tiêu đề; hiện chưa có dòng A/B/C đã xác minh"
+            } else {
+                "Xuất ${filtered.size} dòng A/B/C đã xác minh"
+            }
+            setOnClickListener {
+                if (filtered.isEmpty()) {
+                    Toast.makeText(
+                        context,
+                        "Chưa có cặp A/B/C canonical TRUE. Tệp CSV chỉ có tiêu đề cột, không chứa dữ liệu giả.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                onExportPairwiseCsv(buildPairwiseCsv(product, filtered))
+            }
         }
         addCard(card().apply {
             addView(export, LinearLayout.LayoutParams(
