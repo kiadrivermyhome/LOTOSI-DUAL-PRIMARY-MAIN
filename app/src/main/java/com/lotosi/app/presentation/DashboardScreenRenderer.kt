@@ -120,7 +120,8 @@ internal class DashboardScreenRenderer(
     private val onRunP6PairedComparison: (String, List<String>) -> Unit = { _, _ -> },
     private val onRequestG3Forecast: (String, ThreeDigitTopTenForecastScope) -> Unit = { _, _ -> },
     private val onAuditCanonicalHistoryCoverage: () -> Unit = {},
-    private val onExportPairwiseCsv: (String) -> Unit = {}
+    private val onExportPairwiseCsv: (String) -> Unit = {},
+    private val onInspectBackupFile: () -> Unit = {}
 ) {
     private enum class Destination { HOME, ARCHIVE, STATISTICS, REPORTS, SETTINGS }
 
@@ -1883,6 +1884,23 @@ internal class DashboardScreenRenderer(
         backupCard.addView(styledText("VỊ TRÍ: Download/LOTOSI/", 11f, secondaryTextColor))
         backupCard.addView(styledText("MẬT KHẨU: chỉ gồm chữ số 0–9, tối thiểu 8 chữ số. Yêu cầu khi sao lưu và phục hồi.", 10f, secondaryTextColor))
         backupCard.addView(styledText("MÃ HÓA: AES-256-GCM · PBKDF2-HMAC-SHA256. Sai mật khẩu hoặc tệp bị sửa sẽ bị từ chối.", 10f, secondaryTextColor))
+        val inspectBackup = Button(context).apply {
+            text = "KIỂM TRA TỆP BACKUP TRÊN ĐIỆN THOẠI"
+            isAllCaps = false
+            textSize = 11f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(primaryTextColor)
+            background = roundedGradientDrawable(
+                intArrayOf(Color.rgb(0, 165, 217), sapphireColor),
+                cyanColor,
+                13
+            )
+            setOnClickListener { onInspectBackupFile() }
+        }
+        backupCard.addView(inspectBackup, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(48)
+        ).apply { topMargin = dp(10) })
         addCard(backupCard)
 
         val storageCard = card()
