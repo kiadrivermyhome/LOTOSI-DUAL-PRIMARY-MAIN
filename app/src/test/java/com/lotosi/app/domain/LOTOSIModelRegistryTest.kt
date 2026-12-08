@@ -31,8 +31,22 @@ class LOTOSIModelRegistryTest {
         assertEquals("LOTTO_POOL", lotto.poolId)
         assertEquals(listOf("DAY_13", "NIGHT_21"), lotto.drawSlots)
         assertEquals(LOTOSIModelTrainingInputScope.ALL_SESSIONS, lotto.trainingInputScope)
-        assertEquals(LOTOSIModelStreamStatus.NO_PREDICTOR_REGISTERED, lotto.status)
+        assertEquals(LOTOSIModelStreamStatus.PREDICTOR_SOURCE_PENDING, lotto.status)
         assertTrue(lotto.entries.isEmpty())
+        assertEquals(
+            LOTOSIModelPredictionContract(
+                mainNumberCount = 5,
+                mainNumberMax = 35,
+                bonusNumberCount = 1,
+                bonusNumberMax = 12,
+                bonusIsScoredSeparately = true
+            ),
+            lotto.predictionContract
+        )
+        assertTrue(lotto.registrationDetail.orEmpty().contains("runtime is not yet available"))
+        assertFalse(lotto.candidateSelectionEnabled)
+        assertFalse(lotto.trainingEnabled)
+        assertFalse(lotto.promotionEnabled)
     }
 
     @Test
