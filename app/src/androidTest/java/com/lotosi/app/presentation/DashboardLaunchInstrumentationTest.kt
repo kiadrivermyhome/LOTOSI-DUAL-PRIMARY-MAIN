@@ -187,6 +187,8 @@ class DashboardLaunchInstrumentationTest {
                 visibleTexts.any { it.contains("HTTPS-only") })
             assertTrue("Settings must explain the separate encrypted manual backup.",
                 visibleTexts.any { it.contains("AES-256-GCM") })
+            assertTrue("Settings must expose a device-side backup verification action.",
+                "KIỂM TRA TỆP BACKUP TRÊN ĐIỆN THOẠI" in visibleTexts)
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
             instrumentation.waitForIdleSync()
