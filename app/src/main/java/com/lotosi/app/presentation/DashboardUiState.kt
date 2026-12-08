@@ -463,6 +463,8 @@ data class ModelRegistryStreamUiState(
     val trainingInputScopeLabel: String,
     val statusLabel: String,
     val entries: List<ModelRegistryEntryUiState>,
+    val registrationDetail: String? = null,
+    val predictionContractLabel: String? = null,
     val candidateSelectionEnabled: Boolean,
     val trainingEnabled: Boolean,
     val promotionEnabled: Boolean
