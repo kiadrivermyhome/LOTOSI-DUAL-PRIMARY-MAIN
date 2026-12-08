@@ -34,15 +34,19 @@ class TrainingHistoryWindowPolicyTest {
         )
     }
 
-    private fun lottoSnapshot(historyDays: Long, includeNight: Boolean): DatasetSnapshot {
+    private fun lottoSnapshot(historyDaysBySlot: Map<String, Long>): DatasetSnapshot {
         val productId = "LOTTO_5_35"
-        val slots = if (includeNight) listOf("DAY_13", "NIGHT_21") else listOf("DAY_13")
-        val draws = slots.flatMap { slotId ->
-            val slot = LotteryProduct.LOTTO_5_35.drawSlots.single { it.slotId == slotId }
+        val draws = LotteryProduct.LOTTO_5_35.drawSlots.flatMap { slot ->
+            val historyDays = historyDaysBySlot[slot.slotId] ?: return@flatMap emptyList()
             listOf(cutoffDate.minusDays(historyDays), cutoffDate).mapIndexed { index, date ->
-                val id = "history-window-lotto-$slotId-$index"
+                val id = "history-window-lotto-${slot.slotId}-$index"
                 DatasetSnapshotDraw(
-                    identity = DrawIdentity(productId, id, date.atTime(slot.windowStart).atZone(zone).toInstant(), slotId),
+                    identity = DrawIdentity(
+                        productId,
+                        id,
+                        date.atTime(slot.windowStart).atZone(zone).toInstant(),
+                        slot.slotId
+                    ),
                     payload = LotteryResultPayload.NumberDraw(productId, listOf("1", "2", "3", "4", "5"), "12"),
                     evidenceRecordIdsBySource = sourceIds
                 )
@@ -75,23 +79,31 @@ class TrainingHistoryWindowPolicyTest {
     }
 
     @Test
-    fun lottoUsesOneCombinedAllSessionsStreamAnd180DayMinimum() {
-        val complete = TrainingHistoryWindowPolicy.evaluate(lottoSnapshot(180L, includeNight = true))
-        assertTrue(complete.eligible)
-        assertEquals(180L, complete.minimumHistoryDays)
-        assertEquals(180L, complete.observedHistoryDays)
-        assertEquals(mapOf(DatasetSnapshotScope.ALL_SESSIONS to 180L), complete.historyDaysBySlot)
-
-        val combinedDaySessionOnly = TrainingHistoryWindowPolicy.evaluate(
-            lottoSnapshot(180L, includeNight = false)
+    fun lottoUsesOneAllSessionsStreamButRequires365DaysForEachSession() {
+        val complete = TrainingHistoryWindowPolicy.evaluate(
+            lottoSnapshot(mapOf("DAY_13" to 365L, "NIGHT_21" to 365L))
         )
-        assertTrue("Lotto history is one pooled stream, not two independent windows.", combinedDaySessionOnly.eligible)
-        assertEquals(mapOf(DatasetSnapshotScope.ALL_SESSIONS to 180L), combinedDaySessionOnly.historyDaysBySlot)
+        assertTrue(complete.eligible)
+        assertEquals(365L, complete.minimumHistoryDays)
+        assertEquals(365L, complete.observedHistoryDays)
+        assertEquals(
+            mapOf("DAY_13" to 365L, "NIGHT_21" to 365L),
+            complete.historyDaysBySlot
+        )
 
-        val insufficient = TrainingHistoryWindowPolicy.evaluate(lottoSnapshot(179L, includeNight = true))
-        assertFalse(insufficient.eligible)
-        assertEquals(179L, insufficient.observedHistoryDays)
-        assertTrue(insufficient.reason.contains("180"))
+        val missingNight = TrainingHistoryWindowPolicy.evaluate(
+            lottoSnapshot(mapOf("DAY_13" to 365L))
+        )
+        assertFalse("A complete DAY_13 history cannot compensate for missing NIGHT_21.", missingNight.eligible)
+        assertEquals(0L, missingNight.historyDaysBySlot["NIGHT_21"])
+        assertTrue(missingNight.reason.contains("NIGHT_21=0"))
+
+        val nightShortByOneDay = TrainingHistoryWindowPolicy.evaluate(
+            lottoSnapshot(mapOf("DAY_13" to 365L, "NIGHT_21" to 364L))
+        )
+        assertFalse(nightShortByOneDay.eligible)
+        assertEquals(364L, nightShortByOneDay.observedHistoryDays)
+        assertTrue(nightShortByOneDay.reason.contains("NIGHT_21=364"))
     }
 
     @Test
