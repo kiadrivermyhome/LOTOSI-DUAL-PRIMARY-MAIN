@@ -11,6 +11,11 @@ data class TrainingHistoryWindowDecision(
     val oldestDrawDate: LocalDate?,
     val cutoffDate: LocalDate,
     val historyDaysBySlot: Map<String, Long>,
+    /** Verified draw volume per actual Lotto session; model scope remains ALL_SESSIONS. */
+    val drawCountBySessionSlot: Map<String, Int>,
+    /** Calendar coverage for each actual Lotto session, distinct from aggregate model scope. */
+    val historyDaysBySessionSlot: Map<String, Long>,
+    val missingSessionSlots: List<String>,
     val reason: String
 )
 
@@ -42,6 +47,28 @@ object TrainingHistoryWindowPolicy {
         }
         val minimumDays = minimumHistoryDays(snapshot.productId)
 
+        val drawCountBySessionSlot = if (isLotto && unifiedLotto) {
+            product!!.drawSlots.associate { slot ->
+                slot.slotId to snapshot.draws.count { it.identity.drawSlot == slot.slotId }
+            }
+        } else {
+            emptyMap()
+        }
+        val historyDaysBySessionSlot = if (isLotto && unifiedLotto) {
+            product!!.drawSlots.associate { slot ->
+                val oldestForSlot = snapshot.draws
+                    .filter { it.identity.drawSlot == slot.slotId }
+                    .minOfOrNull { it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate() }
+                slot.slotId to historySpanDays(cutoffDate, oldestForSlot)
+            }
+        } else {
+            emptyMap()
+        }
+        val missingSessionSlots = drawCountBySessionSlot
+            .filterValues { it == 0 }
+            .keys
+            .sorted()
+
         val historyDaysBySlot = if (isLotto && unifiedLotto) {
             val oldestAcrossSessions = snapshot.draws.minOfOrNull {
                 it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
@@ -63,11 +90,20 @@ object TrainingHistoryWindowPolicy {
             it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
         }
         val insufficientScopes = historyDaysBySlot.filterValues { it < minimumDays }
+        val insufficientSessionSlots = historyDaysBySessionSlot.filterValues { it < minimumDays }
         val validScope = requiredScope.isNotEmpty()
-        val eligible = validScope && insufficientScopes.isEmpty()
+        val eligible = validScope &&
+            insufficientScopes.isEmpty() &&
+            missingSessionSlots.isEmpty() &&
+            insufficientSessionSlots.isEmpty()
         val reason = when {
             isLotto && !unifiedLotto ->
                 "Lotto 5/35 must use one ALL_SESSIONS snapshot combining DAY_13 and NIGHT_21."
+            isLotto && missingSessionSlots.isNotEmpty() ->
+                "Lotto history is missing required draw sessions: ${missingSessionSlots.joinToString(", ")}."
+            isLotto && insufficientSessionSlots.isNotEmpty() ->
+                "Lotto history does not cover the required $minimumDays days for every session: " +
+                    insufficientSessionSlots.entries.joinToString(", ") { (slot, days) -> "$slot=$days days" } + "."
             eligible ->
                 "History window passed: the " +
                     (if (isLotto) "combined ALL_SESSIONS stream" else "required product stream") +
@@ -84,6 +120,9 @@ object TrainingHistoryWindowPolicy {
             oldestDrawDate = oldestDrawDate,
             cutoffDate = cutoffDate,
             historyDaysBySlot = historyDaysBySlot,
+            drawCountBySessionSlot = drawCountBySessionSlot,
+            historyDaysBySessionSlot = historyDaysBySessionSlot,
+            missingSessionSlots = missingSessionSlots,
             reason = reason
         )
     }
