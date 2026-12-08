@@ -126,7 +126,8 @@ class MainActivity : ComponentActivity() {
             onExportPairwiseCsv = { csv -> requestPairwiseCsvExport(csv) },
             onRunP6PairedComparison = { championId, challengerIds ->
                 viewModel.onEvent(DashboardUiEvent.RunP6PairedComparison(championId, challengerIds))
-            }
+            },
+            onInspectBackupFile = { inspectBackupFileOnDevice() }
         )
         setContentView(screen.root)
 
@@ -241,10 +242,18 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             try {
-                val summary = LOTOSIBackupDocumentStore(applicationContext)
-                    .writeFixedBackup { output ->
-                        viewModel.exportBackup(output, password)
-                    }
+                val backupStore = LOTOSIBackupDocumentStore(applicationContext)
+                val summary = backupStore.writeFixedBackup { output ->
+                    viewModel.exportBackup(output, password)
+                }
+                val storedFile = backupStore.inspectFixedBackup()
+                check(
+                    storedFile.isUnique &&
+                        storedFile.byteCount == summary.archiveBytes &&
+                        storedFile.sha256 == summary.archiveSha256
+                ) {
+                    "Tệp backup chưa được xác minh khi đọc lại từ Download/LOTOSI trên điện thoại."
+                }
                 val applicationFileCount = summary.entries.count { it.path.startsWith("app_files/") }
                 val databaseIncluded = summary.entries.any {
                     it.path == "database/lotosi-canonical-history.db"
@@ -255,7 +264,9 @@ class MainActivity : ComponentActivity() {
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("SAO LƯU LOTOSI HOÀN TẤT")
                     .setMessage(
-                        "Tệp sao lưu mã hóa trên Download: 1\n" +
+                        "Tệp trên điện thoại: ĐÃ ĐỌC LẠI VÀ XÁC MINH SHA-256\n" +
+                            "Vị trí: Download/LOTOSI/LOTOSI_BACKUP.lotosi\n" +
+                            "Dung lượng trên điện thoại: ${storedFile.byteCount} byte\n" +
                             "Tệp dữ liệu bên trong gói: ${summary.fileCount}\n" +
                             "Tệp có SHA-256 trong manifest: ${summary.entries.size}/${summary.fileCount}\n" +
                             "Tệp ứng dụng: $applicationFileCount\n" +
@@ -272,6 +283,39 @@ class MainActivity : ComponentActivity() {
                 Toast.makeText(this@MainActivity, "Sao lưu thất bại: $detail", Toast.LENGTH_LONG).show()
             } finally {
                 password.fill('\u0000')
+            }
+        }
+    }
+
+    private fun inspectBackupFileOnDevice() {
+        lifecycleScope.launch {
+            try {
+                val status = LOTOSIBackupDocumentStore(applicationContext).inspectFixedBackup()
+                val details = when {
+                    status.matchCount == 0 ->
+                        "KHÔNG TÌM THẤY TỆP BACKUP\n\nKhông có ${LOTOSIBackupDocumentStore.BACKUP_FILE_NAME} trong Download/LOTOSI."
+                    status.matchCount > 1 ->
+                        "PHÁT HIỆN TỆP TRÙNG\n\nTìm thấy ${status.matchCount} tệp cùng tên. LOTOSI không tự chọn tệp để tránh khôi phục nhầm."
+                    !status.isUnique ->
+                        "KHÔNG XÁC MINH ĐƯỢC\n\nKhông thể đọc lại đầy đủ tệp backup từ điện thoại."
+                    else ->
+                        "TỆP BACKUP ĐANG CÓ TRÊN ĐIỆN THOẠI\n\n" +
+                            "Đường dẫn: Download/LOTOSI/${LOTOSIBackupDocumentStore.BACKUP_FILE_NAME}\n" +
+                            "Dung lượng đọc lại: ${status.byteCount} byte\n" +
+                            "SHA-256: ${status.sha256}\n" +
+                            "Thời điểm sửa: ${status.modifiedAtEpochSeconds?.let { java.time.Instant.ofEpochSecond(it).toString() } ?: "Không có metadata"}"
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(if (status.isUnique) "KIỂM TRA BACKUP" else "BACKUP CHƯA SẴN SÀNG")
+                    .setMessage(details)
+                    .setPositiveButton("ĐÓNG", null)
+                    .show()
+            } catch (error: Exception) {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("KHÔNG KIỂM TRA ĐƯỢC BACKUP")
+                    .setMessage(error.message ?: "Không đọc được kho Download/LOTOSI.")
+                    .setPositiveButton("ĐÓNG", null)
+                    .show()
             }
         }
     }
