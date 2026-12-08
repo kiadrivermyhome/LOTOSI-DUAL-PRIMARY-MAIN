@@ -92,6 +92,14 @@ class AndroidSecurityBaselineTests(unittest.TestCase):
         (self.root / "app/src/main/res/values/styles.xml").write_text(STYLES, encoding="utf-8")
         (self.root / "app/build.gradle.kts").write_text(GRADLE, encoding="utf-8")
         (self.root / "app/proguard-rules.pro").write_text("# worker keep rule\n", encoding="utf-8")
+        (self.root / ".github/workflows").mkdir(parents=True, exist_ok=True)
+        (self.root / ".github/workflows/codeql.yml").write_text(
+            "output: codeql-results\n"
+            "upload: never\n"
+            "name: LOTOSI-CodeQL-SARIF\n"
+            "path: codeql-results/\n",
+            encoding="utf-8"
+        )
         transport_path = self.root / "app/src/main/java/com/lotosi/app/data/ApprovedPrimarySourceHttpClient.kt"
         transport_path.parent.mkdir(parents=True)
         transport_path.write_text(
