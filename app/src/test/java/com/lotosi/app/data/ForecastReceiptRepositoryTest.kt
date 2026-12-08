@@ -145,6 +145,75 @@ class ForecastReceiptRepositoryTest {
     }
 
     @Test
+    fun lottoForecastReceiptRequiresExactlyOneBonusInRangeOneToTwelve() {
+        val lottoBase = request().copy(
+            forecastRunId = "lotto-five-main-bonus-20261208-001",
+            forecastCreatedAt = Instant.parse("2026-12-08T05:00:00Z"),
+            productId = "LOTTO_5_35",
+            drawSlot = "DAY_13",
+            targetDrawDate = LocalDate.of(2026, 12, 8),
+            targetDrawId = "lotto-20261208-day-001",
+            targetDrawAt = Instant.parse("2026-12-08T06:00:00Z"),
+            inputCutoffAt = Instant.parse("2026-12-08T04:55:00Z"),
+            predictorId = "lotto-five-main-shadow",
+            predictorVersion = "contract-v1",
+            modelVersion = "ai-lotto-shadow-v1",
+            scorePolicyVersion = "lotto-main-bonus-v1",
+            ticketBudget = 1,
+            candidates = listOf(
+                ForecastCandidate(
+                    1,
+                    0.75,
+                    LotteryResultPayload.NumberDraw(
+                        "LOTTO_5_35",
+                        listOf("1", "2", "3", "4", "5"),
+                        specialNumber = null
+                    )
+                )
+            )
+        )
+
+        assertTrue("A Lotto forecast must not omit Bonus.", runCatching {
+            ForecastReceiptCodec.create(lottoBase)
+        }.isFailure)
+
+        val outOfRangeBonus = lottoBase.copy(
+            forecastRunId = "lotto-five-main-bonus-out-of-range",
+            candidates = listOf(
+                lottoBase.candidates.single().copy(
+                    payload = LotteryResultPayload.NumberDraw(
+                        "LOTTO_5_35",
+                        listOf("1", "2", "3", "4", "5"),
+                        specialNumber = "13"
+                    )
+                )
+            )
+        )
+        assertTrue("Lotto Bonus must be in 1..12.", runCatching {
+            ForecastReceiptCodec.create(outOfRangeBonus)
+        }.isFailure)
+
+        val validBonus = lottoBase.copy(
+            forecastRunId = "lotto-five-main-bonus-valid",
+            candidates = listOf(
+                lottoBase.candidates.single().copy(
+                    payload = LotteryResultPayload.NumberDraw(
+                        "LOTTO_5_35",
+                        listOf("1", "2", "3", "4", "5"),
+                        specialNumber = "12"
+                    )
+                )
+            )
+        )
+        val receipt = ForecastReceiptCodec.create(validBonus)
+        assertEquals(
+            ForecastReceiptWriteResult.INSERTED,
+            FileForecastReceiptRepository(temporaryFolder.newFolder("lotto-bonus-required"))
+                .append(receipt)
+        )
+    }
+
+    @Test
     fun receiptPreservesLeadingZeroThreeDigitTokens() {
         val threeD = request().copy(
             forecastRunId = "max3d-run-20261207-001",
