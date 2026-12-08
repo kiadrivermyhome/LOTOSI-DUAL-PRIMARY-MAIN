@@ -65,6 +65,8 @@ internal class DashboardUiStateReducer(
                     LOTOSIModelStreamStatus.SHADOW_DIAGNOSTIC_CONNECTED -> "SHADOW DIAGNOSTIC · CONNECTED"
                     LOTOSIModelStreamStatus.G3_SHADOW_FORECAST_EVALUATION_CONNECTED ->
                         "G3 SHADOW FORECAST / EVALUATION · CONNECTED"
+                    LOTOSIModelStreamStatus.PREDICTOR_SOURCE_PENDING ->
+                        "PREDICTOR CONTRACT REGISTERED · SOURCE / RUNTIME PENDING"
                     LOTOSIModelStreamStatus.NO_PREDICTOR_REGISTERED -> "NO PREDICTOR REGISTERED"
                 },
                 entries = stream.entries.map { entry ->
@@ -81,6 +83,22 @@ internal class DashboardUiStateReducer(
                         },
                         methodId = entry.methodId
                     )
+                },
+                registrationDetail = stream.registrationDetail,
+                predictionContractLabel = stream.predictionContract?.let { contract ->
+                    buildString {
+                        append("MAIN ")
+                        append(contract.mainNumberCount)
+                        append("/")
+                        append(contract.mainNumberMax)
+                        contract.bonusNumberCount?.let { bonusCount ->
+                            append(" · BONUS ")
+                            append(bonusCount)
+                            append("/")
+                            append(contract.bonusNumberMax)
+                            if (contract.bonusIsScoredSeparately) append(" · SCORED SEPARATELY")
+                        }
+                    }
                 },
                 candidateSelectionEnabled = stream.candidateSelectionEnabled,
                 trainingEnabled = stream.trainingEnabled,
