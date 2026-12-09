@@ -34,68 +34,55 @@ class TrainingHistoryWindowPolicyTest {
         )
     }
 
-    private fun lottoSnapshot(historyDays: Long, includeNight: Boolean): DatasetSnapshot {
+    private fun lottoSnapshot(
+        omitNightOn: LocalDate? = null,
+        duplicateDayOn: LocalDate? = null
+    ): DatasetSnapshot {
         val productId = "LOTTO_5_35"
-        val slots = if (includeNight) listOf("DAY_13", "NIGHT_21") else listOf("DAY_13")
-        val draws = slots.flatMap { slotId ->
-            val slot = LotteryProduct.LOTTO_5_35.drawSlots.single { it.slotId == slotId }
-            listOf(cutoffDate.minusDays(historyDays), cutoffDate).mapIndexed { index, date ->
-                val id = "history-window-lotto-$slotId-$index"
-                DatasetSnapshotDraw(
-                    identity = DrawIdentity(productId, id, date.atTime(slot.windowStart).atZone(zone).toInstant(), slotId),
-                    payload = LotteryResultPayload.NumberDraw(productId, listOf("1", "2", "3", "4", "5"), "12"),
+        val draws = mutableListOf<DatasetSnapshotDraw>()
+        for (offset in 0 until 365) {
+            val date = cutoffDate.minusDays((364 - offset).toLong())
+            for (slotId in listOf("DAY_13", "NIGHT_21")) {
+                if (slotId == "NIGHT_21" && date == omitNightOn) continue
+                val slot = LotteryProduct.LOTTO_5_35.drawSlots.single { it.slotId == slotId }
+                draws += DatasetSnapshotDraw(
+                    identity = DrawIdentity(
+                        productId,
+                        "history-window-lotto-$slotId-$date",
+                        date.atTime(slot.windowStart).atZone(zone).toInstant(),
+                        slotId
+                    ),
+                    payload = LotteryResultPayload.NumberDraw(
+                        productId,
+                        listOf("1", "2", "3", "4", "5"),
+                        "12"
+                    ),
                     evidenceRecordIdsBySource = sourceIds
                 )
+                if (slotId == "DAY_13" && date == duplicateDayOn) {
+                    draws += DatasetSnapshotDraw(
+                        identity = DrawIdentity(
+                            productId,
+                            "history-window-lotto-$slotId-$date-duplicate",
+                            date.atTime(slot.windowStart).atZone(zone).toInstant().plusSeconds(1),
+                            slotId
+                        ),
+                        payload = LotteryResultPayload.NumberDraw(
+                            productId,
+                            listOf("1", "2", "3", "4", "5"),
+                            "12"
+                        ),
+                        evidenceRecordIdsBySource = sourceIds
+                    )
+                }
             }
-        }.sortedBy { it.identity.drawAt }
+        }
         return DatasetSnapshotCodec.create(
             productId = productId,
             poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId,
             drawSlot = DatasetSnapshotScope.ALL_SESSIONS,
             cutoffAt = cutoffDate.atTime(23, 59).atZone(zone).toInstant(),
-            draws = draws
-        )
-    }
-
-    private fun lottoSnapshotWithRecentNight(historyDays: Long): DatasetSnapshot {
-        val productId = "LOTTO_5_35"
-        val daySlot = LotteryProduct.LOTTO_5_35.drawSlots.single { it.slotId == "DAY_13" }
-        val nightSlot = LotteryProduct.LOTTO_5_35.drawSlots.single { it.slotId == "NIGHT_21" }
-        val draws = listOf(
-            DatasetSnapshotDraw(
-                DrawIdentity(
-                    productId, "lotto-day-old",
-                    cutoffDate.minusDays(historyDays).atTime(daySlot.windowStart).atZone(zone).toInstant(),
-                    "DAY_13"
-                ),
-                LotteryResultPayload.NumberDraw(productId, listOf("1", "2", "3", "4", "5"), "12"),
-                sourceIds
-            ),
-            DatasetSnapshotDraw(
-                DrawIdentity(
-                    productId, "lotto-day-latest",
-                    cutoffDate.atTime(daySlot.windowStart).atZone(zone).toInstant(),
-                    "DAY_13"
-                ),
-                LotteryResultPayload.NumberDraw(productId, listOf("6", "7", "8", "9", "10"), "11"),
-                sourceIds
-            ),
-            DatasetSnapshotDraw(
-                DrawIdentity(
-                    productId, "lotto-night-recent",
-                    cutoffDate.minusDays(1).atTime(nightSlot.windowStart).atZone(zone).toInstant(),
-                    "NIGHT_21"
-                ),
-                LotteryResultPayload.NumberDraw(productId, listOf("11", "12", "13", "14", "15"), "10"),
-                sourceIds
-            )
-        ).sortedBy { it.identity.drawAt }
-        return DatasetSnapshotCodec.create(
-            productId = productId,
-            poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId,
-            drawSlot = DatasetSnapshotScope.ALL_SESSIONS,
-            cutoffAt = cutoffDate.atTime(23, 59).atZone(zone).toInstant(),
-            draws = draws
+            draws = draws.sortedBy { it.identity.drawAt }
         )
     }
 
@@ -117,40 +104,25 @@ class TrainingHistoryWindowPolicyTest {
     }
 
     @Test
-    fun lottoUsesOneCombinedAllSessionsStreamAnd180DayMinimum() {
-        val complete = TrainingHistoryWindowPolicy.evaluate(lottoSnapshot(180L, includeNight = true))
-        assertTrue(complete.eligible)
-        assertEquals(180L, complete.minimumHistoryDays)
-        assertEquals(180L, complete.observedHistoryDays)
-        assertEquals(mapOf(DatasetSnapshotScope.ALL_SESSIONS to 180L), complete.historyDaysBySlot)
-        assertEquals(mapOf("DAY_13" to 2, "NIGHT_21" to 2), complete.drawCountBySessionSlot)
-        assertEquals(mapOf("DAY_13" to 180L, "NIGHT_21" to 180L), complete.historyDaysBySessionSlot)
-        assertTrue(complete.missingSessionSlots.isEmpty())
+    fun lottoRequiresBothSessionsOnEveryDayFor365CalendarDays() {
+        val complete = TrainingHistoryWindowPolicy.evaluate(lottoSnapshot())
+        assertTrue(complete.reason, complete.eligible)
+        assertEquals(365L, complete.minimumHistoryDays)
+        assertEquals(365L, complete.observedHistoryDays)
+        assertEquals(mapOf(DatasetSnapshotScope.ALL_SESSIONS to 365L), complete.historyDaysBySlot)
+        assertTrue(complete.reason.contains("365"))
 
-        val recentNight = TrainingHistoryWindowPolicy.evaluate(
-            lottoSnapshotWithRecentNight(180L)
+        val missingNight = TrainingHistoryWindowPolicy.evaluate(
+            lottoSnapshot(omitNightOn = cutoffDate.minusDays(20))
         )
-        assertTrue(
-            "The combined stream owns one 180-day minimum; NIGHT_21 must be present but need not have an independent 180-day window.",
-            recentNight.eligible
-        )
-        assertEquals(180L, recentNight.observedHistoryDays)
-        assertEquals(180L, recentNight.historyDaysBySessionSlot.getValue("DAY_13"))
-        assertEquals(1L, recentNight.historyDaysBySessionSlot.getValue("NIGHT_21"))
-        assertEquals(mapOf("DAY_13" to 2, "NIGHT_21" to 1), recentNight.drawCountBySessionSlot)
+        assertFalse(missingNight.eligible)
+        assertTrue(missingNight.reason.contains("NIGHT_21=0"))
 
-        val daySessionOnly = TrainingHistoryWindowPolicy.evaluate(
-            lottoSnapshot(180L, includeNight = false)
+        val duplicateDay = TrainingHistoryWindowPolicy.evaluate(
+            lottoSnapshot(duplicateDayOn = cutoffDate.minusDays(20))
         )
-        assertFalse("A shared model cannot train on a snapshot missing NIGHT_21.", daySessionOnly.eligible)
-        assertEquals(listOf("NIGHT_21"), daySessionOnly.missingSessionSlots)
-        assertEquals(mapOf("DAY_13" to 2, "NIGHT_21" to 0), daySessionOnly.drawCountBySessionSlot)
-        assertTrue(daySessionOnly.reason.contains("missing required draw sessions"))
-
-        val insufficient = TrainingHistoryWindowPolicy.evaluate(lottoSnapshot(179L, includeNight = true))
-        assertFalse(insufficient.eligible)
-        assertEquals(179L, insufficient.observedHistoryDays)
-        assertTrue(insufficient.reason.contains("180"))
+        assertFalse(duplicateDay.eligible)
+        assertTrue(duplicateDay.reason.contains("DAY_13=2"))
     }
 
     @Test
