@@ -2561,7 +2561,7 @@ internal class DashboardScreenRenderer(
                                 "gap ${slot.rollingGapCandidateCount} · trùng ${slot.rollingAmbiguousDateCount} · " +
                                 "ngoài lịch ${slot.rollingUnscheduledDateCount} · $rollingStatus",
                             10f,
-                            if (slot.meetsRollingScheduleCoverage) secondaryTextColor else warningColor,
+                            if (slot.meetsRollingScheduleCoverage && !slot.todaySessionNotYetDue) secondaryTextColor else warningColor,
                             true
                         )
                     )
