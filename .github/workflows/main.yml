@@ -259,11 +259,11 @@ jobs:
 
           chmod 600 "$keystore"
           {
-            printf 'LOTOSI_RELEASE_KEYSTORE_PATH=%s\\n' "$keystore"
-            printf 'LOTOSI_RELEASE_STORE_PASSWORD=%s\\n' "$password"
-            printf 'LOTOSI_RELEASE_KEY_ALIAS=%s\\n' "$alias"
-            printf 'LOTOSI_RELEASE_KEY_PASSWORD=%s\\n' "$password"
-            printf 'LOTOSI_RELEASE_CERT_SHA256=%s\\n' "$fingerprint"
+            printf 'LOTOSI_RELEASE_KEYSTORE_PATH=%s\n' "$keystore"
+            printf 'LOTOSI_RELEASE_STORE_PASSWORD=%s\n' "$password"
+            printf 'LOTOSI_RELEASE_KEY_ALIAS=%s\n' "$alias"
+            printf 'LOTOSI_RELEASE_KEY_PASSWORD=%s\n' "$password"
+            printf 'LOTOSI_RELEASE_CERT_SHA256=%s\n' "$fingerprint"
           } >> "$GITHUB_ENV"
           echo "::notice::Created an ephemeral PR-only Release key; no production signing secret was accessed."
 
