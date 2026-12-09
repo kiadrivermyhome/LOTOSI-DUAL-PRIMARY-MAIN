@@ -11,6 +11,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 class AdmittedNeuralTrainingPipelineTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
@@ -64,22 +66,44 @@ class AdmittedNeuralTrainingPipelineTest {
                 .digest(("prior:" + id).toByteArray())
                 .joinToString("") { "%02x".format(it) }
         }.toMap()
-        val priorIdentity = drawIdentity.copy(
-            drawId = drawIdentity.drawId + "-prior",
-            drawAt = drawIdentity.drawAt.minusSeconds(historyDays * 86_400L)
-        )
+        val product = LotteryProduct.MEGA_6_45
+        val slot = product.drawSlots.single { it.slotId == drawIdentity.drawSlot }
+        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+        val cutoffAt = Instant.parse("2026-12-03T00:00:00Z")
+        val cutoffLocal = cutoffAt.atZone(zone)
+        val firstDate = cutoffLocal.toLocalDate().minusDays(historyDays - 1L)
+        val dates = (0 until historyDays.toInt()).map { firstDate.plusDays(it.toLong()) }
+        val targetDate = drawIdentity.drawAt.atZone(zone).toLocalDate()
         val priorPayload = LotteryResultPayload.NumberDraw(
             "MEGA_6_45", listOf("7", "8", "9", "10", "11", "12")
         )
-        return DatasetSnapshotCodec.create(
-            productId = "MEGA_6_45",
-            poolId = "MEGA_POOL",
-            drawSlot = drawIdentity.drawSlot,
-            cutoffAt = Instant.parse("2026-12-03T00:00:00Z"),
-            draws = listOf(
-                DatasetSnapshotDraw(priorIdentity, priorPayload, priorEvidenceReferences),
+        val draws = dates.filter { date ->
+            product.isScheduled(date.dayOfWeek, slot.slotId) &&
+                !(date == cutoffLocal.toLocalDate() &&
+                    cutoffLocal.toLocalTime().isBefore(slot.resultAvailableAt))
+        }.map { date ->
+            if (date == targetDate) {
                 DatasetSnapshotDraw(drawIdentity, drawPayload, evidenceReferences)
-            )
+            } else {
+                val id = "history-$date"
+                val identity = DrawIdentity(
+                    product.productId,
+                    id,
+                    date.atTime(slot.windowStart).atZone(zone).toInstant(),
+                    slot.slotId
+                )
+                DatasetSnapshotDraw(identity, priorPayload, priorEvidenceReferences)
+            }
+        }
+        require(draws.count { it.identity.drawAt.atZone(zone).toLocalDate() == targetDate } == 1) {
+            "The admitted target draw must be inside the configured 365-day history window."
+        }
+        return DatasetSnapshotCodec.create(
+            productId = product.productId,
+            poolId = "MEGA_POOL",
+            drawSlot = slot.slotId,
+            cutoffAt = cutoffAt,
+            draws = draws
         )
     }
 
@@ -316,8 +340,8 @@ class AdmittedNeuralTrainingPipelineTest {
         val request = configured(evidence)
         val evidenceReferences = request.evidenceRecordIds.mapKeys { it.key.name }
         val staleIdentity = identity.copy(
-            drawId = "mega-2026-12-01",
-            drawAt = Instant.parse("2026-12-01T11:00:00Z")
+            drawId = "mega-2026-12-02-different-id",
+            drawAt = Instant.parse("2026-12-02T11:00:00Z")
         )
         val staleSnapshot = snapshot(request.evidenceRecordIds, drawIdentity = staleIdentity)
         val executor = RecordingExecutor()
