@@ -319,9 +319,14 @@ class AppContainer(context: Context) {
         snapshotStore = datasetSnapshotRepository,
         featureDatasetReader = readValidatedFeatureDataset
     )
+    // One app-scoped admission service is shared by canonical-pool admission and neural training.
+    // Both consumers use the same immutable evidence store and policy; do not instantiate a second gate.
+    val evaluateStoredTrainingAdmission = EvaluateStoredTrainingAdmissionUseCase(
+        immutableEvidenceRepository
+    )
     // Deliberately disabled until a separately audited production trainer is connected.
     val admittedNeuralTrainingPipeline = AdmittedNeuralTrainingPipeline(
-        admission = EvaluateStoredTrainingAdmissionUseCase(immutableEvidenceRepository),
+        admission = evaluateStoredTrainingAdmission,
         snapshotStore = datasetSnapshotRepository,
         checkpointStore = neuralCheckpointRepository,
         receiptStore = trainingReceiptRepository,
@@ -334,9 +339,6 @@ class AppContainer(context: Context) {
             )
         },
         featureDatasetReader = readValidatedFeatureDataset
-    )
-    val evaluateStoredTrainingAdmission = EvaluateStoredTrainingAdmissionUseCase(
-        immutableEvidenceRepository
     )
     val createVerifiedPoolRecord = CreateVerifiedPoolRecordUseCase(
         evaluateStoredTrainingAdmission
