@@ -104,10 +104,69 @@ jobs:
       - name: Verify Android 11+ minimum platform
         run: gradle --no-daemon :app:verifyMinimumAndroidPlatform
 
-      - name: Verify production release hardening
+      - name: Prepare separate LOTOSI production Release signing material
+        shell: bash
+        env:
+          LOTOSI_RELEASE_KEYSTORE_BASE64: ${{ secrets.LOTOSI_RELEASE_KEYSTORE_BASE64 }}
+          LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
+          LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
+          LOTOSI_RELEASE_KEY_PASSWORD: ${{ secrets.LOTOSI_RELEASE_KEY_PASSWORD }}
+          LOTOSI_RELEASE_CERT_SHA256: ${{ secrets.LOTOSI_RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${LOTOSI_RELEASE_KEYSTORE_BASE64:?Missing Actions secret LOTOSI_RELEASE_KEYSTORE_BASE64}"
+          : "${LOTOSI_RELEASE_STORE_PASSWORD:?Missing Actions secret LOTOSI_RELEASE_STORE_PASSWORD}"
+          : "${LOTOSI_RELEASE_KEY_ALIAS:?Missing Actions secret LOTOSI_RELEASE_KEY_ALIAS}"
+          : "${LOTOSI_RELEASE_KEY_PASSWORD:?Missing Actions secret LOTOSI_RELEASE_KEY_PASSWORD}"
+          : "${LOTOSI_RELEASE_CERT_SHA256:?Missing Actions secret LOTOSI_RELEASE_CERT_SHA256}"
+
+          expected="$(printf '%s' "$LOTOSI_RELEASE_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::LOTOSI_RELEASE_CERT_SHA256 must contain a SHA-256 certificate fingerprint."
+            exit 1
+          fi
+
+          signing_dir="$RUNNER_TEMP/lotosi-release-signing"
+          install -d -m 700 "$signing_dir"
+          keystore="$signing_dir/lotosi-production-release.jks"
+          if ! printf '%s' "$LOTOSI_RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore" 2>"$signing_dir/base64-error.txt"; then
+            echo "::error::LOTOSI_RELEASE_KEYSTORE_BASE64 is not valid Base64."
+            exit 1
+          fi
+          chmod 600 "$keystore"
+          if [[ ! -s "$keystore" ]]; then
+            echo "::error::Decoded LOTOSI Release keystore is empty."
+            exit 1
+          fi
+
+          keytool_output="$signing_dir/keytool-list.txt"
+          if ! keytool -J-Duser.language=en -J-Duser.country=US -list -keystore "$keystore" -storepass "$LOTOSI_RELEASE_STORE_PASSWORD" >"$keytool_output" 2>&1; then
+            echo "::error::LOTOSI Release keystore cannot be opened. Check the Base64 and STORE password secrets."
+            exit 1
+          fi
+          if ! grep -F "$LOTOSI_RELEASE_KEY_ALIAS, " "$keytool_output" | grep -q "PrivateKeyEntry"; then
+            echo "::error::LOTOSI_RELEASE_KEY_ALIAS must identify a PrivateKeyEntry in the Release keystore."
+            exit 1
+          fi
+          if ! keytool -J-Duser.language=en -J-Duser.country=US -list -keystore "$keystore" -storepass "$LOTOSI_RELEASE_STORE_PASSWORD" -alias "$LOTOSI_RELEASE_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::LOTOSI Release key alias cannot be opened."
+            exit 1
+          fi
+          printf 'LOTOSI_RELEASE_KEYSTORE_PATH=%s\n' "$keystore" >> "$GITHUB_ENV"
+          echo "::notice::Separate LOTOSI production Release keystore and alias validated."
+
+      - name: Verify production release hardening and signing configuration
+        env:
+          LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
+          LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
+          LOTOSI_RELEASE_KEY_PASSWORD: ${{ secrets.LOTOSI_RELEASE_KEY_PASSWORD }}
         run: gradle --no-daemon :app:verifyReleaseHardening
 
-      - name: Build hardened Release variant (R8 + resource shrinking)
+      - name: Build signed hardened Release APK (R8 + resource shrinking)
+        env:
+          LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
+          LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
+          LOTOSI_RELEASE_KEY_PASSWORD: ${{ secrets.LOTOSI_RELEASE_KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleRelease
 
       - name: Verify Kotlin compilation
@@ -217,6 +276,35 @@ jobs:
           test "$actual" = "$expected"
           echo "Rotated LOTOSI debug signing certificate verified."
 
+      - name: Verify Release APK signature, checksum alignment and key separation
+        shell: bash
+        env:
+          LOTOSI_RELEASE_CERT_SHA256: ${{ secrets.LOTOSI_RELEASE_CERT_SHA256 }}
+          LOTOSI_DEBUG_CERT_SHA256: ${{ secrets.LOTOSI_DEBUG_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/release/app-release.apk"
+          expected_release="$(printf '%s' "$LOTOSI_RELEASE_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          expected_debug="$(printf '%s' "$LOTOSI_DEBUG_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          [[ "$expected_release" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$expected_debug" =~ ^[0-9a-f]{64}$ ]]
+          test "$expected_release" != "$expected_debug"
+
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          zipalign="$ANDROID_HOME/build-tools/35.0.0/zipalign"
+          "$apksigner" verify --verbose "$apk"
+          actual_release="$("$apksigner" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ { print tolower($2) }')"
+          test -n "$actual_release"
+          test "$actual_release" = "$expected_release"
+
+          debug_apk="app/build/outputs/apk/debug/app-debug.apk"
+          actual_debug="$("$apksigner" verify --print-certs "$debug_apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ { print tolower($2) }')"
+          test -n "$actual_debug"
+          test "$actual_debug" = "$expected_debug"
+          test "$actual_release" != "$actual_debug"
+          "$zipalign" -c -v 4 "$apk"
+          echo "Signed LOTOSI Release APK fingerprint, Debug/Release key separation and ZIP alignment verified."
+
       - name: Enable KVM for Android Emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -244,6 +332,7 @@ jobs:
           name: LOTOSI-Android-CI-Results
           path: |
             app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
             app/build/reports/tests/testDebugUnitTest/
             app/build/test-results/testDebugUnitTest/
             app/build/reports/androidTests/connected/

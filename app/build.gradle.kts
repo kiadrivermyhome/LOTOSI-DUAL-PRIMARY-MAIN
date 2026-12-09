@@ -25,6 +25,36 @@ val sharedDebugSigningValues = listOf(
     sharedDebugKeyAlias,
     sharedDebugKeyPassword
 )
+
+/*
+ * Production Release signing is independent from the shared Debug signing key.
+ * CI supplies the keystore path from a private runner file and credentials via Actions Secrets.
+ */
+val releaseKeystorePath =
+    providers.environmentVariable("LOTOSI_RELEASE_KEYSTORE_PATH").orNull?.takeIf { it.isNotBlank() }
+val releaseStorePassword =
+    providers.environmentVariable("LOTOSI_RELEASE_STORE_PASSWORD").orNull?.takeIf { it.isNotBlank() }
+val releaseKeyAlias =
+    providers.environmentVariable("LOTOSI_RELEASE_KEY_ALIAS").orNull?.takeIf { it.isNotBlank() }
+val releaseKeyPassword =
+    providers.environmentVariable("LOTOSI_RELEASE_KEY_PASSWORD").orNull?.takeIf { it.isNotBlank() }
+
+val releaseSigningValues = listOf(
+    releaseKeystorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword
+)
+val hasAnyReleaseSigningValue = releaseSigningValues.any { !it.isNullOrBlank() }
+val hasCompleteReleaseSigningValues = releaseSigningValues.all { !it.isNullOrBlank() }
+
+if (hasAnyReleaseSigningValue && !hasCompleteReleaseSigningValues) {
+    throw GradleException(
+        "Incomplete LOTOSI Release signing configuration. Configure the keystore path, store password, key alias and key password together."
+    )
+}
+
+val releaseKeystoreFile = releaseKeystorePath?.let { file(it) }
+if (hasCompleteReleaseSigningValues && releaseKeystoreFile?.isFile != true) {
+    throw GradleException("The configured LOTOSI Release keystore file is missing.")
+}
 val hasAnySharedDebugSigningValue = sharedDebugSigningValues.any { !it.isNullOrBlank() }
 val hasCompleteSharedDebugSigningValues = sharedDebugSigningValues.all { !it.isNullOrBlank() }
 
@@ -53,6 +83,15 @@ android {
                 keyPassword = sharedDebugKeyPassword!!
             }
         }
+        if (hasCompleteReleaseSigningValues) {
+            create("productionRelease") {
+                storeFile = releaseKeystoreFile!!
+                storeType = "JKS"
+                storePassword = releaseStorePassword!!
+                keyAlias = releaseKeyAlias!!
+                keyPassword = releaseKeyPassword!!
+            }
+        }
     }
 
     buildTypes {
@@ -70,6 +109,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (hasCompleteReleaseSigningValues) {
+                signingConfig = signingConfigs.getByName("productionRelease")
+            }
         }
     }
 
@@ -122,7 +164,18 @@ tasks.register("verifyReleaseHardening") {
         check(release.isMinifyEnabled && release.isShrinkResources) {
             "LOTOSI release must enable code minification and resource shrinking."
         }
+        check(hasCompleteReleaseSigningValues && releaseKeystoreFile?.isFile == true) {
+            "LOTOSI Release must be configured with the private production signing keystore and all credentials."
+        }
+        check(release.signingConfig?.name == "productionRelease") {
+            "LOTOSI Release must use the separate productionRelease signing configuration."
+        }
     }
+}
+
+// Fail closed: assembleRelease must never produce an unsigned APK.
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    dependsOn("verifyReleaseHardening")
 }
 
 tasks.register("verifyMinimumAndroidPlatform") {

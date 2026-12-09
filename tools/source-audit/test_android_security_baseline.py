@@ -66,12 +66,22 @@ GRADLE = """android {
         minSdk = 30
         targetSdk = 35
     }
+    signingConfigs {
+        create("productionRelease") {
+            storeFile = releaseKeystoreFile!!
+            storeType = "JKS"
+            storePassword = releaseStorePassword!!
+            keyAlias = releaseKeyAlias!!
+            keyPassword = releaseKeyPassword!!
+        }
+    }
     buildTypes {
         getByName("release") {
             isDebuggable = false
             isJniDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.getByName("productionRelease")
         }
     }
 }
@@ -98,6 +108,19 @@ class AndroidSecurityBaselineTests(unittest.TestCase):
             "upload: never\n"
             "name: LOTOSI-CodeQL-SARIF\n"
             "path: codeql-results/\n",
+            encoding="utf-8"
+        )
+        (self.root / ".github/workflows/main.yml").write_text(
+            "secrets.LOTOSI_RELEASE_KEYSTORE_BASE64\\n"
+            "secrets.LOTOSI_RELEASE_STORE_PASSWORD\\n"
+            "secrets.LOTOSI_RELEASE_KEY_ALIAS\\n"
+            "secrets.LOTOSI_RELEASE_KEY_PASSWORD\\n"
+            "secrets.LOTOSI_RELEASE_CERT_SHA256\\n"
+            "Prepare separate LOTOSI production Release signing material\\n"
+            "Build signed hardened Release APK\\n"
+            "Verify Release APK signature, checksum alignment and key separation\\n"
+            "gradle --no-daemon :app:assembleRelease\\n"
+            "app/build/outputs/apk/release/*.apk\\n",
             encoding="utf-8"
         )
         transport_path = self.root / "app/src/main/java/com/lotosi/app/data/ApprovedPrimarySourceHttpClient.kt"
@@ -162,6 +185,17 @@ class AndroidSecurityBaselineTests(unittest.TestCase):
         path = self.root / "app/build.gradle.kts"
         path.write_text(GRADLE.replace("isMinifyEnabled = true", "isMinifyEnabled = false"), encoding="utf-8")
         with self.assertRaisesRegex(SecurityBaselineError, "isMinifyEnabled"):
+            verify(self.root)
+
+    def test_release_cannot_use_a_debug_or_missing_production_signing_config(self):
+        path = self.root / "app/build.gradle.kts"
+        path.write_text(
+            GRADLE.replace('create("productionRelease") {', 'create("debugOnly") {')
+                  .replace('signingConfig = signingConfigs.getByName("productionRelease")',
+                           'signingConfig = signingConfigs.getByName("debugOnly")'),
+            encoding="utf-8"
+        )
+        with self.assertRaisesRegex(SecurityBaselineError, "production Release signing"):
             verify(self.root)
 
 

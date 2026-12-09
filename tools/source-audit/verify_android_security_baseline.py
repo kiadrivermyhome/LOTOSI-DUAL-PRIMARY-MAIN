@@ -157,6 +157,34 @@ def verify(root: Path) -> list[str]:
         require(setting in release_block, f"release build must set: {setting}")
     require((root / "app/proguard-rules.pro").is_file(),
             "release shrinker rules are missing")
+    release_signing = re.search(
+        r'create\("productionRelease"\)\s*\{([^}]+)\}', gradle, re.DOTALL
+    )
+    require(release_signing is not None,
+            "separate production Release signing configuration is missing")
+    release_signing_block = release_signing.group(1)
+    for setting in ("storeFile = releaseKeystoreFile!!", "storeType = \"JKS\"",
+                    "storePassword = releaseStorePassword!!", "keyAlias = releaseKeyAlias!!",
+                    "keyPassword = releaseKeyPassword!!"):
+        require(setting in release_signing_block,
+                f"production Release signing config must set: {setting}")
+    require('signingConfig = signingConfigs.getByName("productionRelease")' in release_block,
+            "Release build must use the separate production signing config")
+    release_workflow_path = root / ".github/workflows/main.yml"
+    require(release_workflow_path.is_file(), "Android CI workflow is missing")
+    release_workflow = release_workflow_path.read_text(encoding="utf-8")
+    for secret in ("LOTOSI_RELEASE_KEYSTORE_BASE64", "LOTOSI_RELEASE_STORE_PASSWORD",
+                   "LOTOSI_RELEASE_KEY_ALIAS", "LOTOSI_RELEASE_KEY_PASSWORD",
+                   "LOTOSI_RELEASE_CERT_SHA256"):
+        require(f"secrets.{secret}" in release_workflow,
+                f"Android CI must connect the {secret} Actions Secret")
+    for step in ("Prepare separate LOTOSI production Release signing material",
+                 "Build signed hardened Release APK",
+                 "Verify Release APK signature, checksum alignment and key separation"):
+        require(step in release_workflow,
+                f"Android CI Release signing step is missing: {step}")
+    require("app/build/outputs/apk/release/*.apk" in release_workflow,
+            "signed Release APK must be included in the CI artifact")
     codeql_workflow_path = root / ".github/workflows/codeql.yml"
     require(codeql_workflow_path.is_file(), "CodeQL workflow is missing")
     codeql_workflow = codeql_workflow_path.read_text(encoding="utf-8")
