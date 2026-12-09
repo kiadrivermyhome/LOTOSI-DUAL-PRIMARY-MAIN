@@ -2598,7 +2598,7 @@ internal class DashboardScreenRenderer(
         )
         coverageCard.addView(
             styledText(
-                "Lotto 5/35 dùng một stream ALL_SESSIONS gộp DAY_13 + NIGHT_21, yêu cầu tối thiểu 180 ngày. Các sản phẩm còn lại yêu cầu 365 ngày. Hai slot Lotto vẫn giữ danh tính riêng khi lưu và xác minh. Gap chỉ là ứng viên, cần đối chiếu nguồn trước khi backfill.",
+                "Lotto 5/35 dùng một stream ALL_SESSIONS gộp DAY_13 + NIGHT_21; yêu cầu đủ 365 ngày với đúng một bản ghi đã xác minh cho mỗi slot mỗi ngày (365 DAY_13 + 365 NIGHT_21 = 730 bản ghi). Hai slot vẫn giữ danh tính riêng khi lưu và xác minh. Gap chỉ là ứng viên, cần đối chiếu nguồn trước khi backfill.",
                 9f,
                 secondaryTextColor
             )
