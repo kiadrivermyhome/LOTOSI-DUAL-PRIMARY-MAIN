@@ -258,6 +258,7 @@ jobs:
           fi
 
           chmod 600 "$keystore"
+          echo "::add-mask::$password"
           {
             printf 'LOTOSI_RELEASE_KEYSTORE_PATH=%s\n' "$keystore"
             printf 'LOTOSI_RELEASE_STORE_PASSWORD=%s\n' "$password"
@@ -269,10 +270,16 @@ jobs:
 
       - name: Verify PR Release hardening
         if: github.event_name == 'pull_request'
+        env:
+          LOTOSI_SIGNING_STORE_PASSWORD: ${{ secrets.LOTOSI_SIGNING_STORE_PASSWORD }}
+          LOTOSI_SIGNING_KEY_PASSWORD: ${{ secrets.LOTOSI_SIGNING_KEY_PASSWORD }}
         run: gradle --no-daemon :app:verifyReleaseHardening
 
       - name: Build PR Release APK with ephemeral signing key (R8 + resource shrinking)
         if: github.event_name == 'pull_request'
+        env:
+          LOTOSI_SIGNING_STORE_PASSWORD: ${{ secrets.LOTOSI_SIGNING_STORE_PASSWORD }}
+          LOTOSI_SIGNING_KEY_PASSWORD: ${{ secrets.LOTOSI_SIGNING_KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleRelease
 
       - name: Verify PR Release APK signature, checksum alignment and key separation
@@ -364,6 +371,8 @@ jobs:
           LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
           LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
           LOTOSI_RELEASE_KEY_PASSWORD: ${{ secrets.LOTOSI_RELEASE_KEY_PASSWORD }}
+          LOTOSI_SIGNING_STORE_PASSWORD: ${{ secrets.LOTOSI_SIGNING_STORE_PASSWORD }}
+          LOTOSI_SIGNING_KEY_PASSWORD: ${{ secrets.LOTOSI_SIGNING_KEY_PASSWORD }}
         run: gradle --no-daemon :app:verifyReleaseHardening
 
       - name: Build signed hardened Release APK (R8 + resource shrinking)
@@ -372,6 +381,8 @@ jobs:
           LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
           LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
           LOTOSI_RELEASE_KEY_PASSWORD: ${{ secrets.LOTOSI_RELEASE_KEY_PASSWORD }}
+          LOTOSI_SIGNING_STORE_PASSWORD: ${{ secrets.LOTOSI_SIGNING_STORE_PASSWORD }}
+          LOTOSI_SIGNING_KEY_PASSWORD: ${{ secrets.LOTOSI_SIGNING_KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleRelease
 
       - name: Verify Release APK signature, checksum alignment and key separation
