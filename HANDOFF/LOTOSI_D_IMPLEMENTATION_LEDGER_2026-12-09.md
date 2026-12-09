@@ -54,7 +54,7 @@
 |---|---|---|
 | L1 — Data Foundation | 2/3 source admission, immutable evidence, SQLite canonical history, draw-sync | Có nền tảng; dữ liệu private trên thiết bị chưa được kiểm kê thực tế từ GitHub |
 | L2 — Dataset & Feature Engineering | 365-day schedule coverage, Snapshot, 7 Feature Catalog scopes, deterministic calculators, Feature Artifact | Framework có; standard catalogs vẫn DRAFT nên production build bị khóa |
-| L3 — Forecast & Feedback | Manual forecast, freeze, verified exact-target evaluation, baseline, feedback projection, rolling OOS | Một phần hoạt động; G3 có explanation/ablation; generic feedback chưa nối sang trainer |
+| L3 — Forecast & Feedback | Manual forecast, freeze, verified exact-target evaluation, baseline, feedback projection, rolling OOS | Numeric MEGA/POWER/LOTTO attribution và typed G3 feedback explanation đã được nối vào một Feedback Replay projection read-only; CI toàn bộ PASS. Live-device receipt/data coverage chưa được xác nhận |
 | L4 — Neural Lifecycle | Runtime, independent model states, typed checkpoint/resume, challenger training, champion/promotion/rollback | Chưa hoàn thành; production executor hiện là stub `completed=false` |
 
 ## 4. Các cổng triển khai D
@@ -192,7 +192,7 @@
 
 ## 7. D3.1 — Numeric post-draw score attribution (branch update)
 
-**Status:** Implemented in source on `work/d-ai-learning`; CI validation pending.
+**Status:** PASS trên HEAD `75809e41304fcbd918142a105b8dd8421fd2ad23`; exact-snapshot replay và per-ticket score check nằm trong CI đã PASS.
 
 - Reuses the exact persisted Snapshot referenced by the Forecast Receipt.
 - Replays only the exact registered SHADOW predictor and selector version for MEGA/POWER or LOTTO.
@@ -205,18 +205,17 @@
 **Not covered by D3.1:** unsupported legacy predictor versions remain marked UNSUPPORTED; exact-snapshot absence or score/lineage mismatch is marked REJECTED. Numeric attribution does not consume data into Neural Training until D2/D4 define and approve that training contract.
 
 
-### D3.1.1 — Correct POWER 6/55 fixture domain after CI step-17 failure
+### D3.1.1 — POWER 6/55 fixture domain correction
 
-- Source JUnit artifact `16304562514`, run `48344130128`, reports 565 tests / 1 failure. The failure was `DatasetSnapshotCodec.create` rejecting POWER 6/55 because Jackpot 2 equaled one of the six MAIN values; the fixture used a constant `11`.
-- Follow-up test correction had already made the value distinct but used the wrong upper bound `1..45`. The product contract is Jackpot 2 in `1..55`, distinct from all six MAIN values.
-- Correct both synthetic historical rows and synthetic actual Jackpot 2 generation to select the first value in `1..55` absent from the corresponding six MAIN values.
-- Production validator, product rules, predictor, weights, schedules and canonical data are unchanged.
-- Re-run the full Android CI, CodeQL and Clean Source Guard on the new exact branch head. The failed run remains historical evidence and must not be relabelled PASS.
+- Initial CI exposed a test-only invalid Jackpot 2 fixture; the production validator correctly rejected a Jackpot 2 that duplicated a MAIN number.
+- The final fixture chooses Jackpot 2 from `1..55` and excludes all six MAIN values for both historical sample rows and the synthetic actual.
+- The corrected source is present at HEAD `75809e41304fcbd918142a105b8dd8421fd2ad23` and the full Android CI on that HEAD passed.
+- Production validator, product rules, predictor, weights, schedules and canonical data were not changed.
 
 
 ## 8. D3.2 — Dashboard explanation of numeric feedback
 
-**Status:** Implemented on the D test branch; validation pending.
+**Status:** PASS trên HEAD `75809e41304fcbd918142a105b8dd8421fd2ad23`; reducer mapping and rendering are covered by the passing unit suite.
 
 - Reuses the existing Archive **Feedback Replay** card. No new screen, navigation or storage.
 - Displays up to three most recent eligible numeric target samples, latest first.
@@ -232,7 +231,7 @@
 
 ## 9. D3.3 — G3 typed feedback explanation in the existing Replay card
 
-**Status:** Implemented on the D test branch; validation pending.
+**Status:** PASS trên HEAD `75809e41304fcbd918142a105b8dd8421fd2ad23`; `g3FeedbackAttributionUiMapperPreservesTopTenOutcomesAndAblation` passed in the full unit suite.
 
 - Reads `threeDigitTopTenDiagnostics` from each existing G3 Evaluation Receipt in the read-only `g3Samples` projection.
 - Displays MAX 3D and MAX 3D PRO separately, preserving product, draw slot, target date and `SPECIAL_ONLY` / `V32_ALL_PRIZES` scope.
@@ -242,3 +241,36 @@
 - Limits the UI projection to the latest three G3 samples and bounded detail lists; no G3 evaluator, predictor, journal or score is recreated.
 
 **Exit evidence:** UI mapper test checks typed Top-10 outcomes, missed-rank mapping, additive score component and ablation delta. Existing diagnostics codec remains the authoritative integrity gate.
+
+
+## 10. D3 integrated verification — exact HEAD evidence
+
+**Verified branch HEAD:** `75809e41304fcbd918142a105b8dd8421fd2ad23`  
+**PR:** #25 — open, Draft, not merged.  
+**Canonical main:** `6be89fca709b92a2d2d5d9a9f5aba0b2dc14ec0d` (unchanged at verification).
+
+| Gate | Workflow run | Result |
+|---|---:|---|
+| Android CI | [48351580448](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/48351580448) | SUCCESS |
+| CodeQL | [48351580433](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/48351580433) | SUCCESS |
+| Clean Source Guard | [48351580230](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/48351580230) | SUCCESS |
+
+**Artifact:** `LOTOSI-Android-CI-Results`, ID `16310011227`, 5,361,693 bytes, SHA-256 `2f74969b119513b8338856cbb8aa09c3ab2355d3ef8f5b83a87342de99906f3a`.
+
+- Unit tests: **566 PASS / 0 failure / 0 error / 0 skipped**, across 86 XML class reports.
+- Android instrumentation: **28/28 PASS** on API 35 emulator.
+- Kotlin source inventory at this branch: 112 production files, 86 unit-test files, 9 Android instrumentation-test files.
+- Debug APK SHA-256: `1a6cbe0be723176042be4327ad70af00448cf39b74fd552a67cb290c69c546d1`.
+- PR-only hardened Release APK SHA-256: `c6fdba3d4892d03826e02bbde1f889961dd58a7a46a75c6841412be7930cc534`. This was built with the ephemeral PR signing key. Production release signing/build steps were skipped; this is not production release evidence.
+
+### D3 result
+
+D3.1 numeric attribution, D3.2 numeric Archive display and D3.3 typed G3 explanation are **source + CI validated** on the exact HEAD above. The projection is read-only; the same Forecast/Evaluation journals remain authoritative; no feedback or training journal was added; no predictor, weights or production trainer was enabled.
+
+### Remaining gates before D4
+
+- **D1 live data:** the uploaded 07-12 handoff ZIP contains only the handoff Markdown and PDF, not a SQLite/device backup. Therefore live row counts, canonical source evidence and rolling 365-day coverage remain NOT VERIFIED.
+- **D2 Feature approval:** the seven Feature Catalog scopes remain DRAFT; no catalog was self-approved or used to open production Feature builds.
+- **D4 Neural Runtime:** BLOCKED. The current `AppContainer` executor still returns `completed=false` with “No production trainer is wired; execution remains disabled.” `LOTOSIModelRegistry` keeps training and promotion disabled. Checkpoints remain opaque byte payloads, not typed model/optimizer/scheduler/RNG state. The handoff instructions prohibit choosing model topology, loss, optimizer or tensor schema without an approved per-model specification.
+
+**Decision:** D3 implementation and CI gates PASS. Do not enable Training/Resume/Promotion and do not start production D4 runtime work until D1/D2 evidence gates and the five independent model specifications are approved. Preserve the single D branch/PR; do not merge to `main` without explicit acceptance.
