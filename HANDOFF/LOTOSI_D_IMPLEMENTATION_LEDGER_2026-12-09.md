@@ -295,3 +295,60 @@ D3.1 numeric attribution, D3.2 numeric Archive display and D3.3 typed G3 explana
 **D2 remaining acceptance evidence:** review the existing seven catalogs and eight calculators for field semantics, formula/version, units, inputs, lookback/cutoff, null policy, bounds, product/slot separation, deterministic replay and snapshot/artifact lineage. Keep all catalog definitions DRAFT until explicit approval is recorded; no fixture or test run may self-approve a catalog.
 
 **Change boundary:** this decision changes only this ledger. It does not modify D3.2 or any application source, predictor, weights, algorithm, canonical schema, training data, production pipeline, Training/Resume/Promotion flags, or branch topology. Continue on the existing `work/d-ai-learning` branch; do not create another branch.
+
+
+## 12. D4 activation — 2026-12-10
+
+**Owner direction:** Continue with D4 on the existing `work/d-ai-learning` branch and existing PR #25. Do not create a D4 branch or a parallel implementation. D1/D2 remain OPEN for their separate verification work; this D4 activation is a bounded architecture/runtime-readiness phase and does not waive their approval gates.
+
+### 12.1 Current source audit — verified at branch HEAD `30f79da53c1e5c6ce954285fa99b15f12232a3a6`
+
+- `LOTOSIModelRegistry` is a code-defined metadata inventory, not a durable model registry, model loader, trainer, candidate selector or Champion record.
+- The five isolated stream IDs are `AI_POWER`, `AI_MEGA`, `AI_LOTTO`, `AI_MAX3D` and `AI_MAX3D_PRO`. Their product/pool/model routing is validated against the product catalog.
+- LOTTO 5/35 uses one `ALL_SESSIONS` input stream while retaining `DAY_13` and `NIGHT_21` draw identities and separate MAIN/BONUS score channels.
+- MAX 3D and MAX 3D PRO are separate product/model streams. No model state may be shared between them or any other stream.
+- `NeuralTrainingExecutor.execute(command, featureDataset)` currently accepts a validated feature dataset and returns an opaque execution/checkpoint candidate. It has no explicit resume-state input.
+- `AdmittedNeuralTrainingPipeline` validates the exact admission, snapshot, evidence and feature-artifact lineage before calling its executor; checkpoint persistence/read-back precedes the immutable Training Receipt.
+- The production `AppContainer` executor intentionally returns `completed=false` with `No production trainer is wired; execution remains disabled.`
+- `NeuralCheckpoint` currently protects opaque payload bytes with SHA-256 and binds run/product/snapshot/history fingerprint/model version/epoch/step/time and optional feature artifact/schema. It does not type model tensors/weights, architecture hash, optimizer, scheduler or RNG state.
+- `TrainingReceipt` has no typed parent checkpoint/resume lineage. There is no production runtime, typed checkpoint decoder or true resume path.
+
+### 12.2 D4 work status
+
+**D4: OPEN / ACTIVE — architecture contract audit and specification preparation only.**  
+**Production trainer/runtime: BLOCKED pending approved model-specific specifications.**  
+**Training / Resume / Promotion: DISABLED.**
+
+Work that can proceed without changing algorithms or guessing an architecture:
+1. Inventory the existing five model streams, their product/pool/draw-slot identity and the existing prediction/result contracts.
+2. Define a review template for each stream covering approved model purpose, input Feature Schema/Artifact, target/output contract, model architecture/version identity, loss/objective, optimizer and state requirements, deterministic/reproducibility requirements, serialization format, device/resource limits and conformance acceptance tests.
+3. Map each specification to the already existing feature catalog, dataset snapshot, admission, checkpoint and receipt boundaries. Do not add parallel journals or repositories.
+4. Prepare contract/conformance-test requirements for independent per-stream state, invalid product/schema rejection, exact model identity and no cross-load.
+5. Keep all runtime execution disconnected until specifications and upstream gates are approved.
+
+### 12.3 Per-stream isolation matrix
+
+| Model stream | Product / scope already present | D4 isolation requirement |
+|---|---|---|
+| `AI_POWER` | POWER 6/55 / product history | Own model version, weights, optimizer state, checkpoint and receipt lineage |
+| `AI_MEGA` | MEGA 6/45 / product history | Own model version, weights, optimizer state, checkpoint and receipt lineage |
+| `AI_LOTTO` | LOTTO 5/35 / ALL_SESSIONS; DAY_13 and NIGHT_21 retained; MAIN/BONUS separate | Own model state; preserve session identity and independent MAIN/BONUS channels |
+| `AI_MAX3D` | MAX 3D / product history and existing typed G3 scopes | Own model state and typed three-digit representation; preserve leading zero |
+| `AI_MAX3D_PRO` | MAX 3D PRO / product history and existing typed G3 scopes | Separate from MAX 3D; own model state and product-specific lineage |
+
+This matrix records existing source identity and isolation requirements only. It does not approve a network topology, tensor shape, loss, optimizer, hyperparameter or production feature schema.
+
+### 12.4 D4 exit gates — not yet passed
+
+- Five model-specific specifications reviewed and approved; no inferred defaults.
+- Each runtime passes a common interface conformance suite while keeping weights/optimizer/checkpoint state isolated by product stream.
+- Cold-start train/predict/serialize/restore is demonstrated for each approved model.
+- Typed checkpoint envelope and exact decoder validate architecture/model/product/feature-schema identity and all required trainable state.
+- Resume selects the exact declared source checkpoint and prior Training Receipt; no implicit latest-checkpoint lookup; mismatch/corruption fails closed.
+- Training Receipt and P9 audit reconcile run → model/runtime version → input snapshot/feature artifact → checkpoint → optional parent checkpoint/receipt.
+- Tests prove no cross-load between POWER, MEGA, LOTTO, MAX 3D and MAX 3D PRO; LOTTO session/channel and G3 zero-padding semantics remain intact.
+- Training remains disabled until D1/D2 required evidence/approvals, D4 runtime tests and D5 typed checkpoint/resume gates are all accepted.
+
+### 12.5 Change boundary for this activation
+
+This addendum is a documentation-only D4 activation. It changes no application source, D3.1/D3.2/D3.3 implementation, predictor, formula, scoring weights, training data, canonical schema, production pipeline, UI, worker, feature approval status or runtime enablement. Continue exclusively on `work/d-ai-learning`; keep PR #25 Draft and unmerged until the complete D acceptance evidence is available.
