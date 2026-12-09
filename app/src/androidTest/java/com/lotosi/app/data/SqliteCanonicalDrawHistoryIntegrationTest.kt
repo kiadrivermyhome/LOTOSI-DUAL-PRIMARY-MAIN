@@ -365,6 +365,40 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(historyRecord))
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
 
+        val cutoffAt = Instant.parse("2026-12-04T12:00:00Z")
+        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+        val cutoffLocal = cutoffAt.atZone(zone)
+        val cutoffDate = cutoffLocal.toLocalDate()
+        val firstRequiredDate = cutoffDate.minusDays(TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS - 1L)
+        val product = LotteryProduct.POWER_6_55
+        val slot = product.drawSlots.single()
+        val scheduledDates = (0 until TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS.toInt())
+            .map { firstRequiredDate.plusDays(it.toLong()) }
+            .filter { date ->
+                product.isScheduled(date.dayOfWeek, slot.slotId) &&
+                    !(date == cutoffDate && cutoffLocal.toLocalTime().isBefore(slot.resultAvailableAt))
+            }
+
+        // The production admission gate requires every scheduled date in the
+        // rolling 365-day window, not just two rows whose dates span one year.
+        scheduledDates.filter { it != LocalDate.of(2026, 12, 1) }.forEach { date ->
+            val drawAt = date.atTime(slot.windowStart).atZone(zone).toInstant()
+            val scheduledRecord = verifiedRecord(
+                identity(
+                    "POWER_6_55",
+                    "snapshot-power-scheduled-$date",
+                    slot.slotId,
+                    drawAt.toString()
+                ),
+                LotteryResultPayload.NumberDraw(
+                    "POWER_6_55",
+                    listOf("1", "2", "3", "4", "5", "6"),
+                    "30"
+                )
+            )
+            assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(scheduledRecord))
+        }
+
         val snapshotDirectory = File(context.cacheDir, "snapshot-integration-${System.nanoTime()}")
         val snapshotStore = FileDatasetSnapshotRepository(snapshotDirectory)
         try {
@@ -376,17 +410,18 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
             val result = useCase.execute(
                 CreateDatasetSnapshotRequest(
                     productId = "POWER_6_55",
-                    cutoffAt = Instant.parse("2026-12-04T12:00:00Z")
+                    cutoffAt = cutoffAt
                 )
             )
-            assertTrue(result is DatasetSnapshotCreateResult.CREATED)
+            assertTrue("Complete scheduled history should create a snapshot: $result",
+                result is DatasetSnapshotCreateResult.CREATED)
             val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
             assertEquals("POWER_POOL", snapshot.poolId)
             assertEquals("EVENING", snapshot.drawSlot)
-            assertEquals(
-                listOf("snapshot-power-history-001", "snapshot-power-001"),
-                snapshot.draws.map { it.identity.drawId }
-            )
+            val snapshotDrawIds = snapshot.draws.map { it.identity.drawId }.toSet()
+            assertTrue(snapshotDrawIds.contains("snapshot-power-history-001"))
+            assertTrue(snapshotDrawIds.contains("snapshot-power-001"))
+            assertEquals(scheduledDates.size + 1, snapshot.draws.size)
             assertEquals(snapshot, snapshotStore.read(snapshot.snapshotId))
         } finally {
             snapshotDirectory.deleteRecursively()

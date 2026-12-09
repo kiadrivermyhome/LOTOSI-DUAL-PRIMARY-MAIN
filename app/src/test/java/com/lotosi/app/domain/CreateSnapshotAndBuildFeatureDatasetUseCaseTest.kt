@@ -49,7 +49,8 @@ class CreateSnapshotAndBuildFeatureDatasetUseCaseTest {
             productId = product.productId,
             poolId = requireNotNull(LotteryDataPool.forProduct(product.productId)).poolId,
             drawSlot = slot.slotId,
-            cutoffAt = draws.last().identity.drawAt.plusSeconds(60),
+            cutoffAt = draws.last().identity.drawAt.atZone(zone).toLocalDate()
+                .atTime(23, 59).atZone(zone).toInstant(),
             draws = draws
         )
     }

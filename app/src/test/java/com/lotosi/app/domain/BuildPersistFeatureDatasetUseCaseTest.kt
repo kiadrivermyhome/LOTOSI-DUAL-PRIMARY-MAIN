@@ -7,6 +7,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 class BuildPersistFeatureDatasetUseCaseTest {
@@ -17,21 +18,26 @@ class BuildPersistFeatureDatasetUseCaseTest {
 
     private fun snapshot(historyDays: Long = 366L): DatasetSnapshot {
         val cutoffAt = Instant.parse("2026-12-04T11:00:00Z")
-        val firstAt = cutoffAt.atZone(zone).toLocalDate()
-            .minusDays(historyDays)
-            .atTime(18, 0)
-            .atZone(zone)
-            .toInstant()
-        val secondAt = Instant.parse("2026-12-02T11:00:00Z")
+        val cutoffLocal = cutoffAt.atZone(zone)
+        val product = LotteryProduct.MEGA_6_45
+        val slot = product.drawSlots.single()
+        val firstDate = cutoffLocal.toLocalDate().minusDays(historyDays - 1L)
+        val dates = (0 until historyDays.toInt()).map { firstDate.plusDays(it.toLong()) }
+        val draws = dates.filter { date ->
+            product.isScheduled(date.dayOfWeek, slot.slotId) &&
+                !(date == cutoffLocal.toLocalDate() &&
+                    cutoffLocal.toLocalTime().isBefore(slot.resultAvailableAt))
+        }.mapIndexed { index, date ->
+            val numbers = if (index % 2 == 0) listOf("1", "2", "3", "4", "5", "6")
+            else listOf("7", "8", "9", "10", "11", "12")
+            draw("mega-history-$date", date.atTime(slot.windowStart).atZone(zone).toInstant(), numbers)
+        }
         return DatasetSnapshotCodec.create(
-            productId = "MEGA_6_45",
+            productId = product.productId,
             poolId = LotteryDataPool.MEGA_POOL.poolId,
-            drawSlot = "EVENING",
+            drawSlot = slot.slotId,
             cutoffAt = cutoffAt,
-            draws = listOf(
-                draw("draw-001", firstAt, listOf("1", "2", "3", "4", "5", "6")),
-                draw("draw-002", secondAt, listOf("7", "8", "9", "10", "11", "12"))
-            )
+            draws = draws
         )
     }
 
@@ -146,7 +152,7 @@ class BuildPersistFeatureDatasetUseCaseTest {
         assertTrue(result is BuildPersistFeatureDatasetResult.BUILT)
         val built = result as BuildPersistFeatureDatasetResult.BUILT
         assertEquals(source.snapshotId, built.snapshotId)
-        assertEquals(1, built.sampleCount)
+        assertEquals(source.draws.size - 1, built.sampleCount)
         assertEquals(1, repository.listArtifactIds().size)
 
         val persisted = ReadValidatedFeatureDatasetUseCase(
