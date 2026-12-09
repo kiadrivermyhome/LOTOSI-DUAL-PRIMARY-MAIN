@@ -60,7 +60,7 @@ object TrainingHistoryWindowPolicy {
                 val oldestForSlot = snapshot.draws
                     .filter { it.identity.drawSlot == slot.slotId }
                     .minOfOrNull { it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate() }
-                slot.slotId to historySpanDays(cutoffDate, oldestForSlot)
+                slot.slotId to calendarCoverageDays(cutoffDate, oldestForSlot)
             }
         } else {
             emptyMap()
@@ -74,7 +74,7 @@ object TrainingHistoryWindowPolicy {
             val oldestAcrossSessions = snapshot.draws.minOfOrNull {
                 it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
             }
-            mapOf(DatasetSnapshotScope.ALL_SESSIONS to (historySpanDays(cutoffDate, oldestAcrossSessions) + if (oldestAcrossSessions == null) 0L else 1L))
+            mapOf(DatasetSnapshotScope.ALL_SESSIONS to calendarCoverageDays(cutoffDate, oldestAcrossSessions))
         } else if (!isLotto) {
             requiredScope.associateWith { slotId ->
                 val oldestForSlot = snapshot.draws
@@ -159,5 +159,11 @@ object TrainingHistoryWindowPolicy {
     fun historySpanDays(cutoffDate: LocalDate, oldestDrawDate: LocalDate?): Long {
         if (oldestDrawDate == null || oldestDrawDate.isAfter(cutoffDate)) return 0L
         return ChronoUnit.DAYS.between(oldestDrawDate, cutoffDate).coerceAtLeast(0L)
+    }
+
+    /** Inclusive count of calendar dates represented by the oldest draw through cutoff. */
+    private fun calendarCoverageDays(cutoffDate: LocalDate, oldestDrawDate: LocalDate?): Long {
+        if (oldestDrawDate == null || oldestDrawDate.isAfter(cutoffDate)) return 0L
+        return ChronoUnit.DAYS.between(oldestDrawDate, cutoffDate).coerceAtLeast(0L) + 1L
     }
 }
