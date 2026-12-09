@@ -16,7 +16,7 @@ The product and model stream are already routed correctly:
 - Draw slots: `DAY_13`, `NIGHT_21`
 - Training input scope: one chronological `ALL_SESSIONS` stream.
 
-The missing component is the actual Lotto 5/35 Predictor implementation and its executable runtime registration. The dashboard warning was produced from the code-defined `LOTOSIModelRegistry`, whose Lotto descriptor previously had `NO_PREDICTOR_REGISTERED` and an empty predictor entry list. This was not caused by the Lotto 180-day history-window rule.
+The missing component is the actual Lotto 5/35 Predictor implementation and its executable runtime registration. The dashboard warning was produced from the code-defined `LOTOSIModelRegistry`, whose Lotto descriptor previously had `NO_PREDICTOR_REGISTERED` and an empty predictor entry list. The separate history-coverage gate requires 365 full calendar dates with exactly one DAY_13 and one NIGHT_21 record per date; that gate does not create or substitute for a Predictor runtime.
 
 The management supervisor and dataset snapshot routing do not create or select a predictor. The model inventory was code-defined metadata only; it is not a durable runtime Model Registry.
 
