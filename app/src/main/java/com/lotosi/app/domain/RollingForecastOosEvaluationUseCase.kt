@@ -30,7 +30,11 @@ data class RollingForecastOosSummary(
     val averageMainHitRate: Double?,
     val averageMatchedThreeDigitTokensByPrizeGroup: Map<String, Double>,
     val statisticalDiagnostics: P6OosStatisticalDiagnostics?,
-    val certificationStatus: String
+    val certificationStatus: String,
+    /** Observed exact-match rate for the independently scored Bonus channel. */
+    val averageBonusHitRate: Double? = null,
+    /** Uniform one-of-twelve reference for LOTTO 5/35 Bonus candidates. */
+    val averageBonusBaselineHitRate: Double? = null
 )
 
 sealed interface RollingForecastOosResult {
