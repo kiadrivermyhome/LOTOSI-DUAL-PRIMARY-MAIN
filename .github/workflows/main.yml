@@ -104,71 +104,6 @@ jobs:
       - name: Verify Android 11+ minimum platform
         run: gradle --no-daemon :app:verifyMinimumAndroidPlatform
 
-      - name: Prepare separate LOTOSI production Release signing material
-        shell: bash
-        env:
-          LOTOSI_RELEASE_KEYSTORE_BASE64: ${{ secrets.LOTOSI_RELEASE_KEYSTORE_BASE64 }}
-          LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
-          LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
-          LOTOSI_RELEASE_KEY_PASSWORD: ${{ secrets.LOTOSI_RELEASE_KEY_PASSWORD }}
-          LOTOSI_RELEASE_CERT_SHA256: ${{ secrets.LOTOSI_RELEASE_CERT_SHA256 }}
-        run: |
-          set -euo pipefail
-          : "${LOTOSI_RELEASE_KEYSTORE_BASE64:?Missing Actions secret LOTOSI_RELEASE_KEYSTORE_BASE64}"
-          : "${LOTOSI_RELEASE_STORE_PASSWORD:?Missing Actions secret LOTOSI_RELEASE_STORE_PASSWORD}"
-          : "${LOTOSI_RELEASE_KEY_ALIAS:?Missing Actions secret LOTOSI_RELEASE_KEY_ALIAS}"
-          : "${LOTOSI_RELEASE_KEY_PASSWORD:?Missing Actions secret LOTOSI_RELEASE_KEY_PASSWORD}"
-          : "${LOTOSI_RELEASE_CERT_SHA256:?Missing Actions secret LOTOSI_RELEASE_CERT_SHA256}"
-
-          expected="$(printf '%s' "$LOTOSI_RELEASE_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-          if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
-            echo "::error::LOTOSI_RELEASE_CERT_SHA256 must contain a SHA-256 certificate fingerprint."
-            exit 1
-          fi
-
-          signing_dir="$RUNNER_TEMP/lotosi-release-signing"
-          install -d -m 700 "$signing_dir"
-          keystore="$signing_dir/lotosi-production-release.jks"
-          if ! printf '%s' "$LOTOSI_RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore" 2>"$signing_dir/base64-error.txt"; then
-            echo "::error::LOTOSI_RELEASE_KEYSTORE_BASE64 is not valid Base64."
-            exit 1
-          fi
-          chmod 600 "$keystore"
-          if [[ ! -s "$keystore" ]]; then
-            echo "::error::Decoded LOTOSI Release keystore is empty."
-            exit 1
-          fi
-
-          keytool_output="$signing_dir/keytool-list.txt"
-          if ! keytool -J-Duser.language=en -J-Duser.country=US -list -keystore "$keystore" -storepass "$LOTOSI_RELEASE_STORE_PASSWORD" >"$keytool_output" 2>&1; then
-            echo "::error::LOTOSI Release keystore cannot be opened. Check the Base64 and STORE password secrets."
-            exit 1
-          fi
-          if ! grep -F "$LOTOSI_RELEASE_KEY_ALIAS, " "$keytool_output" | grep -q "PrivateKeyEntry"; then
-            echo "::error::LOTOSI_RELEASE_KEY_ALIAS must identify a PrivateKeyEntry in the Release keystore."
-            exit 1
-          fi
-          if ! keytool -J-Duser.language=en -J-Duser.country=US -list -keystore "$keystore" -storepass "$LOTOSI_RELEASE_STORE_PASSWORD" -alias "$LOTOSI_RELEASE_KEY_ALIAS" >/dev/null 2>&1; then
-            echo "::error::LOTOSI Release key alias cannot be opened."
-            exit 1
-          fi
-          printf 'LOTOSI_RELEASE_KEYSTORE_PATH=%s\n' "$keystore" >> "$GITHUB_ENV"
-          echo "::notice::Separate LOTOSI production Release keystore and alias validated."
-
-      - name: Verify production release hardening and signing configuration
-        env:
-          LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
-          LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
-          LOTOSI_RELEASE_KEY_PASSWORD: ${{ secrets.LOTOSI_RELEASE_KEY_PASSWORD }}
-        run: gradle --no-daemon :app:verifyReleaseHardening
-
-      - name: Build signed hardened Release APK (R8 + resource shrinking)
-        env:
-          LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
-          LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
-          LOTOSI_RELEASE_KEY_PASSWORD: ${{ secrets.LOTOSI_RELEASE_KEY_PASSWORD }}
-        run: gradle --no-daemon :app:assembleRelease
-
       - name: Verify Kotlin compilation
         run: gradle --no-daemon :app:compileDebugKotlin
 
@@ -276,6 +211,91 @@ jobs:
           test "$actual" = "$expected"
           echo "Rotated LOTOSI debug signing certificate verified."
 
+      - name: Enable KVM for Android Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run SQLite integration tests on Android API 35
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        env:
+          LOTOSI_SIGNING_STORE_PASSWORD: ${{ secrets.LOTOSI_SIGNING_STORE_PASSWORD }}
+          LOTOSI_SIGNING_KEY_PASSWORD: ${{ secrets.LOTOSI_SIGNING_KEY_PASSWORD }}
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7_pro
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: gradle --no-daemon :app:connectedDebugAndroidTest
+
+      - name: Prepare separate LOTOSI production Release signing material
+        shell: bash
+        env:
+          LOTOSI_RELEASE_KEYSTORE_BASE64: ${{ secrets.LOTOSI_RELEASE_KEYSTORE_BASE64 }}
+          LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
+          LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
+          LOTOSI_RELEASE_KEY_PASSWORD: ${{ secrets.LOTOSI_RELEASE_KEY_PASSWORD }}
+          LOTOSI_RELEASE_CERT_SHA256: ${{ secrets.LOTOSI_RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${LOTOSI_RELEASE_KEYSTORE_BASE64:?Missing Actions secret LOTOSI_RELEASE_KEYSTORE_BASE64}"
+          : "${LOTOSI_RELEASE_STORE_PASSWORD:?Missing Actions secret LOTOSI_RELEASE_STORE_PASSWORD}"
+          : "${LOTOSI_RELEASE_KEY_ALIAS:?Missing Actions secret LOTOSI_RELEASE_KEY_ALIAS}"
+          : "${LOTOSI_RELEASE_KEY_PASSWORD:?Missing Actions secret LOTOSI_RELEASE_KEY_PASSWORD}"
+          : "${LOTOSI_RELEASE_CERT_SHA256:?Missing Actions secret LOTOSI_RELEASE_CERT_SHA256}"
+
+          expected="$(printf '%s' "$LOTOSI_RELEASE_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::LOTOSI_RELEASE_CERT_SHA256 must contain a SHA-256 certificate fingerprint."
+            exit 1
+          fi
+
+          signing_dir="$RUNNER_TEMP/lotosi-release-signing"
+          install -d -m 700 "$signing_dir"
+          keystore="$signing_dir/lotosi-production-release.jks"
+          if ! printf '%s' "$LOTOSI_RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore" 2>"$signing_dir/base64-error.txt"; then
+            echo "::error::LOTOSI_RELEASE_KEYSTORE_BASE64 is not valid Base64."
+            exit 1
+          fi
+          chmod 600 "$keystore"
+          if [[ ! -s "$keystore" ]]; then
+            echo "::error::Decoded LOTOSI Release keystore is empty."
+            exit 1
+          fi
+
+          keytool_output="$signing_dir/keytool-list.txt"
+          if ! keytool -J-Duser.language=en -J-Duser.country=US -list -keystore "$keystore" -storepass "$LOTOSI_RELEASE_STORE_PASSWORD" >"$keytool_output" 2>&1; then
+            echo "::error::LOTOSI Release keystore cannot be opened. Check the Base64 and STORE password secrets."
+            exit 1
+          fi
+          if ! grep -F "$LOTOSI_RELEASE_KEY_ALIAS, " "$keytool_output" | grep -q "PrivateKeyEntry"; then
+            echo "::error::LOTOSI_RELEASE_KEY_ALIAS must identify a PrivateKeyEntry in the Release keystore."
+            exit 1
+          fi
+          if ! keytool -J-Duser.language=en -J-Duser.country=US -list -keystore "$keystore" -storepass "$LOTOSI_RELEASE_STORE_PASSWORD" -alias "$LOTOSI_RELEASE_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::LOTOSI Release key alias cannot be opened."
+            exit 1
+          fi
+          printf 'LOTOSI_RELEASE_KEYSTORE_PATH=%s\n' "$keystore" >> "$GITHUB_ENV"
+          echo "::notice::Separate LOTOSI production Release keystore and alias validated."
+
+      - name: Verify production release hardening and signing configuration
+        env:
+          LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
+          LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
+          LOTOSI_RELEASE_KEY_PASSWORD: ${{ secrets.LOTOSI_RELEASE_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:verifyReleaseHardening
+
+      - name: Build signed hardened Release APK (R8 + resource shrinking)
+        env:
+          LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
+          LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
+          LOTOSI_RELEASE_KEY_PASSWORD: ${{ secrets.LOTOSI_RELEASE_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:assembleRelease
+
       - name: Verify Release APK signature, checksum alignment and key separation
         shell: bash
         env:
@@ -304,26 +324,6 @@ jobs:
           test "$actual_release" != "$actual_debug"
           "$zipalign" -c -v 4 "$apk"
           echo "Signed LOTOSI Release APK fingerprint, Debug/Release key separation and ZIP alignment verified."
-
-      - name: Enable KVM for Android Emulator
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Run SQLite integration tests on Android API 35
-        uses: reactivecircus/android-emulator-runner@v2.38.0
-        env:
-          LOTOSI_SIGNING_STORE_PASSWORD: ${{ secrets.LOTOSI_SIGNING_STORE_PASSWORD }}
-          LOTOSI_SIGNING_KEY_PASSWORD: ${{ secrets.LOTOSI_SIGNING_KEY_PASSWORD }}
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_7_pro
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          script: gradle --no-daemon :app:connectedDebugAndroidTest
 
       - name: Upload APK and test reports
         if: always()
