@@ -22,7 +22,7 @@ class LOTOSIModelRegistryTest {
     }
 
     @Test
-    fun lottoUsesOneSharedAllSessionsStreamAndHasNoInventedPredictor() {
+    fun lottoUsesOneSharedAllSessionsStreamAndIndependentMainAndBonusShadowEntries() {
         val lotto = LOTOSIModelRegistry.streams.single {
             it.productId == LotteryProduct.LOTTO_5_35.productId
         }
@@ -31,8 +31,17 @@ class LOTOSIModelRegistryTest {
         assertEquals("LOTTO_POOL", lotto.poolId)
         assertEquals(listOf("DAY_13", "NIGHT_21"), lotto.drawSlots)
         assertEquals(LOTOSIModelTrainingInputScope.ALL_SESSIONS, lotto.trainingInputScope)
-        assertEquals(LOTOSIModelStreamStatus.PREDICTOR_SOURCE_PENDING, lotto.status)
-        assertTrue(lotto.entries.isEmpty())
+        assertEquals(LOTOSIModelStreamStatus.SHADOW_FORECAST_EVALUATION_CONNECTED, lotto.status)
+        assertEquals(2, lotto.entries.size)
+        assertEquals(
+            setOf("MAIN_NUMBER_5_OF_35", "BONUS_NUMBER_1_OF_12"),
+            lotto.entries.map { it.predictionScope }.toSet()
+        )
+        lotto.entries.forEach { entry ->
+            assertEquals(LottoFiveThirtyFiveOnlineLogisticShadowEngine.PREDICTOR_ID, entry.predictorId)
+            assertEquals(LottoFiveThirtyFiveOnlineLogisticShadowEngine.PREDICTOR_VERSION, entry.predictorVersion)
+            assertEquals(LOTOSIModelEntryRole.SHADOW_PREDICTOR, entry.role)
+        }
         assertEquals(
             LOTOSIModelPredictionContract(
                 mainNumberCount = 5,
@@ -43,7 +52,7 @@ class LOTOSIModelRegistryTest {
             ),
             lotto.predictionContract
         )
-        assertTrue(lotto.registrationDetail.orEmpty().contains("runtime is not yet available"))
+        assertTrue(lotto.registrationDetail.orEmpty().contains("independent MAIN 5/35 and BONUS 1/12"))
         assertFalse(lotto.candidateSelectionEnabled)
         assertFalse(lotto.trainingEnabled)
         assertFalse(lotto.promotionEnabled)

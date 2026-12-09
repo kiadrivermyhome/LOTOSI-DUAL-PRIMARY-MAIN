@@ -63,6 +63,8 @@ internal class DashboardUiStateReducer(
                 },
                 statusLabel = when (stream.status) {
                     LOTOSIModelStreamStatus.SHADOW_DIAGNOSTIC_CONNECTED -> "SHADOW DIAGNOSTIC · CONNECTED"
+                    LOTOSIModelStreamStatus.SHADOW_FORECAST_EVALUATION_CONNECTED ->
+                        "SHADOW FORECAST / EVALUATION · CONNECTED"
                     LOTOSIModelStreamStatus.G3_SHADOW_FORECAST_EVALUATION_CONNECTED ->
                         "G3 SHADOW FORECAST / EVALUATION · CONNECTED"
                     LOTOSIModelStreamStatus.PREDICTOR_SOURCE_PENDING ->

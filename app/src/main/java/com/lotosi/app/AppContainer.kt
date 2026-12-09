@@ -53,6 +53,8 @@ import com.lotosi.app.domain.ThreeDigitTopTenForecastStore
 import com.lotosi.app.domain.RollingForecastOosEvaluationUseCase
 import com.lotosi.app.domain.FreezeForecastReceiptUseCase
 import com.lotosi.app.domain.FreezeSixNumberShadowForecastUseCase
+import com.lotosi.app.domain.FreezeLottoFiveThirtyFiveShadowForecastUseCase
+import com.lotosi.app.domain.RunLottoFiveThirtyFiveShadowDiagnosticUseCase
 import com.lotosi.app.domain.CreateDatasetSnapshotUseCase
 import com.lotosi.app.domain.CreateValidatedFeatureArtifactUseCase
 import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
@@ -261,6 +263,13 @@ class AppContainer(context: Context) {
     )
     // G2 SHADOW tickets are frozen into the shared P5 immutable receipt journal.
     val freezeSixNumberShadowForecast = FreezeSixNumberShadowForecastUseCase(
+        freezeForecastReceipt
+    )
+    // LOTTO 5/35 reuses the existing online-logistic method with independent MAIN/BONUS channels.
+    val runLottoFiveThirtyFiveShadowDiagnostic = RunLottoFiveThirtyFiveShadowDiagnosticUseCase(
+        createDatasetSnapshot
+    )
+    val freezeLottoFiveThirtyFiveShadowForecast = FreezeLottoFiveThirtyFiveShadowForecastUseCase(
         freezeForecastReceipt
     )
     val deterministicFeatureDatasetBuilder = DeterministicFeatureDatasetBuilder(

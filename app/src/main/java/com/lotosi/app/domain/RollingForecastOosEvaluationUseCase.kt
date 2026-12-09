@@ -169,6 +169,14 @@ class RollingForecastOosEvaluationUseCase(
                     ?: return rejected("Numeric OOS evaluation is missing its hypergeometric baseline.")
             }.average()
         } else null
+        val bonusFlags = allTickets.mapNotNull { it.specialMatched }
+        val hasCompleteBonusScores = allTickets.isNotEmpty() && bonusFlags.size == allTickets.size
+        val averageBonusHitRate = if (hasCompleteBonusScores) {
+            bonusFlags.count { it }.toDouble() / bonusFlags.size
+        } else null
+        val averageBonusBaselineHitRate = if (
+            hasCompleteBonusScores && first.productId == LotteryProduct.LOTTO_5_35.productId
+        ) 1.0 / 12.0 else null
 
         val statisticalDiagnostics = if (numeric) {
             val perDrawDeltas = evaluated.map { receipt ->
@@ -205,7 +213,9 @@ class RollingForecastOosEvaluationUseCase(
                 averageMainHitRate = averageHitRate,
                 averageMatchedThreeDigitTokensByPrizeGroup = threeDigitMetrics,
                 statisticalDiagnostics = statisticalDiagnostics,
-                certificationStatus = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED"
+                certificationStatus = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED",
+                averageBonusHitRate = averageBonusHitRate,
+                averageBonusBaselineHitRate = averageBonusBaselineHitRate
             ),
             evaluations = evaluated
         )

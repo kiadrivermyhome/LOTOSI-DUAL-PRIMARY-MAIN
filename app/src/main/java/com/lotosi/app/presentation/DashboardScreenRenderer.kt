@@ -115,6 +115,7 @@ internal class DashboardScreenRenderer(
     private val onCreateG3CandidateBank: (String, ThreeDigitTopTenForecastScope, LocalDate, LocalDate) -> Unit = { _, _, _, _ -> },
     private val onFreezeG3Forecasts: (String) -> Unit = {},
     private val onRequestForecast: (String, String) -> Unit = { _, _ -> },
+    private val onRequestLottoForecast: (String) -> Unit = {},
     private val onAuditFeatureStore: () -> Unit = {},
     private val onInspectFeedbackReplayDataset: () -> Unit = {},
     private val onRunP6PairedComparison: (String, List<String>) -> Unit = { _, _ -> },
@@ -681,6 +682,178 @@ internal class DashboardScreenRenderer(
             )
         }
         addCard(sixNumberShadowCard)
+
+        addSectionHeading(
+            "LOTTO 5/35 SHADOW · MAIN 5/35 + BONUS 1/12",
+            "Dùng chung phương pháp online-logistic của MEGA/POWER. Hai kênh MAIN và BONUS có trọng số riêng; dữ liệu lấy từ ALL_SESSIONS, còn kỳ mục tiêu khóa riêng theo giờ quay."
+        )
+        val lottoShadowCard = card()
+        lottoShadowCard.addView(
+            styledText("AI_LOTTO · ALL_SESSIONS · SHADOW ONLY", 11f, warningColor, true)
+        )
+        LotteryProduct.LOTTO_5_35.drawSlots.forEach { slot ->
+            val runButton = Button(context).apply {
+                text = if (current.lottoFiveThirtyFiveShadow.isRunning &&
+                    current.lottoFiveThirtyFiveShadow.targetSlot == slot.slotId
+                ) {
+                    "ĐANG XỬ LÝ " + slot.slotId + "..."
+                } else {
+                    "DỰ BÁO LOTTO 5/35 · " + slot.slotId + " (SHADOW)"
+                }
+                isEnabled = !current.lottoFiveThirtyFiveShadow.isRunning
+                isAllCaps = false
+                textSize = 12f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(primaryTextColor)
+                background = roundedDrawable(
+                    if (isEnabled) sapphireColor else elevatedColor,
+                    if (isEnabled) cyanColor else borderColor,
+                    13
+                )
+                minHeight = dp(44)
+                setOnClickListener { onRequestLottoForecast(slot.slotId) }
+            }
+            lottoShadowCard.addView(
+                runButton,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(7) }
+            )
+        }
+        val lottoShadow = current.lottoFiveThirtyFiveShadow
+        when {
+            lottoShadow.isRunning -> lottoShadowCard.addView(
+                styledText(
+                    "ĐANG ĐỌC ALL_SESSIONS VÀ CHẤM ĐIỂM... TARGET ĐÃ KHÓA: " +
+                        lottoShadow.targetDate + " · " + lottoShadow.targetSlot + " · " + lottoShadow.targetDrawAt,
+                    11f,
+                    warningColor,
+                    true
+                )
+            )
+            lottoShadow.error != null -> {
+                lottoShadowCard.addView(
+                    styledText("LOTTO SHADOW BỊ TỪ CHỐI: " + lottoShadow.error, 11f, errorColor)
+                )
+                lottoShadow.targetDate?.let {
+                    lottoShadowCard.addView(
+                        styledText(
+                            "TARGET: " + it + " · " + lottoShadow.targetSlot + " · " + lottoShadow.targetDrawAt,
+                            10f,
+                            secondaryTextColor
+                        )
+                    )
+                }
+            }
+            lottoShadow.snapshotId != null -> {
+                lottoShadowCard.addView(
+                    styledText(
+                        lottoShadow.trainingDrawCount.toString() + " kỳ đã replay · " +
+                            lottoShadow.predictorVersion,
+                        11f,
+                        cyanColor,
+                        true
+                    )
+                )
+                lottoShadowCard.addView(
+                    styledText(
+                        "Snapshot: " + lottoShadow.snapshotId.take(20) + "… · Cutoff: " +
+                            lottoShadow.inputCutoffAt,
+                        9f,
+                        mutedTextColor
+                    )
+                )
+                lottoShadowCard.addView(
+                    styledText(
+                        "TARGET ĐÃ KHÓA: " + lottoShadow.targetDate + " · " +
+                            lottoShadow.targetSlot + " · " + lottoShadow.targetDrawAt,
+                        10f,
+                        secondaryTextColor,
+                        true
+                    )
+                )
+                lottoShadowCard.addView(
+                    styledText(
+                        "MAIN TOP 10 · " + lottoShadow.mainRankedNumbers.joinToString("  ") {
+                            "%02d".format(Locale.ROOT, it.number)
+                        },
+                        12f,
+                        primaryTextColor,
+                        true
+                    )
+                )
+                lottoShadowCard.addView(
+                    styledText(
+                        "BONUS TOP 8 · " + lottoShadow.bonusRankedNumbers.joinToString("  ") {
+                            "%02d".format(Locale.ROOT, it.number)
+                        },
+                        11f,
+                        cyanColor,
+                        true
+                    )
+                )
+                lottoShadow.forecastStatus?.let { status ->
+                    lottoShadowCard.addView(
+                        styledText("P5 FORECAST: " + status, 10f,
+                            if (lottoShadow.forecastRunId != null) successColor else warningColor, true)
+                    )
+                }
+                lottoShadow.forecastRunId?.let { runId ->
+                    lottoShadowCard.addView(styledText("RECEIPT RUN: " + runId, 9f, mutedTextColor))
+                }
+                lottoShadow.forecastError?.let { reason ->
+                    lottoShadowCard.addView(styledText("P5 FREEZE: " + reason, 10f, errorColor))
+                }
+                lottoShadow.tickets.forEach { ticket ->
+                    val mainText = ticket.mainNumbers.joinToString("  ") { item ->
+                        val band = when (item.heatBand) {
+                            "HOT" -> "N"
+                            "NEUTRAL" -> "T"
+                            else -> "L"
+                        }
+                        "%02d(%s)".format(Locale.ROOT, item.number, band)
+                    }
+                    lottoShadowCard.addView(
+                        styledText(
+                            "VÉ " + ticket.ticketIndex + " · " + mainText +
+                                "  +  BONUS " + "%02d".format(Locale.ROOT, ticket.bonusNumber) +
+                                "\nMAIN " + "%.4f".format(Locale.ROOT, ticket.mainModelScore) +
+                                " · BONUS " + "%.4f".format(Locale.ROOT, ticket.bonusScore) +
+                                " · N/T/L " + ticket.hotCount + "/" + ticket.neutralCount + "/" + ticket.coldCount,
+                            11f,
+                            primaryTextColor,
+                            true
+                        ),
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(7) }
+                    )
+                }
+                lottoShadowCard.addView(
+                    styledText(
+                        "Seed: " + lottoShadow.randomSeed + " · " + lottoShadow.selectorVersion +
+                            "\nMAIN và BONUS được chấm riêng; điểm Receipt chỉ dùng MAIN. Đây là SHADOW để kiểm định, chưa phải Champion/Promotion.",
+                        9f,
+                        secondaryTextColor
+                    )
+                )
+                lottoShadow.forecastReceiptSha256?.let { hash ->
+                    lottoShadowCard.addView(
+                        styledText("Receipt SHA-256: " + hash.take(28) + "…", 9f, mutedTextColor)
+                    )
+                }
+            }
+            else -> lottoShadowCard.addView(
+                styledText(
+                    "Chưa chạy LOTTO 5/35 SHADOW. Chọn đúng phiên DAY_13 hoặc NIGHT_21 để khóa kỳ mục tiêu.",
+                    10f,
+                    secondaryTextColor
+                )
+            )
+        }
+        addCard(lottoShadowCard)
 
         val storedHistoryCard = card()
         storedHistoryCard.addView(styledText("LỊCH SỬ ĐÃ LƯU BỀN VỮNG", 12f, cyanColor, true))

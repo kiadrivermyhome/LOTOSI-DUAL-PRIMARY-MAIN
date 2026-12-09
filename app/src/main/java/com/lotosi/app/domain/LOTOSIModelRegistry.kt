@@ -6,6 +6,7 @@ package com.lotosi.app.domain
  */
 enum class LOTOSIModelStreamStatus {
     SHADOW_DIAGNOSTIC_CONNECTED,
+    SHADOW_FORECAST_EVALUATION_CONNECTED,
     G3_SHADOW_FORECAST_EVALUATION_CONNECTED,
     /** Product stream and result contract are registered; approved predictor source/runtime is not. */
     PREDICTOR_SOURCE_PENDING,
@@ -117,6 +118,25 @@ object LOTOSIModelRegistry {
         role = LOTOSIModelEntryRole.SHADOW_PREDICTOR
     )
 
+    private fun lottoEntries(modelId: String) = listOf(
+        LOTOSIModelEntryDescriptor(
+            registryEntryId = "$modelId:lotto.shadow.online_logistic:MAIN",
+            displayName = "LOTTO 5/35 MAIN 5/35 online-logistic SHADOW scorer",
+            predictorId = LottoFiveThirtyFiveOnlineLogisticShadowEngine.PREDICTOR_ID,
+            predictorVersion = LottoFiveThirtyFiveOnlineLogisticShadowEngine.PREDICTOR_VERSION,
+            predictionScope = "MAIN_NUMBER_5_OF_35",
+            role = LOTOSIModelEntryRole.SHADOW_PREDICTOR
+        ),
+        LOTOSIModelEntryDescriptor(
+            registryEntryId = "$modelId:lotto.shadow.online_logistic:BONUS",
+            displayName = "LOTTO 5/35 BONUS 1/12 independent online-logistic SHADOW scorer",
+            predictorId = LottoFiveThirtyFiveOnlineLogisticShadowEngine.PREDICTOR_ID,
+            predictorVersion = LottoFiveThirtyFiveOnlineLogisticShadowEngine.PREDICTOR_VERSION,
+            predictionScope = "BONUS_NUMBER_1_OF_12",
+            role = LOTOSIModelEntryRole.SHADOW_PREDICTOR
+        )
+    )
+
     private fun specialEntries(modelId: String) =
         ThreeDigitCandidateBankCodec.supportedMethodIds(ThreeDigitTopTenForecastScope.SPECIAL_ONLY)
             .map { methodId ->
@@ -186,8 +206,8 @@ object LOTOSIModelRegistry {
             displayName = LotteryProduct.LOTTO_5_35.displayName,
             drawSlots = listOf("DAY_13", "NIGHT_21"),
             trainingInputScope = LOTOSIModelTrainingInputScope.ALL_SESSIONS,
-            status = LOTOSIModelStreamStatus.PREDICTOR_SOURCE_PENDING,
-            entries = emptyList(),
+            status = LOTOSIModelStreamStatus.SHADOW_FORECAST_EVALUATION_CONNECTED,
+            entries = lottoEntries("AI_LOTTO"),
             predictionContract = LOTOSIModelPredictionContract(
                 mainNumberCount = 5,
                 mainNumberMax = 35,
@@ -195,7 +215,7 @@ object LOTOSIModelRegistry {
                 bonusNumberMax = 12,
                 bonusIsScoredSeparately = true
             ),
-            registrationDetail = "AI_LOTTO stream and 5+Bonus output contract are registered. A source-approved Lotto 5/35 SHADOW predictor runtime is not yet available; do not substitute the Mega/Power engine or enable training."
+            registrationDetail = "LOTTO 5/35 SHADOW is connected to the existing online-logistic method with independent MAIN 5/35 and BONUS 1/12 scores. Inputs use ALL_SESSIONS; forecast target retains DAY_13/NIGHT_21. Neural Training and Promotion remain disabled."
         ),
         threeDigitStream(LotteryProduct.MAX_3D, "AI_MAX3D"),
         threeDigitStream(LotteryProduct.MAX_3D_PRO, "AI_MAX3D_PRO")
@@ -230,8 +250,15 @@ object LOTOSIModelRegistry {
             lotto.poolId != LotteryDataPool.LOTTO_POOL.poolId ||
             lotto.trainingInputScope != LOTOSIModelTrainingInputScope.ALL_SESSIONS ||
             lotto.drawSlots != listOf("DAY_13", "NIGHT_21") ||
-            lotto.entries.isNotEmpty() ||
-            lotto.status != LOTOSIModelStreamStatus.PREDICTOR_SOURCE_PENDING ||
+            lotto.entries.size != 2 ||
+            lotto.status != LOTOSIModelStreamStatus.SHADOW_FORECAST_EVALUATION_CONNECTED ||
+            lotto.entries.any {
+                it.predictorId != LottoFiveThirtyFiveOnlineLogisticShadowEngine.PREDICTOR_ID ||
+                    it.predictorVersion != LottoFiveThirtyFiveOnlineLogisticShadowEngine.PREDICTOR_VERSION ||
+                    it.role != LOTOSIModelEntryRole.SHADOW_PREDICTOR
+            } ||
+            lotto.entries.map { it.predictionScope }.toSet() !=
+                setOf("MAIN_NUMBER_5_OF_35", "BONUS_NUMBER_1_OF_12") ||
             lotto.predictionContract != LOTOSIModelPredictionContract(
                 mainNumberCount = 5,
                 mainNumberMax = 35,
@@ -240,7 +267,7 @@ object LOTOSIModelRegistry {
                 bonusIsScoredSeparately = true
             ) ||
             lotto.registrationDetail.isNullOrBlank()
-        ) return "Lotto 5/35 must use one ALL_SESSIONS stream, a 5+Bonus contract and a fail-closed pending predictor state."
+        ) return "Lotto 5/35 must keep one ALL_SESSIONS stream, independently registered MAIN/BONUS SHADOW channels and disabled Training/Promotion."
 
         val sixNumber = streams.filter {
             it.productId == LotteryProduct.POWER_6_55.productId ||

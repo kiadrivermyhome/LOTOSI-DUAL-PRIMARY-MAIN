@@ -259,6 +259,8 @@ class RollingForecastOosEvaluationUseCaseTest {
         assertEquals(2, completed.summary.evaluatedTicketCount)
         assertEquals(1.0, completed.summary.averageMainHitsPerTicket!!, 0.0)
         assertEquals(25.0 / 35.0, completed.summary.averageBaselineMainHitsPerTicket!!, 1e-12)
+        assertEquals(0.5, completed.summary.averageBonusHitRate!!, 0.0)
+        assertEquals(1.0 / 12.0, completed.summary.averageBonusBaselineHitRate!!, 1e-12)
         assertEquals(
             listOf("DAY_13", "NIGHT_21"),
             completed.evaluations.map { it.actualIdentity.drawSlot }
