@@ -71,6 +71,7 @@ import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
 import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
 import com.lotosi.app.domain.SeedStandardFeatureCatalogsUseCase
 import com.lotosi.app.domain.InspectFeedbackReplayDatasetUseCase
+import com.lotosi.app.domain.BuildForecastFeedbackAttributionUseCase
 import com.lotosi.app.domain.FeatureValueCalculator
 import com.lotosi.app.domain.StandardFeatureModelCatalogRegistry
 import java.time.Clock
@@ -300,11 +301,14 @@ class AppContainer(context: Context) {
         knownSchemasProvider = { StandardFeatureModelCatalogRegistry.models.map { it.schema } }
     )
     // Read-only feedback projection over existing Forecast/Evaluation journals and canonical TRUE history.
+    // Deterministic, read-only attribution replays only the exact frozen Snapshot and registered SHADOW engine.
+    val buildForecastFeedbackAttribution = BuildForecastFeedbackAttributionUseCase(datasetSnapshotRepository)
     val inspectFeedbackReplayDataset = InspectFeedbackReplayDatasetUseCase(
         forecastStore = forecastReceiptRepository,
         g3ForecastStore = g3TopTenForecastRepository,
         evaluationStore = forecastEvaluationRepository,
-        canonicalHistory = canonicalDrawHistoryRepository
+        canonicalHistory = canonicalDrawHistoryRepository,
+        feedbackAttributionBuilder = buildForecastFeedbackAttribution
     )
     val neuralCheckpointRepository = FileNeuralCheckpointRepository(
         java.io.File(context.filesDir, "neural-checkpoints")

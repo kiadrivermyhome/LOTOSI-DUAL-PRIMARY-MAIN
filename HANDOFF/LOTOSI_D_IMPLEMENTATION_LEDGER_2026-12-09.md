@@ -188,3 +188,18 @@
 | D0.4 | Không thay đổi predictor/weights/schema/data/schedules/workers | Được giữ nguyên |
 
 **Trạng thái hiện tại:** D chưa hoàn thành. Đây là điểm xuất phát có kiểm soát để triển khai lần lượt trên một nhánh, chạy CI và kiểm tra diff trước khi xem xét nối `main`.
+
+
+## 7. D3.1 — Numeric post-draw score attribution (branch update)
+
+**Status:** Implemented in source on `work/d-ai-learning`; CI validation pending.
+
+- Reuses the exact persisted Snapshot referenced by the Forecast Receipt.
+- Replays only the exact registered SHADOW predictor and selector version for MEGA/POWER or LOTTO.
+- Reconstructs per-number rank, model score, heat band/score, historical frequency, recent-20 frequency and gap from the existing scorer/selector. No second feature calculator or prediction formula is introduced.
+- Classifies numbers as HIT, FALSE_POSITIVE or MISSED_ACTUAL separately by MAIN and (for LOTTO 5/35) BONUS.
+- Verifies reconstructed per-ticket scores against the immutable pre-draw Forecast Receipt before exposing attribution.
+- G3 continues using the existing typed per-code diagnostics/ablation already embedded in the shared Evaluation Receipt.
+- Attribution is a read-only projection only. It creates no journal, writes no data, changes no weights and is not itself a training command or proof of causal explanation.
+
+**Not covered by D3.1:** unsupported legacy predictor versions remain marked UNSUPPORTED; exact-snapshot absence or score/lineage mismatch is marked REJECTED. Numeric attribution does not consume data into Neural Training until D2/D4 define and approve that training contract.
