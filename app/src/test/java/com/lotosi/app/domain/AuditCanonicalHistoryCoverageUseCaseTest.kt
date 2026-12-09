@@ -110,10 +110,10 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
     }
 
     @Test
-    fun reports365DayMinimumHistorySpanForEachProductSlot() {
+    fun reportsInclusiveCalendarHistorySpanWithoutAssumingRollingScheduleCompleteness() {
         val oldest = megaRecord(
-            drawId = "mega-2025-12-08",
-            drawAt = Instant.parse("2025-12-08T01:00:00Z")
+            drawId = "mega-2025-12-07",
+            drawAt = Instant.parse("2025-12-07T01:00:00Z")
         )
         val newest = megaRecord(
             drawId = "mega-2026-12-06",
@@ -123,7 +123,7 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
         val mega = report.slots.single {
             it.productId == LotteryProduct.MEGA_6_45.productId
         }
-        assertEquals(365L, mega.historySpanDays)
+        assertEquals(366L, mega.historySpanDays)
         assertTrue(mega.meetsMinimumTrainingHistorySpan)
         assertEquals(java.time.LocalDate.of(2025, 12, 8), mega.rollingWindowStartDate)
         assertTrue(mega.rollingGapCandidateCount > 0)
@@ -177,6 +177,7 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
         assertTrue(lottoRows.all { it.minimumHistoryDays == 365L })
         assertTrue(lottoRows.all { it.historySpanDays == 365L })
         assertTrue(lottoRows.all { it.meetsMinimumTrainingHistorySpan })
+        assertTrue(lottoRows.all { !it.meetsRollingScheduleCoverage })
     }
 
     @Test
