@@ -75,11 +75,13 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
         )
     )
 
-    private fun audit(rows: List<CanonicalDrawHistoryRecord> = emptyList()) =
-        AuditCanonicalHistoryCoverageUseCase(
-            ReadCanonicalPoolHistoryUseCase(HistoryReader(rows)),
-            clock
-        ).execute()
+    private fun audit(
+        rows: List<CanonicalDrawHistoryRecord> = emptyList(),
+        fixedClock: Clock = clock
+    ) = AuditCanonicalHistoryCoverageUseCase(
+        ReadCanonicalPoolHistoryUseCase(HistoryReader(rows)),
+        fixedClock
+    ).execute()
 
     @Test
     fun reportsSixIndependentProductSlotsAndScheduleDerivedGapCandidates() {
@@ -102,15 +104,16 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
         assertEquals(1, mega.coveredDateCount)
         assertTrue(mega.gapCandidateCount > 0)
         assertEquals("2026-12-06", mega.newestCanonicalDrawDate.toString())
-        assertEquals(1L, mega.historySpanDays)
+        assertEquals(2L, mega.historySpanDays)
         assertFalse(mega.meetsMinimumTrainingHistorySpan)
+        assertFalse(mega.meetsRollingScheduleCoverage)
     }
 
     @Test
     fun reports365DayMinimumHistorySpanForEachProductSlot() {
         val oldest = megaRecord(
             drawId = "mega-2025-12-07",
-            drawAt = Instant.parse("2025-12-07T01:00:00Z")
+            drawAt = Instant.parse("2025-12-08T01:00:00Z")
         )
         val newest = megaRecord(
             drawId = "mega-2026-12-06",
@@ -122,6 +125,9 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
         }
         assertEquals(365L, mega.historySpanDays)
         assertTrue(mega.meetsMinimumTrainingHistorySpan)
+        assertEquals(365, mega.rollingWindowStartDate.plusDays(364).dayOfYear - mega.rollingWindowStartDate.dayOfYear + 1)
+        assertTrue(mega.rollingGapCandidateCount > 0)
+        assertFalse("A lifetime date span must not imply complete rolling coverage.", mega.meetsRollingScheduleCoverage)
     }
 
     @Test
@@ -162,7 +168,7 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
     @Test
     fun lottoDayAndNightCoverageUseOneCombined365DayHistorySpan() {
         val cutoff = java.time.LocalDate.of(2026, 12, 7)
-        val day = lottoRecord("DAY_13", cutoff.minusDays(365))
+        val day = lottoRecord("DAY_13", cutoff.minusDays(364))
         val night = lottoRecord("NIGHT_21", cutoff)
         val report = audit(listOf(day, night))
         val lottoRows = report.slots.filter { it.productId == LotteryProduct.LOTTO_5_35.productId }
@@ -171,6 +177,40 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
         assertTrue(lottoRows.all { it.minimumHistoryDays == 365L })
         assertTrue(lottoRows.all { it.historySpanDays == 365L })
         assertTrue(lottoRows.all { it.meetsMinimumTrainingHistorySpan })
+    }
+
+    @Test
+    fun completeLottoRolling365DayWindowRequires365VerifiedRowsPerSession() {
+        val cutoff = java.time.LocalDate.of(2026, 12, 7)
+        val windowStart = cutoff.minusDays(364)
+        val rows = buildList {
+            repeat(365) { offset ->
+                val date = windowStart.plusDays(offset.toLong())
+                add(lottoRecord("DAY_13", date))
+                add(lottoRecord("NIGHT_21", date))
+            }
+        }
+        val afterBothSessions = Clock.fixed(
+            Instant.parse("2026-12-07T15:30:00Z"), // 22:30 Asia/Ho_Chi_Minh
+            ZoneId.of("UTC")
+        )
+
+        val report = audit(rows, afterBothSessions)
+        val lottoRows = report.slots.filter {
+            it.productId == LotteryProduct.LOTTO_5_35.productId
+        }
+
+        assertEquals(730, report.totalCanonicalRecordCount)
+        assertEquals(2, lottoRows.size)
+        lottoRows.forEach { slot ->
+            assertEquals(windowStart, slot.rollingWindowStartDate)
+            assertEquals(365, slot.rollingScheduledDateCandidateCount)
+            assertEquals(365, slot.rollingCoveredDateCount)
+            assertEquals(0, slot.rollingGapCandidateCount)
+            assertEquals(0, slot.rollingAmbiguousDateCount)
+            assertEquals(0, slot.rollingUnscheduledDateCount)
+            assertTrue(slot.meetsRollingScheduleCoverage)
+        }
     }
 
     @Test
