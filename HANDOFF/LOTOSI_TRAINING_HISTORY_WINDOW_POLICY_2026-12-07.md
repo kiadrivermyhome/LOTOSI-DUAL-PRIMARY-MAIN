@@ -14,13 +14,13 @@ Training history windows are based on the model's actual training stream and dra
 |---|---:|---|
 | MEGA_6_45 | 365 full calendar days | Product + configured draw slot |
 | POWER_6_55 | 365 full calendar days | Product + configured draw slot |
-| LOTTO_5_35 | **180 full calendar days** | **One ALL_SESSIONS stream** |
+| LOTTO_5_35 | **365 full calendar days; 365 DAY_13 + 365 NIGHT_21 draws** | **One ALL_SESSIONS stream with both slots covered every date** |
 | MAX_3D | 365 full calendar days | Product + configured draw slot |
 | MAX_3D_PRO | 365 full calendar days | Product + configured draw slot |
 
-For Lotto 5/35, DAY_13 and NIGHT_21 are combined chronologically into one model/training stream. They remain distinct canonical draw identities and retain their original draw slots for verification and evaluation. They are not independent 365-day training windows.
+For Lotto 5/35, DAY_13 and NIGHT_21 are combined chronologically into one model/training stream (`ALL_SESSIONS`). The same 365-calendar-date window must contain exactly one verified DAY_13 draw and one verified NIGHT_21 draw on every date: 365 records per slot, 730 draw records in total. They remain distinct canonical draw identities for verification and evaluation, but are not separate model, feature-state, weights or checkpoint streams.
 
-Because Lotto 5/35 has two scheduled sessions per day, a complete 180-day period represents approximately 360 draw opportunities. By comparison, a product scheduled three times per week has approximately 78 draw opportunities over the same 180-day period. The actual number of admitted canonical records must still be inspected; a calendar span alone does not prove gap-free history or 360 stored draws.
+Because Lotto 5/35 has two scheduled sessions per day, a complete 365-day period represents 730 expected draw opportunities. The actual number of admitted canonical records must still be inspected; a calendar span alone does not prove that all 730 verified draws are present.
 
 ## 2. Eligibility and integrity
 
@@ -35,7 +35,7 @@ The same product-specific date-span policy is enforced at:
 
 ## 3. Coverage is not the same as sample completeness
 
-The 180-day Lotto rule establishes a pooled date-span minimum. It does not, by itself, certify that every expected daily session has been collected or that the resulting snapshot contains approximately 360 records.
+The 365-day Lotto rule establishes both a pooled date span and complete per-date session coverage. Every date in the required window must contain exactly one DAY_13 and one NIGHT_21 record; the snapshot must therefore contain 730 verified session records. Duplicate or missing sessions fail closed.
 
 The canonical history coverage audit must be used to inspect expected sessions, covered sessions and gaps. Missing results must not be fabricated, backfilled from schedule assumptions, or counted as verified draws. Any stronger minimum-record-count or gap-completeness gate must be specified and tested explicitly before the application claims that a particular device dataset contains the expected sample volume.
 
@@ -51,8 +51,8 @@ For other products, the 365-day minimum is also a date-span requirement, not a c
 ## 5. Acceptance tests
 
 - Non-Lotto products: exactly 365 calendar days pass; 364 days reject.
-- Lotto: 180-day pooled ALL_SESSIONS history passes the date-span gate; 179 days rejects.
-- Lotto DAY_13 and NIGHT_21 remain in one chronological model stream; no separate 365-day requirement per session.
+- Lotto: a 365-calendar-date ALL_SESSIONS history passes only with exactly 365 DAY_13 and 365 NIGHT_21 records; 364 dates reject.
+- Lotto DAY_13 and NIGHT_21 remain in one chronological model stream, while each slot must be present exactly once on every date.
 - Missing sessions or draw gaps remain visible in history coverage and are not silently inferred as verified draws.
 - A short feature snapshot writes no Feature Artifact.
 - A short neural snapshot never calls the trainer and writes no Training Receipt.
