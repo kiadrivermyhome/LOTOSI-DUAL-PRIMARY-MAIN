@@ -56,7 +56,9 @@ class BuildForecastFeedbackAttributionUseCaseTest {
                 payload = LotteryResultPayload.NumberDraw(
                     product.productId,
                     numbers,
-                    if (product == LotteryProduct.POWER_6_55) "11" else null
+                    if (product == LotteryProduct.POWER_6_55) {
+                        (1..45).first { it.toString() !in numbers }.toString()
+                    } else null
                 ),
                 evidenceRecordIdsBySource = evidence
             )
@@ -124,7 +126,9 @@ class BuildForecastFeedbackAttributionUseCaseTest {
             payload = LotteryResultPayload.NumberDraw(
                 product.productId,
                 actualMain.map(Int::toString),
-                if (product == LotteryProduct.POWER_6_55) "17" else null
+                if (product == LotteryProduct.POWER_6_55) {
+                    (1..45).first { it !in actualMain }.toString()
+                } else null
             )
         )
         val evaluation = evaluate(forecast, actual)
