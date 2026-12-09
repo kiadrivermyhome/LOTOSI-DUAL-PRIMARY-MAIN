@@ -16,6 +16,15 @@ data class CanonicalHistorySlotCoverage(
     val newestCanonicalDrawDate: LocalDate?,
     val historySpanDays: Long,
     val meetsMinimumTrainingHistorySpan: Boolean,
+    val rollingWindowStartDate: LocalDate,
+    val rollingScheduledDateCandidateCount: Int,
+    val rollingCoveredDateCount: Int,
+    val rollingGapCandidateCount: Int,
+    val rollingAmbiguousDateCount: Int,
+    val rollingUnscheduledDateCount: Int,
+    val meetsRollingScheduleCoverage: Boolean,
+    val rollingGapDatePreview: List<LocalDate>,
+    val rollingAmbiguousDatePreview: List<LocalDate>,
     val scheduledDateCandidateCount: Int,
     val coveredDateCount: Int,
     val gapCandidateCount: Int,
@@ -133,8 +142,29 @@ class AuditCanonicalHistoryCoverageUseCase(
                 val oldestCanonicalDrawDate = historyRecordsForWindow.minOfOrNull {
                     it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
                 }
-                val historySpanDays = TrainingHistoryWindowPolicy.historySpanDays(today, oldestCanonicalDrawDate)
                 val minimumHistoryDays = TrainingHistoryWindowPolicy.minimumHistoryDays(product.productId)
+                val historySpanDays = inclusiveCalendarDays(today, oldestCanonicalDrawDate)
+                val rollingWindowStartDate = today.minusDays(minimumHistoryDays - 1L)
+                val rollingDueCandidates = dueCandidates.filter { !it.isBefore(rollingWindowStartDate) }
+                val rollingGaps = rollingDueCandidates.filter { recordsByDate[it].isNullOrEmpty() }
+                val rollingAmbiguous = rollingDueCandidates.filter { (recordsByDate[it]?.size ?: 0) > 1 }
+                val rollingCovered = rollingDueCandidates.count { recordsByDate[it]?.size == 1 }
+                val rollingUnscheduledDates = records.asSequence()
+                    .map { it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate() }
+                    .filter { !it.isBefore(rollingWindowStartDate) && !it.isAfter(today) }
+                    .filter { candidateDate ->
+                        !product.isScheduled(candidateDate.dayOfWeek, slot.slotId) ||
+                            (candidateDate == today && todayNotYetDue)
+                    }
+                    .distinct()
+                    .sorted()
+                    .toList()
+                val meetsRollingScheduleCoverage =
+                    rollingDueCandidates.isNotEmpty() &&
+                        rollingCovered == rollingDueCandidates.size &&
+                        rollingGaps.isEmpty() &&
+                        rollingAmbiguous.isEmpty() &&
+                        rollingUnscheduledDates.isEmpty()
 
                 slotReports += CanonicalHistorySlotCoverage(
                     productId = product.productId,
@@ -150,6 +180,15 @@ class AuditCanonicalHistoryCoverageUseCase(
                     historySpanDays = historySpanDays,
                     minimumHistoryDays = minimumHistoryDays,
                     meetsMinimumTrainingHistorySpan = historySpanDays >= minimumHistoryDays,
+                    rollingWindowStartDate = rollingWindowStartDate,
+                    rollingScheduledDateCandidateCount = rollingDueCandidates.size,
+                    rollingCoveredDateCount = rollingCovered,
+                    rollingGapCandidateCount = rollingGaps.size,
+                    rollingAmbiguousDateCount = rollingAmbiguous.size,
+                    rollingUnscheduledDateCount = rollingUnscheduledDates.size,
+                    meetsRollingScheduleCoverage = meetsRollingScheduleCoverage,
+                    rollingGapDatePreview = rollingGaps.take(MAX_DATE_PREVIEW),
+                    rollingAmbiguousDatePreview = rollingAmbiguous.take(MAX_DATE_PREVIEW),
                     scheduledDateCandidateCount = dueCandidates.size,
                     coveredDateCount = covered,
                     gapCandidateCount = gaps.size,
@@ -175,6 +214,12 @@ class AuditCanonicalHistoryCoverageUseCase(
             },
             slots = slotReports
         )
+    }
+
+    private fun inclusiveCalendarDays(cutoffDate: LocalDate, oldestDrawDate: LocalDate?): Long {
+        if (oldestDrawDate == null || oldestDrawDate.isAfter(cutoffDate)) return 0L
+        return java.time.temporal.ChronoUnit.DAYS.between(oldestDrawDate, cutoffDate)
+            .coerceAtLeast(0L) + 1L
     }
 
     private companion object {
