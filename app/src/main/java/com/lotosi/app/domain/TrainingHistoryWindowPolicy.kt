@@ -74,7 +74,7 @@ object TrainingHistoryWindowPolicy {
             val oldestAcrossSessions = snapshot.draws.minOfOrNull {
                 it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
             }
-            mapOf(DatasetSnapshotScope.ALL_SESSIONS to historySpanDays(cutoffDate, oldestAcrossSessions))
+            mapOf(DatasetSnapshotScope.ALL_SESSIONS to (historySpanDays(cutoffDate, oldestAcrossSessions) + if (oldestAcrossSessions == null) 0L else 1L))
         } else if (!isLotto) {
             requiredScope.associateWith { slotId ->
                 val oldestForSlot = snapshot.draws
