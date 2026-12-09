@@ -416,6 +416,9 @@ jobs:
           "$zipalign" -c -v 4 "$apk"
           echo "Signed LOTOSI Release APK fingerprint, Debug/Release key separation and ZIP alignment verified."
 
+      - name: Validate Production Release publisher shell syntax
+        run: bash -n .github/scripts/publish-production-release.sh
+
       - name: Upload APK and test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -430,3 +433,29 @@ jobs:
             app/build/outputs/androidTest-results/connected/
           if-no-files-found: warn
           retention-days: 14
+
+  publish-production-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: android-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout exact tagged source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download signed APK from this workflow run
+        uses: actions/download-artifact@v4
+        with:
+          name: LOTOSI-Android-CI-Results
+          path: release-artifact
+
+      - name: Publish immutable Production APK and provenance to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: bash .github/scripts/publish-production-release.sh
