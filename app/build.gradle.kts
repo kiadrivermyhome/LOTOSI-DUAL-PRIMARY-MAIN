@@ -42,7 +42,11 @@ val releaseKeyPassword =
 val releaseSigningValues = listOf(
     releaseKeystorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword
 )
-val hasAnyReleaseSigningValue = releaseSigningValues.any { !it.isNullOrBlank() }
+// The path is exported through GITHUB_ENV for later steps; it alone must not
+// make unrelated Debug/unit-test Gradle invocations look partially configured.
+val hasAnyReleaseSigningValue = listOf(
+    releaseStorePassword, releaseKeyAlias, releaseKeyPassword
+).any { !it.isNullOrBlank() }
 val hasCompleteReleaseSigningValues = releaseSigningValues.all { !it.isNullOrBlank() }
 
 if (hasAnyReleaseSigningValue && !hasCompleteReleaseSigningValues) {
