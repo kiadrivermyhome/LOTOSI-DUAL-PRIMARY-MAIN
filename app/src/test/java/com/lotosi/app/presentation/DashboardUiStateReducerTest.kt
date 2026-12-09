@@ -662,7 +662,7 @@ class DashboardUiStateReducerTest {
         val explanation = method.codeExplanations.single()
         assertEquals("TRUE_POSITIVE", explanation.outcome)
         assertEquals(0.9, explanation.preDrawScore, 0.0)
-        assertEquals(0.3, explanation.recent100Contribution, 0.0)
+        assertEquals(0.3, requireNotNull(explanation.recent100Contribution), 0.0)
         val ablation = mapped.second.second.single()
         assertEquals("ADAPTIVE.OVERALL_FREQUENCY", ablation.variantId)
         assertEquals(-1, ablation.hitDelta)
