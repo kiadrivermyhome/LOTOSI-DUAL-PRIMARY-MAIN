@@ -104,8 +104,9 @@ class AndroidSecurityBaselineTests(unittest.TestCase):
         (self.root / "app/proguard-rules.pro").write_text("# worker keep rule\n", encoding="utf-8")
         (self.root / ".github/workflows").mkdir(parents=True, exist_ok=True)
         (self.root / ".github/workflows/codeql.yml").write_text(
+            "security-events: write\n"
             "output: codeql-results\n"
-            "upload: never\n"
+            "upload: always\n"
             "name: LOTOSI-CodeQL-SARIF\n"
             "path: codeql-results/\n",
             encoding="utf-8"
