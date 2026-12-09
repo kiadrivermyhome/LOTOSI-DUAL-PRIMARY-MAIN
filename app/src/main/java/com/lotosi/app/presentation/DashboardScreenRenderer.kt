@@ -30,6 +30,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.ThreeDigitTopTenForecastScope
+import com.lotosi.app.domain.TrainingHistoryWindowPolicy
 
 /**
  * Quotes CSV cells and neutralizes spreadsheet formula prefixes from externally
@@ -2598,7 +2599,7 @@ internal class DashboardScreenRenderer(
         )
         coverageCard.addView(
             styledText(
-                "Lotto 5/35 dùng một stream ALL_SESSIONS gộp DAY_13 + NIGHT_21, yêu cầu tối thiểu 180 ngày. Các sản phẩm còn lại yêu cầu 365 ngày. Hai slot Lotto vẫn giữ danh tính riêng khi lưu và xác minh. Gap chỉ là ứng viên, cần đối chiếu nguồn trước khi backfill.",
+                "Lotto 5/35 dùng một stream ALL_SESSIONS gộp DAY_13 + NIGHT_21, yêu cầu tối thiểu ${TrainingHistoryWindowPolicy.MINIMUM_LOTTO_HISTORY_DAYS} ngày. Các sản phẩm còn lại yêu cầu ${TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS} ngày. Hai slot Lotto vẫn giữ danh tính riêng khi lưu và xác minh. Gap chỉ là ứng viên, cần đối chiếu nguồn trước khi backfill.",
                 9f,
                 secondaryTextColor
             )

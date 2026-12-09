@@ -274,3 +274,11 @@ D3.1 numeric attribution, D3.2 numeric Archive display and D3.3 typed G3 explana
 - **D4 Neural Runtime:** BLOCKED. The current `AppContainer` executor still returns `completed=false` with “No production trainer is wired; execution remains disabled.” `LOTOSIModelRegistry` keeps training and promotion disabled. Checkpoints remain opaque byte payloads, not typed model/optimizer/scheduler/RNG state. The handoff instructions prohibit choosing model topology, loss, optimizer or tensor schema without an approved per-model specification.
 
 **Decision:** D3 implementation and CI gates PASS. Do not enable Training/Resume/Promotion and do not start production D4 runtime work until D1/D2 evidence gates and the five independent model specifications are approved. Preserve the single D branch/PR; do not merge to `main` without explicit acceptance.
+
+
+### D1.0 — Align Archive coverage guidance with the enforced history policy
+
+- Corrected a stale UI note that said LOTTO 5/35 needed 180 days.
+- Archive guidance now uses `TrainingHistoryWindowPolicy.MINIMUM_LOTTO_HISTORY_DAYS` and `MINIMUM_HISTORY_DAYS` directly; the policy sets both to **365 days**.
+- Existing unit test `lottoRequiresBothSessionsOnEveryDayFor365CalendarDays` asserts the unified ALL_SESSIONS 365-day window and both separate DAY_13/NIGHT_21 sessions.
+- No history, schema, schedule, prediction or training behavior changed. This is display-only and the latest HEAD will be validated by CI.
