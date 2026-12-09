@@ -52,8 +52,8 @@
 
 | Tầng | Vai trò | Trạng thái tại baseline |
 |---|---|---|
-| L1 — Data Foundation | 2/3 source admission, immutable evidence, SQLite canonical history, draw-sync | Có nền tảng; dữ liệu private trên thiết bị chưa được kiểm kê thực tế từ GitHub |
-| L2 — Dataset & Feature Engineering | 365-day schedule coverage, Snapshot, 7 Feature Catalog scopes, deterministic calculators, Feature Artifact | Framework có; standard catalogs vẫn DRAFT nên production build bị khóa |
+| L1 — Data Foundation | 2/3 source admission, immutable evidence, SQLite canonical history, draw-sync | Có nền tảng; chủ dự án xác nhận đã thử nghiệm trên thiết bị vật lý; cần inventory DB để xác nhận counts, provenance, gaps và coverage thực tế |
+| L2 — Dataset & Feature Engineering | 365-day schedule coverage, Snapshot, 7 Feature Catalog scopes, deterministic calculators, Feature Artifact | Đã mở kiểm định; 7 standard catalog scopes vẫn DRAFT, chưa được tự phê duyệt hoặc mở production build |
 | L3 — Forecast & Feedback | Manual forecast, freeze, verified exact-target evaluation, baseline, feedback projection, rolling OOS | Numeric MEGA/POWER/LOTTO attribution và typed G3 feedback explanation đã được nối vào một Feedback Replay projection read-only; CI toàn bộ PASS. Live-device receipt/data coverage chưa được xác nhận |
 | L4 — Neural Lifecycle | Runtime, independent model states, typed checkpoint/resume, challenger training, champion/promotion/rollback | Chưa hoàn thành; production executor hiện là stub `completed=false` |
 
@@ -71,7 +71,7 @@
 **Exit:** compile/unit/Android instrumentation/Source Guard PASS trên nhánh thử nghiệm; diff xác nhận chỉ có một instance Admission.
 
 ### D1 — Canonical DB và dữ liệu lịch sử
-**Trạng thái:** Source structure đã có; kiểm kê live device DB còn thiếu.
+**Trạng thái:** OPEN / ACTIVE — chủ dự án xác nhận đã thử nghiệm trên Android vật lý. Kiểm thử lặp lại dùng Android Emulator API 35 trong CI. Inventory DB/export vẫn là đầu việc cần hoàn tất để chứng minh số dòng, provenance, gap và coverage thực; thiếu inventory không còn là lý do khóa việc triển khai D1.
 
 - SQLite hiện là version 3, với canonical draws, evidence links và reconciliation audits; kho file AI là các store riêng trong app-private storage.
 - Kiểm tra backup/restore, foreign keys, integrity, transaction, idempotence, schema migration và một canonical writer.
@@ -81,7 +81,7 @@
 **Exit:** DB integrity và backup/restore tests PASS; live device inventory có provenance, không gap/duplicate chưa xử lý.
 
 ### D2 — Feature approval và Snapshot lineage
-**Trạng thái:** DRAFT / fail-closed.
+**Trạng thái:** OPEN / ACTIVE — chủ dự án xác nhận đã thử nghiệm trên thiết bị vật lý; tiếp tục rà soát semantics, calculator parity và snapshot lineage bằng Android Emulator API 35. Catalog definitions vẫn DRAFT cho đến khi có phê duyệt hợp lệ; không tự mở production Feature build.
 
 - Dùng lại `StandardFeatureModelCatalogRegistry`, 7 catalog scopes, 18,612 definitions và 8 calculators đã có.
 - Đối chiếu riêng từng product/model: field semantics, formula/version, unit, source, lookback, cutoff, missing/null policy, bounds và approval identity.
@@ -282,3 +282,16 @@ D3.1 numeric attribution, D3.2 numeric Archive display and D3.3 typed G3 explana
 - Archive guidance now uses `TrainingHistoryWindowPolicy.MINIMUM_LOTTO_HISTORY_DAYS` and `MINIMUM_HISTORY_DAYS` directly; the policy sets both to **365 days**.
 - Existing unit test `lottoRequiresBothSessionsOnEveryDayFor365CalendarDays` asserts the unified ALL_SESSIONS 365-day window and both separate DAY_13/NIGHT_21 sessions.
 - No history, schema, schedule, prediction or training behavior changed. This is display-only and the latest HEAD will be validated by CI.
+
+
+## 11. D1/D2 re-open decision — 2026-12-10
+
+**Owner direction:** D1 and D2 are reopened as OPEN / ACTIVE because the project owner confirms that trial testing has already been performed on a physical Android device. Do not require additional owner-operated physical-device runs as a prerequisite to continue implementation.
+
+**Repeatable automated test environment:** Use Android Emulator API 35 in GitHub Actions for SQLite integration, migration, integrity, backup/restore, feature-catalog and regression checks. The latest pre-update branch head `007817fec20385ac6e5cc4bf5aaaec1ca23d7e7d` completed Android CI run [48428749467](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/48428749467); its Android instrumentation log records **28/28 tests completed, 0 failed, 0 skipped**. This run is evidence for that exact pre-update SHA only; the ledger-only commit must receive its own CI before it is treated as validated.
+
+**D1 remaining acceptance evidence:** preserve the reported physical-device trial; obtain/read the actual canonical DB inventory or app backup/export to verify real row counts, product/slot coverage, draw identity, evidence provenance, duplicates, gaps, integrity and the 365-calendar-day policy. Emulator fixtures are regression evidence, not a substitute for live-device history.
+
+**D2 remaining acceptance evidence:** review the existing seven catalogs and eight calculators for field semantics, formula/version, units, inputs, lookback/cutoff, null policy, bounds, product/slot separation, deterministic replay and snapshot/artifact lineage. Keep all catalog definitions DRAFT until explicit approval is recorded; no fixture or test run may self-approve a catalog.
+
+**Change boundary:** this decision changes only this ledger. It does not modify D3.2 or any application source, predictor, weights, algorithm, canonical schema, training data, production pipeline, Training/Resume/Promotion flags, or branch topology. Continue on the existing `work/d-ai-learning` branch; do not create another branch.
