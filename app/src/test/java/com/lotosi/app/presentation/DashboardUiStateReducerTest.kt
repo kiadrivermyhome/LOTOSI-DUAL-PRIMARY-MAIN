@@ -380,6 +380,7 @@ class DashboardUiStateReducerTest {
     private fun attributionSample(targetDate: LocalDate, runToken: String): FeedbackReplayDatasetSample {
         val product = LotteryProduct.MEGA_6_45
         val slot = product.drawSlots.single { it.slotId == "EVENING" }
+        require(product.isScheduled(targetDate.dayOfWeek, slot.slotId))
         val targetAt = targetDate.atTime(slot.windowStart).atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant()
         val createdAt = targetAt.minusSeconds(60)
         val cutoffAt = targetAt.minusSeconds(120)
@@ -520,10 +521,10 @@ class DashboardUiStateReducerTest {
             duplicateForecastRunIdCount = 1,
             duplicateEvaluationConflictCount = 2,
             samples = listOf(
-                attributionSample(LocalDate.of(2026, 11, 29), "feedback-run-1"),
-                attributionSample(LocalDate.of(2026, 11, 30), "feedback-run-2"),
-                attributionSample(LocalDate.of(2026, 12, 2), "feedback-run-3"),
-                attributionSample(LocalDate.of(2026, 12, 4), "feedback-run-4")
+                attributionSample(LocalDate.of(2026, 11, 22), "feedback-run-1"),
+                attributionSample(LocalDate.of(2026, 11, 25), "feedback-run-2"),
+                attributionSample(LocalDate.of(2026, 11, 27), "feedback-run-3"),
+                attributionSample(LocalDate.of(2026, 11, 29), "feedback-run-4")
             ),
             attributedNumericSampleCount = 4,
             unsupportedNumericAttributionCount = 1,
@@ -548,7 +549,7 @@ class DashboardUiStateReducerTest {
         assertEquals(1, loaded.feedbackReplayDataset.unsupportedNumericAttributionCount)
         assertEquals(2, loaded.feedbackReplayDataset.rejectedNumericAttributionCount)
         assertEquals(
-            listOf("2026-12-04", "2026-12-02", "2026-11-30"),
+            listOf("2026-11-29", "2026-11-27", "2026-11-25"),
             loaded.feedbackReplayDataset.recentAttributionSamples.map { it.targetDrawDate }
         )
         val latestChannel = loaded.feedbackReplayDataset.recentAttributionSamples.first().channels.single()
