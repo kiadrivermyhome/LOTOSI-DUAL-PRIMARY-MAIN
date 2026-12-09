@@ -83,13 +83,15 @@ class DashboardUiStateReducerTest {
         assertEquals("AI_LOTTO", lotto.modelId)
         assertEquals(listOf("DAY_13", "NIGHT_21"), lotto.drawSlots)
         assertEquals("ALL_SESSIONS · DAY_13 + NIGHT_21", lotto.trainingInputScopeLabel)
-        assertEquals(
-            "PREDICTOR CONTRACT REGISTERED · SOURCE / RUNTIME PENDING",
-            lotto.statusLabel
-        )
+        assertEquals("SHADOW FORECAST / EVALUATION · CONNECTED", lotto.statusLabel)
         assertEquals("MAIN 5/35 · BONUS 1/12 · SCORED SEPARATELY", lotto.predictionContractLabel)
-        assertTrue(lotto.registrationDetail.orEmpty().contains("runtime is not yet available"))
-        assertTrue(lotto.entries.isEmpty())
+        assertTrue(lotto.registrationDetail.orEmpty().contains("independent MAIN 5/35 and BONUS 1/12"))
+        assertEquals(2, lotto.entries.size)
+        assertEquals(
+            setOf("MAIN_NUMBER_5_OF_35", "BONUS_NUMBER_1_OF_12"),
+            lotto.entries.map { it.predictionScope }.toSet()
+        )
+        assertTrue(lotto.entries.all { it.roleLabel == "SHADOW PREDICTOR" })
 
         val max3d = streams.single { it.productId == "MAX_3D" }
         val pro = streams.single { it.productId == "MAX_3D_PRO" }
