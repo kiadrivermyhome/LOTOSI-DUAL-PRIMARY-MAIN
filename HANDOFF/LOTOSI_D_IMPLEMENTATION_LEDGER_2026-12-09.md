@@ -228,3 +228,17 @@
 - G3 remains on its existing typed per-code diagnostics; this UI change does not add a G3 journal or another evaluator.
 
 **Exit evidence:** reducer test asserts most-recent-first ordering, channel separation and field mapping. Full Android CI must pass on the exact resulting commit.
+
+
+## 9. D3.3 — G3 typed feedback explanation in the existing Replay card
+
+**Status:** Implemented on the D test branch; validation pending.
+
+- Reads `threeDigitTopTenDiagnostics` from each existing G3 Evaluation Receipt in the read-only `g3Samples` projection.
+- Displays MAX 3D and MAX 3D PRO separately, preserving product, draw slot, target date and `SPECIAL_ONLY` / `V32_ALL_PRIZES` scope.
+- Shows each frozen method's Top-10, matched codes, false positives and missed-actual ranks.
+- Displays pre-draw rank/score, occurrence rates and additive score components from the exact typed diagnostic.
+- Shows existing component ablations (baseline hits, ablated hits and delta) with their stored descriptive-only certification label.
+- Limits the UI projection to the latest three G3 samples and bounded detail lists; no G3 evaluator, predictor, journal or score is recreated.
+
+**Exit evidence:** UI mapper test checks typed Top-10 outcomes, missed-rank mapping, additive score component and ablation delta. Existing diagnostics codec remains the authoritative integrity gate.

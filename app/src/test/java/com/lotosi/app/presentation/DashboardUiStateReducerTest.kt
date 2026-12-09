@@ -29,6 +29,14 @@ import com.lotosi.app.domain.EvaluateForecastAgainstCanonicalDrawUseCase
 import com.lotosi.app.domain.CanonicalDrawHistoryRecord
 import com.lotosi.app.domain.LotteryDataPool
 import com.lotosi.app.domain.VerificationStatus
+import com.lotosi.app.domain.ThreeDigitAblationMissedActualRank
+import com.lotosi.app.domain.ThreeDigitCodeExplanation
+import com.lotosi.app.domain.ThreeDigitCodeOutcome
+import com.lotosi.app.domain.ThreeDigitScoreComponentAttribution
+import com.lotosi.app.domain.ThreeDigitTopTenAblationEvaluation
+import com.lotosi.app.domain.ThreeDigitTopTenEvaluationDiagnostics
+import com.lotosi.app.domain.ThreeDigitTopTenForecastScope
+import com.lotosi.app.domain.ThreeDigitTopTenMethodEvaluation
 import com.lotosi.app.domain.P6OosStatisticalDiagnostics
 import com.lotosi.app.domain.P6PairedReportInventory
 import com.lotosi.app.domain.P6PairedReportSummary
@@ -572,6 +580,93 @@ class DashboardUiStateReducerTest {
             "Không kiểm tra được Feedback Replay Dataset: fixture",
             failed.feedbackReplayDataset.error
         )
+    }
+
+    @Test
+    fun g3FeedbackAttributionUiMapperPreservesTopTenOutcomesAndAblation() {
+        val diagnostics = ThreeDigitTopTenEvaluationDiagnostics(
+            analysisVersion = "g3-component-ablation-v1",
+            scoreRemovalPolicy = "ZERO_COMPONENT_NO_RENORMALIZATION",
+            scope = ThreeDigitTopTenForecastScope.SPECIAL_ONLY,
+            methodDetails = listOf(
+                ThreeDigitTopTenMethodEvaluation(
+                    methodId = "ADAPTIVE",
+                    topTen = (1..10).map { "%03d".format(it) },
+                    matchedCodes = listOf("001", "004"),
+                    falsePositiveCodes = listOf("002", "003", "005"),
+                    missedActuals = listOf(
+                        com.lotosi.app.domain.ThreeDigitMissedActualAttribution(
+                            code = "011",
+                            preDrawRank = 11,
+                            preDrawScore = 0.55,
+                            totalOccurrenceCount = 4,
+                            recent100OccurrenceCount = 2,
+                            recent30OccurrenceCount = null,
+                            recent300OccurrenceCount = null,
+                            decayedWeight = 1.5
+                        )
+                    ),
+                    codeExplanations = listOf(
+                        ThreeDigitCodeExplanation(
+                            code = "001",
+                            outcome = ThreeDigitCodeOutcome.TRUE_POSITIVE,
+                            preDrawRank = 1,
+                            preDrawScore = 0.9,
+                            totalOccurrenceCount = 10,
+                            recent30OccurrenceCount = 3,
+                            recent100OccurrenceCount = 6,
+                            recent300OccurrenceCount = 15,
+                            decayedWeight = 2.5,
+                            overallRate = 0.1,
+                            recent30Rate = 0.3,
+                            recent100Rate = 0.6,
+                            recent300Rate = 0.5,
+                            decayedRate = 0.25,
+                            components = ThreeDigitScoreComponentAttribution(
+                                overall = 0.2,
+                                recent30 = 0.1,
+                                recent100 = 0.3,
+                                recent300 = 0.2,
+                                decayed = 0.1,
+                                reconstructedScore = 0.9
+                            )
+                        )
+                    ),
+                    matchedDigitsByPosition = emptyList()
+                )
+            ),
+            ablations = listOf(
+                ThreeDigitTopTenAblationEvaluation(
+                    variantId = "ADAPTIVE.OVERALL_FREQUENCY",
+                    methodId = "ADAPTIVE",
+                    componentId = "OVERALL_FREQUENCY",
+                    baselineHitCount = 2,
+                    ablatedHitCount = 1,
+                    hitDelta = -1,
+                    ablatedTopTen = (11..20).map { "%03d".format(it) },
+                    matchedCodes = listOf("011"),
+                    falsePositiveCodes = listOf("012"),
+                    missedActualRanks = listOf(
+                        ThreeDigitAblationMissedActualRank("004", 18)
+                    )
+                )
+            ),
+            certificationStatus = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED"
+        )
+        val mapped = G3FeedbackAttributionUiMapper.map(diagnostics)
+        assertEquals("READY", mapped.first)
+        val method = mapped.second.first.single()
+        assertEquals("ADAPTIVE", method.methodId)
+        assertEquals(10, method.topTen.size)
+        assertEquals(listOf("001", "004"), method.matchedCodes)
+        assertEquals("011", method.missedActuals.single().code)
+        val explanation = method.codeExplanations.single()
+        assertEquals("TRUE_POSITIVE", explanation.outcome)
+        assertEquals(0.9, explanation.preDrawScore, 0.0)
+        assertEquals(0.3, explanation.recent100Contribution, 0.0)
+        val ablation = mapped.second.second.single()
+        assertEquals("ADAPTIVE.OVERALL_FREQUENCY", ablation.variantId)
+        assertEquals(-1, ablation.hitDelta)
     }
 
     @Test

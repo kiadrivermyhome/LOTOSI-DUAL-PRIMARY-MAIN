@@ -3111,6 +3111,87 @@ internal class DashboardScreenRenderer(
                         }
                     }
                 }
+                feedbackReplayDataset.recentG3AttributionSamples.forEach { sample ->
+                    feedbackReplayCard.addView(divider())
+                    feedbackReplayCard.addView(
+                        styledText(
+                            "${sample.productId} · ${sample.targetDrawDate} · ${sample.drawSlot} · ${sample.scope}",
+                            10f,
+                            primaryTextColor,
+                            true
+                        )
+                    )
+                    feedbackReplayCard.addView(
+                        styledText(
+                            "G3 RUN ${sample.forecastRunId} · ${sample.status} · ${sample.certificationStatus ?: "NO_CERTIFICATION"}",
+                            9f,
+                            if (sample.status == "READY") secondaryTextColor else warningColor
+                        )
+                    )
+                    sample.methods.forEach { method ->
+                        feedbackReplayCard.addView(
+                            styledText(
+                                "${method.methodId}: TRÚNG ${method.matchedCodes.size} · DỰ BÁO SAI ${method.falsePositiveCodes.size} · BỎ SÓT ${method.missedActuals.size}",
+                                9f,
+                                primaryTextColor,
+                                true
+                            )
+                        )
+                        feedbackReplayCard.addView(
+                            styledText(
+                                "TOP-10: ${method.topTen.joinToString(", ")}",
+                                8f,
+                                secondaryTextColor
+                            )
+                        )
+                        if (method.falsePositiveCodes.isNotEmpty() || method.missedActuals.isNotEmpty()) {
+                            val misses = method.missedActuals.take(10).joinToString(", ") {
+                                "${it.code}#${it.preDrawRank}"
+                            }
+                            feedbackReplayCard.addView(
+                                styledText(
+                                    "SAI: ${method.falsePositiveCodes.take(10).joinToString(", ")} · BỎ SÓT: $misses",
+                                    8f,
+                                    secondaryTextColor
+                                )
+                            )
+                        }
+                        val explanations = method.codeExplanations.take(12).joinToString(" · ") { entry ->
+                            val label = when (entry.outcome) {
+                                "TRUE_POSITIVE" -> "TRÚNG"
+                                "FALSE_POSITIVE" -> "SAI"
+                                "MISSED_ACTUAL" -> "BỎ SÓT"
+                                else -> entry.outcome
+                            }
+                            val rates = listOfNotNull(
+                                entry.overallRate?.let { "all=$it" },
+                                entry.recent30Rate?.let { "r30=$it" },
+                                entry.recent100Rate?.let { "r100=$it" },
+                                entry.recent300Rate?.let { "r300=$it" },
+                                entry.decayedRate?.let { "decay=$it" }
+                            ).joinToString("/")
+                            val contributions = listOfNotNull(
+                                entry.overallContribution?.let { "cAll=$it" },
+                                entry.recent30Contribution?.let { "c30=$it" },
+                                entry.recent100Contribution?.let { "c100=$it" },
+                                entry.recent300Contribution?.let { "c300=$it" },
+                                entry.decayedContribution?.let { "cDecay=$it" }
+                            ).joinToString("/")
+                            "${entry.code} $label #${entry.preDrawRank} score=${entry.preDrawScore} $rates $contributions"
+                        }
+                        if (explanations.isNotBlank()) {
+                            feedbackReplayCard.addView(styledText(explanations, 8f, secondaryTextColor))
+                        }
+                    }
+                    if (sample.ablations.isNotEmpty()) {
+                        val ablationText = sample.ablations.joinToString(" · ") { item ->
+                            "${item.variantId}: ${item.baselineHitCount}→${item.ablatedHitCount} (Δ${item.hitDelta})"
+                        }
+                        feedbackReplayCard.addView(
+                            styledText("ABLATION DESCRIPTIVE: $ablationText", 8f, secondaryTextColor)
+                        )
+                    }
+                }
                 if (feedbackReplayDataset.recentAttributionSamples.any { it.status == "READY" }) {
                     feedbackReplayCard.addView(
                         styledText(

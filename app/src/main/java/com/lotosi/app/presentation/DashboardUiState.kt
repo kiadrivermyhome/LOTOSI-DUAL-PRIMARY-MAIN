@@ -169,6 +169,60 @@ data class FeedbackAttributionSampleUiState(
     val channels: List<FeedbackAttributionChannelUiState> = emptyList()
 )
 
+data class G3FeedbackMissedCodeUiState(
+    val code: String,
+    val preDrawRank: Int,
+    val preDrawScore: Double
+)
+
+data class G3FeedbackCodeUiState(
+    val code: String,
+    val outcome: String,
+    val preDrawRank: Int,
+    val preDrawScore: Double,
+    val totalOccurrenceCount: Int,
+    val overallRate: Double?,
+    val recent30Rate: Double?,
+    val recent100Rate: Double?,
+    val recent300Rate: Double?,
+    val decayedRate: Double?,
+    val overallContribution: Double?,
+    val recent30Contribution: Double?,
+    val recent100Contribution: Double?,
+    val recent300Contribution: Double?,
+    val decayedContribution: Double?,
+    val reconstructedScore: Double
+)
+
+data class G3FeedbackMethodUiState(
+    val methodId: String,
+    val topTen: List<String>,
+    val matchedCodes: List<String>,
+    val falsePositiveCodes: List<String>,
+    val missedActuals: List<G3FeedbackMissedCodeUiState>,
+    val codeExplanations: List<G3FeedbackCodeUiState>
+)
+
+data class G3FeedbackAblationUiState(
+    val variantId: String,
+    val baselineHitCount: Int,
+    val ablatedHitCount: Int,
+    val hitDelta: Int,
+    val ablatedTopTen: List<String>
+)
+
+data class G3FeedbackSampleUiState(
+    val forecastRunId: String,
+    val productId: String,
+    val drawSlot: String,
+    val targetDrawDate: String,
+    val scope: String,
+    val status: String,
+    val certificationStatus: String?,
+    val methods: List<G3FeedbackMethodUiState> = emptyList(),
+    val ablations: List<G3FeedbackAblationUiState> = emptyList()
+)
+
 data class FeedbackReplayDatasetUiState(
     val isLoading: Boolean = false,
     val hasRun: Boolean = false,
@@ -192,6 +246,7 @@ data class FeedbackReplayDatasetUiState(
     val unsupportedNumericAttributionCount: Int = 0,
     val rejectedNumericAttributionCount: Int = 0,
     val recentAttributionSamples: List<FeedbackAttributionSampleUiState> = emptyList(),
+    val recentG3AttributionSamples: List<G3FeedbackSampleUiState> = emptyList(),
     val g3ForecastReceiptFileCount: Int = 0,
     val validG3ForecastReceiptCount: Int = 0,
     val invalidG3ForecastReceiptCount: Int = 0,

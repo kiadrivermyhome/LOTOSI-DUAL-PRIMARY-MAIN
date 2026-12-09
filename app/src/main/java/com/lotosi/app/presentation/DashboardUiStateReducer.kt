@@ -2,6 +2,9 @@ package com.lotosi.app.presentation
 
 import com.lotosi.app.data.UpdateAllGamesEvent
 import com.lotosi.app.domain.DashboardArchiveOverview
+import com.lotosi.app.domain.ThreeDigitTopTenEvaluationDiagnostics
+import com.lotosi.app.domain.ThreeDigitTopTenMethodEvaluation
+import com.lotosi.app.domain.ThreeDigitTopTenAblationEvaluation
 import com.lotosi.app.domain.CanonicalHistoryCoverageReport
 import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
@@ -29,7 +32,68 @@ import java.time.format.DateTimeFormatter
  * Pure presentation-state mapping. It does not fetch data, perform I/O,
  * coordinate synchronization, or mutate domain/persistence state.
  */
-internal class DashboardUiStateReducer(
+internal internal object G3FeedbackAttributionUiMapper {
+    fun map(diagnostics: ThreeDigitTopTenEvaluationDiagnostics?): Pair<
+        String,
+        Pair<List<G3FeedbackMethodUiState>, List<G3FeedbackAblationUiState>>
+    > {
+        if (diagnostics == null) return "NO_TYPED_DIAGNOSTICS" to (emptyList<G3FeedbackMethodUiState>() to emptyList())
+
+        val methods = diagnostics.methodDetails.map { method ->
+            mapMethod(method)
+        }
+        val ablations = diagnostics.ablations.map { ablation ->
+            mapAblation(ablation)
+        }
+        return "READY" to (methods to ablations)
+    }
+
+    private fun mapMethod(method: ThreeDigitTopTenMethodEvaluation): G3FeedbackMethodUiState =
+        G3FeedbackMethodUiState(
+            methodId = method.methodId,
+            topTen = method.topTen.toList(),
+            matchedCodes = method.matchedCodes.toList(),
+            falsePositiveCodes = method.falsePositiveCodes.toList(),
+            missedActuals = method.missedActuals
+                .sortedBy { it.preDrawRank }
+                .take(20)
+                .map { G3FeedbackMissedCodeUiState(it.code, it.preDrawRank, it.preDrawScore) },
+            codeExplanations = method.codeExplanations
+                .sortedBy { it.preDrawRank }
+                .take(20)
+                .map { explanation ->
+                    G3FeedbackCodeUiState(
+                        code = explanation.code,
+                        outcome = explanation.outcome.name,
+                        preDrawRank = explanation.preDrawRank,
+                        preDrawScore = explanation.preDrawScore,
+                        totalOccurrenceCount = explanation.totalOccurrenceCount,
+                        overallRate = explanation.overallRate,
+                        recent30Rate = explanation.recent30Rate,
+                        recent100Rate = explanation.recent100Rate,
+                        recent300Rate = explanation.recent300Rate,
+                        decayedRate = explanation.decayedRate,
+                        overallContribution = explanation.components.overall,
+                        recent30Contribution = explanation.components.recent30,
+                        recent100Contribution = explanation.components.recent100,
+                        recent300Contribution = explanation.components.recent300,
+                        decayedContribution = explanation.components.decayed,
+                        reconstructedScore = explanation.components.reconstructedScore
+                    )
+                }
+        )
+
+    private fun mapAblation(ablation: ThreeDigitTopTenAblationEvaluation): G3FeedbackAblationUiState =
+        G3FeedbackAblationUiState(
+            variantId = ablation.variantId,
+            baselineHitCount = ablation.baselineHitCount,
+            ablatedHitCount = ablation.ablatedHitCount,
+            hitDelta = ablation.hitDelta,
+            ablatedTopTen = ablation.ablatedTopTen.toList()
+        )
+}
+
+class DashboardUiStateReducer(
     products: List<com.lotosi.app.domain.LotteryProduct>,
     private val clock: Clock = Clock.systemUTC()
 ) {
@@ -419,6 +483,22 @@ internal class DashboardUiStateReducer(
                             }
                         )
                     }.orEmpty()
+                )
+            },
+            recentG3AttributionSamples = report.g3Samples.takeLast(3).asReversed().map { sample ->
+                val analysis = G3FeedbackAttributionUiMapper.map(
+                    sample.evaluation.threeDigitTopTenDiagnostics
+                )
+                G3FeedbackSampleUiState(
+                    forecastRunId = sample.forecast.forecastRunId,
+                    productId = sample.forecast.productId,
+                    drawSlot = sample.forecast.drawSlot,
+                    targetDrawDate = sample.forecast.targetDrawDate.toString(),
+                    scope = sample.forecast.scope.name,
+                    status = analysis.first,
+                    certificationStatus = sample.evaluation.threeDigitTopTenDiagnostics?.certificationStatus,
+                    methods = analysis.second.first,
+                    ablations = analysis.second.second
                 )
             },
             g3ForecastReceiptFileCount = report.g3ForecastReceiptFileCount,
