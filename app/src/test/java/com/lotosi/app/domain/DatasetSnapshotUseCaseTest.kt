@@ -244,10 +244,7 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun cutoffChangesSnapshotIdButNotHistoryFingerprintWhenDrawContentIsUnchanged() {
-        val rows = listOf(
-            powerRow("history-001", "2025-12-02T11:00:00Z"),
-            powerRow("draw-001", "2026-12-01T11:00:00Z")
-        )
+        val rows = completePowerHistory()
         val useCase = useCase(rows)
         val first = created(useCase.execute(
             CreateDatasetSnapshotRequest("POWER_6_55", Instant.parse("2026-12-04T10:59:00Z"))
