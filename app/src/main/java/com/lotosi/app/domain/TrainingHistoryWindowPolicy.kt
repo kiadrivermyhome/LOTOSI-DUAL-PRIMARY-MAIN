@@ -83,8 +83,6 @@ object TrainingHistoryWindowPolicy {
             }
             for ((slotId, slotCoverage) in bySlot.toSortedMap()) {
                 slotCoverage.missingDates.firstOrNull()?.let { date ->
-                    val count = (slotCoverage.actualDrawCount -
-                        slotCoverage.coveredDrawCount).coerceAtLeast(0)
                     return "${product.productId}/$slotId schedule gap: $date has $slotId=0; " +
                         "${slotCoverage.missingDates.size} of ${slotCoverage.expectedDrawCount} " +
                         "scheduled dates are missing in the rolling 365-day window."
