@@ -21,8 +21,8 @@ class BuildPersistFeatureDatasetUseCaseTest {
         val cutoffLocal = cutoffAt.atZone(zone)
         val product = LotteryProduct.MEGA_6_45
         val slot = product.drawSlots.single()
-        val firstDate = cutoffLocal.toLocalDate().minusDays(historyDays)
-        val dates = (0..historyDays.toInt()).map { firstDate.plusDays(it.toLong()) }
+        val firstDate = cutoffLocal.toLocalDate().minusDays(historyDays - 1L)
+        val dates = (0 until historyDays.toInt()).map { firstDate.plusDays(it.toLong()) }
         val draws = dates.filter { date ->
             product.isScheduled(date.dayOfWeek, slot.slotId) &&
                 !(date == cutoffLocal.toLocalDate() &&
@@ -152,7 +152,7 @@ class BuildPersistFeatureDatasetUseCaseTest {
         assertTrue(result is BuildPersistFeatureDatasetResult.BUILT)
         val built = result as BuildPersistFeatureDatasetResult.BUILT
         assertEquals(source.snapshotId, built.snapshotId)
-        assertEquals(1, built.sampleCount)
+        assertEquals(source.draws.size - 1, built.sampleCount)
         assertEquals(1, repository.listArtifactIds().size)
 
         val persisted = ReadValidatedFeatureDatasetUseCase(
