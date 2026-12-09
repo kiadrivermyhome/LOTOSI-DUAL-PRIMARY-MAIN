@@ -56,7 +56,6 @@ import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportWriteResult
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosBankInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosEvaluationVersionCoverage
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosInventory
-import com.lotosi.app.domain.ThreeDigitTopTenForecastScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
