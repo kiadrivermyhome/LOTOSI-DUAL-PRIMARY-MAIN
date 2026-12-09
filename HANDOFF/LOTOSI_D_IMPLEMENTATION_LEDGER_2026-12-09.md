@@ -103,7 +103,7 @@
 **Exit:** mỗi forecast target có tối đa một Evaluation theo identity/version; feedback replay deterministic, no-future-leakage và liên kết snapshot/hash đầy đủ.
 
 ### D4 — Neural Runtime cho 5 model
-**Trạng thái:** Chưa có production trainer; kiến trúc model chưa được đặc tả đầy đủ.
+**Trạng thái:** OPEN / ACTIVE — D4.1 source-contract inventory is recorded in `HANDOFF/LOTOSI_D4_MODEL_RUNTIME_SPECIFICATION_2026-12-10.md`. Five model/product/pool/input/output identities and existing SHADOW boundaries are documented. Architecture, tensor/label, loss/objective, optimizer, runtime and model-specific serialization approvals remain PENDING; production trainer stays disabled.
 
 - Model stream: `AI_POWER`, `AI_MEGA`, `AI_LOTTO`, `AI_MAX3D`, `AI_MAX3D_PRO`.
 - Một orchestrator/framework có thể dùng chung; model weights, training data, optimizer state, checkpoint và model state tuyệt đối không chia sẻ giữa sản phẩm.
@@ -352,3 +352,19 @@ This matrix records existing source identity and isolation requirements only. It
 ### 12.5 Change boundary for this activation
 
 This addendum is a documentation-only D4 activation. It changes no application source, D3.1/D3.2/D3.3 implementation, predictor, formula, scoring weights, training data, canonical schema, production pipeline, UI, worker, feature approval status or runtime enablement. Continue exclusively on `work/d-ai-learning`; keep PR #25 Draft and unmerged until the complete D acceptance evidence is available.
+
+
+## 13. D4.1 — Five-model source-contract inventory (2026-12-10)
+
+**Specification:** `HANDOFF/LOTOSI_D4_MODEL_RUNTIME_SPECIFICATION_2026-12-10.md`  
+**Status:** Source-contract inventory COMPLETE; neural architecture/training specification approval PENDING.
+
+- Records exact model IDs, product IDs, pool IDs, training scopes and configured draw slots for POWER, MEGA, LOTTO, MAX 3D and MAX 3D PRO.
+- Records source-backed result payload and current SHADOW output contracts, including POWER special-number validation, LOTTO ALL_SESSIONS with separate DAY_13/NIGHT_21 and MAIN/BONUS, and three-digit 20-token payload with zero-padding.
+- Records seven existing Feature Catalog scopes, 18,612 definitions and eight registered calculators as inventory facts; all definitions remain DRAFT. Counts are not tensor shapes.
+- Separates current SHADOW predictors and random-control diagnostics from any future Neural Runtime contract.
+- Explicitly leaves architecture/topology, tensor shape, labels, loss/objective, optimizer, scheduler, RNG, serialization format, resources and acceptance thresholds PENDING_APPROVAL for each model.
+- No production source, D3 implementation, predictor, formula, weight, canonical schema, training data, production pipeline or enablement flag was changed.
+- No tests were run by this documentation-only commit. CI must be checked on the exact branch commit when the D4 branch is submitted through its review path.
+
+**Decision:** D4.1 documents the current source contract only. Do not start a production trainer or choose Neural hyperparameters until the five model-specific approvals and upstream D1/D2 evidence gates are accepted.
