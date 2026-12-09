@@ -32,7 +32,7 @@ import java.time.format.DateTimeFormatter
  * Pure presentation-state mapping. It does not fetch data, perform I/O,
  * coordinate synchronization, or mutate domain/persistence state.
  */
-internal internal object G3FeedbackAttributionUiMapper {
+internal object G3FeedbackAttributionUiMapper {
     fun map(diagnostics: ThreeDigitTopTenEvaluationDiagnostics?): Pair<
         String,
         Pair<List<G3FeedbackMethodUiState>, List<G3FeedbackAblationUiState>>
