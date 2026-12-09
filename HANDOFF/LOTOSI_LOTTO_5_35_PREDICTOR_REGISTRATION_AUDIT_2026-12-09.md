@@ -78,4 +78,4 @@ The dashboard shows the 5+Bonus contract and the missing runtime condition rathe
 
 This change records and displays the model's correct product-specific output contract and its source/runtime blocker. It does **not** claim a Lotto 5/35 prediction engine is implemented, runnable, trained or forecast-ready. No predictor formula, weight, training dataset, canonical history, source roster, quorum, forecast output or production route was changed.
 
-The 180-day Lotto history window remains one pooled `ALL_SESSIONS` span. It is separate from predictor registration and does not impose two independent 365-day slot windows.
+The Lotto history window is 365 full calendar dates in one pooled `ALL_SESSIONS` stream. Every date must contain exactly one verified `DAY_13` and one verified `NIGHT_21` draw (365 records per slot, 730 total). The slots remain separate draw identities for evaluation but do not become separate model, feature-state, weights or checkpoint streams. This history-coverage rule is separate from predictor registration.
