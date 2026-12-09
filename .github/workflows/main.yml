@@ -231,7 +231,10 @@ jobs:
           disable-animations: true
           script: gradle --no-daemon :app:connectedDebugAndroidTest
 
+      # Production signing credentials are never exposed to pull_request code.
+      # Release validation runs only from a trusted main push or a manual dispatch on main.
       - name: Prepare separate LOTOSI production Release signing material
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         shell: bash
         env:
           LOTOSI_RELEASE_KEYSTORE_BASE64: ${{ secrets.LOTOSI_RELEASE_KEYSTORE_BASE64 }}
@@ -283,6 +286,7 @@ jobs:
           echo "::notice::Separate LOTOSI production Release keystore and alias validated."
 
       - name: Verify production release hardening and signing configuration
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
           LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
@@ -290,6 +294,7 @@ jobs:
         run: gradle --no-daemon :app:verifyReleaseHardening
 
       - name: Build signed hardened Release APK (R8 + resource shrinking)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
           LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
@@ -297,6 +302,7 @@ jobs:
         run: gradle --no-daemon :app:assembleRelease
 
       - name: Verify Release APK signature, checksum alignment and key separation
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         shell: bash
         env:
           LOTOSI_RELEASE_CERT_SHA256: ${{ secrets.LOTOSI_RELEASE_CERT_SHA256 }}
