@@ -112,7 +112,7 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
     @Test
     fun reports365DayMinimumHistorySpanForEachProductSlot() {
         val oldest = megaRecord(
-            drawId = "mega-2025-12-07",
+            drawId = "mega-2025-12-08",
             drawAt = Instant.parse("2025-12-08T01:00:00Z")
         )
         val newest = megaRecord(
@@ -125,7 +125,7 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
         }
         assertEquals(365L, mega.historySpanDays)
         assertTrue(mega.meetsMinimumTrainingHistorySpan)
-        assertEquals(365, mega.rollingWindowStartDate.plusDays(364).dayOfYear - mega.rollingWindowStartDate.dayOfYear + 1)
+        assertEquals(java.time.LocalDate.of(2025, 12, 8), mega.rollingWindowStartDate)
         assertTrue(mega.rollingGapCandidateCount > 0)
         assertFalse("A lifetime date span must not imply complete rolling coverage.", mega.meetsRollingScheduleCoverage)
     }
