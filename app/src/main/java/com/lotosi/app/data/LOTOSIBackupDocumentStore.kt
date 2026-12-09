@@ -22,6 +22,15 @@ import kotlinx.coroutines.withContext
  * the new row is inserted with the exact permanent name and verified before
  * the previous row is deleted. On failure, the previous row is restored.
  */
+data class LOTOSIBackupFileInspection(
+    val matchCount: Int,
+    val byteCount: Long?,
+    val sha256: String?,
+    val modifiedAtEpochSeconds: Long?
+) {
+    val isUnique: Boolean get() = matchCount == 1 && byteCount != null && sha256 != null
+}
+
 class LOTOSIBackupDocumentStore(context: Context) {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
@@ -98,6 +107,13 @@ class LOTOSIBackupDocumentStore(context: Context) {
                     check(queryRows(BACKUP_FILE_NAME) == listOf(finalUri)) {
                         "Không xác nhận được duy nhất một tệp $BACKUP_FILE_NAME."
                     }
+                    val storedFile = inspectUri(requireNotNull(finalUri))
+                    check(storedFile.byteCount == staging.length()) {
+                        "Dung lượng tệp sao lưu trên điện thoại không khớp dữ liệu đã chuẩn bị."
+                    }
+                    check(storedFile.sha256 == sha256(staging)) {
+                        "SHA-256 tệp sao lưu trên điện thoại không khớp dữ liệu đã chuẩn bị."
+                    }
                     published = true
 
                     previousUri?.let { oldUri ->
@@ -136,6 +152,74 @@ class LOTOSIBackupDocumentStore(context: Context) {
         } finally {
             operationMutex.unlock()
         }
+    }
+
+    /**
+     * Reads the exact fixed MediaStore row back from the device and hashes its
+     * bytes. This proves the file is present and readable, not merely staged
+     * in app cache.
+     */
+    suspend fun inspectFixedBackup(): LOTOSIBackupFileInspection {
+        operationMutex.lock()
+        try {
+            return withContext(Dispatchers.IO) {
+                val matches = queryRows(BACKUP_FILE_NAME)
+                when {
+                    matches.isEmpty() -> LOTOSIBackupFileInspection(0, null, null, null)
+                    matches.size > 1 -> LOTOSIBackupFileInspection(matches.size, null, null, null)
+                    else -> inspectUri(matches.single())
+                }
+            }
+        } finally {
+            operationMutex.unlock()
+        }
+    }
+
+    private fun inspectUri(uri: Uri): LOTOSIBackupFileInspection {
+        var modifiedAt: Long? = null
+        resolver.query(
+            uri,
+            arrayOf(MediaStore.MediaColumns.DATE_MODIFIED),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+                if (index >= 0 && !cursor.isNull(index)) modifiedAt = cursor.getLong(index)
+            }
+        }
+
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var byteCount = 0L
+        requireNotNull(resolver.openInputStream(uri)) {
+            "Không mở lại được tệp sao lưu trên điện thoại để xác minh."
+        }.use { input ->
+            val buffer = ByteArray(COPY_BUFFER_BYTES)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                if (read == 0) continue
+                digest.update(buffer, 0, read)
+                byteCount += read
+            }
+        }
+        val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+        return LOTOSIBackupFileInspection(1, byteCount, sha256, modifiedAt)
+    }
+
+    private fun sha256(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(COPY_BUFFER_BYTES)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                if (read == 0) continue
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     suspend fun <T> readFixedBackup(reader: suspend (InputStream) -> T): T {

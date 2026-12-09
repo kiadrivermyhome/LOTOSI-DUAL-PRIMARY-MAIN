@@ -115,12 +115,14 @@ internal class DashboardScreenRenderer(
     private val onCreateG3CandidateBank: (String, ThreeDigitTopTenForecastScope, LocalDate, LocalDate) -> Unit = { _, _, _, _ -> },
     private val onFreezeG3Forecasts: (String) -> Unit = {},
     private val onRequestForecast: (String, String) -> Unit = { _, _ -> },
+    private val onRequestLottoForecast: (String) -> Unit = {},
     private val onAuditFeatureStore: () -> Unit = {},
     private val onInspectFeedbackReplayDataset: () -> Unit = {},
     private val onRunP6PairedComparison: (String, List<String>) -> Unit = { _, _ -> },
     private val onRequestG3Forecast: (String, ThreeDigitTopTenForecastScope) -> Unit = { _, _ -> },
     private val onAuditCanonicalHistoryCoverage: () -> Unit = {},
-    private val onExportPairwiseCsv: (String) -> Unit = {}
+    private val onExportPairwiseCsv: (String) -> Unit = {},
+    private val onInspectBackupFile: () -> Unit = {}
 ) {
     private enum class Destination { HOME, ARCHIVE, STATISTICS, REPORTS, SETTINGS }
 
@@ -254,7 +256,7 @@ internal class DashboardScreenRenderer(
                 current.g3WorkflowMessage,
                 current.g3WorkflowRunning
             )
-            Destination.STATISTICS -> renderStatistics(current.pairwiseOverlap)
+            Destination.STATISTICS -> renderStatistics(current.pairwiseOverlap, current.archive.recentRecords)
             Destination.REPORTS -> renderReports(current)
             Destination.SETTINGS -> renderSettings(current.archive)
         }
@@ -403,6 +405,17 @@ internal class DashboardScreenRenderer(
             }
         )
         summaryCard.addView(styledText(update.summary, 12f, primaryTextColor))
+        val storedCountLabel = when {
+            current.archive.isLoading -> "TỔNG BẢN GHI CANONICAL TRONG SQLITE: ĐANG ĐỐI CHIẾU..."
+            current.archive.error != null -> "TỔNG BẢN GHI CANONICAL TRONG SQLITE: CHƯA ĐỌC ĐƯỢC"
+            else -> "TỔNG BẢN GHI CANONICAL ĐÃ LƯU TRONG SQLITE: ${current.archive.totalRecords}"
+        }
+        summaryCard.addView(styledText(
+            storedCountLabel,
+            11f,
+            if (current.archive.error == null) cyanColor else errorColor,
+            true
+        ))
         update.currentSlotLabel?.let {
             summaryCard.addView(styledText("ĐANG XỬ LÝ: $it", 12f, cyanColor, true))
         }
@@ -669,6 +682,178 @@ internal class DashboardScreenRenderer(
             )
         }
         addCard(sixNumberShadowCard)
+
+        addSectionHeading(
+            "LOTTO 5/35 SHADOW · MAIN 5/35 + BONUS 1/12",
+            "Dùng chung phương pháp online-logistic của MEGA/POWER. Hai kênh MAIN và BONUS có trọng số riêng; dữ liệu lấy từ ALL_SESSIONS, còn kỳ mục tiêu khóa riêng theo giờ quay."
+        )
+        val lottoShadowCard = card()
+        lottoShadowCard.addView(
+            styledText("AI_LOTTO · ALL_SESSIONS · SHADOW ONLY", 11f, warningColor, true)
+        )
+        LotteryProduct.LOTTO_5_35.drawSlots.forEach { slot ->
+            val runButton = Button(context).apply {
+                text = if (current.lottoFiveThirtyFiveShadow.isRunning &&
+                    current.lottoFiveThirtyFiveShadow.targetSlot == slot.slotId
+                ) {
+                    "ĐANG XỬ LÝ " + slot.slotId + "..."
+                } else {
+                    "DỰ BÁO LOTTO 5/35 · " + slot.slotId + " (SHADOW)"
+                }
+                isEnabled = !current.lottoFiveThirtyFiveShadow.isRunning
+                isAllCaps = false
+                textSize = 12f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(primaryTextColor)
+                background = roundedDrawable(
+                    if (isEnabled) sapphireColor else elevatedColor,
+                    if (isEnabled) cyanColor else borderColor,
+                    13
+                )
+                minHeight = dp(44)
+                setOnClickListener { onRequestLottoForecast(slot.slotId) }
+            }
+            lottoShadowCard.addView(
+                runButton,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(7) }
+            )
+        }
+        val lottoShadow = current.lottoFiveThirtyFiveShadow
+        when {
+            lottoShadow.isRunning -> lottoShadowCard.addView(
+                styledText(
+                    "ĐANG ĐỌC ALL_SESSIONS VÀ CHẤM ĐIỂM... TARGET ĐÃ KHÓA: " +
+                        lottoShadow.targetDate + " · " + lottoShadow.targetSlot + " · " + lottoShadow.targetDrawAt,
+                    11f,
+                    warningColor,
+                    true
+                )
+            )
+            lottoShadow.error != null -> {
+                lottoShadowCard.addView(
+                    styledText("LOTTO SHADOW BỊ TỪ CHỐI: " + lottoShadow.error, 11f, errorColor)
+                )
+                lottoShadow.targetDate?.let {
+                    lottoShadowCard.addView(
+                        styledText(
+                            "TARGET: " + it + " · " + lottoShadow.targetSlot + " · " + lottoShadow.targetDrawAt,
+                            10f,
+                            secondaryTextColor
+                        )
+                    )
+                }
+            }
+            lottoShadow.snapshotId != null -> {
+                lottoShadowCard.addView(
+                    styledText(
+                        lottoShadow.trainingDrawCount.toString() + " kỳ đã replay · " +
+                            lottoShadow.predictorVersion,
+                        11f,
+                        cyanColor,
+                        true
+                    )
+                )
+                lottoShadowCard.addView(
+                    styledText(
+                        "Snapshot: " + lottoShadow.snapshotId.take(20) + "… · Cutoff: " +
+                            lottoShadow.inputCutoffAt,
+                        9f,
+                        mutedTextColor
+                    )
+                )
+                lottoShadowCard.addView(
+                    styledText(
+                        "TARGET ĐÃ KHÓA: " + lottoShadow.targetDate + " · " +
+                            lottoShadow.targetSlot + " · " + lottoShadow.targetDrawAt,
+                        10f,
+                        secondaryTextColor,
+                        true
+                    )
+                )
+                lottoShadowCard.addView(
+                    styledText(
+                        "MAIN TOP 10 · " + lottoShadow.mainRankedNumbers.joinToString("  ") {
+                            "%02d".format(Locale.ROOT, it.number)
+                        },
+                        12f,
+                        primaryTextColor,
+                        true
+                    )
+                )
+                lottoShadowCard.addView(
+                    styledText(
+                        "BONUS TOP 8 · " + lottoShadow.bonusRankedNumbers.joinToString("  ") {
+                            "%02d".format(Locale.ROOT, it.number)
+                        },
+                        11f,
+                        cyanColor,
+                        true
+                    )
+                )
+                lottoShadow.forecastStatus?.let { status ->
+                    lottoShadowCard.addView(
+                        styledText("P5 FORECAST: " + status, 10f,
+                            if (lottoShadow.forecastRunId != null) successColor else warningColor, true)
+                    )
+                }
+                lottoShadow.forecastRunId?.let { runId ->
+                    lottoShadowCard.addView(styledText("RECEIPT RUN: " + runId, 9f, mutedTextColor))
+                }
+                lottoShadow.forecastError?.let { reason ->
+                    lottoShadowCard.addView(styledText("P5 FREEZE: " + reason, 10f, errorColor))
+                }
+                lottoShadow.tickets.forEach { ticket ->
+                    val mainText = ticket.mainNumbers.joinToString("  ") { item ->
+                        val band = when (item.heatBand) {
+                            "HOT" -> "N"
+                            "NEUTRAL" -> "T"
+                            else -> "L"
+                        }
+                        "%02d(%s)".format(Locale.ROOT, item.number, band)
+                    }
+                    lottoShadowCard.addView(
+                        styledText(
+                            "VÉ " + ticket.ticketIndex + " · " + mainText +
+                                "  +  BONUS " + "%02d".format(Locale.ROOT, ticket.bonusNumber) +
+                                "\nMAIN " + "%.4f".format(Locale.ROOT, ticket.mainModelScore) +
+                                " · BONUS " + "%.4f".format(Locale.ROOT, ticket.bonusScore) +
+                                " · N/T/L " + ticket.hotCount + "/" + ticket.neutralCount + "/" + ticket.coldCount,
+                            11f,
+                            primaryTextColor,
+                            true
+                        ),
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(7) }
+                    )
+                }
+                lottoShadowCard.addView(
+                    styledText(
+                        "Seed: " + lottoShadow.randomSeed + " · " + lottoShadow.selectorVersion +
+                            "\nMAIN và BONUS được chấm riêng; điểm Receipt chỉ dùng MAIN. Đây là SHADOW để kiểm định, chưa phải Champion/Promotion.",
+                        9f,
+                        secondaryTextColor
+                    )
+                )
+                lottoShadow.forecastReceiptSha256?.let { hash ->
+                    lottoShadowCard.addView(
+                        styledText("Receipt SHA-256: " + hash.take(28) + "…", 9f, mutedTextColor)
+                    )
+                }
+            }
+            else -> lottoShadowCard.addView(
+                styledText(
+                    "Chưa chạy LOTTO 5/35 SHADOW. Chọn đúng phiên DAY_13 hoặc NIGHT_21 để khóa kỳ mục tiêu.",
+                    10f,
+                    secondaryTextColor
+                )
+            )
+        }
+        addCard(lottoShadowCard)
 
         val storedHistoryCard = card()
         storedHistoryCard.addView(styledText("LỊCH SỬ ĐÃ LƯU BỀN VỮNG", 12f, cyanColor, true))
@@ -1067,7 +1252,10 @@ internal class DashboardScreenRenderer(
         dialog.show()
     }
 
-    private fun renderStatistics(overlap: PairwiseOverlapUiState) {
+    private fun renderStatistics(
+        overlap: PairwiseOverlapUiState,
+        recentRecords: List<ArchiveRecordUiState>
+    ) {
         addPageHeading(
             "THỐNG KÊ TRÙNG A – B – C",
             "Phân loại cặp kết quả đã lưu theo số lượng số trùng."
@@ -1107,6 +1295,55 @@ internal class DashboardScreenRenderer(
         }
         if (overlap.products.isNotEmpty()) addCard(productChips)
 
+        data class MeaningItem(
+            val key: String,
+            val title: String,
+            val description: String,
+            val color: Int
+        )
+        val meaningCard = card()
+        meaningCard.addView(styledText("Ý NGHĨA NHÓM KẾT QUẢ", 14f, cyanColor, true))
+        listOf(
+            MeaningItem("A", "A – TRÙNG ĐÚNG 3 SỐ", "Cặp kỳ quay có đúng 3 số chính trùng nhau.", cyanColor),
+            MeaningItem("B", "B – TRÙNG ĐÚNG 4 SỐ", "Cặp kỳ quay có đúng 4 số chính trùng nhau.", warningColor),
+            MeaningItem("C", "C – TRÙNG ĐÚNG 5 SỐ", "Cặp kỳ quay có đúng 5 số chính trùng nhau.", groupCColor)
+        ).forEachIndexed { index, item ->
+            val meaningRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = roundedDrawable(
+                    blend(item.color, surfaceColor, 0.16f),
+                    item.color,
+                    13
+                )
+            }
+            val group = TextView(context).apply {
+                text = item.key
+                gravity = Gravity.CENTER
+                textSize = 20f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(item.color)
+                    setStroke(dp(1), Color.WHITE)
+                }
+            }
+            meaningRow.addView(group, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) })
+            val copy = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(styledText(item.title, 12f, primaryTextColor, true))
+                addView(styledText(item.description, 10f, secondaryTextColor))
+            }
+            meaningRow.addView(copy, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            meaningCard.addView(meaningRow, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = if (index == 0) dp(8) else dp(6) })
+        }
+        addCard(meaningCard)
+
         val summary = card()
         summary.addView(styledText("KẾT QUẢ PHÂN LOẠI", 12f, cyanColor, true))
         when {
@@ -1136,7 +1373,7 @@ internal class DashboardScreenRenderer(
                 val metrics = listOf(
                     Triple("A · 3 SỐ", selectedProduct.aCount, cyanColor),
                     Triple("B · 4 SỐ", selectedProduct.bCount, warningColor),
-                    Triple("C · 5 SỐ", selectedProduct.cCount, Color.rgb(195, 95, 255))
+                    Triple("C · 5 SỐ", selectedProduct.cCount, groupCColor)
                 )
                 metrics.forEachIndexed { index, metric ->
                     val item = LinearLayout(context).apply {
@@ -1196,13 +1433,183 @@ internal class DashboardScreenRenderer(
         )
         addCard(summary)
         if (selectedProduct != null && overlap.hasRun && overlap.error == null) {
-            renderPairwiseDetailList(
-                selectedProduct,
-                overlap.pairsByProduct[selectedProduct.productId].orEmpty()
-            )
+            val selectedPairs = overlap.pairsByProduct[selectedProduct.productId].orEmpty()
+            renderLatestPairwiseResult(selectedProduct, selectedPairs, recentRecords)
+            renderPairwiseSummaryVisuals(selectedProduct)
+            renderPairwiseDetailList(selectedProduct, selectedPairs)
         }
     }
 
+
+    private fun renderLatestPairwiseResult(
+        product: PairwiseOverlapProductUiState,
+        allPairs: List<PairwiseOverlapPairUiState>,
+        recentRecords: List<ArchiveRecordUiState>
+    ) {
+        val dateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+        val latestRecord = recentRecords
+            .asSequence()
+            .filter { it.productId == product.productId }
+            .maxWithOrNull(
+                compareBy<ArchiveRecordUiState> {
+                    runCatching { LocalDate.parse(it.drawAt, dateFormatter).toEpochDay() }
+                        .getOrDefault(Long.MIN_VALUE)
+                }.thenBy {
+                    when (it.drawSlot) {
+                        "NIGHT_21" -> 2
+                        "DAY_13" -> 1
+                        else -> 0
+                    }
+                }.thenBy { it.drawId }
+            )
+
+        val latestCard = card()
+        latestCard.addView(styledText("KẾT QUẢ KỲ GẦN NHẤT", 14f, cyanColor, true))
+        if (latestRecord == null) {
+            latestCard.addView(styledText(
+                "Chưa có kết quả đã xác minh của ${product.displayName} trong kho.",
+                11f, secondaryTextColor
+            ))
+            addCard(latestCard)
+            return
+        }
+
+        latestCard.addView(styledText(
+            "Kỳ: #${latestRecord.drawId}  |  Ngày: ${latestRecord.drawAt}  |  ${latestRecord.drawSlot}",
+            11f, secondaryTextColor, true
+        ))
+        val mainNumbers = latestRecord.result
+            .substringBefore(" | Bonus:")
+            .split("-")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val balls = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        mainNumbers.forEachIndexed { index, number ->
+            val ball = TextView(context).apply {
+                text = number
+                gravity = Gravity.CENTER
+                textSize = 12f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(Color.rgb(8, 24, 44))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.WHITE)
+                    setStroke(dp(2), Color.rgb(220, 32, 45))
+                }
+            }
+            balls.addView(ball, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+                marginStart = if (index == 0) 0 else dp(4)
+                marginEnd = if (index == mainNumbers.lastIndex) 0 else dp(4)
+            })
+        }
+        latestCard.addView(balls, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(52)
+        ).apply { topMargin = dp(10); bottomMargin = dp(7) })
+
+        val matchingPairs = allPairs.filter {
+            it.secondDrawId == latestRecord.drawId &&
+                it.category in setOf("A", "B", "C")
+        }
+        val latestCounts = listOf("A", "B", "C").associateWith { category ->
+            matchingPairs.count { it.category == category }
+        }
+        val matchSummary = if (matchingPairs.isEmpty()) {
+            "Chưa có cặp A/B/C được phân loại cho kỳ này."
+        } else {
+            "Đối chiếu kỳ gần nhất: A ${latestCounts["A"]} cặp · " +
+                "B ${latestCounts["B"]} cặp · C ${latestCounts["C"]} cặp"
+        }
+        latestCard.addView(styledText(matchSummary, 11f, primaryTextColor, true))
+        latestCard.addView(styledText(
+            "Chỉ hiển thị số chính; số Bonus/Special không tham gia phân loại A/B/C.",
+            9f, mutedTextColor
+        ))
+        addCard(latestCard)
+    }
+
+    private fun renderPairwiseSummaryVisuals(product: PairwiseOverlapProductUiState) {
+        addSectionHeading(
+            "TỔNG HỢP TOÀN BỘ",
+            "Tỷ lệ A/B/C trên tổng số cặp kỳ quay đã phân loại của ${product.displayName}."
+        )
+        val total = product.aCount + product.bCount + product.cCount
+        val visualCard = card()
+        val contentRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val donut = object : View(context) {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = dp(19).toFloat()
+                strokeCap = Paint.Cap.BUTT
+            }
+            private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = primaryTextColor
+                textAlign = Paint.Align.CENTER
+                textSize = dp(16).toFloat()
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val diameter = (minOf(width, height) - dp(24)).coerceAtLeast(dp(30)).toFloat()
+                val left = (width - diameter) / 2f + dp(9)
+                val top = (height - diameter) / 2f + dp(9)
+                val bounds = android.graphics.RectF(left, top, left + diameter - dp(18), top + diameter - dp(18))
+                val counts = listOf(product.aCount, product.bCount, product.cCount)
+                val colors = listOf(cyanColor, warningColor, groupCColor)
+                if (total > 0) {
+                    var start = -90f
+                    counts.forEachIndexed { index, count ->
+                        val sweep = 360f * count.toFloat() / total.toFloat()
+                        paint.color = colors[index]
+                        canvas.drawArc(bounds, start, sweep, false, paint)
+                        start += sweep
+                    }
+                } else {
+                    paint.color = borderColor
+                    canvas.drawArc(bounds, 0f, 360f, false, paint)
+                }
+                canvas.drawText(
+                    if (total > 0) total.toString() else "0",
+                    width / 2f,
+                    height / 2f + centerPaint.textSize / 3f,
+                    centerPaint
+                )
+            }
+        }
+        contentRow.addView(donut, LinearLayout.LayoutParams(dp(148), dp(148)))
+        val legend = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        listOf(
+            Triple("A – Trùng 3 số", product.aCount, cyanColor),
+            Triple("B – Trùng 4 số", product.bCount, warningColor),
+            Triple("C – Trùng 5 số", product.cCount, groupCColor)
+        ).forEach { item ->
+            val percentage = if (total > 0) {
+                String.format(Locale.ROOT, "%.1f%%", item.second * 100.0 / total)
+            } else "0.0%"
+            legend.addView(styledText(
+                "${item.first}: ${item.second} ($percentage)",
+                10f, item.third, true
+            ), LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(9) })
+        }
+        contentRow.addView(legend, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        visualCard.addView(contentRow)
+        visualCard.addView(styledText(
+            "Tổng cộng: $total cặp · 100% khi có dữ liệu.",
+            10f, secondaryTextColor
+        ))
+        addCard(visualCard)
+    }
 
     private fun renderPairwiseDetailList(
         product: PairwiseOverlapProductUiState,
@@ -1535,7 +1942,7 @@ internal class DashboardScreenRenderer(
                 val tint = when (index) {
                     2 -> cyanColor
                     3 -> warningColor
-                    4 -> Color.rgb(195, 95, 255)
+                    4 -> groupCColor
                     else -> primaryTextColor
                 }
                 val cell = styledText(value, if (index == 0) 10f else 9f, tint, index == 1)
@@ -1580,7 +1987,7 @@ internal class DashboardScreenRenderer(
             private val series = listOf(
                 cyanColor to trendPoints.map { it.a },
                 warningColor to trendPoints.map { it.b },
-                Color.rgb(195, 95, 255) to trendPoints.map { it.c }
+                groupCColor to trendPoints.map { it.c }
             )
 
             override fun onDraw(canvas: Canvas) {
@@ -1649,7 +2056,7 @@ internal class DashboardScreenRenderer(
         listOf(
             "● A · 3 số" to cyanColor,
             "● B · 4 số" to warningColor,
-            "● C · 5 số" to Color.rgb(195, 95, 255)
+            "● C · 5 số" to groupCColor
         ).forEach { item ->
             legend.addView(
                 styledText(item.first, 10f, item.second, true),
@@ -1872,6 +2279,23 @@ internal class DashboardScreenRenderer(
         backupCard.addView(styledText("VỊ TRÍ: Download/LOTOSI/", 11f, secondaryTextColor))
         backupCard.addView(styledText("MẬT KHẨU: chỉ gồm chữ số 0–9, tối thiểu 8 chữ số. Yêu cầu khi sao lưu và phục hồi.", 10f, secondaryTextColor))
         backupCard.addView(styledText("MÃ HÓA: AES-256-GCM · PBKDF2-HMAC-SHA256. Sai mật khẩu hoặc tệp bị sửa sẽ bị từ chối.", 10f, secondaryTextColor))
+        val inspectBackup = Button(context).apply {
+            text = "KIỂM TRA TỆP BACKUP TRÊN ĐIỆN THOẠI"
+            isAllCaps = false
+            textSize = 11f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(primaryTextColor)
+            background = roundedGradientDrawable(
+                intArrayOf(Color.rgb(0, 165, 217), sapphireColor),
+                cyanColor,
+                13
+            )
+            setOnClickListener { onInspectBackupFile() }
+        }
+        backupCard.addView(inspectBackup, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(48)
+        ).apply { topMargin = dp(10) })
         addCard(backupCard)
 
         val storageCard = card()
@@ -1900,6 +2324,37 @@ internal class DashboardScreenRenderer(
             "LƯU Ý AN TOÀN",
             "Hãy giữ mật khẩu ở nơi an toàn. LOTOSI không lưu hoặc khôi phục lại mật khẩu. Khôi phục chỉ được phép khi kho canonical hiện tại trống; dữ liệu đang có sẽ không bị ghi đè."
         ))
+
+        val securityCard = card()
+        securityCard.addView(styledText("BẢO MẬT NỀN TẢNG", 13f, cyanColor, true))
+        listOf(
+            "HTTPS-only · HTTP không mã hóa bị chặn",
+            "TLS trust · chỉ chấp nhận chứng chỉ CA hệ thống",
+            "Provider allowlist · host và redirect được xác minh từng bước",
+            "Android Cloud Backup / Device Transfer · đã tắt",
+            "Quyền truy cập · chỉ launcher Activity được export",
+            "Release · tắt debug, bật R8 và resource shrinking"
+        ).forEach { item ->
+            securityCard.addView(
+                styledText("✓  $item", 10f, successColor, true),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(7) }
+            )
+        }
+        securityCard.addView(
+            styledText(
+                "Bản sao lưu thủ công LOTOSI là luồng riêng: một tệp AES-256-GCM, có manifest SHA-256 và kiểm tra trước khi phục hồi.",
+                10f,
+                secondaryTextColor
+            ),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        )
+        addCard(securityCard)
     }
 
     private fun renderArchive(
@@ -2265,14 +2720,27 @@ internal class DashboardScreenRenderer(
                 styledText(
                     "${stream.statusLabel} · INPUT ${stream.trainingInputScopeLabel}",
                     10f,
-                    if (stream.statusLabel == "NO PREDICTOR REGISTERED") warningColor else secondaryTextColor,
+                    if (stream.statusLabel.contains("PENDING") ||
+                        stream.statusLabel == "NO PREDICTOR REGISTERED"
+                    ) warningColor else secondaryTextColor,
                     true
                 )
             )
             if (stream.entries.isEmpty()) {
+                stream.predictionContractLabel?.let { contract ->
+                    modelRegistryCard.addView(
+                        styledText(
+                            "OUTPUT CONTRACT · $contract",
+                            10f,
+                            primaryTextColor,
+                            true
+                        )
+                    )
+                }
                 modelRegistryCard.addView(
                     styledText(
-                        "Chưa đăng ký predictor cho stream này; không tự suy ra model từ sản phẩm.",
+                        stream.registrationDetail
+                            ?: "Chưa đăng ký predictor cho stream này; không tự suy ra model từ sản phẩm.",
                         10f,
                         warningColor
                     )
@@ -3296,7 +3764,7 @@ internal class DashboardScreenRenderer(
 
         addSectionHeading(
             "LỊCH SỬ KỲ QUAY",
-            "Tối đa 50 bản ghi gần nhất theo thứ tự lưu trữ đã quy định."
+            "Tối đa 50 bản ghi từ 5 sản phẩm / 6 phiên. Sắp xếp toàn cục theo NGÀY QUAY mới nhất trước; hàng 1–6 là sáu kỳ gần hôm nay nhất. Không dùng thời điểm lưu để xếp thứ tự."
         )
         when {
             archive.isLoading -> addCard(messageCard("ĐANG TẢI LỊCH SỬ", "Danh sách sẽ hiển thị sau khi đọc kho hoàn tất."))
@@ -3456,7 +3924,11 @@ internal class DashboardScreenRenderer(
     private fun metricCard(label: String, value: String): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(9), dp(11), dp(9), dp(11))
-        background = roundedDrawable(elevatedColor, borderColor, 14)
+        background = roundedGlossDrawable(
+            intArrayOf(Color.rgb(0, 100, 152), Color.rgb(5, 37, 77)),
+            cyanColor,
+            14
+        )
         addView(styledText(label, 9f, secondaryTextColor, true))
         addView(
             styledText(value, 20f, cyanColor, true),
@@ -3584,9 +4056,11 @@ internal class DashboardScreenRenderer(
         LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
 
     private fun roundedDrawable(fill: Int, stroke: Int, radiusDp: Int): GradientDrawable =
-        GradientDrawable().apply {
+        GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(blend(fill, Color.WHITE, 0.055f), fill)
+        ).apply {
             shape = GradientDrawable.RECTANGLE
-            setColor(fill)
             cornerRadius = dp(radiusDp).toFloat()
             setStroke(dp(1), stroke)
         }

@@ -342,8 +342,10 @@ object ForecastReceiptCodec {
 }
 
 /**
- * Forecast predictions may target the main-number channel without claiming a
- * special/bonus prediction. Canonical actual draw validation remains strict.
+ * Power may issue a main-number-only forecast because Jackpot 2 is not part of
+ * the six-number scorer. LOTTO_5_35 has a registered 5+Bonus contract, so every
+ * forecast candidate must include its independent Bonus 1..12 channel.
+ * Canonical actual draw validation remains strict for every product.
  */
 object ForecastCandidatePayloadValidator {
     fun validate(payload: LotteryResultPayload): PayloadValidation {
@@ -353,9 +355,14 @@ object ForecastCandidatePayloadValidator {
             is LotteryResultPayload.NumberDraw -> {
                 val product = LotteryProduct.entries.singleOrNull { it.productId == payload.productId }
                     ?: return PayloadValidation.Invalid("Unknown forecast candidate product.")
-                val optionalChannelProduct = product == LotteryProduct.POWER_6_55 ||
-                    product == LotteryProduct.LOTTO_5_35
-                if (payload.specialNumber != null || !optionalChannelProduct) {
+                if (product == LotteryProduct.LOTTO_5_35 && payload.specialNumber == null) {
+                    return PayloadValidation.Invalid(
+                        "Lotto 5/35 forecast candidates must include exactly one Bonus number in 1..12."
+                    )
+                }
+                val mainOnlyPowerForecast = product == LotteryProduct.POWER_6_55 &&
+                    payload.specialNumber == null
+                if (!mainOnlyPowerForecast) {
                     LotteryResultPayloadValidator.validate(payload)
                 } else {
                     validateMainOnly(payload, product.mainNumberCount, product.mainNumberMax)

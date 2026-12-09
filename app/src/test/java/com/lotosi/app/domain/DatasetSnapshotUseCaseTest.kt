@@ -8,6 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 class DatasetSnapshotUseCaseTest {
     private val cutoff = Instant.parse("2026-12-04T11:00:00Z")
@@ -39,6 +41,24 @@ class DatasetSnapshotUseCaseTest {
             verificationStatus = VerificationStatus.TRUE.name,
             evidenceSha256BySource = evidenceIds
         )
+    }
+
+    private fun completeLottoHistory(
+        cutoffDate: LocalDate,
+        missingSlot: String? = null,
+        missingDate: LocalDate? = null
+    ): List<CanonicalDrawHistoryRecord> = buildList {
+        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+        val firstRequiredDate = cutoffDate.minusDays(364L)
+        for (offset in 0 until 365) {
+            val date = firstRequiredDate.plusDays(offset.toLong())
+            for (slotId in listOf("DAY_13", "NIGHT_21")) {
+                if (slotId == missingSlot && date == missingDate) continue
+                val slot = LotteryProduct.LOTTO_5_35.drawSlots.single { it.slotId == slotId }
+                val drawAt = date.atTime(slot.windowStart).atZone(zone).toInstant()
+                add(lottoRow("lotto-$slotId-$date", drawAt.toString(), slotId))
+            }
+        }
     }
 
     private fun powerRow(
@@ -231,19 +251,18 @@ class DatasetSnapshotUseCaseTest {
 
 
     @Test
-    fun lottoTrainingSnapshotCombinesDayAndNightInOneStream() {
-        val rows = listOf(
-            lottoRow("lotto-day-history", "2025-12-01T06:00:00Z", "DAY_13"),
-            lottoRow("lotto-night-history", "2025-12-01T14:00:00Z", "NIGHT_21"),
-            lottoRow("lotto-day", "2026-12-01T06:00:00Z", "DAY_13"),
-            lottoRow("lotto-night", "2026-12-01T14:00:00Z", "NIGHT_21")
-        )
+    fun lottoTrainingSnapshotCombines365DaysAndBothSessionsInOneStream() {
+        val lottoCutoff = Instant.parse("2026-12-04T15:00:00Z")
+        val cutoffDate = lottoCutoff.atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate()
+        val rows = completeLottoHistory(cutoffDate)
+        assertEquals(730, rows.size)
+
         val reader = FakeReader(rows)
         val store = MemoryStore()
         val useCase = useCase(rows, reader, store)
 
         val combined = created(useCase.execute(
-            CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff)
+            CreateDatasetSnapshotRequest("LOTTO_5_35", lottoCutoff)
         ))
         val supervisor = LOTOSIGlobalSupervisor()
         val dayRoute = supervisor.route(
@@ -260,9 +279,14 @@ class DatasetSnapshotUseCaseTest {
 
         assertEquals(null, reader.requestedDrawSlot)
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, combined.drawSlot)
+        assertEquals(730, combined.draws.size)
         assertEquals(
-            listOf("lotto-day-history", "lotto-night-history", "lotto-day", "lotto-night"),
-            combined.draws.map { it.identity.drawId }
+            listOf("DAY_13", "NIGHT_21"),
+            combined.draws.take(2).map { it.identity.drawSlot }
+        )
+        assertEquals(
+            listOf("DAY_13", "NIGHT_21"),
+            combined.draws.takeLast(2).map { it.identity.drawSlot }
         )
         assertEquals(
             setOf("DAY_13", "NIGHT_21"),
@@ -270,11 +294,18 @@ class DatasetSnapshotUseCaseTest {
         )
         assertEquals(null, DatasetSnapshotCodec.validate(combined))
 
+        val decision = TrainingHistoryWindowPolicy.evaluate(combined)
+        assertTrue(decision.reason, decision.eligible)
+        assertEquals(365L, decision.minimumHistoryDays)
+        assertEquals(365L, decision.observedHistoryDays)
+        assertEquals(mapOf("DAY_13" to 365L, "NIGHT_21" to 365L), decision.historyDaysBySessionSlot)
+        assertEquals(mapOf("DAY_13" to 365, "NIGHT_21" to 365), decision.drawCountBySessionSlot)
+
         val explicitDayOnly = useCase.execute(
-            CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff, "DAY_13")
+            CreateDatasetSnapshotRequest("LOTTO_5_35", lottoCutoff, "DAY_13")
         )
         val explicitNightOnly = useCase.execute(
-            CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff, "NIGHT_21")
+            CreateDatasetSnapshotRequest("LOTTO_5_35", lottoCutoff, "NIGHT_21")
         )
         assertTrue(explicitDayOnly is DatasetSnapshotCreateResult.REJECTED)
         assertTrue(explicitNightOnly is DatasetSnapshotCreateResult.REJECTED)
@@ -294,28 +325,46 @@ class DatasetSnapshotUseCaseTest {
     }
 
     @Test
-    fun lottoSharedSnapshotRequiresOnlyOneCombined180DayPoolNotSeparateDayAndNightWindows() {
-        val rows = listOf(
-            lottoRow("day-history", "2026-06-07T06:00:00Z", "DAY_13"),
-            lottoRow("day-latest", "2026-12-01T06:00:00Z", "DAY_13")
-        )
+    fun lottoSharedSnapshotRequires365DaysAndExactlyTwoSessionsPerDate() {
+        val lottoCutoff = Instant.parse("2026-12-04T15:00:00Z")
+        val cutoffDate = lottoCutoff.atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate()
+        val bothSessions = completeLottoHistory(cutoffDate)
         val store = MemoryStore()
-        val result = useCase(rows, FakeReader(rows), store).execute(
-            CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff)
+        val result = useCase(bothSessions, FakeReader(bothSessions), store).execute(
+            CreateDatasetSnapshotRequest("LOTTO_5_35", lottoCutoff)
         )
 
-        assertTrue(
-            "A 180-day combined Lotto pool must not require a separate NIGHT_21 history window: $result",
-            result is DatasetSnapshotCreateResult.CREATED
-        )
+        assertTrue("A complete 365-day, two-session stream should be admitted: $result",
+            result is DatasetSnapshotCreateResult.CREATED)
         val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, snapshot.drawSlot)
-        assertEquals(setOf("DAY_13"), snapshot.draws.map { it.identity.drawSlot }.toSet())
+        assertEquals(730, snapshot.draws.size)
         val decision = TrainingHistoryWindowPolicy.evaluate(snapshot)
-        assertEquals(180L, decision.minimumHistoryDays)
-        assertEquals(180L, decision.observedHistoryDays)
-        assertTrue(decision.eligible)
+        assertTrue(decision.reason, decision.eligible)
+        assertEquals(365L, decision.minimumHistoryDays)
+        assertEquals(365L, decision.observedHistoryDays)
+        assertEquals(mapOf("DAY_13" to 365L, "NIGHT_21" to 365L), decision.historyDaysBySessionSlot)
+        assertEquals(mapOf("DAY_13" to 365, "NIGHT_21" to 365), decision.drawCountBySessionSlot)
         assertEquals(1, store.allSnapshots().size)
+
+        val missingNightDate = cutoffDate.minusDays(20L)
+        val missingNight = completeLottoHistory(
+            cutoffDate = cutoffDate,
+            missingSlot = "NIGHT_21",
+            missingDate = missingNightDate
+        )
+        val missingNightStore = MemoryStore()
+        val missingNightResult = useCase(
+            missingNight,
+            FakeReader(missingNight),
+            missingNightStore
+        ).execute(CreateDatasetSnapshotRequest("LOTTO_5_35", lottoCutoff))
+        assertTrue("A missing NIGHT_21 draw on one date must block the snapshot: $missingNightResult",
+            missingNightResult is DatasetSnapshotCreateResult.REJECTED)
+        assertTrue(
+            (missingNightResult as DatasetSnapshotCreateResult.REJECTED).reason.contains("NIGHT_21=0")
+        )
+        assertTrue(missingNightStore.allSnapshots().isEmpty())
     }
 
     @Test

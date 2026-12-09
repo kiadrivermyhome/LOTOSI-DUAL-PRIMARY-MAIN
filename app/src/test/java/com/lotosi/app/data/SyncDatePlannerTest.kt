@@ -54,7 +54,7 @@ class SyncDatePlannerTest {
     }
 
     @Test
-    fun lottoDayAndNightBackfillUseTheSame180DayWindowButKeepTheirOwnSlotQueries() {
+    fun lottoDayAndNightBackfillUseTheSame365DayWindowButKeepTheirOwnSlotQueries() {
         val today = LocalDate.of(2026, 12, 5)
         val now = today.atTime(19, 0).atZone(zone).toInstant()
         val planner = SyncDatePlanner(InMemoryDrawSyncCheckpointStore())
@@ -66,10 +66,10 @@ class SyncDatePlannerTest {
             LatestDrawDiscoveryQuery("LOTTO_5_35", "NIGHT_21"), emptyList(), now
         )
 
-        assertEquals(today.minusDays(180), day.cutoffDate)
-        assertEquals(today.minusDays(180), night.cutoffDate)
+        assertEquals(today.minusDays(365), day.cutoffDate)
+        assertEquals(today.minusDays(365), night.cutoffDate)
         assertEquals(day.windowStart, night.windowStart)
-        assertEquals(today.minusDays(187), day.windowStart)
+        assertEquals(today.minusDays(372), day.windowStart)
         assertEquals(today, day.windowEnd)
         assertEquals(today.minusDays(1), night.windowEnd)
         assertTrue(day.targetDates.isNotEmpty())

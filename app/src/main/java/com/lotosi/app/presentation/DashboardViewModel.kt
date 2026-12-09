@@ -45,6 +45,12 @@ import com.lotosi.app.domain.SixNumberShadowDiagnosticRequest
 import com.lotosi.app.domain.SixNumberShadowDiagnosticResult
 import com.lotosi.app.domain.SixNumberShadowForecastTargetResolver
 import com.lotosi.app.domain.SixNumberHeatBand
+import com.lotosi.app.domain.RunLottoFiveThirtyFiveShadowDiagnosticUseCase
+import com.lotosi.app.domain.LottoFiveThirtyFiveShadowDiagnosticRequest
+import com.lotosi.app.domain.LottoFiveThirtyFiveShadowDiagnosticResult
+import com.lotosi.app.domain.LottoFiveThirtyFiveShadowForecastTargetResolver
+import com.lotosi.app.domain.FreezeLottoFiveThirtyFiveShadowForecastUseCase
+import com.lotosi.app.domain.LottoFiveThirtyFiveShadowForecastFreezeResult
 import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
 import com.lotosi.app.domain.SeedStandardFeatureCatalogsUseCase
 import com.lotosi.app.domain.InspectFeedbackReplayDatasetUseCase
@@ -82,7 +88,9 @@ class DashboardViewModel(
     private val inspectP6PairedTrackInventoryUseCase: InspectP6PairedTrackInventoryUseCase? = null,
     private val runStoredP6PairedOosComparisonUseCase: RunStoredP6PairedOosComparisonUseCase? = null,
     private val requestG3SessionForecastUseCase: RequestG3SessionForecastUseCase? = null,
-    private val auditCanonicalHistoryCoverageUseCase: AuditCanonicalHistoryCoverageUseCase? = null
+    private val auditCanonicalHistoryCoverageUseCase: AuditCanonicalHistoryCoverageUseCase? = null,
+    private val runLottoFiveThirtyFiveShadowDiagnosticUseCase: RunLottoFiveThirtyFiveShadowDiagnosticUseCase? = null,
+    private val freezeLottoFiveThirtyFiveShadowForecastUseCase: FreezeLottoFiveThirtyFiveShadowForecastUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -122,6 +130,8 @@ class DashboardViewModel(
             DashboardUiEvent.AuditCanonicalHistoryCoverage -> auditCanonicalHistoryCoverage()
             is DashboardUiEvent.RequestForecast ->
                 requestForecast(event.productId, event.drawSlot)
+            is DashboardUiEvent.RequestLottoForecast ->
+                requestLottoFiveThirtyFiveForecast(event.drawSlot)
             is DashboardUiEvent.RequestG3Forecast ->
                 requestG3Forecast(event.productId, event.scope)
             is DashboardUiEvent.DeclareG3CandidateBank -> declareG3CandidateBank(event)
@@ -282,6 +292,151 @@ class DashboardViewModel(
                         forecastTargetDate = target.targetDrawDate.toString(),
                         forecastTargetSlot = target.drawSlot,
                         forecastTargetDrawAt = target.targetDrawAt.toString(),
+                        error = error.message ?: error.javaClass.simpleName
+                    )
+                )
+            }
+        }
+    }
+
+    private fun requestLottoFiveThirtyFiveForecast(drawSlot: String) {
+        if (_uiState.value.lottoFiveThirtyFiveShadow.isRunning) return
+        val useCase = runLottoFiveThirtyFiveShadowDiagnosticUseCase
+        if (useCase == null) {
+            _uiState.value = _uiState.value.copy(
+                lottoFiveThirtyFiveShadow = LottoFiveThirtyFiveShadowUiState(
+                    error = "LOTTO 5/35 SHADOW service is not configured."
+                )
+            )
+            return
+        }
+        val requestedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+        val target = LottoFiveThirtyFiveShadowForecastTargetResolver.resolve(drawSlot, requestedAt)
+        if (target == null) {
+            _uiState.value = _uiState.value.copy(
+                lottoFiveThirtyFiveShadow = LottoFiveThirtyFiveShadowUiState(
+                    targetSlot = drawSlot,
+                    error = "Không thể khóa đúng kỳ LOTTO 5/35 kế tiếp tại thời điểm yêu cầu."
+                )
+            )
+            return
+        }
+
+        _uiState.value = _uiState.value.copy(
+            lottoFiveThirtyFiveShadow = LottoFiveThirtyFiveShadowUiState(
+                isRunning = true,
+                targetDate = target.targetDrawDate.toString(),
+                targetSlot = target.drawSlot,
+                targetDrawAt = target.targetDrawAt.toString()
+            )
+        )
+        viewModelScope.launch {
+            try {
+                val resultAndFreeze = withContext(Dispatchers.IO) {
+                    val result = useCase.execute(
+                        LottoFiveThirtyFiveShadowDiagnosticRequest(
+                            cutoffAt = requestedAt,
+                            targetDrawSlot = drawSlot,
+                            ticketCount = 5
+                        )
+                    )
+                    val freeze = if (result is LottoFiveThirtyFiveShadowDiagnosticResult.COMPLETED) {
+                        val forecastCreatedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+                        freezeLottoFiveThirtyFiveShadowForecastUseCase?.execute(
+                            result, forecastCreatedAt, target
+                        )
+                    } else null
+                    result to freeze
+                }
+                val result = resultAndFreeze.first
+                val freezeResult = resultAndFreeze.second
+                _uiState.value = when (result) {
+                    is LottoFiveThirtyFiveShadowDiagnosticResult.COMPLETED -> {
+                        val output = result.output
+                        val selection = result.ticketSelection
+                        _uiState.value.copy(
+                            lottoFiveThirtyFiveShadow = LottoFiveThirtyFiveShadowUiState(
+                                predictorVersion = output.predictorVersion,
+                                snapshotId = result.snapshotId,
+                                historyFingerprint = result.historyFingerprint,
+                                inputCutoffAt = output.inputCutoffAt.toString(),
+                                trainingDrawCount = output.trainingDrawCount,
+                                targetDate = target.targetDrawDate.toString(),
+                                targetSlot = target.drawSlot,
+                                targetDrawAt = target.targetDrawAt.toString(),
+                                mainRankedNumbers = output.rankedMainNumbers().take(10).map {
+                                    SixNumberShadowRankUiState(it.number, it.score)
+                                },
+                                bonusRankedNumbers = output.rankedBonusNumbers().take(8).map {
+                                    SixNumberShadowRankUiState(it.number, it.score)
+                                },
+                                tickets = selection.tickets.mapIndexed { index, ticket ->
+                                    LottoFiveThirtyFiveShadowTicketUiState(
+                                        ticketIndex = index + 1,
+                                        mainNumbers = ticket.mainProfiles.map {
+                                            SixNumberShadowTicketNumberUiState(
+                                                number = it.number,
+                                                heatBand = it.heatBand.name,
+                                                modelScore = it.modelScore
+                                            )
+                                        },
+                                        bonusNumber = ticket.bonusNumber,
+                                        bonusScore = ticket.bonusScore,
+                                        mainModelScore = ticket.mainModelScore,
+                                        hotCount = ticket.hotCount,
+                                        neutralCount = ticket.neutralCount,
+                                        coldCount = ticket.coldCount
+                                    )
+                                },
+                                randomSeed = selection.randomSeed,
+                                selectorVersion = selection.strategyVersion,
+                                forecastRunId = when (freezeResult) {
+                                    is LottoFiveThirtyFiveShadowForecastFreezeResult.FROZEN ->
+                                        freezeResult.receipt.forecastRunId
+                                    is LottoFiveThirtyFiveShadowForecastFreezeResult.ALREADY_FROZEN ->
+                                        freezeResult.receipt.forecastRunId
+                                    else -> null
+                                },
+                                forecastReceiptSha256 = when (freezeResult) {
+                                    is LottoFiveThirtyFiveShadowForecastFreezeResult.FROZEN ->
+                                        freezeResult.receipt.receiptSha256
+                                    is LottoFiveThirtyFiveShadowForecastFreezeResult.ALREADY_FROZEN ->
+                                        freezeResult.receipt.receiptSha256
+                                    else -> null
+                                },
+                                forecastStatus = when (freezeResult) {
+                                    is LottoFiveThirtyFiveShadowForecastFreezeResult.FROZEN -> "FROZEN_SHADOW"
+                                    is LottoFiveThirtyFiveShadowForecastFreezeResult.ALREADY_FROZEN -> "ALREADY_FROZEN"
+                                    is LottoFiveThirtyFiveShadowForecastFreezeResult.REJECTED -> "REJECTED"
+                                    null -> "FREEZE_NOT_CONFIGURED"
+                                },
+                                forecastError = when (freezeResult) {
+                                    is LottoFiveThirtyFiveShadowForecastFreezeResult.REJECTED ->
+                                        freezeResult.reason
+                                    null -> "LOTTO 5/35 Forecast Freeze chưa được cấu hình."
+                                    else -> null
+                                }
+                            )
+                        )
+                    }
+                    is LottoFiveThirtyFiveShadowDiagnosticResult.REJECTED ->
+                        _uiState.value.copy(
+                            lottoFiveThirtyFiveShadow = LottoFiveThirtyFiveShadowUiState(
+                                targetDate = target.targetDrawDate.toString(),
+                                targetSlot = target.drawSlot,
+                                targetDrawAt = target.targetDrawAt.toString(),
+                                error = result.reason
+                            )
+                        )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    lottoFiveThirtyFiveShadow = LottoFiveThirtyFiveShadowUiState(
+                        targetDate = target.targetDrawDate.toString(),
+                        targetSlot = target.drawSlot,
+                        targetDrawAt = target.targetDrawAt.toString(),
                         error = error.message ?: error.javaClass.simpleName
                     )
                 )

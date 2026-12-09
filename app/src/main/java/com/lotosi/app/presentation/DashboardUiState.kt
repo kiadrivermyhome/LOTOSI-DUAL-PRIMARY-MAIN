@@ -444,6 +444,41 @@ data class SixNumberShadowUiState(
     val error: String? = null
 )
 
+data class LottoFiveThirtyFiveShadowTicketUiState(
+    val ticketIndex: Int,
+    val mainNumbers: List<SixNumberShadowTicketNumberUiState>,
+    val bonusNumber: Int,
+    val bonusScore: Double,
+    val mainModelScore: Double,
+    val hotCount: Int,
+    val neutralCount: Int,
+    val coldCount: Int
+)
+
+data class LottoFiveThirtyFiveShadowUiState(
+    val isRunning: Boolean = false,
+    val productId: String = "LOTTO_5_35",
+    val productName: String = "Lotto 5/35",
+    val predictorVersion: String? = null,
+    val snapshotId: String? = null,
+    val historyFingerprint: String? = null,
+    val inputCutoffAt: String? = null,
+    val trainingDrawCount: Int = 0,
+    val targetDate: String? = null,
+    val targetSlot: String? = null,
+    val targetDrawAt: String? = null,
+    val mainRankedNumbers: List<SixNumberShadowRankUiState> = emptyList(),
+    val bonusRankedNumbers: List<SixNumberShadowRankUiState> = emptyList(),
+    val tickets: List<LottoFiveThirtyFiveShadowTicketUiState> = emptyList(),
+    val randomSeed: Long? = null,
+    val selectorVersion: String? = null,
+    val forecastRunId: String? = null,
+    val forecastReceiptSha256: String? = null,
+    val forecastStatus: String? = null,
+    val forecastError: String? = null,
+    val error: String? = null
+)
+
 data class ModelRegistryEntryUiState(
     val registryEntryId: String,
     val displayName: String,
@@ -463,6 +498,8 @@ data class ModelRegistryStreamUiState(
     val trainingInputScopeLabel: String,
     val statusLabel: String,
     val entries: List<ModelRegistryEntryUiState>,
+    val registrationDetail: String? = null,
+    val predictionContractLabel: String? = null,
     val candidateSelectionEnabled: Boolean,
     val trainingEnabled: Boolean,
     val promotionEnabled: Boolean
@@ -480,6 +517,7 @@ data class DashboardUiState(
     val feedbackReplayDataset: FeedbackReplayDatasetUiState = FeedbackReplayDatasetUiState(),
     val modelRegistryStreams: List<ModelRegistryStreamUiState> = emptyList(),
     val sixNumberShadow: SixNumberShadowUiState = SixNumberShadowUiState(),
+    val lottoFiveThirtyFiveShadow: LottoFiveThirtyFiveShadowUiState = LottoFiveThirtyFiveShadowUiState(),
     val g3OosInventory: G3OosInventoryUiState = G3OosInventoryUiState(),
     val g3OosRun: G3OosRunUiState = G3OosRunUiState(),
     val g3OosReports: G3OosReportInventoryUiState = G3OosReportInventoryUiState(),

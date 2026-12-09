@@ -83,8 +83,15 @@ class DashboardUiStateReducerTest {
         assertEquals("AI_LOTTO", lotto.modelId)
         assertEquals(listOf("DAY_13", "NIGHT_21"), lotto.drawSlots)
         assertEquals("ALL_SESSIONS · DAY_13 + NIGHT_21", lotto.trainingInputScopeLabel)
-        assertEquals("NO PREDICTOR REGISTERED", lotto.statusLabel)
-        assertTrue(lotto.entries.isEmpty())
+        assertEquals("SHADOW FORECAST / EVALUATION · CONNECTED", lotto.statusLabel)
+        assertEquals("MAIN 5/35 · BONUS 1/12 · SCORED SEPARATELY", lotto.predictionContractLabel)
+        assertTrue(lotto.registrationDetail.orEmpty().contains("independent MAIN 5/35 and BONUS 1/12"))
+        assertEquals(2, lotto.entries.size)
+        assertEquals(
+            setOf("MAIN_NUMBER_5_OF_35", "BONUS_NUMBER_1_OF_12"),
+            lotto.entries.map { it.predictionScope }.toSet()
+        )
+        assertTrue(lotto.entries.all { it.roleLabel == "SHADOW PREDICTOR" })
 
         val max3d = streams.single { it.productId == "MAX_3D" }
         val pro = streams.single { it.productId == "MAX_3D_PRO" }
@@ -192,7 +199,14 @@ class DashboardUiStateReducerTest {
                 UpdateAllGamesRunSummary(
                     tasks = tasks,
                     completedTasks = 6,
-                    counts = UpdateAllGamesCounts(saved = 2, pending = 1, noData = 3),
+                    counts = UpdateAllGamesCounts(
+                        saved = 2,
+                        alreadyCurrent = 4,
+                        pending = 1,
+                        noData = 3,
+                        conflicts = 2,
+                        failed = 1
+                    ),
                     startedAt = now,
                     finishedAt = now.plusSeconds(90)
                 )
@@ -201,6 +215,12 @@ class DashboardUiStateReducerTest {
         assertFalse(state.updateAll.isRunning)
         assertEquals(6, state.updateAll.completedSlots)
         assertTrue(state.updateAll.summary.startsWith("HOÀN TẤT 6/6 PHIÊN"))
+        assertTrue(state.updateAll.summary.contains("LƯU MỚI 2"))
+        assertTrue(state.updateAll.summary.contains("ĐÃ CÓ SẴN 4"))
+        assertTrue(state.updateAll.summary.contains("CHỜ 1"))
+        assertTrue(state.updateAll.summary.contains("CHƯA CÔNG BỐ 3"))
+        assertTrue(state.updateAll.summary.contains("MÂU THUẪN 2"))
+        assertTrue(state.updateAll.summary.contains("LỖI 1"))
         assertTrue(state.updateAll.completedAt != null)
     }
 

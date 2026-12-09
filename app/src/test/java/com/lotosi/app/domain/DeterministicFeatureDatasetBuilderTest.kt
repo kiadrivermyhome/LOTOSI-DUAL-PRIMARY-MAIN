@@ -347,4 +347,117 @@ class DeterministicFeatureDatasetBuilderTest {
         assertFalse(contextDraw.payload === source.draws.first().payload)
         assertEquals(6, (source.draws.first().payload as LotteryResultPayload.NumberDraw).mainNumbers.size)
     }
+    @Test
+    fun lottoSharedFeatureDatasetPreservesTargetSlotsAndUsesOnlyChronologicalAllSessionsHistory() {
+        val productId = LotteryProduct.LOTTO_5_35.productId
+        val poolId = LotteryDataPool.LOTTO_POOL.poolId
+        val dayOne = Instant.parse("2026-12-01T06:00:00Z")
+        val nightOne = Instant.parse("2026-12-01T14:00:00Z")
+        val dayTwo = Instant.parse("2026-12-02T06:00:00Z")
+        val nightTwo = Instant.parse("2026-12-02T14:00:00Z")
+        val evidenceFor = { id: String ->
+            mapOf(
+                "XSKT_COM_VN" to sha256("XSKT:$id"),
+                "MINH_CHINH" to sha256("MINH_CHINH:$id")
+            )
+        }
+        val sourceDraws = listOf(
+            DatasetSnapshotDraw(
+                DrawIdentity(productId, "lotto-day-001", dayOne, "DAY_13"),
+                LotteryResultPayload.NumberDraw(productId, listOf("1", "2", "3", "4", "5"), "6"),
+                evidenceFor("lotto-day-001")
+            ),
+            DatasetSnapshotDraw(
+                DrawIdentity(productId, "lotto-night-001", nightOne, "NIGHT_21"),
+                LotteryResultPayload.NumberDraw(productId, listOf("2", "3", "4", "5", "6"), "7"),
+                evidenceFor("lotto-night-001")
+            ),
+            DatasetSnapshotDraw(
+                DrawIdentity(productId, "lotto-day-002", dayTwo, "DAY_13"),
+                LotteryResultPayload.NumberDraw(productId, listOf("3", "4", "5", "6", "7"), "8"),
+                evidenceFor("lotto-day-002")
+            ),
+            DatasetSnapshotDraw(
+                DrawIdentity(productId, "lotto-night-002", nightTwo, "NIGHT_21"),
+                LotteryResultPayload.NumberDraw(productId, listOf("4", "5", "6", "7", "8"), "9"),
+                evidenceFor("lotto-night-002")
+            )
+        )
+        val source = DatasetSnapshotCodec.create(
+            productId = productId,
+            poolId = poolId,
+            drawSlot = DatasetSnapshotScope.ALL_SESSIONS,
+            cutoffAt = Instant.parse("2026-12-02T15:00:00Z"),
+            draws = sourceDraws
+        )
+        val storageSchema = FeatureSchemaCodec.create(
+            productId = productId,
+            poolId = poolId,
+            drawSlot = DatasetSnapshotScope.ALL_SESSIONS,
+            schemaVersion = "lotto-shared-builder-test-v1",
+            fields = listOf(FeatureFieldDefinition("TEST.LOTTO.SHARED.PRIOR_COUNT"))
+        )
+        val semanticCatalog = FeatureSemanticCatalogCodec.create(
+            storageSchema,
+            "lotto-shared-builder-test-v1",
+            listOf(
+                FeatureSemanticDefinition(
+                    fieldId = "TEST.LOTTO.SHARED.PRIOR_COUNT",
+                    displayName = "Test-only pooled prior draw count",
+                    description = "Synthetic test field; not a production prediction feature.",
+                    formulaId = "test.lotto.shared.prior-count",
+                    formulaVersion = "test-v1",
+                    formulaExpression = "count the supplied strictly prior source draws",
+                    valueType = FeatureSemanticValueType.FLOAT64,
+                    unit = "draws",
+                    sourcePolicy = FeatureSemanticSourcePolicy.VERIFIED_CANONICAL_SNAPSHOT_DRAWS,
+                    lookback = FeatureLookbackWindow.DrawCount(2),
+                    cutoffPolicy = FeatureCutoffPolicy.SOURCE_DRAWS_NOT_AFTER_FEATURE_CUTOFF_AND_STRICTLY_BEFORE_TARGET,
+                    missingValuePolicy = FeatureMissingValuePolicy.REJECT_SAMPLE,
+                    minimumInclusive = 1.0,
+                    approvalStatus = FeatureDefinitionApproval.APPROVED,
+                    approvalReference = "TEST-ONLY-LOTTO-SHARED-CATALOG",
+                    approvedBy = "test-only",
+                    approvedAt = Instant.parse("2026-12-02T15:00:00Z")
+                )
+            )
+        )
+        val calculator = object : FeatureValueCalculator {
+            override val formulaId = "test.lotto.shared.prior-count"
+            override val formulaVersion = "test-v1"
+
+            override fun calculate(
+                definition: FeatureSemanticDefinition,
+                context: FeatureCalculationContext
+            ): Double = context.inputDraws.size.toDouble()
+        }
+
+        val result = builder.build(source, storageSchema, semanticCatalog, listOf(calculator))
+
+        assertTrue("The shared Lotto stream should build when all inputs are prior-draw and complete: $result",
+            result is FeatureDatasetBuildResult.BUILT)
+        val built = (result as FeatureDatasetBuildResult.BUILT).dataset
+        assertEquals(2, built.samples.size)
+        assertEquals(2, (result as FeatureDatasetBuildResult.BUILT).skippedTargets.size)
+        assertEquals(
+            listOf("DAY_13", "NIGHT_21"),
+            built.samples.map { it.targetIdentity.drawSlot }
+        )
+        assertEquals(listOf(2.0, 2.0), built.samples.map { it.values.single() })
+        assertEquals(
+            listOf("DAY_13", "NIGHT_21"),
+            built.samples[0].sourceDraws.map { it.drawSlot }
+        )
+        assertEquals(
+            listOf("NIGHT_21", "DAY_13"),
+            built.samples[1].sourceDraws.map { it.drawSlot }
+        )
+        built.samples.forEach { sample ->
+            assertTrue(sample.featureCutoffAt.isBefore(sample.targetIdentity.drawAt))
+            assertTrue(sample.sourceDraws.all { identity ->
+                identity.drawAt.isBefore(sample.targetIdentity.drawAt)
+            })
+        }
+    }
+
 }

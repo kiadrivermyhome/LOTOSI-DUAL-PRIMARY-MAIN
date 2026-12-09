@@ -30,7 +30,11 @@ data class RollingForecastOosSummary(
     val averageMainHitRate: Double?,
     val averageMatchedThreeDigitTokensByPrizeGroup: Map<String, Double>,
     val statisticalDiagnostics: P6OosStatisticalDiagnostics?,
-    val certificationStatus: String
+    val certificationStatus: String,
+    /** Observed exact-match rate for the independently scored Bonus channel. */
+    val averageBonusHitRate: Double? = null,
+    /** Uniform one-of-twelve reference for LOTTO 5/35 Bonus candidates. */
+    val averageBonusBaselineHitRate: Double? = null
 )
 
 sealed interface RollingForecastOosResult {
@@ -64,17 +68,28 @@ class RollingForecastOosEvaluationUseCase(
             ForecastReceiptCodec.validate(receipt)?.let { return rejected(it) }
         }
         val first = request.forecastReceipts.first()
+        // LOTTO_5_35 has one shared ALL_SESSIONS model stream. Its immutable
+        // forecast receipts still retain DAY_13/NIGHT_21 target identities,
+        // so a single OOS batch may contain both configured target slots.
+        val sharedLottoStream = first.productId == LotteryProduct.LOTTO_5_35.productId
+        val lottoTargetSlots = LotteryProduct.LOTTO_5_35.drawSlots.map { it.slotId }.toSet()
+        val targetSlotsConsistent = request.forecastReceipts.all { receipt ->
+            if (sharedLottoStream) receipt.drawSlot in lottoTargetSlots
+            else receipt.drawSlot == first.drawSlot
+        }
         if (request.forecastReceipts.any { receipt ->
                 receipt.productId != first.productId ||
-                    receipt.drawSlot != first.drawSlot ||
                     receipt.predictorId != first.predictorId ||
                     receipt.predictorVersion != first.predictorVersion ||
                     receipt.modelVersion != first.modelVersion ||
                     receipt.scorePolicyVersion != first.scorePolicyVersion ||
                     receipt.ticketBudget != first.ticketBudget ||
                     receipt.candidates.size != first.ticketBudget
-            }
-        ) return rejected("OOS receipts do not share one product/slot/model/policy and exact ticket budget.")
+            } || !targetSlotsConsistent
+        ) return rejected(
+            "OOS receipts do not share one product/model/policy and exact ticket budget, " +
+                "or contain a target slot outside the product's shared stream."
+        )
         if (request.forecastReceipts.any { it.inputCutoffAt.isAfter(request.trainingFreezeAt) }) {
             return rejected("An OOS forecast input cutoff is later than the frozen training cutoff.")
         }
@@ -158,6 +173,14 @@ class RollingForecastOosEvaluationUseCase(
                     ?: return rejected("Numeric OOS evaluation is missing its hypergeometric baseline.")
             }.average()
         } else null
+        val bonusFlags = allTickets.mapNotNull { it.specialMatched }
+        val hasCompleteBonusScores = allTickets.isNotEmpty() && bonusFlags.size == allTickets.size
+        val averageBonusHitRate = if (hasCompleteBonusScores) {
+            bonusFlags.count { it }.toDouble() / bonusFlags.size
+        } else null
+        val averageBonusBaselineHitRate = if (
+            hasCompleteBonusScores && first.productId == LotteryProduct.LOTTO_5_35.productId
+        ) 1.0 / 12.0 else null
 
         val statisticalDiagnostics = if (numeric) {
             val perDrawDeltas = evaluated.map { receipt ->
@@ -178,7 +201,7 @@ class RollingForecastOosEvaluationUseCase(
         return RollingForecastOosResult.COMPLETED(
             summary = RollingForecastOosSummary(
                 productId = first.productId,
-                drawSlot = first.drawSlot,
+                drawSlot = if (sharedLottoStream) DatasetSnapshotScope.ALL_SESSIONS else first.drawSlot,
                 predictorId = first.predictorId,
                 predictorVersion = first.predictorVersion,
                 modelVersion = first.modelVersion,
@@ -194,7 +217,9 @@ class RollingForecastOosEvaluationUseCase(
                 averageMainHitRate = averageHitRate,
                 averageMatchedThreeDigitTokensByPrizeGroup = threeDigitMetrics,
                 statisticalDiagnostics = statisticalDiagnostics,
-                certificationStatus = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED"
+                certificationStatus = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED",
+                averageBonusHitRate = averageBonusHitRate,
+                averageBonusBaselineHitRate = averageBonusBaselineHitRate
             ),
             evaluations = evaluated
         )

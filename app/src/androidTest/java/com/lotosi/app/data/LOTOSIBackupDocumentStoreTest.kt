@@ -8,6 +8,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,6 +60,21 @@ class LOTOSIBackupDocumentStoreTest {
         assertEquals("latest encrypted backup", latest)
         assertEquals(1, queryRows(LOTOSIBackupDocumentStore.BACKUP_FILE_NAME).size)
         assertEquals(0, queryRows(".LOTOSI_BACKUP.lotosi.pending").size)
+
+        val inspection = store.inspectFixedBackup()
+        assertTrue(inspection.isUnique)
+        assertEquals(1, inspection.matchCount)
+        assertEquals("latest encrypted backup".toByteArray().size.toLong(), inspection.byteCount)
+        assertTrue(inspection.sha256.orEmpty().matches(Regex("[a-f0-9]{64}")))
+    }
+
+    @Test
+    fun inspectionReportsMissingBackupInsteadOfTreatingCacheAsDeviceStorage() = runBlocking {
+        val inspection = LOTOSIBackupDocumentStore(context).inspectFixedBackup()
+        assertEquals(0, inspection.matchCount)
+        assertFalse(inspection.isUnique)
+        assertEquals(null, inspection.byteCount)
+        assertEquals(null, inspection.sha256)
     }
 
     private fun queryRows(displayName: String): List<Uri> {

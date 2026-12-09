@@ -26,9 +26,9 @@ data class SyncDateBackfillPlan(
 )
 
 /**
- * Builds past-only backfill plans. Standard products use 365 days; Lotto 5/35
- * uses one pooled 180-day ALL_SESSIONS history window. Its DAY_13 and NIGHT_21
- * requests remain separate so each canonical draw is fetched and validated exactly.
+ * Builds past-only backfill plans. Standard products and Lotto 5/35 use a 365-day
+ * history window. Lotto DAY_13 and NIGHT_21 requests remain separate so each
+ * canonical draw is fetched and validated while the model history stays ALL_SESSIONS.
  */
 class SyncDatePlanner(
     private val drawSyncCheckpoints: DrawSyncCheckpointStore,

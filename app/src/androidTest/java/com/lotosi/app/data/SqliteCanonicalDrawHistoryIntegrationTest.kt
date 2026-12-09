@@ -14,6 +14,8 @@ import com.lotosi.app.domain.DatasetSnapshotScope
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
 import com.lotosi.app.domain.LotteryDataPool
+import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.TrainingHistoryWindowPolicy
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.PoolRecordCreationResult
 import com.lotosi.app.domain.ReadCanonicalPoolHistoryUseCase
@@ -26,6 +28,8 @@ import com.lotosi.app.domain.VerificationStatus
 import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -391,66 +395,74 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun lottoSnapshotUsesOneSharedTrainingStreamAndPreservesBothDrawSlots() {
-        val dayHistory = verifiedRecord(
-            identity("LOTTO_5_35", "snapshot-lotto-day-history", "DAY_13", "2025-12-04T06:00:00Z"),
-            LotteryResultPayload.NumberDraw(
-                "LOTTO_5_35",
-                listOf("3", "10", "17", "24", "31"),
-                "6"
-            )
-        )
-        val nightHistory = verifiedRecord(
-            identity("LOTTO_5_35", "snapshot-lotto-night-history", "NIGHT_21", "2025-12-04T14:00:00Z"),
-            LotteryResultPayload.NumberDraw(
-                "LOTTO_5_35",
-                listOf("4", "11", "18", "25", "32"),
-                "7"
-            )
-        )
-        val day = verifiedRecord(
-            identity("LOTTO_5_35", "snapshot-lotto-day", "DAY_13", "2026-12-01T06:00:00Z"),
-            LotteryResultPayload.NumberDraw(
-                "LOTTO_5_35",
-                listOf("1", "8", "15", "22", "29"),
-                "4"
-            )
-        )
-        val night = verifiedRecord(
-            identity("LOTTO_5_35", "snapshot-lotto-night", "NIGHT_21", "2026-12-01T14:00:00Z"),
-            LotteryResultPayload.NumberDraw(
-                "LOTTO_5_35",
-                listOf("2", "9", "16", "23", "30"),
-                "5"
-            )
-        )
-        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(dayHistory))
-        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(nightHistory))
-        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(day))
-        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(night))
+        val cutoff = Instant.parse("2026-12-04T15:00:00Z")
+        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+        val cutoffDate = cutoff.atZone(zone).toLocalDate()
+        val firstRequiredDate = cutoffDate.minusDays(364L)
+        val slots = LotteryProduct.LOTTO_5_35.drawSlots
+
+        // The production admission gate requires every calendar date to contain
+        // exactly one verified draw for each configured Lotto session.
+        val verifiedRows = buildList {
+            for (offset in 0 until 365) {
+                val date = firstRequiredDate.plusDays(offset.toLong())
+                for (slot in slots) {
+                    val drawAt = date.atTime(slot.windowStart).atZone(zone).toInstant()
+                    val slotNumbers = if (slot.slotId == "DAY_13") {
+                        listOf("1", "8", "15", "22", "29") to "4"
+                    } else {
+                        listOf("2", "9", "16", "23", "30") to "5"
+                    }
+                    val drawId = "snapshot-lotto-${slot.slotId}-$date"
+                    add(
+                        verifiedRecord(
+                            identity("LOTTO_5_35", drawId, slot.slotId, drawAt.toString()),
+                            LotteryResultPayload.NumberDraw(
+                                "LOTTO_5_35",
+                                slotNumbers.first,
+                                slotNumbers.second
+                            )
+                        )
+                    )
+                }
+            }
+        }
+        assertEquals(730, verifiedRows.size)
+        verifiedRows.forEach { record ->
+            assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
+        }
 
         val snapshotDirectory = File(context.cacheDir, "lotto-snapshot-integration-${System.nanoTime()}")
         val snapshotStore = FileDatasetSnapshotRepository(snapshotDirectory)
         try {
             val useCase = CreateDatasetSnapshotUseCase(repository, evidenceStore, snapshotStore)
-            val cutoff = Instant.parse("2026-12-04T12:00:00Z")
             val result = useCase.execute(CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff))
-            assertTrue(result is DatasetSnapshotCreateResult.CREATED)
+            assertTrue("Complete 365-day / 730-draw SQLite history must be admitted: $result",
+                result is DatasetSnapshotCreateResult.CREATED)
             val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
 
             assertEquals(DatasetSnapshotScope.ALL_SESSIONS, snapshot.drawSlot)
+            assertEquals(730, snapshot.draws.size)
+            assertEquals(365, snapshot.draws.count { it.identity.drawSlot == "DAY_13" })
+            assertEquals(365, snapshot.draws.count { it.identity.drawSlot == "NIGHT_21" })
             assertEquals(
-                listOf(
-                    "snapshot-lotto-day-history",
-                    "snapshot-lotto-night-history",
-                    "snapshot-lotto-day",
-                    "snapshot-lotto-night"
-                ),
-                snapshot.draws.map { it.identity.drawId }
+                listOf("DAY_13", "NIGHT_21"),
+                snapshot.draws.take(2).map { it.identity.drawSlot }
             )
             assertEquals(
-                listOf("DAY_13", "NIGHT_21", "DAY_13", "NIGHT_21"),
-                snapshot.draws.map { it.identity.drawSlot }
+                listOf("DAY_13", "NIGHT_21"),
+                snapshot.draws.takeLast(2).map { it.identity.drawSlot }
             )
+
+            val decision = TrainingHistoryWindowPolicy.evaluate(snapshot)
+            assertTrue(decision.reason, decision.eligible)
+            assertEquals(365L, decision.minimumHistoryDays)
+            assertEquals(365L, decision.observedHistoryDays)
+            assertEquals(
+                mapOf("DAY_13" to 365L, "NIGHT_21" to 365L),
+                decision.historyDaysBySessionSlot
+            )
+
             assertTrue(
                 useCase.execute(CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff, "DAY_13")) is
                     DatasetSnapshotCreateResult.REJECTED

@@ -231,6 +231,190 @@ jobs:
           disable-animations: true
           script: gradle --no-daemon :app:connectedDebugAndroidTest
 
+      # PR validation uses a short-lived key generated on the runner; production secrets stay unavailable.
+      - name: Prepare ephemeral PR-only Release signing material
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          signing_dir="$RUNNER_TEMP/lotosi-pr-release-signing"
+          install -d -m 700 "$signing_dir"
+          keystore="$signing_dir/lotosi-pr-release.jks"
+          password="$(openssl rand -hex 32)"
+          alias="lotosi-ci-release"
+
+          keytool -J-Duser.language=en -J-Duser.country=US -genkeypair -noprompt \
+            -keystore "$keystore" -storetype JKS \
+            -storepass "$password" -keypass "$password" \
+            -alias "$alias" -keyalg RSA -keysize 2048 -validity 2 \
+            -dname "CN=LOTOSI CI Ephemeral Release,O=LOTOSI,C=VN"
+
+          fingerprint="$(keytool -J-Duser.language=en -J-Duser.country=US -list -v \
+            -keystore "$keystore" -storepass "$password" -alias "$alias" \
+            | awk -F': ' '/SHA256:/ { gsub(":", "", $2); print tolower($2); exit }')"
+          if [[ ! "$fingerprint" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Could not derive the ephemeral Release certificate SHA-256 fingerprint."
+            exit 1
+          fi
+
+          chmod 600 "$keystore"
+          echo "::add-mask::$password"
+          {
+            printf 'LOTOSI_RELEASE_KEYSTORE_PATH=%s\n' "$keystore"
+            printf 'LOTOSI_RELEASE_STORE_PASSWORD=%s\n' "$password"
+            printf 'LOTOSI_RELEASE_KEY_ALIAS=%s\n' "$alias"
+            printf 'LOTOSI_RELEASE_KEY_PASSWORD=%s\n' "$password"
+            printf 'LOTOSI_RELEASE_CERT_SHA256=%s\n' "$fingerprint"
+          } >> "$GITHUB_ENV"
+          echo "::notice::Created an ephemeral PR-only Release key; no production signing secret was accessed."
+
+      - name: Verify PR Release hardening
+        if: github.event_name == 'pull_request'
+        env:
+          LOTOSI_SIGNING_STORE_PASSWORD: ${{ secrets.LOTOSI_SIGNING_STORE_PASSWORD }}
+          LOTOSI_SIGNING_KEY_PASSWORD: ${{ secrets.LOTOSI_SIGNING_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:verifyReleaseHardening
+
+      - name: Build PR Release APK with ephemeral signing key (R8 + resource shrinking)
+        if: github.event_name == 'pull_request'
+        env:
+          LOTOSI_SIGNING_STORE_PASSWORD: ${{ secrets.LOTOSI_SIGNING_STORE_PASSWORD }}
+          LOTOSI_SIGNING_KEY_PASSWORD: ${{ secrets.LOTOSI_SIGNING_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:assembleRelease
+
+      - name: Verify PR Release APK signature, checksum alignment and key separation
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          LOTOSI_DEBUG_CERT_SHA256: ${{ secrets.LOTOSI_DEBUG_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/release/app-release.apk"
+          expected_release="$(printf '%s' "$LOTOSI_RELEASE_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          expected_debug="$(printf '%s' "$LOTOSI_DEBUG_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          [[ "$expected_release" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$expected_debug" =~ ^[0-9a-f]{64}$ ]]
+          test "$expected_release" != "$expected_debug"
+
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          zipalign="$ANDROID_HOME/build-tools/35.0.0/zipalign"
+          "$apksigner" verify --verbose "$apk"
+          actual_release="$("$apksigner" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ { print tolower($2) }')"
+          test -n "$actual_release"
+          test "$actual_release" = "$expected_release"
+
+          debug_apk="app/build/outputs/apk/debug/app-debug.apk"
+          actual_debug="$("$apksigner" verify --print-certs "$debug_apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ { print tolower($2) }')"
+          test -n "$actual_debug"
+          test "$actual_debug" = "$expected_debug"
+          test "$actual_release" != "$actual_debug"
+          "$zipalign" -c -v 4 "$apk"
+          echo "Ephemeral PR Release APK fingerprint, Debug/Release key separation and ZIP alignment verified."
+
+      # Production signing credentials are never exposed to pull_request code.
+      # Release validation runs only from a trusted main push or a manual dispatch on main.
+      - name: Prepare separate LOTOSI production Release signing material
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          LOTOSI_RELEASE_KEYSTORE_BASE64: ${{ secrets.LOTOSI_RELEASE_KEYSTORE_BASE64 }}
+          LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
+          LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
+          LOTOSI_RELEASE_KEY_PASSWORD: ${{ secrets.LOTOSI_RELEASE_KEY_PASSWORD }}
+          LOTOSI_RELEASE_CERT_SHA256: ${{ secrets.LOTOSI_RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${LOTOSI_RELEASE_KEYSTORE_BASE64:?Missing Actions secret LOTOSI_RELEASE_KEYSTORE_BASE64}"
+          : "${LOTOSI_RELEASE_STORE_PASSWORD:?Missing Actions secret LOTOSI_RELEASE_STORE_PASSWORD}"
+          : "${LOTOSI_RELEASE_KEY_ALIAS:?Missing Actions secret LOTOSI_RELEASE_KEY_ALIAS}"
+          : "${LOTOSI_RELEASE_KEY_PASSWORD:?Missing Actions secret LOTOSI_RELEASE_KEY_PASSWORD}"
+          : "${LOTOSI_RELEASE_CERT_SHA256:?Missing Actions secret LOTOSI_RELEASE_CERT_SHA256}"
+
+          expected="$(printf '%s' "$LOTOSI_RELEASE_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::LOTOSI_RELEASE_CERT_SHA256 must contain a SHA-256 certificate fingerprint."
+            exit 1
+          fi
+
+          signing_dir="$RUNNER_TEMP/lotosi-release-signing"
+          install -d -m 700 "$signing_dir"
+          keystore="$signing_dir/lotosi-production-release.jks"
+          if ! printf '%s' "$LOTOSI_RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore" 2>"$signing_dir/base64-error.txt"; then
+            echo "::error::LOTOSI_RELEASE_KEYSTORE_BASE64 is not valid Base64."
+            exit 1
+          fi
+          chmod 600 "$keystore"
+          if [[ ! -s "$keystore" ]]; then
+            echo "::error::Decoded LOTOSI Release keystore is empty."
+            exit 1
+          fi
+
+          keytool_output="$signing_dir/keytool-list.txt"
+          if ! keytool -J-Duser.language=en -J-Duser.country=US -list -keystore "$keystore" -storepass "$LOTOSI_RELEASE_STORE_PASSWORD" >"$keytool_output" 2>&1; then
+            echo "::error::LOTOSI Release keystore cannot be opened. Check the Base64 and STORE password secrets."
+            exit 1
+          fi
+          if ! grep -F "$LOTOSI_RELEASE_KEY_ALIAS, " "$keytool_output" | grep -q "PrivateKeyEntry"; then
+            echo "::error::LOTOSI_RELEASE_KEY_ALIAS must identify a PrivateKeyEntry in the Release keystore."
+            exit 1
+          fi
+          if ! keytool -J-Duser.language=en -J-Duser.country=US -list -keystore "$keystore" -storepass "$LOTOSI_RELEASE_STORE_PASSWORD" -alias "$LOTOSI_RELEASE_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::LOTOSI Release key alias cannot be opened."
+            exit 1
+          fi
+          printf 'LOTOSI_RELEASE_KEYSTORE_PATH=%s\n' "$keystore" >> "$GITHUB_ENV"
+          echo "::notice::Separate LOTOSI production Release keystore and alias validated."
+
+      - name: Verify production release hardening and signing configuration
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
+          LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
+          LOTOSI_RELEASE_KEY_PASSWORD: ${{ secrets.LOTOSI_RELEASE_KEY_PASSWORD }}
+          LOTOSI_SIGNING_STORE_PASSWORD: ${{ secrets.LOTOSI_SIGNING_STORE_PASSWORD }}
+          LOTOSI_SIGNING_KEY_PASSWORD: ${{ secrets.LOTOSI_SIGNING_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:verifyReleaseHardening
+
+      - name: Build signed hardened Release APK (R8 + resource shrinking)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          LOTOSI_RELEASE_STORE_PASSWORD: ${{ secrets.LOTOSI_RELEASE_STORE_PASSWORD }}
+          LOTOSI_RELEASE_KEY_ALIAS: ${{ secrets.LOTOSI_RELEASE_KEY_ALIAS }}
+          LOTOSI_RELEASE_KEY_PASSWORD: ${{ secrets.LOTOSI_RELEASE_KEY_PASSWORD }}
+          LOTOSI_SIGNING_STORE_PASSWORD: ${{ secrets.LOTOSI_SIGNING_STORE_PASSWORD }}
+          LOTOSI_SIGNING_KEY_PASSWORD: ${{ secrets.LOTOSI_SIGNING_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:assembleRelease
+
+      - name: Verify Release APK signature, checksum alignment and key separation
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          LOTOSI_RELEASE_CERT_SHA256: ${{ secrets.LOTOSI_RELEASE_CERT_SHA256 }}
+          LOTOSI_DEBUG_CERT_SHA256: ${{ secrets.LOTOSI_DEBUG_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/release/app-release.apk"
+          expected_release="$(printf '%s' "$LOTOSI_RELEASE_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          expected_debug="$(printf '%s' "$LOTOSI_DEBUG_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          [[ "$expected_release" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$expected_debug" =~ ^[0-9a-f]{64}$ ]]
+          test "$expected_release" != "$expected_debug"
+
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          zipalign="$ANDROID_HOME/build-tools/35.0.0/zipalign"
+          "$apksigner" verify --verbose "$apk"
+          actual_release="$("$apksigner" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ { print tolower($2) }')"
+          test -n "$actual_release"
+          test "$actual_release" = "$expected_release"
+
+          debug_apk="app/build/outputs/apk/debug/app-debug.apk"
+          actual_debug="$("$apksigner" verify --print-certs "$debug_apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ { print tolower($2) }')"
+          test -n "$actual_debug"
+          test "$actual_debug" = "$expected_debug"
+          test "$actual_release" != "$actual_debug"
+          "$zipalign" -c -v 4 "$apk"
+          echo "Signed LOTOSI Release APK fingerprint, Debug/Release key separation and ZIP alignment verified."
+
       - name: Upload APK and test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -238,6 +422,7 @@ jobs:
           name: LOTOSI-Android-CI-Results
           path: |
             app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
             app/build/reports/tests/testDebugUnitTest/
             app/build/test-results/testDebugUnitTest/
             app/build/reports/androidTests/connected/

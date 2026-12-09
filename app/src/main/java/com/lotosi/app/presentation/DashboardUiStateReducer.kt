@@ -63,8 +63,12 @@ internal class DashboardUiStateReducer(
                 },
                 statusLabel = when (stream.status) {
                     LOTOSIModelStreamStatus.SHADOW_DIAGNOSTIC_CONNECTED -> "SHADOW DIAGNOSTIC · CONNECTED"
+                    LOTOSIModelStreamStatus.SHADOW_FORECAST_EVALUATION_CONNECTED ->
+                        "SHADOW FORECAST / EVALUATION · CONNECTED"
                     LOTOSIModelStreamStatus.G3_SHADOW_FORECAST_EVALUATION_CONNECTED ->
                         "G3 SHADOW FORECAST / EVALUATION · CONNECTED"
+                    LOTOSIModelStreamStatus.PREDICTOR_SOURCE_PENDING ->
+                        "PREDICTOR CONTRACT REGISTERED · SOURCE / RUNTIME PENDING"
                     LOTOSIModelStreamStatus.NO_PREDICTOR_REGISTERED -> "NO PREDICTOR REGISTERED"
                 },
                 entries = stream.entries.map { entry ->
@@ -81,6 +85,22 @@ internal class DashboardUiStateReducer(
                         },
                         methodId = entry.methodId
                     )
+                },
+                registrationDetail = stream.registrationDetail,
+                predictionContractLabel = stream.predictionContract?.let { contract ->
+                    buildString {
+                        append("MAIN ")
+                        append(contract.mainNumberCount)
+                        append("/")
+                        append(contract.mainNumberMax)
+                        contract.bonusNumberCount?.let { bonusCount ->
+                            append(" · BONUS ")
+                            append(bonusCount)
+                            append("/")
+                            append(contract.bonusNumberMax)
+                            if (contract.bonusIsScoredSeparately) append(" · SCORED SEPARATELY")
+                        }
+                    }
                 },
                 candidateSelectionEnabled = stream.candidateSelectionEnabled,
                 trainingEnabled = stream.trainingEnabled,
@@ -866,7 +886,8 @@ internal class DashboardUiStateReducer(
                     completedSlots = event.completedTasks,
                     summary = "ĐÃ XỬ LÝ ${event.completedTasks}/${event.totalTasks} PHIÊN · " +
                         "BACKFILL ${outcome.backfillProcessedCount}/${outcome.backfillTargetCount} · " +
-                        "LƯU MỚI ${event.counts.saved} · CHỜ ${event.counts.pending} · " +
+                        "LƯU MỚI ${event.counts.saved} · ĐÃ CÓ SẴN ${event.counts.alreadyCurrent} · " +
+                        "CHỜ ${event.counts.pending} · CHƯA CÔNG BỐ ${event.counts.noData} · " +
                         "MÂU THUẪN ${event.counts.conflicts} · LỖI ${event.counts.failed}"
                 )
             )
@@ -882,9 +903,10 @@ internal class DashboardUiStateReducer(
                     currentSlotLabel = null,
                     completedAt = formatEpochMillis(summary.finishedAt.toEpochMilli()),
                     summary = "HOÀN TẤT ${summary.completedTasks}/${summary.tasks.size} PHIÊN · " +
-                        "BACKFILL LƯU ${counts.saved} · CHỜ ${counts.pending} · " +
-                        "MÂU THUẪN ${counts.conflicts} · CHƯA CÔNG BỐ ${counts.noData} · " +
-                        "LỖI ${counts.failed} · CÒN BACKFILL ${summary.remainingBackfillDraws} NGÀY"
+                        "LƯU MỚI ${counts.saved} · ĐÃ CÓ SẴN ${counts.alreadyCurrent} · " +
+                        "CHỜ ${counts.pending} · CHƯA CÔNG BỐ ${counts.noData} · " +
+                        "MÂU THUẪN ${counts.conflicts} · LỖI ${counts.failed} · " +
+                        "CÒN BACKFILL ${summary.remainingBackfillDraws} NGÀY"
                 )
             )
         }

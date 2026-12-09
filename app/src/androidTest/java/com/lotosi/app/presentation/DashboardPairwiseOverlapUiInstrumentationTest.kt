@@ -176,6 +176,15 @@ class DashboardPairwiseOverlapUiInstrumentationTest {
             )
             assertTrue("The header-only CSV must be non-empty.", csvText.isNotEmpty())
 
+            assertTrue("ABC group meanings must be visible.",
+                visibleTexts.contains("Ý NGHĨA NHÓM KẾT QUẢ") &&
+                    visibleTexts.contains("A – TRÙNG ĐÚNG 3 SỐ") &&
+                    visibleTexts.contains("B – TRÙNG ĐÚNG 4 SỐ") &&
+                    visibleTexts.contains("C – TRÙNG ĐÚNG 5 SỐ"))
+            assertTrue("Latest verified draw panel must be visible, including its empty state.",
+                visibleTexts.contains("KẾT QUẢ KỲ GẦN NHẤT"))
+            assertTrue("Whole-history ABC distribution must include the donut summary.",
+                visibleTexts.contains("TỔNG HỢP TOÀN BỘ"))
             assertTrue("Period statistics table must be visible.",
                 visibleTexts.contains("THỐNG KÊ THEO GIAI ĐOẠN"))
             assertTrue("Recent A/B/C trend panel must be visible, including its empty state.",

@@ -10,29 +10,54 @@ class GetDashboardArchiveOverviewUseCaseTest {
     private val catalog = GetProductCatalogUseCase()
 
     @Test
-    fun sortsBySavedAtWithLegacyDrawTimeFallbackAndDrawTimeTieBreak() {
+    fun sortsByActualDrawDateNewestFirstAndNeverUsesSaveTimestampForHistoryOrder() {
         val rows = listOf(
-            row("legacy", drawAt = 4_500L, savedAt = null),
-            row("saved-old", drawAt = 100L, savedAt = 3_000L),
-            row("tie-earlier-draw", drawAt = 800L, savedAt = 4_000L),
-            row("tie-later-draw", drawAt = 900L, savedAt = 4_000L),
-            row("saved-new", drawAt = 600L, savedAt = 5_000L)
+            row("legacy-latest-draw", drawAt = 4_500L, savedAt = null),
+            row("saved-old-draw-but-new-save", drawAt = 100L, savedAt = 99_000L),
+            row("earlier-draw", drawAt = 800L, savedAt = 98_000L),
+            row("later-draw", drawAt = 900L, savedAt = 1_000L),
+            row("middle-draw", drawAt = 600L, savedAt = 97_000L)
         )
 
         val overview = useCase(rows = rows).execute()
 
         assertEquals(
             listOf(
-                "saved-new",
-                "legacy",
-                "tie-later-draw",
-                "tie-earlier-draw",
-                "saved-old"
+                "legacy-latest-draw",
+                "later-draw",
+                "earlier-draw",
+                "middle-draw",
+                "saved-old-draw-but-new-save"
             ),
             overview.recentRecords.map { it.identity.drawId }
         )
-        assertNull(overview.recentRecords[1].savedAtEpochMs)
-        assertEquals(2, overview.recentRecords[0].evidenceCount)
+        assertNull(overview.recentRecords.first().savedAtEpochMs)
+        assertEquals(2, overview.recentRecords.first().evidenceCount)
+        assertTrue(
+            overview.recentRecords.zipWithNext().all { (first, second) ->
+                !first.identity.drawAt.isBefore(second.identity.drawAt)
+            }
+        )
+    }
+
+    @Test
+    fun sameDrawTimestampUsesStableProductSlotAndDrawIdTieBreakers() {
+        val rows = listOf(
+            row("Z", drawAt = 10_000L, savedAt = 1L, productId = "POWER_6_55"),
+            row("B", drawAt = 10_000L, savedAt = 9_000L, productId = "MEGA_6_45"),
+            row("A", drawAt = 10_000L, savedAt = 2L, productId = "MEGA_6_45"),
+            row("LATE", drawAt = 10_000L, savedAt = 3L, productId = "LOTTO_5_35", drawSlot = "NIGHT_21"),
+            row("DAY", drawAt = 10_000L, savedAt = 4L, productId = "LOTTO_5_35", drawSlot = "DAY_13")
+        )
+
+        val overview = useCase(rows = rows).execute()
+
+        // Equal draw timestamps are ordered by productId ascending first
+        // (LOTTO, MEGA, POWER), then by slot and draw ID.
+        assertEquals(
+            listOf("DAY", "LATE", "A", "B", "Z"),
+            overview.recentRecords.map { it.identity.drawId }
+        )
     }
 
     @Test
@@ -112,9 +137,16 @@ class GetDashboardArchiveOverviewUseCaseTest {
         val lottoRows = overview.recentRecords.filter { it.identity.productId == "LOTTO_5_35" }
         assertEquals(5, lottoRows.count { it.identity.drawSlot == "DAY_13" })
         assertEquals(5, lottoRows.count { it.identity.drawSlot == "NIGHT_21" })
+        assertEquals(66_000L, overview.recentRecords.first().identity.drawAt.toEpochMilli())
         assertEquals(
-            listOf("POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"),
-            overview.recentRecords.take(5).map { it.identity.productId }
+            listOf(66_000L, 65_000L, 64_000L, 63_000L, 62_000L, 55_000L),
+            overview.recentRecords.take(6).map { it.identity.drawAt.toEpochMilli() }
+        )
+        assertTrue(
+            "Archive rows 1..50 must be globally ordered by draw time, newest first.",
+            overview.recentRecords.zipWithNext().all { (first, second) ->
+                !first.identity.drawAt.isBefore(second.identity.drawAt)
+            }
         )
         val archiveStreams = productIds.map { productId ->
             overview.recentRecords.filter { it.identity.productId == productId }
@@ -123,8 +155,7 @@ class GetDashboardArchiveOverviewUseCaseTest {
         }
         archiveStreams.forEach { selected ->
             assertTrue(selected.zipWithNext().all { (first, second) ->
-                (first.savedAtEpochMs ?: first.identity.drawAt.toEpochMilli()) >=
-                    (second.savedAtEpochMs ?: second.identity.drawAt.toEpochMilli())
+                !first.identity.drawAt.isBefore(second.identity.drawAt)
             })
         }
         assertEquals(1_000L, overview.oldestDrawAtEpochMs)
