@@ -57,7 +57,7 @@ class BuildForecastFeedbackAttributionUseCaseTest {
                     product.productId,
                     numbers,
                     if (product == LotteryProduct.POWER_6_55) {
-                        (1..45).first { it.toString() !in numbers }.toString()
+                        (1..55).first { it.toString() !in numbers }.toString()
                     } else null
                 ),
                 evidenceRecordIdsBySource = evidence
@@ -127,7 +127,7 @@ class BuildForecastFeedbackAttributionUseCaseTest {
                 product.productId,
                 actualMain.map(Int::toString),
                 if (product == LotteryProduct.POWER_6_55) {
-                    (1..45).first { it !in actualMain }.toString()
+                    (1..55).first { it !in actualMain }.toString()
                 } else null
             )
         )

@@ -203,3 +203,12 @@
 - Attribution is a read-only projection only. It creates no journal, writes no data, changes no weights and is not itself a training command or proof of causal explanation.
 
 **Not covered by D3.1:** unsupported legacy predictor versions remain marked UNSUPPORTED; exact-snapshot absence or score/lineage mismatch is marked REJECTED. Numeric attribution does not consume data into Neural Training until D2/D4 define and approve that training contract.
+
+
+### D3.1.1 — Correct POWER 6/55 fixture domain after CI step-17 failure
+
+- Source JUnit artifact `16304562514`, run `48344130128`, reports 565 tests / 1 failure. The failure was `DatasetSnapshotCodec.create` rejecting POWER 6/55 because Jackpot 2 equaled one of the six MAIN values; the fixture used a constant `11`.
+- Follow-up test correction had already made the value distinct but used the wrong upper bound `1..45`. The product contract is Jackpot 2 in `1..55`, distinct from all six MAIN values.
+- Correct both synthetic historical rows and synthetic actual Jackpot 2 generation to select the first value in `1..55` absent from the corresponding six MAIN values.
+- Production validator, product rules, predictor, weights, schedules and canonical data are unchanged.
+- Re-run the full Android CI, CodeQL and Clean Source Guard on the new exact branch head. The failed run remains historical evidence and must not be relabelled PASS.
