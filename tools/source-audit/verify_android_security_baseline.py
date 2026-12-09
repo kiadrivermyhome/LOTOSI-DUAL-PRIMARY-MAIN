@@ -188,13 +188,15 @@ def verify(root: Path) -> list[str]:
     codeql_workflow_path = root / ".github/workflows/codeql.yml"
     require(codeql_workflow_path.is_file(), "CodeQL workflow is missing")
     codeql_workflow = codeql_workflow_path.read_text(encoding="utf-8")
-    require('upload: never' in codeql_workflow,
-            "CodeQL SARIF must not be uploaded when repository code scanning is unavailable")
+    require("security-events: write" in codeql_workflow,
+            "CodeQL workflow must have security-events: write to satisfy the main ruleset code-scanning gate")
+    require('upload: always' in codeql_workflow,
+            "CodeQL SARIF must be uploaded to repository code scanning for the main ruleset")
     require('output: codeql-results' in codeql_workflow and
             'path: codeql-results/' in codeql_workflow and
             'name: LOTOSI-CodeQL-SARIF' in codeql_workflow,
-            "CodeQL SARIF must be retained as an Actions artifact")
-    checks.append("CodeQL Java/Kotlin analysis is retained as a SARIF Actions artifact")
+            "CodeQL SARIF must also be retained as an Actions artifact")
+    checks.append("CodeQL Java/Kotlin results are uploaded to repository code scanning and retained as a SARIF Actions artifact")
 
     checks.append("Android API floor and hardened R8 release configuration verified")
     return checks
