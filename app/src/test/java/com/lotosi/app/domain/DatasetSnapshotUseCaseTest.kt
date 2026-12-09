@@ -81,6 +81,24 @@ class DatasetSnapshotUseCaseTest {
         )
     }
 
+    private fun completePowerHistory(cutoffAt: Instant = cutoff): List<CanonicalDrawHistoryRecord> {
+        val product = LotteryProduct.POWER_6_55
+        val slot = product.drawSlots.single()
+        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+        val localCutoff = cutoffAt.atZone(zone)
+        val firstRequiredDate = localCutoff.toLocalDate().minusDays(364L)
+        return (0 until 365).map { firstRequiredDate.plusDays(it.toLong()) }
+            .filter { date ->
+                product.isScheduled(date.dayOfWeek, slot.slotId) &&
+                    !(date == localCutoff.toLocalDate() &&
+                        localCutoff.toLocalTime().isBefore(slot.resultAvailableAt))
+            }
+            .map { date ->
+                val drawAt = date.atTime(slot.windowStart).atZone(zone).toInstant()
+                powerRow("power-$date", drawAt.toString())
+            }
+    }
+
     private class FakeReader(
         private val rows: List<CanonicalDrawHistoryRecord>,
         private val respectFilters: Boolean = true
@@ -183,12 +201,7 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun createsOneProductSnapshotWithInclusiveCutoffAndEvidenceLineage() {
-        val rows = listOf(
-            powerRow("history-001", "2025-12-02T11:00:00Z"),
-            powerRow("draw-001", "2026-12-01T11:00:00Z"),
-            powerRow("draw-002", "2026-12-03T11:00:00Z"),
-            powerRow("draw-future", "2026-12-05T11:00:00Z")
-        )
+        val rows = completePowerHistory() + powerRow("draw-future", "2026-12-05T11:00:00Z")
         val reader = FakeReader(rows)
         val store = MemoryStore()
         val result = useCase(rows, reader, store).execute(
@@ -197,8 +210,9 @@ class DatasetSnapshotUseCaseTest {
         val snapshot = created(result)
 
         assertEquals(LotteryDataPool.POWER_POOL.poolId, snapshot.poolId)
-        assertEquals(3, snapshot.draws.size)
-        assertEquals(listOf("history-001", "draw-001", "draw-002"), snapshot.draws.map { it.identity.drawId })
+        val expectedRows = rows.filter { !it.identity.drawAt.isAfter(cutoff) }
+        assertEquals(expectedRows.size, snapshot.draws.size)
+        assertEquals(expectedRows.map { it.identity.drawId }, snapshot.draws.map { it.identity.drawId })
         assertTrue(snapshot.draws.all { !it.identity.drawAt.isAfter(cutoff) })
         assertEquals(rows.first().evidenceSha256BySource, snapshot.draws.first().evidenceRecordIdsBySource)
         assertEquals(LotteryDataPool.POWER_POOL.poolId, reader.requestedPoolId)
@@ -214,10 +228,7 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun repeatedSnapshotRequestIsIdempotent() {
-        val rows = listOf(
-            powerRow("history-001", "2025-12-02T11:00:00Z"),
-            powerRow("draw-001", "2026-12-01T11:00:00Z")
-        )
+        val rows = completePowerHistory()
         val reader = FakeReader(rows)
         val store = MemoryStore()
         val useCase = useCase(rows, reader, store)
@@ -239,7 +250,7 @@ class DatasetSnapshotUseCaseTest {
         )
         val useCase = useCase(rows)
         val first = created(useCase.execute(
-            CreateDatasetSnapshotRequest("POWER_6_55", Instant.parse("2026-12-02T11:00:00Z"))
+            CreateDatasetSnapshotRequest("POWER_6_55", Instant.parse("2026-12-04T10:59:00Z"))
         ))
         val second = created(useCase.execute(
             CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
@@ -424,14 +435,15 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun missingEvidenceAndCrossProductRowsCannotEnterSnapshot() {
-        val row = powerRow("missing-evidence", "2026-12-01T11:00:00Z")
+        val rows = completePowerHistory()
+        val row = rows.first()
         val missingStore = object : SourceEvidenceStore {
             override fun append(record: StoredSourceEvidence): String = error("Not used")
             override fun read(recordId: String): StoredSourceEvidence? = null
             override fun listRecordIds(): List<String> = emptyList()
         }
         val missing = useCase(
-            rows = listOf(row),
+            rows = rows,
             evidenceStore = missingStore
         ).execute(CreateDatasetSnapshotRequest("POWER_6_55", cutoff))
         assertTrue(missing is DatasetSnapshotCreateResult.REJECTED)
@@ -456,8 +468,9 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun evidenceIdentityAndRawDigestAreRecheckedBeforeSnapshot() {
-        val row = powerRow("evidence-tamper", "2026-12-01T11:00:00Z")
-        val goodStore = MemoryEvidenceStore(listOf(row))
+        val rows = completePowerHistory()
+        val row = rows.first()
+        val goodStore = MemoryEvidenceStore(rows)
         val mismatchedStore = object : SourceEvidenceStore {
             override fun append(record: StoredSourceEvidence): String = error("Not used")
             override fun listRecordIds(): List<String> = emptyList()
@@ -467,7 +480,7 @@ class DatasetSnapshotUseCaseTest {
             }
         }
         val result = useCase(
-            rows = listOf(row),
+            rows = rows,
             evidenceStore = mismatchedStore
         ).execute(CreateDatasetSnapshotRequest("POWER_6_55", cutoff))
         assertTrue(result is DatasetSnapshotCreateResult.REJECTED)
@@ -512,13 +525,13 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun evidenceRetrievedAfterSnapshotCutoffIsRejected() {
-        val row = powerRow("late-evidence", "2026-12-01T11:00:00Z")
+        val rows = completePowerHistory()
         val lateEvidence = MemoryEvidenceStore(
-            listOf(row),
+            rows,
             retrievalOffsetSeconds = 5L * 24L * 60L * 60L
         )
         val result = useCase(
-            rows = listOf(row),
+            rows = rows,
             evidenceStore = lateEvidence
         ).execute(CreateDatasetSnapshotRequest("POWER_6_55", cutoff))
 
@@ -530,14 +543,13 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun evidenceRetrievedExactlyAtSnapshotCutoffIsAllowed() {
-        val history = powerRow("history-cutoff", "2025-12-02T11:00:00Z")
-        val row = powerRow("cutoff-evidence", "2026-12-01T11:00:00Z")
+        val rows = completePowerHistory()
         val atCutoff = MemoryEvidenceStore(
-            listOf(history, row),
-            retrievalOffsetSeconds = 3L * 24L * 60L * 60L
+            rows,
+            retrievalOffsetSeconds = 24L * 60L * 60L
         )
         val result = useCase(
-            rows = listOf(history, row),
+            rows = rows,
             evidenceStore = atCutoff
         ).execute(CreateDatasetSnapshotRequest("POWER_6_55", cutoff))
 
