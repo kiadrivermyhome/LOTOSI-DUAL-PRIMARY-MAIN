@@ -110,6 +110,8 @@ class TrainingHistoryWindowPolicyTest {
         assertEquals(365L, complete.minimumHistoryDays)
         assertEquals(365L, complete.observedHistoryDays)
         assertEquals(mapOf(DatasetSnapshotScope.ALL_SESSIONS to 365L), complete.historyDaysBySlot)
+        assertEquals(mapOf("DAY_13" to 365L, "NIGHT_21" to 365L), complete.historyDaysBySessionSlot)
+        assertEquals(mapOf("DAY_13" to 365, "NIGHT_21" to 365), complete.drawCountBySessionSlot)
         assertTrue(complete.reason.contains("365"))
 
         val missingNight = TrainingHistoryWindowPolicy.evaluate(
