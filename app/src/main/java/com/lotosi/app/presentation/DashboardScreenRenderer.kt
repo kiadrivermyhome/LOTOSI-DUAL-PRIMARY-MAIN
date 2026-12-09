@@ -3053,6 +3053,75 @@ internal class DashboardScreenRenderer(
                 )
                 feedbackReplayCard.addView(
                     styledText(
+                        "NUMERIC ATTRIBUTION · READY ${feedbackReplayDataset.attributedNumericSampleCount} · UNSUPPORTED ${feedbackReplayDataset.unsupportedNumericAttributionCount} · REJECTED ${feedbackReplayDataset.rejectedNumericAttributionCount}",
+                        9f,
+                        if (feedbackReplayDataset.unsupportedNumericAttributionCount + feedbackReplayDataset.rejectedNumericAttributionCount > 0) warningColor else secondaryTextColor,
+                        true
+                    )
+                )
+                feedbackReplayDataset.recentAttributionSamples.forEach { sample ->
+                    feedbackReplayCard.addView(divider())
+                    feedbackReplayCard.addView(
+                        styledText(
+                            "${sample.productId} · ${sample.targetDrawDate} · ${sample.drawSlot}",
+                            10f,
+                            primaryTextColor,
+                            true
+                        )
+                    )
+                    feedbackReplayCard.addView(
+                        styledText(
+                            "RUN ${sample.forecastRunId} · ${sample.predictorId}/${sample.predictorVersion}",
+                            9f,
+                            secondaryTextColor
+                        )
+                    )
+                    if (sample.status != "READY") {
+                        feedbackReplayCard.addView(
+                            styledText(
+                                "ATTRIBUTION: ${sample.status}",
+                                9f,
+                                warningColor,
+                                true
+                            )
+                        )
+                    } else {
+                        sample.channels.forEach { channel ->
+                            feedbackReplayCard.addView(
+                                styledText(
+                                    "${channel.channelId}: TRÚNG ${channel.hitCount} · DỰ BÁO SAI ${channel.falsePositiveCount} · BỎ SÓT ${channel.missedActualCount}",
+                                    9f,
+                                    primaryTextColor,
+                                    true
+                                )
+                            )
+                            val details = channel.entries.take(10).joinToString(" · ") { entry ->
+                                val outcomeLabel = when (entry.outcome) {
+                                    "HIT" -> "TRÚNG"
+                                    "FALSE_POSITIVE" -> "SAI"
+                                    "MISSED_ACTUAL" -> "BỎ SÓT"
+                                    else -> entry.outcome
+                                }
+                                val heat = entry.heatBand?.let { " $it" }.orEmpty()
+                                "${entry.number} $outcomeLabel #${entry.modelRank} score=${entry.modelScore} freq=${entry.historicalFrequency} recent20=${entry.recent20Frequency} gap=${entry.gapDraws}$heat"
+                            }
+                            if (details.isNotBlank()) {
+                                feedbackReplayCard.addView(styledText(details, 8f, secondaryTextColor))
+                            }
+                        }
+                    }
+                }
+                if (feedbackReplayDataset.recentAttributionSamples.any { it.status == "READY" }) {
+                    feedbackReplayCard.addView(
+                        styledText(
+                            "Các chỉ số trên mô tả điểm và đặc trưng đã dùng trước kỳ quay; không chứng minh nguyên nhân của kết quả ngẫu nhiên và chưa kích hoạt huấn luyện.",
+                            9f,
+                            secondaryTextColor
+                        )
+                    )
+                }
+                feedbackReplayCard.addView(
+                    styledText(
                         "Forecast không có Evaluation hợp lệ: ${feedbackReplayDataset.forecastWithoutValidEvaluationCount}. Dataset này chỉ là projection read-only; chưa phải lệnh huấn luyện.",
                         10f,
                         secondaryTextColor

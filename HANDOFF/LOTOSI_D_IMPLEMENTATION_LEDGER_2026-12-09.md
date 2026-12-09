@@ -212,3 +212,19 @@
 - Correct both synthetic historical rows and synthetic actual Jackpot 2 generation to select the first value in `1..55` absent from the corresponding six MAIN values.
 - Production validator, product rules, predictor, weights, schedules and canonical data are unchanged.
 - Re-run the full Android CI, CodeQL and Clean Source Guard on the new exact branch head. The failed run remains historical evidence and must not be relabelled PASS.
+
+
+## 8. D3.2 — Dashboard explanation of numeric feedback
+
+**Status:** Implemented on the D test branch; validation pending.
+
+- Reuses the existing Archive **Feedback Replay** card. No new screen, navigation or storage.
+- Displays up to three most recent eligible numeric target samples, latest first.
+- Displays per-channel HIT / FALSE_POSITIVE / MISSED_ACTUAL counts and up to twelve ranked number details per sample.
+- Shows original predictor/version, target draw slot/date, model rank/score, historical frequency, recent-20 frequency, gap, and heat band where the existing selector defines one.
+- LOTTO MAIN and BONUS remain separate. BONUS does not inherit MAIN heat metrics.
+- Shows attribution READY / UNSUPPORTED / REJECTED totals. Unsupported versions are not guessed or silently replayed.
+- UI explicitly labels attribution as descriptive model input/score reconstruction, not causal proof and not a training trigger.
+- G3 remains on its existing typed per-code diagnostics; this UI change does not add a G3 journal or another evaluator.
+
+**Exit evidence:** reducer test asserts most-recent-first ordering, channel separation and field mapping. Full Android CI must pass on the exact resulting commit.

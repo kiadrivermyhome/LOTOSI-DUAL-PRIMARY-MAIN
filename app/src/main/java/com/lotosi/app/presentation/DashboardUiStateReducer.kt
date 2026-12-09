@@ -384,6 +384,43 @@ internal class DashboardUiStateReducer(
             lineageMismatchCount = report.lineageMismatchCount,
             duplicateForecastRunIdCount = report.duplicateForecastRunIdCount,
             duplicateEvaluationConflictCount = report.duplicateEvaluationConflictCount,
+            attributedNumericSampleCount = report.attributedNumericSampleCount,
+            unsupportedNumericAttributionCount = report.unsupportedNumericAttributionCount,
+            rejectedNumericAttributionCount = report.rejectedNumericAttributionCount,
+            recentAttributionSamples = report.samples.takeLast(3).asReversed().map { sample ->
+                val attribution = sample.attribution
+                FeedbackAttributionSampleUiState(
+                    forecastRunId = sample.forecast.forecastRunId,
+                    productId = sample.forecast.productId,
+                    drawSlot = sample.forecast.drawSlot,
+                    targetDrawDate = sample.forecast.targetDrawDate.toString(),
+                    predictorId = sample.forecast.predictorId,
+                    predictorVersion = sample.forecast.predictorVersion,
+                    status = sample.attributionStatus ?: if (attribution != null) "READY" else "NOT_AVAILABLE",
+                    channels = attribution?.channels?.map { channel ->
+                        FeedbackAttributionChannelUiState(
+                            channelId = channel.channelId,
+                            hitCount = channel.hitCount,
+                            falsePositiveCount = channel.falsePositiveCount,
+                            missedActualCount = channel.missedActualCount,
+                            entries = channel.entries.take(12).map { entry ->
+                                FeedbackAttributionEntryUiState(
+                                    number = entry.number,
+                                    outcome = entry.outcome.name,
+                                    predictedTicketCount = entry.predictedTicketCount,
+                                    modelRank = entry.modelRank,
+                                    modelScore = entry.modelScore,
+                                    heatScore = entry.heatScore,
+                                    heatBand = entry.heatBand,
+                                    historicalFrequency = entry.historicalFrequency,
+                                    recent20Frequency = entry.recent20Frequency,
+                                    gapDraws = entry.gapDraws
+                                )
+                            }
+                        )
+                    }.orEmpty()
+                )
+            },
             g3ForecastReceiptFileCount = report.g3ForecastReceiptFileCount,
             validG3ForecastReceiptCount = report.validG3ForecastReceiptCount,
             invalidG3ForecastReceiptCount = report.invalidG3ForecastReceiptCount,

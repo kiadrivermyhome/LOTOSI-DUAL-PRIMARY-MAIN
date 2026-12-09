@@ -16,6 +16,19 @@ import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.P9NeuralAuditEntry
 import com.lotosi.app.domain.P9NeuralAuditStatus
 import com.lotosi.app.domain.P9NeuralTrainingAuditReport
+import com.lotosi.app.domain.FeedbackAttributionChannel
+import com.lotosi.app.domain.FeedbackAttributionEntry
+import com.lotosi.app.domain.FeedbackAttributionOutcome
+import com.lotosi.app.domain.FeedbackReplayDatasetSample
+import com.lotosi.app.domain.ForecastFeedbackAttribution
+import com.lotosi.app.domain.ForecastCandidate
+import com.lotosi.app.domain.ForecastEvaluationResult
+import com.lotosi.app.domain.ForecastReceiptCodec
+import com.lotosi.app.domain.ForecastReceiptRequest
+import com.lotosi.app.domain.EvaluateForecastAgainstCanonicalDrawUseCase
+import com.lotosi.app.domain.CanonicalDrawHistoryRecord
+import com.lotosi.app.domain.LotteryDataPool
+import com.lotosi.app.domain.VerificationStatus
 import com.lotosi.app.domain.P6OosStatisticalDiagnostics
 import com.lotosi.app.domain.P6PairedReportInventory
 import com.lotosi.app.domain.P6PairedReportSummary
@@ -42,6 +55,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.security.MessageDigest
 import java.time.ZoneOffset
 
 class DashboardUiStateReducerTest {
@@ -361,6 +377,126 @@ class DashboardUiStateReducerTest {
         )
     }
 
+    private fun attributionSample(targetDate: LocalDate, runToken: String): FeedbackReplayDatasetSample {
+        val product = LotteryProduct.MEGA_6_45
+        val slot = product.drawSlots.single { it.slotId == "EVENING" }
+        val targetAt = targetDate.atTime(slot.windowStart).atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant()
+        val createdAt = targetAt.minusSeconds(60)
+        val cutoffAt = targetAt.minusSeconds(120)
+        fun sha(value: String) = MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+        val forecast = ForecastReceiptCodec.create(
+            ForecastReceiptRequest(
+                forecastRunId = runToken,
+                forecastCreatedAt = createdAt,
+                productId = product.productId,
+                drawSlot = slot.slotId,
+                targetDrawDate = targetDate,
+                targetDrawId = null,
+                targetDrawAt = targetAt,
+                inputCutoffAt = cutoffAt,
+                inputSnapshotId = sha("snapshot-$runToken"),
+                historyFingerprint = sha("history-$runToken"),
+                featureArtifactId = null,
+                featureSchemaId = null,
+                predictorId = "six.shadow.online_logistic",
+                predictorVersion = "online-logistic-v1",
+                modelVersion = "g2-online-logistic-v1",
+                scorePolicyVersion = "hot-cold-weighted-no-replacement-v1",
+                ticketBudget = 1,
+                candidates = listOf(
+                    ForecastCandidate(
+                        rank = 1,
+                        score = 0.9,
+                        payload = LotteryResultPayload.NumberDraw(
+                            product.productId,
+                            listOf("1", "7", "13", "19", "25", "31")
+                        )
+                    )
+                )
+            )
+        )
+        val actual = CanonicalDrawHistoryRecord(
+            identity = DrawIdentity(product.productId, "$runToken-actual", targetAt, slot.slotId),
+            poolId = LotteryDataPool.MEGA_POOL.poolId,
+            payload = LotteryResultPayload.NumberDraw(
+                product.productId,
+                listOf("1", "2", "3", "4", "5", "6")
+            ),
+            verificationStatus = VerificationStatus.TRUE.name,
+            evidenceSha256BySource = mapOf(
+                "XSKT_COM_VN" to sha("xskt-$runToken"),
+                "MINH_CHINH" to sha("minh-chinh-$runToken")
+            )
+        )
+        val evaluationResult = EvaluateForecastAgainstCanonicalDrawUseCase().execute(
+            forecast = forecast,
+            actual = actual,
+            evaluationVersion = "dashboard-feedback-test-v1",
+            evaluatedAt = targetAt.plusSeconds(60)
+        )
+        check(evaluationResult is ForecastEvaluationResult.SCORED)
+        val channel = FeedbackAttributionChannel(
+            channelId = "MAIN",
+            hitCount = 1,
+            falsePositiveCount = 1,
+            missedActualCount = 1,
+            entries = listOf(
+                FeedbackAttributionEntry(
+                    number = "1",
+                    outcome = FeedbackAttributionOutcome.HIT,
+                    predictedTicketCount = 1,
+                    modelRank = 1,
+                    modelScore = 0.9,
+                    heatScore = 0.8,
+                    heatBand = "HOT",
+                    historicalFrequency = 0.2,
+                    recent20Frequency = 0.4,
+                    gapDraws = 1
+                ),
+                FeedbackAttributionEntry(
+                    number = "7",
+                    outcome = FeedbackAttributionOutcome.FALSE_POSITIVE,
+                    predictedTicketCount = 1,
+                    modelRank = 2,
+                    modelScore = 0.8,
+                    heatScore = 0.6,
+                    heatBand = "NEUTRAL",
+                    historicalFrequency = 0.1,
+                    recent20Frequency = 0.2,
+                    gapDraws = 4
+                ),
+                FeedbackAttributionEntry(
+                    number = "2",
+                    outcome = FeedbackAttributionOutcome.MISSED_ACTUAL,
+                    predictedTicketCount = 0,
+                    modelRank = 3,
+                    modelScore = 0.7,
+                    heatScore = 0.3,
+                    heatBand = "COLD",
+                    historicalFrequency = 0.3,
+                    recent20Frequency = 0.1,
+                    gapDraws = 8
+                )
+            )
+        )
+        return FeedbackReplayDatasetSample(
+            forecast = forecast,
+            evaluation = evaluationResult.receipt,
+            canonicalActual = actual,
+            attribution = ForecastFeedbackAttribution(
+                predictorId = forecast.predictorId,
+                predictorVersion = forecast.predictorVersion,
+                inputSnapshotId = forecast.inputSnapshotId,
+                historyFingerprint = forecast.historyFingerprint,
+                channels = listOf(channel)
+            ),
+            attributionStatus = "READY"
+        )
+    }
+
     @Test
     fun feedbackReplayReducerMapsStrictCutoffAndIntegrityCountsWithoutMutation() {
         val loading = reducer.feedbackReplayLoading(reducer.initialState())
@@ -374,7 +510,7 @@ class DashboardUiStateReducerTest {
             evaluationReceiptFileCount = 5,
             validEvaluationReceiptCount = 4,
             invalidEvaluationReceiptCount = 1,
-            eligibleSampleCount = 2,
+            eligibleSampleCount = 4,
             forecastWithoutValidEvaluationCount = 1,
             orphanEvaluationCount = 1,
             typedG3EvaluationCount = 1,
@@ -383,7 +519,15 @@ class DashboardUiStateReducerTest {
             lineageMismatchCount = 1,
             duplicateForecastRunIdCount = 1,
             duplicateEvaluationConflictCount = 2,
-            samples = emptyList(),
+            samples = listOf(
+                attributionSample(LocalDate.of(2026, 11, 29), "feedback-run-1"),
+                attributionSample(LocalDate.of(2026, 11, 30), "feedback-run-2"),
+                attributionSample(LocalDate.of(2026, 12, 2), "feedback-run-3"),
+                attributionSample(LocalDate.of(2026, 12, 4), "feedback-run-4")
+            ),
+            attributedNumericSampleCount = 4,
+            unsupportedNumericAttributionCount = 1,
+            rejectedNumericAttributionCount = 2,
             g3ForecastReceiptFileCount = 3,
             validG3ForecastReceiptCount = 2,
             invalidG3ForecastReceiptCount = 1,
@@ -399,7 +543,21 @@ class DashboardUiStateReducerTest {
         )
         val loaded = reducer.feedbackReplayLoaded(loading, report)
         assertTrue(loaded.feedbackReplayDataset.hasRun)
-        assertEquals(2, loaded.feedbackReplayDataset.eligibleSampleCount)
+        assertEquals(4, loaded.feedbackReplayDataset.eligibleSampleCount)
+        assertEquals(4, loaded.feedbackReplayDataset.attributedNumericSampleCount)
+        assertEquals(1, loaded.feedbackReplayDataset.unsupportedNumericAttributionCount)
+        assertEquals(2, loaded.feedbackReplayDataset.rejectedNumericAttributionCount)
+        assertEquals(
+            listOf("2026-12-04", "2026-12-02", "2026-11-30"),
+            loaded.feedbackReplayDataset.recentAttributionSamples.map { it.targetDrawDate }
+        )
+        val latestChannel = loaded.feedbackReplayDataset.recentAttributionSamples.first().channels.single()
+        assertEquals("MAIN", latestChannel.channelId)
+        assertEquals(1, latestChannel.hitCount)
+        assertEquals("HIT", latestChannel.entries.first().outcome)
+        assertEquals(1, latestChannel.entries.first().modelRank)
+        assertEquals(0.9, latestChannel.entries.first().modelScore, 0.0)
+        assertEquals("HOT", latestChannel.entries.first().heatBand)
         assertEquals(1, loaded.feedbackReplayDataset.afterCutoffCount)
         assertEquals(1, loaded.feedbackReplayDataset.lineageMismatchCount)
         assertEquals(2, loaded.feedbackReplayDataset.duplicateEvaluationConflictCount)

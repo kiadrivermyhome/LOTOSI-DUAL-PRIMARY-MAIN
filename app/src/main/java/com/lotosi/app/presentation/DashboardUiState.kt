@@ -137,6 +137,38 @@ data class FeatureStoreInventoryUiState(
     val error: String? = null
 )
 
+data class FeedbackAttributionEntryUiState(
+    val number: String,
+    val outcome: String,
+    val predictedTicketCount: Int,
+    val modelRank: Int,
+    val modelScore: Double,
+    val heatScore: Double?,
+    val heatBand: String?,
+    val historicalFrequency: Double,
+    val recent20Frequency: Double,
+    val gapDraws: Int
+)
+
+data class FeedbackAttributionChannelUiState(
+    val channelId: String,
+    val hitCount: Int,
+    val falsePositiveCount: Int,
+    val missedActualCount: Int,
+    val entries: List<FeedbackAttributionEntryUiState> = emptyList()
+)
+
+data class FeedbackAttributionSampleUiState(
+    val forecastRunId: String,
+    val productId: String,
+    val drawSlot: String,
+    val targetDrawDate: String,
+    val predictorId: String,
+    val predictorVersion: String,
+    val status: String,
+    val channels: List<FeedbackAttributionChannelUiState> = emptyList()
+)
+
 data class FeedbackReplayDatasetUiState(
     val isLoading: Boolean = false,
     val hasRun: Boolean = false,
@@ -156,6 +188,10 @@ data class FeedbackReplayDatasetUiState(
     val lineageMismatchCount: Int = 0,
     val duplicateForecastRunIdCount: Int = 0,
     val duplicateEvaluationConflictCount: Int = 0,
+    val attributedNumericSampleCount: Int = 0,
+    val unsupportedNumericAttributionCount: Int = 0,
+    val rejectedNumericAttributionCount: Int = 0,
+    val recentAttributionSamples: List<FeedbackAttributionSampleUiState> = emptyList(),
     val g3ForecastReceiptFileCount: Int = 0,
     val validG3ForecastReceiptCount: Int = 0,
     val invalidG3ForecastReceiptCount: Int = 0,
