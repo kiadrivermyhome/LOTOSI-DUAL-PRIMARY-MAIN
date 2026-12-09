@@ -8,7 +8,7 @@ Read [SOURCE_POLICY.md](SOURCE_POLICY.md) before changing code.
 
 - One canonical source tree and one accepted Master Baseline.
 - Three primary data sources: XSKT.com.vn, Minh Chính, Xổ Số Minh Ngọc (`xosominhngoc.net.vn`).
-- At least two of the three matching for the same draw = `TRUE` and eligible for AI training, with schema/provenance/chronology checks.
+- At least two of the three matching independent primary sources for the same draw establish verification `TRUE` only. AI Training Admission is a separate gate that must independently validate schema, exact raw evidence/provenance, SHA-256 and chronology; `TRUE` alone does not authorize training.
 - Other sources are backup/reference only.
 - No excluded legacy source or provenance in operational code, tests, data, CI or training paths.
 
