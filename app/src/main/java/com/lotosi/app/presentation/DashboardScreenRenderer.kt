@@ -2548,10 +2548,46 @@ internal class DashboardScreenRenderer(
                             true
                         )
                     )
+                    val rollingStatus = when {
+                        slot.meetsRollingScheduleCoverage && slot.todaySessionNotYetDue ->
+                            "ĐỦ CÁC PHIÊN ĐÃ ĐẾN HẠN · PHIÊN HÔM NAY CHƯA ĐẾN HẠN"
+                        slot.meetsRollingScheduleCoverage -> "ĐẠT ĐỘ PHỦ LỊCH 365 NGÀY"
+                        else -> "CHƯA ĐẠT ĐỘ PHỦ LỊCH 365 NGÀY"
+                    }
+                    coverageCard.addView(
+                        styledText(
+                            "365 NGÀY GẦN NHẤT ${slot.rollingWindowStartDate} → ${coverage.cutoffDate}: " +
+                                "${slot.rollingCoveredDateCount}/${slot.rollingScheduledDateCandidateCount} phiên · " +
+                                "gap ${slot.rollingGapCandidateCount} · trùng ${slot.rollingAmbiguousDateCount} · " +
+                                "ngoài lịch ${slot.rollingUnscheduledDateCount} · $rollingStatus",
+                            10f,
+                            if (slot.meetsRollingScheduleCoverage) secondaryTextColor else warningColor,
+                            true
+                        )
+                    )
+                    if (slot.rollingGapDatePreview.isNotEmpty()) {
+                        coverageCard.addView(
+                            styledText(
+                                "Gap 365 ngày gần nhất: " + slot.rollingGapDatePreview.joinToString(", "),
+                                9f,
+                                warningColor
+                            )
+                        )
+                    }
+                    if (slot.rollingAmbiguousDatePreview.isNotEmpty()) {
+                        coverageCard.addView(
+                            styledText(
+                                "Nhiều bản ghi trong 365 ngày gần nhất: " +
+                                    slot.rollingAmbiguousDatePreview.joinToString(", "),
+                                9f,
+                                errorColor
+                            )
+                        )
+                    }
                     if (slot.gapDatePreview.isNotEmpty()) {
                         coverageCard.addView(
                             styledText(
-                                "Ngày gap ứng viên: " + slot.gapDatePreview.joinToString(", "),
+                                "Ngày gap ứng viên (toàn bộ lịch sử): " + slot.gapDatePreview.joinToString(", "),
                                 9f,
                                 warningColor
                             )
