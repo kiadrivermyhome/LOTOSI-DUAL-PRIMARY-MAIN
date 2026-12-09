@@ -368,3 +368,20 @@ This addendum is a documentation-only D4 activation. It changes no application s
 - No tests were run by this documentation-only commit. CI must be checked on the exact branch commit when the D4 branch is submitted through its review path.
 
 **Decision:** D4.1 documents the current source contract only. Do not start a production trainer or choose Neural hyperparameters until the five model-specific approvals and upstream D1/D2 evidence gates are accepted.
+
+## 14. D4.2 — Runtime interface and conformance plan (2026-12-10)
+
+**Specification:** `HANDOFF/LOTOSI_D4_2_RUNTIME_INTERFACE_AND_CONFORMANCE_PLAN_2026-12-10.md`  
+**Status:** Interface responsibilities and conformance cases DOCUMENTED; concrete runtime API and model-specific approvals PENDING.
+
+- Retains the existing single orchestration boundary: `NeuralTrainingCommand`, `NeuralTrainingExecutor.execute(command, featureDataset)`, and `AdmittedNeuralTrainingPipeline`. No parallel executor, training use case, runtime coordinator, journal or repository is introduced.
+- Defines architecture-neutral responsibilities for exact runtime resolution, identity/input validation, five-stream state isolation, approved execution, output/checkpoint verification, fail-closed behavior and resource lifecycle.
+- Documents the five-stream cross-load rejection matrix and product-specific safeguards for POWER, MEGA, LOTTO ALL_SESSIONS/MAIN/BONUS and MAX 3D / MAX 3D PRO zero-padded prize tokens.
+- Defines conformance cases RT-001 through RT-048, including invalid admission/lineage, cross-stream loading, product semantics, executor failure, checkpoint persistence and receipt integrity.
+- Requires reuse of existing unit/instrumentation test suites; fake executors remain test-only and cannot be wired into production AppContainer.
+- Restore decoder, model/optimizer/scheduler/RNG completeness, parent checkpoint lineage and resume equivalence remain D5 gates.
+- D1/D2 remain OPEN / ACTIVE. Catalogs remain DRAFT. D4 production runtime remains BLOCKED. Training / Resume / Promotion remain DISABLED.
+- Documentation-only change: no production Kotlin, predictor, formula, weight, canonical schema, training data, production pipeline, UI, worker or D3.1/D3.2/D3.3 implementation changed.
+- No tests or CI workflows were run by this documentation-only step. The conformance cases are defined, not executed; no runtime or neural training is claimed.
+
+**D4.2 result:** runtime responsibilities and required conformance evidence are now explicit. Proceed to concrete API/adapter implementation only after model-specific specifications and upstream D1/D2 approvals are reviewed. Do not enable Training/Resume/Promotion.
