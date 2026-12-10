@@ -512,3 +512,62 @@ This change automates the **history eligibility gate only**. It does not pretend
 - LOTTO 5/35 remains one `ALL_SESSIONS` model snapshot, but the history audit reports the observed date span separately for `DAY_13` and `NIGHT_21`.
 - A session cannot borrow the other session's history duration. Both sessions must independently have more than 365 calendar days and complete schedule coverage before automatic feature preparation can proceed.
 - Regression fixture now asserts that a DAY_13 row 366 inclusive calendar days old does not make a NIGHT_21 row from the cutoff date appear to have 366 days.
+
+
+## 14. Exact CI revalidation after 366-day assertion correction — 2026-12-10
+
+**PR:** #25, Draft, open, not merged.  
+**PR HEAD validated:** `5b54771cf96b343af10b67285db6ddccdd6e93dc`.  
+**PR event merge/test source recorded by CI:** `c3ec7b1347bd5d3eccf23b7992219190802380a6`.  
+**Canonical main:** `6be89fca709b92a2d2d5d9a9f5aba0b2dc14ec0d` (unchanged).
+
+The preceding run exposed two stale test-message assertions that still expected “365” after the policy had been correctly raised to 366 calendar dates. Only the two test descriptions/assertions were corrected; production policy and history threshold were not relaxed.
+
+| Gate | Workflow | Result |
+|---|---|---|
+| Android CI | [Run #726](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/48500113788) | SUCCESS |
+| Android 11+ platform gate | Step 15 | SUCCESS |
+| Kotlin compilation | Step 16 | SUCCESS |
+| Unit suite | Step 17 | **628 PASS / 0 failures / 0 errors / 0 skipped**, 93 XML test-suite reports |
+| Debug APK build + signature verification | Steps 19–20 | SUCCESS |
+| SQLite instrumentation on Android API 35 | Step 22 | **28/28 PASS / 0 failures / 0 errors / 0 skipped** |
+| PR-only Release R8/resource shrinking + signature/checksum/key separation | Steps 25–26 | SUCCESS |
+| CodeQL | [Run #242](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/48500113813) | SUCCESS |
+| Clean Source Guard | [Run #979](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/48500113967) | SUCCESS |
+
+Production signing/build steps 27–30 and the production publication job were skipped by design. The PR-only Release APK uses ephemeral PR signing material and is not production release evidence.
+
+**Android CI artifact:** `LOTOSI-Android-CI-Results`, ID `16380599120`, size 5,593,862 bytes, SHA-256 `ee0f0ae1ce9c91f3396a7cd0c0639f6dd19e7a77dc5ef518d2a8c344a25a0d33`.
+
+**APK digests:**
+- Debug APK: `05f43b516af104b8c3214f9d60cbb64cc24cefd005567874bc1e8c25e73e7e51`.
+- PR-only hardened Release APK: `54ed7502d2efe0ab5f34be9e8eeb0b9287bfbbf579d5a0acf29c042b19c23eb1`.
+
+**Conclusion:** the corrected 366-day admission assertions and all Android CI, CodeQL and Clean Source Guard gates pass on the exact PR HEAD above. This validates the code/test gates only; it does not prove live-device DB coverage, Feature Catalog approval or production neural training.
+
+## 15. D4 source-contract revalidation and five-model specification scaffold — 2026-12-10
+
+**Status:** D4 remains OPEN / ACTIVE — specification preparation only. No production runtime is approved or enabled.
+
+### 15.1 Exact current source findings
+
+Reviewed on PR HEAD `5b54771cf96b343af10b67285db6ddccdd6e93dc`:
+
+- `LOTOSIModelRegistry` contains the five distinct stream IDs: `AI_POWER`, `AI_MEGA`, `AI_LOTTO`, `AI_MAX3D`, `AI_MAX3D_PRO`. Its invariants still force Champion absent and candidate selection, Training and Promotion disabled.
+- `LotteryModelTrainingDataContract` contains product-specific supervised label encoders. POWER has separate MAIN 6/55 and SPECIAL 1/55 labels; MEGA has MAIN 6/45 only; LOTTO has MAIN 5/35 and BONUS 1/12 separately; MAX 3D products use prize-group count vectors over the 1,000-token domain, preserving three-digit leading-zero identity.
+- LOTTO's registered training input is one `ALL_SESSIONS` stream, retaining DAY_13/NIGHT_21 draw identity and separate MAIN/BONUS labels.
+- `LotteryFeatureSequenceTensor` is explicitly documented as an in-memory LSTM input contract with row-major `[timeStep, orderedFeature]` values. Its builder is a data adapter only; it explicitly does not execute an LSTM or authorize training. Requested `windowLength` is not an approved production hyperparameter.
+- `LotterySupervisedTrainingExampleBuilder` joins the exact snapshot, validated Feature Dataset, approved semantic Catalog and exact target. It builds data only and does not invoke/f it a trainer.
+- Production `AppContainer` still injects a fail-closed executor returning `completed=false` with “No production trainer is wired; execution remains disabled.”
+- `NeuralCheckpoint` remains opaque bytes plus digest and existing run/product/snapshot/history/model/epoch/step/time/feature lineage. It has no typed architecture/weights/buffers/optimizer/scheduler/RNG envelope or decoder.
+- `TrainingReceipt` lacks typed parent checkpoint/receipt resume lineage. No exact-checkpoint resume runtime exists.
+
+### 15.2 Documentation deliverable
+
+Added `HANDOFF/LOTOSI_D4_FIVE_MODEL_SPECIFICATION_REVIEW_TEMPLATE_2026-12-10.md`.
+
+It records only source-backed input/target/runtime boundaries and provides five independent model-spec approval records. Architecture topology/version, objective/loss, optimizer/schedule, regularization, sequence length, validation/holdout thresholds, deterministic RNG, typed serialization, resource limits and reviewer approval remain deliberately NOT SPECIFIED / NOT APPROVED.
+
+### 15.3 Change boundary and next gate
+
+This D4 step is documentation-only. No application source, predictor, formula, score, weight, training data, worker, schema, feature calculator, runtime flag, checkpoint bytes or receipt was changed. D1 live DB evidence and D2 Feature Catalog approval remain OPEN. Do not implement the production trainer, typed resume or model promotion until all required specifications and upstream gates are approved.
