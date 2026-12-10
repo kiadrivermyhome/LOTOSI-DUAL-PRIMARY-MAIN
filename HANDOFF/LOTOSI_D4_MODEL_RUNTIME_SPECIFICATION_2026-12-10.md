@@ -276,3 +276,14 @@ The D4.3 proposal now cites the current integration-source contract from `work/d
 - FeatureDataset binds exact ordered schema, catalog lineage and grouped field-lookback provenance; all Catalogs remain DRAFT.
 
 The complete group-aware 3D target proposal and source blob references are in `HANDOFF/LOTOSI_D4_3_MODEL_FAMILY_PROPOSAL_2026-12-10.md`. Do not alter existing SHADOW outputs or production predictors while implementing future model-family candidates.
+
+
+## 13. D4.3-B — Input/target contracts implementation
+
+Implemented in integration source commit `089d9c9d4ae79b59616d6db9d9c9f30cb3c6decb`. See `HANDOFF/LOTOSI_D4_3B_INPUT_TARGET_CONTRACT_IMPLEMENTATION_2026-12-10.md`.
+
+- Product-specific binary target encoders are implemented for MEGA/POWER/LOTTO.
+- 3D group-count targets preserve SPECIAL/FIRST/SECOND/THIRD and repeated-token multiplicity; SPECIAL_ONLY remains isolated.
+- LSTM feature sequence tensor adapter preserves ordered schema, exact model/product/pool/slot/schema/Catalog lineage and strict pre-target cutoff.
+- Nine new domain tests were added. On exact final source SHA, Kotlin compile and unit-test step PASS; API 35 instrumentation and CodeQL analysis were still IN PROGRESS at documentation time.
+- This is data-contract code only; no trainer, optimizer, model weights or checkpoint decoder was added. RF/XGBoost row adapter, ARIMA fit/forecast adapter, Monte Carlo execution and D5 resume remain NOT IMPLEMENTED.

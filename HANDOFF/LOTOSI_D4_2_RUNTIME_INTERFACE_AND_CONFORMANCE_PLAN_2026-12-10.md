@@ -286,3 +286,14 @@ D4.3 was cross-checked against the current `work/d-ai-learning` integration sour
 - All model inputs bind to exact product/slot/schema/catalog/snapshot/cutoff; DRAFT Catalog gate and future-leakage validation remain mandatory.
 
 See Section 8 of D4.3 for source blob provenance and proposed [batch,4,1000]/[batch,1000] group-aware target layouts. The latter are proposed model encodings, not current production tensor contracts.
+
+
+## 13. D4.3-B implementation status
+
+The product-specific target encoders and LSTM sequence tensor adapter are implemented on integration source commit `089d9c9d4ae79b59616d6db9d9c9f30cb3c6decb`. Details and exact test inventory: `HANDOFF/LOTOSI_D4_3B_INPUT_TARGET_CONTRACT_IMPLEMENTATION_2026-12-10.md`.
+
+- Nine new unit tests; Kotlin compile and unit test step SUCCESS on exact source SHA.
+- Clean Source Guard SUCCESS.
+- Android API 35 SQLite instrumentation and CodeQL analysis were still IN PROGRESS at the time of this update.
+- RT plan is not equivalent to a production trainer. No family runtime is activated.
+- ARIMA/RF-XGBoost/Monte Carlo execution adapters and D5 typed checkpoint/resume remain unimplemented.

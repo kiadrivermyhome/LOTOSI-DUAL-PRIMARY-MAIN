@@ -442,3 +442,27 @@ The four-family proposal was cross-checked against current integration source ba
 - FeatureDataset uses exact ordered schema/catalog/snapshot/cutoff and grouped field-level source lineage. Catalog approval remains a prerequisite.
 
 **D4.3 source-mapping status:** product/pool/channel/result contracts VERIFIED FROM SOURCE. Family model mapping and candidate objectives/configurations remain PROPOSED. No code or production behavior changed; this documentation commit does not execute tests or CI. D1 and D2 formal approval gates remain open; Training/Resume/Promotion remain disabled.
+
+
+## 18. D4.3-B — Input/Tensor/Target data-contract implementation (2026-12-10)
+
+**Exact integration source:** `089d9c9d4ae79b59616d6db9d9c9f30cb3c6decb` on existing `work/d-ai-learning` / PR #25 (Draft, unmerged).
+
+**Files added:** 1 Kotlin production file + 1 Kotlin test file.
+- `LotteryModelTrainingDataContract.kt`: number candidate-hit target vectors; 3D group-count vectors; catalog-bound LSTM sequence tensor builder.
+- `LotteryModelTrainingDataContractTest.kt`: 9 new tests covering number channels, Power/LOTTO overlap constraints, 3D scope and duplicate token counts, zero-padding, ordered tensor, LOTTO session identity, cross-stream rejection, schema/Catalog mismatch, incomplete windows and future-leakage cutoff.
+
+**Exact-head CI status when recorded:**
+- Kotlin compilation: SUCCESS.
+- Unit test step: SUCCESS (includes all 9 new tests).
+- Debug APK build: SUCCESS.
+- Debug signing certificate verification: SUCCESS.
+- Source Guard run 48451411657: SUCCESS.
+- Android API 35 SQLite instrumentation run 48451411729: IN PROGRESS.
+- CodeQL run 48451411719: IN PROGRESS (build stage had passed; analysis ongoing).
+
+A prior completed JUnit artifact from source parent `d8efa8eb` showed 585 total unit tests, 0 failures/errors/skips, including this 9-test class; do not attribute that total to final SHA `089d9c9d` until its own final artifact is available. The final exact-SHA unit-test step is SUCCESS but its final artifact has not yet been retrieved at this point.
+
+**Unimplemented by design:** no ARIMA fitting adapter, RF/XGBoost candidate-row adapter or model serializer, Monte Carlo simulator, LSTM runtime/optimizer, typed checkpoint decoder or Resume implementation. This commit creates no training receipt and does not perform training.
+
+**Boundary:** existing predictors, scoring formulas, model weights, training data, Feature Catalog definitions/status, D3.2, production pipeline and all runtime flags remain unchanged. D1/D2 remain open. Training/Resume/Promotion remain DISABLED.
