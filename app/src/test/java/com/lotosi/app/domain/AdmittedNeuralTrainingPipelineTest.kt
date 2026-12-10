@@ -96,7 +96,7 @@ class AdmittedNeuralTrainingPipelineTest {
             }
         }
         require(draws.count { it.identity.drawAt.atZone(zone).toLocalDate() == targetDate } == 1) {
-            "The admitted target draw must be inside the configured 365-day history window."
+            "The admitted target draw must be inside the configured 366-date history window."
         }
         return DatasetSnapshotCodec.create(
             productId = product.productId,
@@ -335,7 +335,7 @@ class AdmittedNeuralTrainingPipelineTest {
     }
 
 
-    @Test fun trainingIsBlockedBeforeExecutorWhenHistoryIsShorterThan365Days() {
+    @Test fun trainingIsBlockedBeforeExecutorWhenHistoryIsShorterThan366Days() {
         val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
         val request = configured(evidence)
         val snap = snapshot(request.evidenceRecordIds, historyDays = 363L)
@@ -346,7 +346,7 @@ class AdmittedNeuralTrainingPipelineTest {
             .run(command(snap), request)
 
         assertTrue(result is NeuralTrainingPipelineResult.Blocked)
-        assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("365"))
+        assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("366"))
         assertEquals(0, executor.calls)
         assertNull(receipts.read("run-001"))
     }
