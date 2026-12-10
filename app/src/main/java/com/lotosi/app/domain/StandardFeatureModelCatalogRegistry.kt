@@ -225,7 +225,12 @@ object StandardFeatureModelCatalogRegistry {
         schema: FeatureSchemaDefinition,
         catalog: FeatureSemanticCatalog
     ): String? {
-        if (!catalog.catalogVersion.startsWith(CATALOG_VERSION)) return null
+        val standardSchema = schema.schemaVersion.startsWith(SCHEMA_VERSION)
+        val standardCatalog = catalog.catalogVersion.startsWith(CATALOG_VERSION)
+        if (!standardSchema && !standardCatalog) return null
+        if (standardSchema != standardCatalog) {
+            return "Standard feature schema and semantic Catalog versions must be registered together."
+        }
         val expected = models.singleOrNull {
             it.productId == schema.productId &&
                 it.poolId == schema.poolId &&
