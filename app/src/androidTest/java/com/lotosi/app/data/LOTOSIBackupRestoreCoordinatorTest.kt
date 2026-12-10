@@ -215,6 +215,46 @@ class LOTOSIBackupRestoreCoordinatorTest {
         assertFalse(fixtureDirectory.exists() && File(fixtureDirectory, "marker.txt").exists())
     }
 
+
+    @Test
+    fun tamperedBackupIsRejectedBeforeAnyDatabaseOrPersistentFileIsRestored() {
+        val original = createEmptyStoreBackup()
+        val tampered = File(original.parentFile, "tampered-backup.lotosi")
+        val bytes = original.readBytes()
+        check(bytes.size > 64)
+        bytes[bytes.lastIndex - 8] = (bytes[bytes.lastIndex - 8].toInt() xor 0x01).toByte()
+        tampered.writeBytes(bytes)
+
+        val result = runCatching {
+            LOTOSIBackupRestoreCoordinator(context, repository)
+                .restoreFrom(FileInputStream(tampered), TEST_PASSWORD.toCharArray())
+        }
+
+        assertTrue(result.isFailure)
+        assertEquals(0, repository.storageStats().recordCount)
+        assertEquals(0, repository.storageStats().evidenceReferenceCount)
+        assertFalse(fixtureDirectory.exists() && File(fixtureDirectory, "marker.txt").exists())
+    }
+
+    @Test
+    fun truncatedBackupIsRejectedBeforeAnyDatabaseOrPersistentFileIsRestored() {
+        val original = createEmptyStoreBackup()
+        val truncated = File(original.parentFile, "truncated-backup.lotosi")
+        val bytes = original.readBytes()
+        check(bytes.size > 64)
+        truncated.writeBytes(bytes.copyOf(bytes.size - 8))
+
+        val result = runCatching {
+            LOTOSIBackupRestoreCoordinator(context, repository)
+                .restoreFrom(FileInputStream(truncated), TEST_PASSWORD.toCharArray())
+        }
+
+        assertTrue(result.isFailure)
+        assertEquals(0, repository.storageStats().recordCount)
+        assertEquals(0, repository.storageStats().evidenceReferenceCount)
+        assertFalse(fixtureDirectory.exists() && File(fixtureDirectory, "marker.txt").exists())
+    }
+
     /**
      * Application startup schedules a real periodic worker. It shares the exact
      * checkpoint preferences exercised by this restore test, so cancel and await
