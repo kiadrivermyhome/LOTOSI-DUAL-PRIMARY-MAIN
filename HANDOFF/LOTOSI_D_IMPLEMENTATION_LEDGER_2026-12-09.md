@@ -466,3 +466,20 @@ A prior completed JUnit artifact from source parent `d8efa8eb` showed 585 total 
 **Unimplemented by design:** no ARIMA fitting adapter, RF/XGBoost candidate-row adapter or model serializer, Monte Carlo simulator, LSTM runtime/optimizer, typed checkpoint decoder or Resume implementation. This commit creates no training receipt and does not perform training.
 
 **Boundary:** existing predictors, scoring formulas, model weights, training data, Feature Catalog definitions/status, D3.2, production pipeline and all runtime flags remain unchanged. D1/D2 remain open. Training/Resume/Promotion remain DISABLED.
+
+
+## 19. D4.3-C — Supervised Training Example Builder (2026-12-10)
+
+**Integration source SHA:** `50f6b48a52d6327158f69509dc73f526cd913f81` on `work/d-ai-learning`, PR #25 Draft/unmerged.
+
+- Added `LotterySupervisedTrainingExampleBuilder`: joins the sequence tensor with the exact target payload in the same immutable DatasetSnapshot.
+- Requires snapshot + FeatureDataset consistency, exact model/product/pool/session/schema/Catalog identity, explicit Catalog APPROVED metadata, standard Catalog semantic crosswalk, target presence in both snapshot and feature dataset, and a complete pre-target input window.
+- Target labels are read from the snapshot target draw, never passed as a free-standing payload.
+- Product mapping: MEGA MAIN; POWER MAIN + non-overlapping SPECIAL; LOTTO ALL_SESSIONS + MAIN/BONUS (BONUS may repeat MAIN); MAX 3D/PRO group-aware target under approved ALL_PRIZES or SPECIAL_ONLY Catalog scope.
+- Added 5 tests: MEGA exact pairing, LOTTO target session/bonus overlap, 3D scope/count labels, DRAFT Catalog rejection, and mismatched snapshot rejection.
+- Exact CI run 48474285581: Kotlin compile and unit-test steps SUCCESS; Debug APK build SUCCESS; Android API 35 instrumentation IN PROGRESS at ledger update. CodeQL 48474285572 SUCCESS; Clean Source Guard 48474285580 SUCCESS. Exact final aggregate test total remains pending artifact retrieval.
+- Data adapter only. No model runtime, optimizer, weights, checkpoint, Training Receipt, training execution or Resume path was added.
+
+**Boundary:** No predictor, scoring formula, model weights, training data, Feature Catalog production status, canonical history schema, D3.2, production pipeline or runtime flag changed. Production Catalogs remain DRAFT; D1/D2 gates stay open. Training/Resume/Promotion remain DISABLED.
+
+Full handoff: `HANDOFF/LOTOSI_D4_3C_SUPERVISED_TRAINING_EXAMPLE_BUILDER_2026-12-10.md`.
