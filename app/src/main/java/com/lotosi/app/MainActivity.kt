@@ -12,6 +12,9 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
@@ -61,7 +64,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         pendingPairwiseCsvPath = savedInstanceState?.getString(STATE_PENDING_PAIRWISE_CSV_PATH)
 
-        // LOTOSITheme owns system-bar colors and light/dark icon appearance.
+        // API 35+ enforces edge-to-edge for targetSdk 35; handle safe areas in the root view.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
 
         val app = application as LOTOSIApplication
         val viewModel = ViewModelProvider(
@@ -139,6 +147,19 @@ class MainActivity : ComponentActivity() {
             onInspectBackupFile = { inspectBackupFileOnDevice() }
         )
         setContentView(screen.root)
+        ViewCompat.setOnApplyWindowInsetsListener(screen.root) { view, insets ->
+            val safeInsets = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(
+                safeInsets.left,
+                safeInsets.top,
+                safeInsets.right,
+                safeInsets.bottom
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(screen.root)
 
         lifecycleScope.launch {
             viewModel.uiState.collect(screen::render)
