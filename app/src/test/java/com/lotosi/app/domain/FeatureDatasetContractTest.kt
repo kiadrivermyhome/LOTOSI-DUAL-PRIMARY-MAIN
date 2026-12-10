@@ -345,6 +345,116 @@ class FeatureDatasetContractTest {
     }
 
     @Test
+    fun catalogBoundDatasetPersistsCatalogIdAndPerFieldLookbackLineage() {
+        val source = snapshot()
+        val first = source.draws[0].identity
+        val second = source.draws[1].identity
+        val target = source.draws[2].identity
+        val catalogId = sha256("catalog-v1")
+        val sample = FeatureSample(
+            targetIdentity = target,
+            featureCutoffAt = second.drawAt,
+            sourceDraws = listOf(first, second),
+            values = listOf(2.0, 3.0),
+            fieldLineage = listOf(
+                FeatureFieldSourceLineage(listOf("feature.alpha"), listOf(first)),
+                FeatureFieldSourceLineage(listOf("feature.beta"), listOf(first, second))
+            )
+        )
+        val dataset = FeatureDatasetCodec.create(
+            source, schema(), listOf(sample), semanticCatalogId = catalogId
+        )
+        val decoded = FeatureDatasetCodec.decode(FeatureDatasetCodec.encode(dataset))
+
+        assertEquals(catalogId, decoded.semanticCatalogId)
+        assertEquals(
+            listOf(listOf("feature.alpha"), listOf("feature.beta")),
+            decoded.samples.single().fieldLineage.map { it.fieldIds }
+        )
+        assertEquals(
+            listOf(listOf("draw-001"), listOf("draw-001", "draw-002")),
+            decoded.samples.single().fieldLineage.map { group ->
+                group.sourceDraws.map { it.drawId }
+            }
+        )
+        assertEquals(null, FeatureDatasetCodec.validateAgainst(source, decoded))
+
+        val directory = temporaryFolder.newFolder("catalog-bound-feature-store")
+        val store = FileFeatureArtifactRepository(directory)
+        val artifact = FeatureArtifactCodec.create(
+            source, schema().schemaVersion, FeatureDatasetCodec.encode(decoded), catalogId
+        )
+        assertEquals(FeatureArtifactWriteResult.INSERTED, store.append(artifact))
+
+        val reader = ReadValidatedFeatureDatasetUseCase(MemorySnapshots(source), store)
+        val accepted = reader.execute(
+            ReadValidatedFeatureDatasetRequest(
+                artifactId = artifact.artifactId,
+                expectedProductId = source.productId,
+                expectedSchemaId = schema().schemaId,
+                expectedCatalogId = catalogId
+            )
+        )
+        assertTrue(accepted is ReadValidatedFeatureDatasetResult.VALID)
+        val wrongCatalog = reader.execute(
+            ReadValidatedFeatureDatasetRequest(
+                artifactId = artifact.artifactId,
+                expectedProductId = source.productId,
+                expectedSchemaId = schema().schemaId,
+                expectedCatalogId = "f".repeat(64)
+            )
+        )
+        assertTrue(wrongCatalog is ReadValidatedFeatureDatasetResult.REJECTED)
+    }
+
+    @Test
+    fun catalogBoundDatasetRejectsMissingOrMisassignedFieldLineage() {
+        val source = snapshot()
+        val first = source.draws[0].identity
+        val second = source.draws[1].identity
+        val target = source.draws[2].identity
+        val catalogId = sha256("catalog-v1")
+
+        val missingLineage = FeatureSample(
+            targetIdentity = target,
+            featureCutoffAt = second.drawAt,
+            sourceDraws = listOf(first, second),
+            values = listOf(2.0, 3.0)
+        )
+        assertTrue(runCatching {
+            FeatureDatasetCodec.create(source, schema(), listOf(missingLineage), catalogId)
+        }.isFailure)
+
+        val wrongField = FeatureSample(
+            targetIdentity = target,
+            featureCutoffAt = second.drawAt,
+            sourceDraws = listOf(first, second),
+            values = listOf(2.0, 3.0),
+            fieldLineage = listOf(
+                FeatureFieldSourceLineage(listOf("feature.beta"), listOf(first)),
+                FeatureFieldSourceLineage(listOf("feature.alpha"), listOf(first, second))
+            )
+        )
+        assertTrue(runCatching {
+            FeatureDatasetCodec.create(source, schema(), listOf(wrongField), catalogId)
+        }.isFailure)
+
+        val omittedSource = FeatureSample(
+            targetIdentity = target,
+            featureCutoffAt = second.drawAt,
+            sourceDraws = listOf(first, second),
+            values = listOf(2.0, 3.0),
+            fieldLineage = listOf(
+                FeatureFieldSourceLineage(listOf("feature.alpha"), listOf(first)),
+                FeatureFieldSourceLineage(listOf("feature.beta"), listOf(first))
+            )
+        )
+        assertTrue(runCatching {
+            FeatureDatasetCodec.create(source, schema(), listOf(omittedSource), catalogId)
+        }.isFailure)
+    }
+
+    @Test
     fun fileRepositoryRejectsOpaqueUnstructuredFeaturePayloadsAtWriteBoundary() {
         val source = snapshot()
         val rawArtifact = FeatureArtifactCodec.create(
