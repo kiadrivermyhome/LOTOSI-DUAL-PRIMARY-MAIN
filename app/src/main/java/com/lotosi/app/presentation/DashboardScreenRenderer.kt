@@ -14,6 +14,7 @@ import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.util.TypedValue
 import android.widget.Button
 import android.widget.ArrayAdapter
 import android.widget.EditText
@@ -1982,7 +1983,11 @@ internal class DashboardScreenRenderer(
             }
             private val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = secondaryTextColor
-                textSize = context.resources.displayMetrics.scaledDensity * 9f
+                textSize = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    9f,
+                    context.resources.displayMetrics
+                )
                 textAlign = Paint.Align.RIGHT
             }
             private val series = listOf(

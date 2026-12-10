@@ -1,11 +1,13 @@
 package com.lotosi.app.domain
 
 import com.lotosi.app.data.PrimarySource
+import kotlin.ConsistentCopyVisibility
 
 /**
  * A pool record is a validated routing envelope referencing immutable evidence.
  * It is not a replacement for the source evidence store.
  */
+@ConsistentCopyVisibility
 data class VerifiedPoolRecord internal constructor(
     val pool: LotteryDataPool,
     val identity: DrawIdentity,

@@ -168,6 +168,8 @@ class FileFeatureArtifactRepositoryTest {
         assertNull(repository.read("z".repeat(64)))
     }
 
+    // This test intentionally exercises the deprecated, fail-closed compatibility API.
+    @Suppress("DEPRECATION")
     @Test
     fun legacyOpaquePayloadWriterIsDisabledAndCannotCreateAnUnvalidatedArtifact() {
         val source = sourceSnapshot()

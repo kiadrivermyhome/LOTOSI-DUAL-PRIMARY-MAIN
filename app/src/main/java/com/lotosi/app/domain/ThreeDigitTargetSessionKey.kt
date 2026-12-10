@@ -1,6 +1,7 @@
 package com.lotosi.app.domain
 
 import java.security.MessageDigest
+import kotlin.ConsistentCopyVisibility
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -14,6 +15,7 @@ import java.time.ZoneId
  * draw timestamp. Those values are bound later from a verified canonical
  * result and remain in the Evaluation receipt.
  */
+@ConsistentCopyVisibility
 data class ThreeDigitTargetSessionKey internal constructor(
     val productId: String,
     val targetLocalDate: LocalDate,
