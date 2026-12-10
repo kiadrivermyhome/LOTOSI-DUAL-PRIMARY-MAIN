@@ -54,7 +54,7 @@ class SyncDatePlanner(
         val localNow = LocalDateTime.ofInstant(now, zoneId)
         val today = localNow.toLocalDate()
         val effectiveHistoryWindowDays = if (query.productId == "LOTTO_5_35") {
-            com.lotosi.app.domain.TrainingHistoryWindowPolicy.MINIMUM_LOTTO_HISTORY_DAYS
+            365L // Historical fetch/backfill range is intentionally independent of the AI training gate.
         } else {
             historyWindowDays
         }

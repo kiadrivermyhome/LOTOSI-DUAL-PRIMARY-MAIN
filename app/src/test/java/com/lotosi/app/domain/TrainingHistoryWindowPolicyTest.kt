@@ -161,7 +161,7 @@ class TrainingHistoryWindowPolicyTest {
         )
         assertFalse(decision.eligible)
         assertEquals(366L, decision.minimumHistoryDays)
-        assertTrue(decision.reason.contains("366"))
+        assertEquals(365L, decision.observedHistoryDays)
         assertTrue(decision.reason.contains("schedule gap"))
     }
 

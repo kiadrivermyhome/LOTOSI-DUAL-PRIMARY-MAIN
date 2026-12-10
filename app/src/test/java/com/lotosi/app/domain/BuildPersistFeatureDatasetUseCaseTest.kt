@@ -169,8 +169,8 @@ class BuildPersistFeatureDatasetUseCaseTest {
     }
 
     @Test
-    fun historyShorterThan365DaysIsBlockedBeforeArtifactPersistence() {
-        val source = snapshot(historyDays = 364L)
+    fun exactly365CalendarDaysAreBlockedBeforeArtifactPersistence() {
+        val source = snapshot(historyDays = 365L)
         val repository = FileFeatureArtifactRepository(
             temporaryFolder.newFolder("short-history-feature-workflow")
         )
@@ -188,7 +188,7 @@ class BuildPersistFeatureDatasetUseCaseTest {
         )
 
         assertTrue(result is BuildPersistFeatureDatasetResult.REJECTED)
-        assertTrue((result as BuildPersistFeatureDatasetResult.REJECTED).reason.contains("366"))
+        assertTrue((result as BuildPersistFeatureDatasetResult.REJECTED).reason.contains("schedule gap"))
         assertTrue(repository.listArtifactIds().isEmpty())
     }
 
