@@ -26,8 +26,8 @@ class PrepareAutomaticFeatureDatasetsUseCaseTest {
         val cutoffDate = cutoffAt.atZone(zone).toLocalDate()
         val product = LotteryProduct.MEGA_6_45
         val slot = product.drawSlots.single()
-        val firstDate = cutoffDate.minusDays(365)
-        val dates = (0 until 366).map { firstDate.plusDays(it.toLong()) }
+        val firstDate = cutoffDate.minusDays(371)
+        val dates = (0 until 372).map { firstDate.plusDays(it.toLong()) }
         val draws = dates.filter { date ->
             product.isScheduled(date.dayOfWeek, slot.slotId) &&
                 !(date == cutoffDate && cutoffAt.atZone(zone).toLocalTime().isBefore(slot.resultAvailableAt))

@@ -28,9 +28,9 @@ data class TrainingHistoryWindowDecision(
 /**
  * Dataset history scope follows the product model stream.
  *
- * Every product must cover the full rolling 366-calendar-day window. Each due
- * date in its configured draw schedule must have exactly one verified
- * canonical result for every configured slot. Lotto 5/35 remains one
+ * Every product must have more than 365 calendar days of observed canonical
+ * history. The rolling 366-date window must also contain exactly one verified
+ * result for every due scheduled draw in every configured slot. Lotto 5/35 remains one
  * ALL_SESSIONS model stream, with DAY_13 and NIGHT_21 independently verified
  * on each date. A scheduled date with no result is a fail-closed gap until it
  * is reconciled; a date is never silently treated as a cancelled draw.
@@ -145,9 +145,7 @@ object TrainingHistoryWindowPolicy {
                 val oldestForSlot = snapshot.draws
                     .filter { it.identity.drawSlot == slot.slotId }
                     .minOfOrNull { it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate() }
-                val coverage = scheduleCoverage.bySlot[slot.slotId]
-                slot.slotId to if (coverage?.complete == true) minimumDays
-                else calendarCoverageDays(cutoffDate, oldestForSlot)
+                slot.slotId to calendarCoverageDays(cutoffDate, oldestForSlot)
             }
         } else {
             emptyMap()
@@ -164,30 +162,34 @@ object TrainingHistoryWindowPolicy {
                 }
                 mapOf(
                     DatasetSnapshotScope.ALL_SESSIONS to
-                        if (scheduleCoverage.complete) minimumDays
-                        else calendarCoverageDays(cutoffDate, oldestAcrossSessions)
+                        calendarCoverageDays(cutoffDate, oldestAcrossSessions)
                 )
             }
             product != null && validScope -> requiredScope.associateWith { slotId ->
                 val oldestForSlot = snapshot.draws
                     .filter { it.identity.drawSlot == slotId }
                     .minOfOrNull { it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate() }
-                if (scheduleCoverage.bySlot[slotId]?.complete == true) minimumDays
-                else calendarCoverageDays(cutoffDate, oldestForSlot)
+                calendarCoverageDays(cutoffDate, oldestForSlot)
             }
             else -> emptyMap()
         }
 
-        val observedDays = historyDaysBySlot.values.minOrNull() ?: 0L
+        val observedDays = if (isLotto) {
+            historyDaysBySessionSlot.values.minOrNull() ?: 0L
+        } else {
+            historyDaysBySlot.values.minOrNull() ?: 0L
+        }
         val oldestDrawDate = snapshot.draws.minOfOrNull {
             it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
         }
         val insufficientScopes = historyDaysBySlot.filterValues { it < minimumDays }
+        val insufficientSessionSlots = historyDaysBySessionSlot.filterValues { it < minimumDays }
         val scheduleError = if (product != null && validScope) {
             scheduleCoverage.firstError(product)
         } else null
         val eligible = validScope &&
             insufficientScopes.isEmpty() &&
+            insufficientSessionSlots.isEmpty() &&
             scheduleCoverage.complete &&
             missingSessionSlots.isEmpty()
 
@@ -201,6 +203,12 @@ object TrainingHistoryWindowPolicy {
             scheduleError != null -> scheduleError
             missingSessionSlots.isNotEmpty() ->
                 "Lotto history is missing required draw sessions: ${missingSessionSlots.joinToString(", ")}."
+            insufficientSessionSlots.isNotEmpty() -> {
+                val detail = insufficientSessionSlots.entries.sortedBy { it.key }.joinToString(", ") {
+                    "${it.key}=${it.value} calendar days"
+                }
+                "Lotto session history is insufficient: ${minimumDays} calendar days are required; observed: $detail."
+            }
             eligible ->
                 "History window passed: all due scheduled draws in the rolling $minimumDays-calendar-day " +
                     (if (isLotto) "ALL_SESSIONS stream" else "product stream") +

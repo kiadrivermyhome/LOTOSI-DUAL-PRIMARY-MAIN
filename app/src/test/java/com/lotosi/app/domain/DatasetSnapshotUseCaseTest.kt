@@ -86,8 +86,8 @@ class DatasetSnapshotUseCaseTest {
         val slot = product.drawSlots.single()
         val zone = ZoneId.of("Asia/Ho_Chi_Minh")
         val localCutoff = cutoffAt.atZone(zone)
-        val firstRequiredDate = localCutoff.toLocalDate().minusDays(365L)
-        return (0 until 366).map { firstRequiredDate.plusDays(it.toLong()) }
+        val firstRequiredDate = localCutoff.toLocalDate().minusDays(371L)
+        return (0 until 372).map { firstRequiredDate.plusDays(it.toLong()) }
             .filter { date ->
                 product.isScheduled(date.dayOfWeek, slot.slotId) &&
                     !(date == localCutoff.toLocalDate() &&

@@ -18,7 +18,7 @@ class TrainingHistoryWindowPolicyTest {
         duplicateScheduledDate: LocalDate? = null,
         unscheduledDate: LocalDate? = null,
         sparse365DaySpan: Boolean = false,
-        historyCalendarDays: Int = TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS.toInt()
+        historyCalendarDays: Int = 372
     ): DatasetSnapshot {
         val product = requireNotNull(LotteryProduct.entries.singleOrNull { it.productId == productId })
         require(productId != LotteryProduct.LOTTO_5_35.productId)
@@ -130,7 +130,7 @@ class TrainingHistoryWindowPolicyTest {
     }
 
     @Test
-    fun exactly366CalendarDaysWithEveryScheduledDrawPassesForAllNonLottoProducts() {
+    fun moreThan365ObservedDaysWithEveryScheduledDrawPassesForAllNonLottoProducts() {
         listOf(
             LotteryProduct.MEGA_6_45,
             LotteryProduct.POWER_6_55,
@@ -143,7 +143,7 @@ class TrainingHistoryWindowPolicyTest {
             val slotId = product.drawSlots.single().slotId
             assertTrue("${product.productId}: ${decision.reason}", decision.eligible)
             assertEquals(366L, decision.minimumHistoryDays)
-            assertEquals(366L, decision.observedHistoryDays)
+            assertTrue(decision.observedHistoryDays > 365L)
             assertEquals(
                 decision.expectedScheduledDrawCountBySlot[slotId],
                 decision.coveredScheduledDrawCountBySlot[slotId]

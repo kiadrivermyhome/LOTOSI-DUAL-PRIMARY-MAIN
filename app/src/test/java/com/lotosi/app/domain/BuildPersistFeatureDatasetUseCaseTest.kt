@@ -16,7 +16,7 @@ class BuildPersistFeatureDatasetUseCaseTest {
 
     private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
 
-    private fun snapshot(historyDays: Long = 366L): DatasetSnapshot {
+    private fun snapshot(historyDays: Long = 372L): DatasetSnapshot {
         val cutoffAt = Instant.parse("2026-12-04T11:00:00Z")
         val cutoffLocal = cutoffAt.atZone(zone)
         val product = LotteryProduct.MEGA_6_45
@@ -188,7 +188,7 @@ class BuildPersistFeatureDatasetUseCaseTest {
         )
 
         assertTrue(result is BuildPersistFeatureDatasetResult.REJECTED)
-        assertTrue((result as BuildPersistFeatureDatasetResult.REJECTED).reason.contains("schedule gap"))
+        assertTrue((result as BuildPersistFeatureDatasetResult.REJECTED).reason.contains("History window is insufficient"))
         assertTrue(repository.listArtifactIds().isEmpty())
     }
 
