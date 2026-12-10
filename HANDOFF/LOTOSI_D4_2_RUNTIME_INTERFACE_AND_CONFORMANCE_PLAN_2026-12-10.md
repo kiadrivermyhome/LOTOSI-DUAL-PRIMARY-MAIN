@@ -257,3 +257,17 @@ The prior-project audit must fill one row per product stream and family (up to 2
 The common `AdmittedNeuralTrainingPipeline` remains the one admission/orchestration path. Model-family adapters may only be introduced behind the existing executor after their exact contracts are recovered and the applicable upstream gates are accepted. Monte Carlo or pure statistical analysis may be evaluation/baseline components and must not be represented as neural training receipts unless a separately approved training artifact actually exists.
 
 **D4.2 updated disposition:** family-aware contracts RECORDED. No runtime implementation, family selection, trained artifact, restore decoder, or resume behavior is approved or claimed by this documentation update.
+
+
+## 11. D4.3 family-specific proposal and execution order
+
+The approved taxonomy contains four families: ARIMA/Statistical Time Series, LSTM/Deep Learning, Random Forest/XGBoost, and Monte Carlo/Simulation. These are not interchangeable trainer types. A LOTOSI-specific proposal for five product streams is documented in `HANDOFF/LOTOSI_D4_3_MODEL_FAMILY_PROPOSAL_2026-12-10.md`.
+
+- ARIMA has a fitted statistical state and model-order/diagnostic metadata; it has no Neural optimizer by default.
+- LSTM uses sliding-window sequence input, candidate/channel-specific targets, a proposed binary cross-entropy objective for candidate hits, and (only if approved) a full model/optimizer/RNG checkpoint for real resume.
+- Random Forest/XGBoost use candidate-level tabular rows, binary labels and fitted estimator serialization; do not use a Neural optimizer contract.
+- Monte Carlo is a reproducible simulation baseline with explicit probability assumptions, constraints, PRNG and seed; it is not model training and must not create a Neural Training Receipt.
+
+The D4.3 configs are initial SHADOW proposals, not production defaults. The exact tensor/schema, 3D prize-group target representation and final hyperparameters must be frozen before code implementation. Use the proposed rolling-origin evaluation and statistical validation; retain chi-square under validation, not as a model.
+
+**Execution boundary:** D4.3-A/B may prepare contract mapping and test-only fixtures. Model implementation waits for the relevant D1 live-data evidence and D2 Catalog semantic approval. Runtime and training remain disabled. No model-family choice or proposed hyperparameter is treated as owner-approved merely because it is documented.

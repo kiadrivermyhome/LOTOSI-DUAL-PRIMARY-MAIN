@@ -408,3 +408,23 @@ This corrects the earlier D4 framing: do not assume five wholly new Neural archi
 - Keep D1/D2 approvals and existing no-go boundaries. Training, Resume and Promotion remain DISABLED.
 
 **Disposition:** model-family taxonomy RECORDED. Exact old source, weights/configuration and trained-state compatibility remain SOURCE_NOT_PROVIDED. D4.1/D4.2 are updated as plans only; no production code or test status changed.
+
+
+## 16. D4.3 — LOTOSI-specific four-family model proposal (2026-12-10)
+
+**Owner-confirmed taxonomy:** ARIMA / Statistical Time Series; LSTM / Deep Learning; Random Forest / XGBoost; Monte Carlo / Simulation.
+
+**Decision:** no further search/recovery of old-project source is required by owner direction. Develop LOTOSI-specific candidates from the confirmed taxonomy and current five-product contracts. No claim is made that old source, model weights or training configurations were restored.
+
+**D4.3 proposal artifact:** `HANDOFF/LOTOSI_D4_3_MODEL_FAMILY_PROPOSAL_2026-12-10.md`.
+
+- Maps all four families across POWER 6/55, MEGA 6/45, LOTTO 5/35, MAX 3D and MAX 3D PRO; every stream retains independent state.
+- ARIMA: candidate hit/miss time series and fitted-order/diagnostic state; no generic Neural optimizer.
+- LSTM: sliding-window candidate/channel sequences; proposed candidate-level binary hit target and BCE-with-logits loss; initial small network/AdamW values are SHADOW proposals only. Input tensor width follows an approved schema, not the aggregate count of 18,612 fields.
+- RF/XGBoost: candidate-level tabular rows, binary hit labels, schema-ordered features and family-specific fitted-estimator serialization.
+- Monte Carlo: exact product constraints, explicit distribution assumptions, PRNG/seed and iteration count; simulation only, no neural weights or Training Receipt.
+- Chi-square is placed under Statistical Validation, not model training.
+- Proposed windows use recorded experimental windows for MEGA/POWER and LOTTO; 3D window and prize-group tensor contract still require product-level validation.
+- OOS design requires frozen pre-draw forecasts, same targets/cutoffs for all candidates, random and simple baselines, block-bootstrap confidence intervals, multiple-testing correction and HAC-aware forecast comparison where applicable.
+
+**State:** D4.3 is a proposed specification only. No application source, predictor, formula, model weights, training data, canonical schema, D3.2, production pipeline or runtime flag was changed. No CI was run by this docs-only update. D1 live canonical DB and D2 formal Catalog approval remain OPEN; Training/Resume/Promotion remain DISABLED.

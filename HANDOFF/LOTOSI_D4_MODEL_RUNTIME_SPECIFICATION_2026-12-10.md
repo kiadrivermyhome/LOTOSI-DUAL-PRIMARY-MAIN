@@ -234,7 +234,7 @@ The project owner supplied a reference image identifying four model families and
 
 - The four rows are **model families**, not four confirmed deployed models and not proof by themselves that a historical source implementation or trained weight file is available.
 - The five LOTOSI product streams remain isolated: `AI_POWER`, `AI_MEGA`, `AI_LOTTO`, `AI_MAX3D`, and `AI_MAX3D_PRO`. Each family must be audited for each stream; do not assume all four families were used in all five streams.
-- D4 must first recover the prior project's exact implementation/configuration/weights evidence, then map the reusable parts to the current LOTOSI product and Feature Catalog contracts. No inferred default may fill a missing source setting.
+- Per current owner direction, old-project source recovery is out of scope. D4 proceeds with LOTOSI-specific proposed specifications based on the confirmed four-family taxonomy and current product contracts; do not claim legacy implementations/weights were recovered.
 - ARIMA/statistical, LSTM, tree-based models and Monte Carlo do not share one optimizer/checkpoint contract. In particular, a simulation configuration is not trainable weights; tree ensembles require their own fitted-model serialization; a recurrent neural checkpoint may require weights plus optimizer/scheduler/RNG state to resume training; statistical fitted state must preserve its model order and estimation metadata.
 - The reference taxonomy does not authorize importing excluded legacy data providers, product identities, fixtures or source dependencies. Only algorithm/model components with reviewed source and clean LOTOSI product/data boundaries may be reused.
 
@@ -242,15 +242,24 @@ The project owner supplied a reference image identifying four model families and
 
 | Evidence required from the prior project | Current status |
 |---|---|
-| Source files implementing each of the four families | NOT YET VERIFIED |
-| Product/stream mapping of each family to the five model streams | NOT YET VERIFIED |
-| Training scripts and exact configurations | NOT YET VERIFIED |
-| Feature order, sliding windows and target/label construction | NOT YET VERIFIED |
-| Loss/objective and fitting/optimizer configuration | NOT YET VERIFIED |
-| Fitted model files, Neural weights and optimizer state | NOT YET VERIFIED |
-| Checkpoint format, decoder and resume lineage | NOT YET VERIFIED |
-| Backtest/OOS reports and selection criteria | NOT YET VERIFIED |
+| Source files implementing each of the four families | NOT REQUIRED FOR THIS D4 PATH (owner direction: do not recover old source) |
+| Product/stream mapping of each family to the five model streams | PROPOSED in D4.3; requires product-contract review |
+| Training scripts and exact configurations | NOT REUSED; LOTOSI candidate configs proposed in D4.3 |
+| Feature order, sliding windows and target/label construction | PROPOSED in D4.3; exact 3D scope and all schemas require approval |
+| Loss/objective and fitting/optimizer configuration | PROPOSED where applicable in D4.3; not production-approved |
+| Fitted model files, Neural weights and optimizer state | NOT IMPORTED; no legacy weights claimed |
+| Checkpoint format, decoder and resume lineage | LOTOSI-specific D5 design remains required; no legacy checkpoint claimed |
+| Backtest/OOS reports and selection criteria | Proposed rolling OOS and statistical validation in D4.3; empirical acceptance NOT RUN |
 
 The public release notes previously inspected for LottoForecast state that AI ranking runs server-side and the model is configured by a separate Worker administrator. The public release repository does not expose the private source/model implementation. The LoteAI PWA repository is a small web port with a frequency/delay heuristic and a preliminary rolling backtest; it is not evidence of an implemented LSTM/ARIMA/Random-Forest training stack. Therefore neither repository is sufficient to sign off the four-family inventory.
 
-**D4.1 updated disposition:** model-family taxonomy RECORDED from owner-provided reference. Exact old-project implementation and trained artifacts remain to be recovered and verified. Five-stream model mapping, architecture/feature/target contracts and checkpoint compatibility remain PENDING until source evidence is available.
+**D4.1/D4.3 updated disposition:** four-family taxonomy RECORDED and LOTOSI-specific candidate specification PROPOSED. Old-source recovery is no longer a prerequisite by owner direction. Product/payload contract, approved Catalog identity, empirical OOS results and family-specific persistence tests remain required before implementation/production.
+
+
+## 11. D4.3 proposed model-family specification
+
+The owner has confirmed the four model families shown in the supplied reference. The full LOTOSI-specific proposal, including five product-stream mappings, initial SHADOW configurations, candidate labels/losses, family-specific persistence, Monte Carlo rules, and statistical validation is recorded in:
+
+`HANDOFF/LOTOSI_D4_3_MODEL_FAMILY_PROPOSAL_2026-12-10.md`
+
+The proposal is LOTOSI-specific and does not require recovering old-project source. It does not claim that legacy weights/configurations have been restored. All 20 product-family combinations are proposed SHADOW candidates/baselines only; no model has been implemented, trained, approved for production or promoted by this documentation. The proposed initial numeric configurations require validation and separate approval before implementation. D1/D2 and Training/Resume/Promotion gates remain unchanged.
