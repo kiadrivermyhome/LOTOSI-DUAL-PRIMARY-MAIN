@@ -524,4 +524,100 @@ class DeterministicFeatureDatasetBuilderTest {
         }
     }
 
+
+    @Test
+    fun lottoThirtySixtyAndNinetyDayLookbacksUseInclusiveCalendarBoundariesAcrossAllSessions() {
+        val productId = LotteryProduct.LOTTO_5_35.productId
+        val targetAt = Instant.parse("2026-12-02T14:00:00Z")
+        val lottoSchema = FeatureSchemaCodec.create(
+            productId = productId,
+            poolId = LotteryDataPool.LOTTO_POOL.poolId,
+            drawSlot = DatasetSnapshotScope.ALL_SESSIONS,
+            schemaVersion = "builder-lotto-calendar-v1",
+            fields = listOf(
+                FeatureFieldDefinition("feature.alpha"),
+                FeatureFieldDefinition("feature.beta")
+            )
+        )
+        fun lottoDraw(id: String, at: Instant, slot: String, start: Int) = DatasetSnapshotDraw(
+            identity = DrawIdentity(productId, id, at, slot),
+            payload = LotteryResultPayload.NumberDraw(
+                productId,
+                (start until start + 5).map(Int::toString),
+                "12"
+            ),
+            evidenceRecordIdsBySource = mapOf(
+                "XSKT_COM_VN" to sha256("XSKT:$id"),
+                "MINH_CHINH" to sha256("MINH_CHINH:$id")
+            )
+        )
+
+        listOf(30L, 60L, 90L).forEach { days ->
+            val boundary = targetAt.atZone(zone).minusDays(days).toInstant()
+            val outside = boundary.minusMillis(1)
+            val latest = targetAt.minusSeconds(8 * 60 * 60)
+            val source = DatasetSnapshotCodec.create(
+                productId = productId,
+                poolId = LotteryDataPool.LOTTO_POOL.poolId,
+                drawSlot = DatasetSnapshotScope.ALL_SESSIONS,
+                cutoffAt = targetAt,
+                draws = listOf(
+                    lottoDraw("lotto-outside-$days", outside, "DAY_13", 1),
+                    lottoDraw("lotto-boundary-$days", boundary, "NIGHT_21", 7),
+                    lottoDraw("lotto-latest-$days", latest, "DAY_13", 13),
+                    lottoDraw("lotto-target-$days", targetAt, "NIGHT_21", 19)
+                )
+            )
+            val captured = mutableListOf<FeatureCalculationContext>()
+            val first = object : FeatureValueCalculator {
+                override val formulaId = "test.count-one"
+                override val formulaVersion = "test-v1"
+
+                override fun calculate(
+                    definition: FeatureSemanticDefinition,
+                    context: FeatureCalculationContext
+                ): Double {
+                    if (definition.fieldId == "feature.alpha") captured += context
+                    return context.inputDraws.size.toDouble()
+                }
+            }
+            val semanticCatalog = FeatureSemanticCatalogCodec.create(
+                lottoSchema,
+                "builder-lotto-calendar-$days-v1",
+                listOf(
+                    definition(
+                        "feature.alpha", "test.count-one",
+                        FeatureLookbackWindow.CalendarDuration(
+                            days, FeatureLookbackDurationUnit.DAYS
+                        )
+                    ),
+                    definition(
+                        "feature.beta", "test.count-two",
+                        FeatureLookbackWindow.DrawCount(1)
+                    )
+                )
+            )
+            val result = builder.build(
+                source, lottoSchema, semanticCatalog,
+                calculators(first, CountCalculator("test.count-two"))
+            )
+            assertTrue("Lotto $days-day build was rejected: $result",
+                result is FeatureDatasetBuildResult.BUILT)
+
+            val targetContext = captured.single {
+                it.targetIdentity.drawId == "lotto-target-$days"
+            }
+            assertEquals(
+                listOf("lotto-boundary-$days", "lotto-latest-$days"),
+                targetContext.inputDraws.map { it.identity.drawId }
+            )
+            assertEquals(
+                setOf("NIGHT_21", "DAY_13"),
+                targetContext.inputDraws.map { it.identity.drawSlot }.toSet()
+            )
+            assertEquals(boundary, targetContext.inputDraws.first().identity.drawAt)
+            assertEquals(latest, targetContext.featureCutoffAt)
+        }
+    }
+
 }
