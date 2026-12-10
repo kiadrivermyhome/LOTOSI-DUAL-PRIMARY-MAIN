@@ -603,3 +603,51 @@ The encrypted backup is sensitive. Never send the numeric backup password in cha
 **D1 remains OPEN / NOT CERTIFIED.** The handoff ZIP is not a database artifact. The next evidence intake is the complete read-only Archive coverage report from the physical device, with every product/slot row visible. The app-generated encrypted backup may be supplied as a companion integrity/provenance artifact; it does not replace the readable coverage report.
 
 No code, canonical data, backup, schedule, source roster/quorum, training gate, predictor or model state was modified by this intake audit.
+
+
+## 21. D4 runtime documentation consolidated into PR #25 — 2026-12-11
+
+**Source:** documentation artifacts prepared on `work/d4-neural-runtime`; consolidated into the existing `work/d-ai-learning` branch. No additional integration branch was created.
+
+### 21.1 Duplicate-path audit
+
+Compared the D4 branch against the current PR #25 source. Nine paths overlap. Four files are byte-identical: `ForecastFeedbackAttribution.kt`, `InspectFeedbackReplayDatasetUseCase.kt`, `BuildForecastFeedbackAttributionUseCaseTest.kt`, and `DashboardUiStateReducerTest.kt`. Five paths differ: the D4 ledger, `AppContainer.kt`, `DashboardScreenRenderer.kt`, `DashboardUiState.kt`, and `DashboardUiStateReducer.kt`. The PR #25 versions contain later D work, P6 registration and PR #24 rolling-coverage fields; those newer PR #25 files are retained. No older D4-branch source file was copied over them.
+
+### 21.2 D4 documents added to this branch
+
+- `LOTOSI_D4_MODEL_RUNTIME_SPECIFICATION_2026-12-10.md` — D4.1 source-contract register.
+- `LOTOSI_D4_2_RUNTIME_INTERFACE_AND_CONFORMANCE_PLAN_2026-12-10.md` — architecture-neutral runtime boundary and RT conformance plan.
+- `LOTOSI_D4_3_MODEL_FAMILY_PROPOSAL_2026-12-10.md` — four-family proposal across five isolated model streams.
+- `LOTOSI_D4_3B_INPUT_TARGET_CONTRACT_IMPLEMENTATION_2026-12-10.md` — product-specific target/tensor data contract.
+- `LOTOSI_D4_3C_SUPERVISED_TRAINING_EXAMPLE_BUILDER_2026-12-10.md` — supervised input/target binding from the same immutable snapshot.
+
+These are design and implementation records, not approvals of architecture, loss, optimizer, runtime or production training.
+
+### 21.3 Exact-head evidence after consolidation of PR #24 functionality
+
+Validated PR #25 source HEAD before this documentation-only consolidation: `831efc8d52624c7ca59a623fd361306e67409e29`.
+
+- Android CI RUN #740: SUCCESS — https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/48659700766
+- Kotlin production compilation: PASS.
+- Unit tests: **635 PASS / 0 failures / 0 errors / 0 skipped** across 94 XML suite reports.
+- `LotteryModelTrainingDataContractTest`: **9/9 PASS**.
+- `LotterySupervisedTrainingExampleBuilderTest`: **5/5 PASS**.
+- PR #24 rolling coverage: `AuditCanonicalHistoryCoverageUseCaseTest` **9/9 PASS**; the updated automatic feature preparation fixture also passes.
+- Debug APK build and debug signing certificate verification: PASS.
+- Android API 35 SQLite instrumentation: **30/30 PASS / 0 failures / 0 errors / 0 skipped**.
+- PR-only hardened Release build, signature, checksum, alignment and Debug/Release key-separation checks: PASS. Production signing/build/publication was skipped by design; this is not production-release evidence.
+- CodeQL RUN #256: SUCCESS — https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/48659700759
+- Clean Source Guard RUN #993: SUCCESS — https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/48659700851
+- CI artifact ID `16464380171`; artifact ZIP SHA-256 `4d580bf1f01b72a412ce7fbdf3946e0e10b54f181ca0babab93305e9dc892d51`.
+
+This evidence validates the exact pre-documentation source HEAD. The documentation-only commit that follows requires its own CI before it can be considered the new validated HEAD.
+
+### 21.4 Gates remain closed
+
+- D1 live-device canonical DB coverage/export evidence: OPEN.
+- D2 seven production Feature Catalog approvals: OPEN; all remain DRAFT.
+- D4 five model-specific architecture/runtime approvals: NOT APPROVED.
+- D5 typed checkpoint/resume contract and implementation: NOT COMPLETE.
+- Production Neural Training/Resume/Promotion: DISABLED.
+
+No predictor, scoring formula, model weights, canonical schema, source roster/quorum, draw schedule, live database or production enablement was changed. `main` remains unchanged.
