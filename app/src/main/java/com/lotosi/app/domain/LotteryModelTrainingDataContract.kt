@@ -5,7 +5,7 @@ package com.lotosi.app.domain
  * values[0] represents candidate 1. Targets are labels only; they do not select
  * an architecture, loss, optimizer or forecast policy.
  */
-data class CandidateHitVector(
+class CandidateHitVector(
     val channelId: String,
     val candidateMax: Int,
     val requiredHitCount: Int,
@@ -70,7 +70,7 @@ enum class ThreeDigitTrainingScope {
  * Count target for one 3D prize group. Counts, rather than a binary set, retain
  * repeated tokens in the canonical result payload.
  */
-data class ThreeDigitGroupCountVector(
+class ThreeDigitGroupCountVector(
     val groupId: String,
     val requiredTokenCount: Int,
     counts: List<Int>
@@ -87,11 +87,13 @@ data class ThreeDigitGroupCountVector(
 }
 
 /** Prize-group-preserving count target for MAX 3D and MAX 3D PRO. */
-data class ThreeDigitTrainingTarget(
+class ThreeDigitTrainingTarget(
     val productId: String,
     val scope: ThreeDigitTrainingScope,
-    val groups: List<ThreeDigitGroupCountVector>
+    groups: List<ThreeDigitGroupCountVector>
 ) {
+    val groups: List<ThreeDigitGroupCountVector> = groups.toList()
+
     init {
         require(productId == LotteryProduct.MAX_3D.productId ||
             productId == LotteryProduct.MAX_3D_PRO.productId)
@@ -99,12 +101,12 @@ data class ThreeDigitTrainingTarget(
             ThreeDigitTrainingScope.SPECIAL_ONLY -> listOf("SPECIAL")
             ThreeDigitTrainingScope.ALL_PRIZES -> THREE_DIGIT_PRIZE_GROUP_ORDER
         }
-        require(groups.map { it.groupId } == expectedGroups)
+        require(this.groups.map { it.groupId } == expectedGroups)
         val expectedCounts = when (scope) {
             ThreeDigitTrainingScope.SPECIAL_ONLY -> listOf(2)
             ThreeDigitTrainingScope.ALL_PRIZES -> listOf(2, 4, 6, 8)
         }
-        require(groups.map { it.requiredTokenCount } == expectedCounts)
+        require(this.groups.map { it.requiredTokenCount } == expectedCounts)
     }
 }
 
@@ -184,7 +186,7 @@ object LotteryModelTrainingTargetEncoder {
 }
 
 /** In-memory LSTM input contract: row-major [timeStep, orderedFeature] values. */
-data class LotteryFeatureSequenceTensor(
+class LotteryFeatureSequenceTensor(
     val modelId: String,
     val productId: String,
     val poolId: String,
@@ -194,23 +196,27 @@ data class LotteryFeatureSequenceTensor(
     val sourceSnapshotId: String,
     val sourceHistoryFingerprint: String,
     val targetIdentity: DrawIdentity,
-    val dimensions: List<Int>,
-    val fieldIds: List<String>,
-    val windowTargetIdentities: List<DrawIdentity>,
-    val sourceDrawsByStep: List<List<DrawIdentity>>,
+    dimensions: List<Int>,
+    fieldIds: List<String>,
+    windowTargetIdentities: List<DrawIdentity>,
+    sourceDrawsByStep: List<List<DrawIdentity>>,
     values: List<Double>
 ) {
+    val dimensions: List<Int> = dimensions.toList()
+    val fieldIds: List<String> = fieldIds.toList()
+    val windowTargetIdentities: List<DrawIdentity> = windowTargetIdentities.toList()
+    val sourceDrawsByStep: List<List<DrawIdentity>> = sourceDrawsByStep.map { it.toList() }
     val values: List<Double> = values.toList()
 
     init {
-        require(dimensions.size == 2)
-        require(dimensions[0] > 0 && dimensions[1] > 0)
-        require(this.fieldIds.size == dimensions[1])
-        require(windowTargetIdentities.size == dimensions[0])
-        require(sourceDrawsByStep.size == dimensions[0])
-        require(this.values.size == dimensions[0] * dimensions[1])
+        require(this.dimensions.size == 2)
+        require(this.dimensions[0] > 0 && this.dimensions[1] > 0)
+        require(this.fieldIds.size == this.dimensions[1])
+        require(this.windowTargetIdentities.size == this.dimensions[0])
+        require(this.sourceDrawsByStep.size == this.dimensions[0])
+        require(this.values.size == this.dimensions[0] * this.dimensions[1])
         require(this.values.all { it.isFinite() })
-        require(windowTargetIdentities.lastOrNull() == targetIdentity)
+        require(this.windowTargetIdentities.lastOrNull() == targetIdentity)
     }
 }
 
