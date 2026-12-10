@@ -32,24 +32,29 @@ data class NumberDrawTrainingTarget(
     init {
         val product = LotteryProduct.entries.singleOrNull { it.productId == productId }
             ?: error("Unknown training-target product.")
-        require(product.mainNumberCount != null && product.mainNumberMax != null) {
+        val expectedMainMax = requireNotNull(product.mainNumberMax) {
+            "Three-digit products require a prize-group target."
+        }
+        val expectedMainCount = requireNotNull(product.mainNumberCount) {
             "Three-digit products require a prize-group target."
         }
         require(main.channelId == "MAIN")
-        require(main.candidateMax == product.mainNumberMax)
-        require(main.requiredHitCount == product.mainNumberCount)
+        require(main.candidateMax == expectedMainMax)
+        require(main.requiredHitCount == expectedMainCount)
 
         when (product) {
             LotteryProduct.MEGA_6_45 -> require(special == null) {
                 "MEGA 6/45 does not have a special target channel."
             }
             LotteryProduct.POWER_6_55 -> {
-                require(special?.channelId == "SPECIAL")
-                require(special.candidateMax == 55 && special.requiredHitCount == 1)
+                val specialTarget = requireNotNull(special)
+                require(specialTarget.channelId == "SPECIAL")
+                require(specialTarget.candidateMax == 55 && specialTarget.requiredHitCount == 1)
             }
             LotteryProduct.LOTTO_5_35 -> {
-                require(special?.channelId == "BONUS")
-                require(special.candidateMax == 12 && special.requiredHitCount == 1)
+                val bonusTarget = requireNotNull(special)
+                require(bonusTarget.channelId == "BONUS")
+                require(bonusTarget.candidateMax == 12 && bonusTarget.requiredHitCount == 1)
             }
             else -> error("Three-digit products require a prize-group target.")
         }

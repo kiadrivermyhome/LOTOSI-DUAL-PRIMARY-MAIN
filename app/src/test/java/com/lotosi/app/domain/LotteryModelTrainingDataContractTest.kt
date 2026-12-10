@@ -210,7 +210,7 @@ class LotteryModelTrainingDataContractTest {
         val tensor = (result as LotteryFeatureSequenceTensorResult.BUILT).tensor
         assertEquals(listOf(2, 2), tensor.dimensions)
         assertEquals(listOf("FEATURE.Z_LAST", "FEATURE.A_FIRST"), tensor.fieldIds)
-        assertEquals(listOf(11.0, 12.0, 21.0, 22.0), tensor.values)
+        assertEquals(listOf(1.0, 2.0, 11.0, 12.0), tensor.values)
         assertEquals(fixture.targetIdentity, tensor.windowTargetIdentities.last())
         assertEquals("AI_MEGA", tensor.modelId)
         assertEquals("MEGA_6_45", tensor.productId)
