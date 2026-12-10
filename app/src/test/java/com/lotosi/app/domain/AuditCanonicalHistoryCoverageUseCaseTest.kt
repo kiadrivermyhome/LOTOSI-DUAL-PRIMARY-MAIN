@@ -160,6 +160,30 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
     }
 
     @Test
+    fun lottoDayAndNightHistorySpansAreMeasuredIndependently() {
+        val cutoffDate = java.time.LocalDate.of(2026, 12, 7)
+        val firstDate = cutoffDate.minusDays(365)
+        val dayRows = (0..365).map { offset ->
+            lottoRecord("DAY_13", firstDate.plusDays(offset.toLong()))
+        }
+        val nightRows = (2..365).map { offset ->
+            lottoRecord("NIGHT_21", firstDate.plusDays(offset.toLong()))
+        }
+        val report = audit(dayRows + nightRows)
+        val day = report.slots.single {
+            it.productId == LotteryProduct.LOTTO_5_35.productId && it.drawSlot == "DAY_13"
+        }
+        val night = report.slots.single {
+            it.productId == LotteryProduct.LOTTO_5_35.productId && it.drawSlot == "NIGHT_21"
+        }
+
+        assertEquals(366L, day.historySpanDays)
+        assertEquals(364L, night.historySpanDays)
+        assertTrue(day.meetsMinimumTrainingHistorySpan)
+        assertFalse(night.meetsMinimumTrainingHistorySpan)
+    }
+
+    @Test
     fun lottoDayAndNightCoverageUseOneCombined365DayHistorySpan() {
         val cutoff = java.time.LocalDate.of(2026, 12, 7)
         val day = lottoRecord("DAY_13", cutoff.minusDays(365))

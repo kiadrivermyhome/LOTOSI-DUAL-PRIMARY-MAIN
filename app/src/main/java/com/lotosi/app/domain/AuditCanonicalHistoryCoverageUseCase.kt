@@ -140,7 +140,9 @@ class AuditCanonicalHistoryCoverageUseCase(
                 } else {
                     records
                 }
-                val oldestCanonicalDrawDate = historyRecordsForWindow.minOfOrNull {
+                // This row represents one draw slot. Report its observed date span
+                // from its own records; the ALL_SESSIONS snapshot below remains combined.
+                val oldestCanonicalDrawDate = records.minOfOrNull {
                     it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
                 }
                 val historySpanDays = TrainingHistoryWindowPolicy.historySpanDays(today, oldestCanonicalDrawDate)
