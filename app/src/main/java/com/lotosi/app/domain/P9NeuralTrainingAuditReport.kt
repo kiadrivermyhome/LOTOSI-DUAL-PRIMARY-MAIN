@@ -24,7 +24,8 @@ data class P9NeuralAuditEntry(
     val status: P9NeuralAuditStatus,
     val detail: String,
     val featureArtifactId: String? = null,
-    val featureSchemaId: String? = null
+    val featureSchemaId: String? = null,
+    val featureCatalogId: String? = null
 )
 
 data class P9NeuralTrainingAuditReport(
@@ -106,7 +107,8 @@ class BuildP9NeuralTrainingAuditReportUseCase(
                 status = P9NeuralAuditStatus.CHECKPOINT_MISSING_OR_INVALID,
                 detail = "",
                 featureArtifactId = receipt.featureArtifactId,
-                featureSchemaId = receipt.featureSchemaId
+                featureSchemaId = receipt.featureSchemaId,
+                featureCatalogId = receipt.featureCatalogId
             )
             val snapshot = snapshotStore.read(receipt.datasetSnapshotId)
             val snapshotProblem = snapshot == null ||
@@ -137,7 +139,8 @@ class BuildP9NeuralTrainingAuditReportUseCase(
                     ReadValidatedFeatureDatasetRequest(
                         artifactId = featureArtifactId,
                         expectedProductId = receipt.productId,
-                        expectedSchemaId = featureSchemaId
+                        expectedSchemaId = featureSchemaId,
+                        expectedCatalogId = receipt.featureCatalogId
                     )
                 )
                 if (featureResult !is ReadValidatedFeatureDatasetResult.VALID ||
@@ -209,16 +212,18 @@ class BuildP9NeuralTrainingAuditReportUseCase(
 
             entries += base.copy(
                 status = when {
-                    receipt.featureArtifactId == null || receipt.featureSchemaId == null ->
+                    receipt.featureArtifactId == null ||
+                        receipt.featureSchemaId == null ||
+                        receipt.featureCatalogId == null ->
                         P9NeuralAuditStatus.LEGACY_FEATURE_LINEAGE_UNAVAILABLE
                     receipt.status == TrainingReceiptStatus.SUCCEEDED ->
                         P9NeuralAuditStatus.VERIFIED_SUCCESS
                     else -> P9NeuralAuditStatus.VERIFIED_CHECKPOINT_LINEAGE
                 },
                 detail = if (receipt.featureArtifactId == null || receipt.featureSchemaId == null) {
-                    "Legacy receipt/checkpoint core lineage verified; Feature Store IDs were not captured by this historical format."
+                    "Legacy receipt/checkpoint core lineage verified; Feature Store Catalog identity was not captured by this historical format."
                 } else {
-                    "Receipt, checkpoint payload digest, run identity, feature artifact/schema and immutable dataset snapshot verified."
+                    "Receipt, checkpoint payload digest, run identity, feature artifact/schema/Catalog and immutable dataset snapshot verified."
                 }
             )
         }
