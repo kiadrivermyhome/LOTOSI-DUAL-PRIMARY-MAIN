@@ -434,3 +434,19 @@ This addendum is a documentation-only D4 activation. It changes no application s
 - Exact-head CI is required before acceptance. D1 live SQLite/365-day evidence and D2 formal Catalog approval remain OPEN. This work does not satisfy or bypass either gate.
 - Monte Carlo remains the next separate simulation-baseline task for all five product streams. It must reuse exact product constraints and must not create Neural Training Receipts.
 
+
+
+## 16. Lottery Mathematical Engines — Python equation ports (2026-12-10)
+
+Source inputs: user-provided Python examples for Lotto 5/35, Mega 6/45, Power 6/55, MAX 3D and MAX 3D Pro.
+
+- \`LotteryMathematicalModels.kt\` adds separate deterministic probability, EV, scoring and wheel APIs for all five product streams.
+- \`LotteryMathematicalModelsTest.kt\` adds probability normalization, EV, break-even, scoring, permutation, wheel coverage and invalid-input tests.
+- Prize values and ticket prices are caller-supplied; sample values in the Python examples are not claimed to be verified current prize schedules.
+- MAX 3D's n/1000 term is retained as expected match-count over n prize positions. A separate at-least-one probability assumes independent with-replacement prize positions.
+- MAX 3D Pro capped pair wheels report partial coverage; they do not claim complete coverage when maxPairs < M*(M-1).
+- Abbreviated Wheel guarantees apply only when all winning main numbers are inside the selected pool. Every required t-subset must be covered; oversized combinatorial requests fail before large allocation.
+- Scoring equations are heuristic ranking functions, not calibrated winning probabilities.
+
+Boundary: no production predictor, model weights, feature formulas, canonical history, training data, D3.2, model registry, forecast pipeline, UI, Training/Resume/Promotion flags, checkpoints or receipts were changed.
+Exact-head Kotlin compile, unit tests, API 35 instrumentation and Clean Source Guard are required for acceptance.
