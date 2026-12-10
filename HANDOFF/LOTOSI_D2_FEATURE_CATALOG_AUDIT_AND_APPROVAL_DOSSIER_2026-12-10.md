@@ -6,6 +6,9 @@
 **Source HEAD được rà soát:** `d46e0d35257997d70b6399963ed5d9242a0c345a`  
 **Phạm vi:** D2.1 kiểm toán 8 calculator → D2.2 đối chiếu 7 Catalog → D2.3 snapshot/no-future-leakage → D2.4 hồ sơ phê duyệt.
 
+
+> **CẬP NHẬT TRẠNG THÁI:** Các finding CAT-01/02/03 và LIN-01/02 trong bản kiểm toán ban đầu bên dưới đã được xử lý ở source và test tại HEAD 954b355bf53f993fb6a2d83d282d7f744bfc74a8. Trạng thái kiểm chứng mới nhất và các giới hạn còn mở được ghi tại **Mục 7 — D2 remediation verification** cuối tài liệu. Mục 7 được ưu tiên khi đọc trạng thái hiện tại.
+
 ## 0. Kết luận điều hành
 
 **D2 source audit: HOÀN TẤT Ở MỨC RÀ SOÁT MÃ NGUỒN.**  
@@ -191,3 +194,48 @@ Android CI log cho biết unit-test step và build hoàn tất SUCCESS; SQLite i
 - Training / Resume / Promotion flags.
 
 **Trạng thái cuối:** D2 audit report và approval dossier draft đã hình thành; D2 remains OPEN / ACTIVE cho tới khi các finding được xử lý, live D1 evidence được đối chiếu và phê duyệt chính thức được ghi nhận.
+
+
+## 7. D2 remediation verification — exact source HEAD 954b355 (2026-12-10)
+
+**Integration branch:** work/d-ai-learning  
+**Validated source HEAD:** 954b355bf53f993fb6a2d83d282d7f744bfc74a8  
+**PR:** #25 — Draft, open, not merged  
+**Canonical main:** unchanged at 6be89fca709b92a2d2d5d9a9f5aba0b2dc14ec0d.
+
+### 7.1 Finding resolution
+
+| Finding | Status | Remediation |
+|---|---|---|
+| CAT-01 | RESOLVED | Three-digit Frequency/Gap formula IDs changed to scope-neutral identities: lotosi.threed.frequency.token-count and lotosi.threed.gap.draw-count. Calculator math, output and formula version remain unchanged. |
+| CAT-02 | RESOLVED | Standard Catalog validator enforces fail-closed mapping of schema/catalog, ordered fields and operational semantic definitions (field/formula/version/expression/source/lookback/cutoff/unit/range). Builder invokes validator; negative crosswalk tests added. |
+| CAT-03 | RESOLVED AT SOURCE/CI | Direct MAX 3D PRO parity for ALL_PRIZES and SPECIAL_ONLY; numeric/token boundary, gap-position, 6M/9M, and LOTTO 30D/60D/90D boundary tests added. |
+| LIN-01 | RESOLVED | Catalog ID is bound through FeatureDataset v2, FeatureArtifact v2, read validation, training command/admission, TrainingReceipt and P9. v1 dataset/artifact decoding and legacy receipt reads remain supported. |
+| LIN-02 | RESOLVED | FeatureFieldSourceLineage records source draws grouped by fields sharing the same lookback; codec validates field coverage, ordering, chronology, snapshot/scope/cutoff/pre-target rules and consistency with the sample union. No additional repository or journal created. |
+| LIN-03 / D1 | OPEN | Actual device SQLite inventory/backup and live rolling 365-day coverage are not certified by CI fixtures. Raw DB/backup evidence is still required. |
+
+### 7.2 Exact-head CI evidence
+
+All workflow results below are tied to source HEAD 954b355bf53f993fb6a2d83d282d7f744bfc74a8:
+
+- Android CI run 48444680081: SUCCESS.
+- CodeQL run 48444680024: SUCCESS.
+- Clean Source Guard run 48444680006: SUCCESS.
+- Source Policy check 148805111362: SUCCESS.
+- Android unit tests: 576 tests, 0 failures, 0 errors, 0 skipped.
+- Android Emulator API 35 instrumentation: 28 tests, 0 failures, 0 errors, 0 skipped.
+- Android 11+ platform gate, Kotlin compilation, Debug APK build/signature verification: SUCCESS.
+- PR-only hardened Release build, signature/checksum/key-separation verification: SUCCESS.
+- CI artifact LOTOSI-Android-CI-Results, artifact ID 16354019200, SHA-256 52aa34813c46aee543e1bae7259a9a495f74058789d88eb31374ee7aab2b0c3d.
+
+Production Release publishing/build/signing was SKIPPED by the PR workflow. No production release was published. CI proves source/build/test gates only; it does not verify actual SQLite records on a user's device.
+
+### 7.3 Approval and production gates
+
+The seven Catalog scopes and all 18,612 definitions remain DRAFT. Do not assign APPROVED, reviewer identity, approval reference or timestamp without an authorized independent review of the exact immutable Catalog ID.
+
+D1 remains OPEN until a real canonical SQLite backup/export and inventory are provided and checked for per-product/session counts, oldest/newest dates, provenance, duplicates, gaps and scheduled-draw coverage.
+
+Production Feature Build, Training, Resume and Promotion remain DISABLED. Do not treat the successful emulator run as live-history certification or semantic Catalog approval.
+
+**Disposition:** D2 implementation remediation CAT-01/02/03 + LIN-01/02 is complete at source/CI level. D2 semantic approval and D1 live DB certification remain OPEN. This section supersedes the earlier initial-audit findings where those findings are now marked resolved.

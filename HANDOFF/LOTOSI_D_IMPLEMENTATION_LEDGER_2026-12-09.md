@@ -377,3 +377,46 @@ This addendum is a documentation-only D4 activation. It changes no application s
 **Change boundary:** documentation-only. Không thay đổi calculator, formula, Catalog fields/status, feature schema, snapshot/artifact format, algorithm, weights, training data, production pipeline, D3.1/D3.2/D3.3 hoặc runtime flags.
 
 **Decision:** D2 remains OPEN / ACTIVE. Resolve CAT-01/02/03 and LIN-01/02, obtain D1 live evidence, then perform formal independent approvals. Production Feature Build / Training / Resume / Promotion remain blocked.
+
+
+## 14. D2 remediation verification — exact source HEAD 954b355 (2026-12-10)
+
+**Integration branch:** work/d-ai-learning  
+**Validated source HEAD:** 954b355bf53f993fb6a2d83d282d7f744bfc74a8  
+**PR:** #25 — Draft, open, not merged  
+**Canonical main:** unchanged at 6be89fca709b92a2d2d5d9a9f5aba0b2dc14ec0d.
+
+### 14.1 D2 remediation status
+
+| Finding | Result | Control |
+|---|---|---|
+| CAT-01 | RESOLVED | Three-digit Frequency/Gap formula IDs are scope-neutral; calculator mathematics/output unchanged. |
+| CAT-02 | RESOLVED | Fail-closed semantic crosswalk validates exact schema/catalog pairing, ordered fields and operational definition semantics; negative tests added. |
+| CAT-03 | RESOLVED AT SOURCE/CI | MAX 3D PRO parity, ALL_PRIZES/SPECIAL_ONLY, candidate/token boundaries, gap positions and calendar/LOTTO lookback tests added. |
+| LIN-01 | RESOLVED | Catalog ID bound through FeatureDataset/Artifact/read validation/training receipt/P9 with backward-compatible decoding. |
+| LIN-02 | RESOLVED | Field/lookback source lineage and codec validation implemented. |
+| LIN-03 / D1 | OPEN | Actual device SQLite inventory and live rolling 365-day coverage still require raw backup/export evidence. |
+
+### 14.2 Exact-head CI
+
+- Android CI 48444680081: SUCCESS.
+- CodeQL 48444680024: SUCCESS.
+- Clean Source Guard 48444680006: SUCCESS.
+- Source Policy check 148805111362: SUCCESS.
+- Unit tests: 576 passed; 0 failures/errors/skipped.
+- Emulator API 35 instrumentation: 28 passed; 0 failures/errors/skipped.
+- Android 11+ platform check, Kotlin compile, Debug APK and signature validation: SUCCESS.
+- PR-only hardened Release build/signature/checksum/key-separation: SUCCESS.
+- Artifact LOTOSI-Android-CI-Results ID 16354019200; SHA-256 52aa34813c46aee543e1bae7259a9a495f74058789d88eb31374ee7aab2b0c3d.
+- Production Release publish/build/signing: SKIPPED by PR workflow; no production release.
+
+### 14.3 Remaining gates
+
+- Keep all seven Catalogs DRAFT pending independent authorized semantic review of exact immutable Catalog IDs.
+- Obtain actual canonical SQLite backup/export and verify per-product/session counts, date range, provenance, duplicate/gap status and scheduled draw coverage.
+- Do not use CI fixtures as a substitute for production history.
+- Do not enable production Feature Build, Training, Resume or Promotion from CI PASS alone.
+- Do not change prediction algorithms, model weights, training data, D3.2 or canonical production data in this remediation.
+- Keep PR #25 Draft and unmerged; main remains unchanged. No additional branch was created.
+
+**Disposition:** D2 code remediation is COMPLETE at source/CI level. D2 semantic approval and D1 live DB certification remain OPEN. This section supersedes the earlier Section 13 remediation-pending wording, which remains as the historical audit record.
