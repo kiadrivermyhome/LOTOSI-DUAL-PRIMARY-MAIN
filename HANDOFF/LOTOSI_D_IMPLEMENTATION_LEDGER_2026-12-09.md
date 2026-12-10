@@ -505,3 +505,10 @@ This change automates the **history eligibility gate only**. It does not pretend
 - AppContainer and the existing 15-minute sync worker now invoke this preparation after the history audit and expose built/already-current/waiting/rejected counts. The job creates no new store or journal.
 - A unit test exercises an exact registered DRAFT Catalog: manual mode remains blocked, automatic mode builds only with the complete 366-day snapshot.
 - **Training execution is still a separate unfinished connection:** no trained model, neural receipt, checkpoint or resume is claimed by Feature Dataset preparation. The production executor remains the disabled stub until a real model runtime/decoder/resume implementation is connected and verified. No weights or prediction equations changed.
+
+
+## 20. LOTTO session-specific automatic history readiness — regression correction (2026-12-10)
+
+- LOTTO 5/35 remains one `ALL_SESSIONS` model snapshot, but the history audit reports the observed date span separately for `DAY_13` and `NIGHT_21`.
+- A session cannot borrow the other session's history duration. Both sessions must independently have more than 365 calendar days and complete schedule coverage before automatic feature preparation can proceed.
+- Regression fixture now asserts that a DAY_13 row 366 inclusive calendar days old does not make a NIGHT_21 row from the cutoff date appear to have 366 days.
