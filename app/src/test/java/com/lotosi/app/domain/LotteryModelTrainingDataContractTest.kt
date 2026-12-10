@@ -265,6 +265,31 @@ class LotteryModelTrainingDataContractTest {
         assertTrue(build(window = 3) is LotteryFeatureSequenceTensorResult.REJECTED)
     }
 
+
+    @Test
+    fun max3dAndMax3dProSequenceAdaptersRejectCrossProductState() {
+        val fixture = makeSequenceFixture(
+            productId = "MAX_3D",
+            scope = "EVENING",
+            draws = listOf(
+                "2026-12-02T11:00:00Z" to "EVENING",
+                "2026-12-04T11:00:00Z" to "EVENING",
+                "2026-12-07T11:00:00Z" to "EVENING"
+            )
+        )
+        val result = LotteryFeatureSequenceTensorBuilder.build(
+            fixture.dataset,
+            BuildLotteryFeatureSequenceTensorRequest(
+                modelId = "AI_MAX3D_PRO",
+                targetIdentity = fixture.targetIdentity,
+                windowLength = 2,
+                expectedSchemaId = fixture.dataset.schema.schemaId,
+                expectedCatalogId = requireNotNull(fixture.dataset.semanticCatalogId)
+            )
+        )
+        assertTrue(result is LotteryFeatureSequenceTensorResult.REJECTED)
+    }
+
     @Test
     fun sequenceBuilderRejectsFeatureCutoffAtTargetAndDoesNotAdmitFutureLeakage() {
         val fixture = megaFixture()

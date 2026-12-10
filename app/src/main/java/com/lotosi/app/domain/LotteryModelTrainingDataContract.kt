@@ -250,6 +250,9 @@ object LotteryFeatureSequenceTensorBuilder {
             !request.expectedCatalogId.matches(SHA256)
         ) return rejected("Expected schema or semantic Catalog identity is malformed.")
 
+        if (!dataset.datasetId.matches(SHA256)) {
+            return rejected("Feature dataset must have a content-addressed identity before tensor conversion.")
+        }
         val validation = runCatching { FeatureDatasetCodec.encode(dataset) }
             .fold(
                 onSuccess = { null },
