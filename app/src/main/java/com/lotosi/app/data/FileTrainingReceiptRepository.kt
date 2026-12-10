@@ -19,10 +19,13 @@ import java.time.Instant
 /** Append-only receipt journal keyed by a one-way run-ID filename. */
 class FileTrainingReceiptRepository(private val directory: File) : TrainingReceiptStore {
     override fun append(receipt: TrainingReceipt): TrainingReceiptWriteResult {
-        val bytes = encode(
-            receipt,
-            if (receipt.featureArtifactId != null) VERSION_WITH_FEATURE_LINEAGE else VERSION_WITH_CHECKPOINT
-        )
+        val version = when {
+            receipt.featureCatalogId != null -> VERSION_WITH_CATALOG_LINEAGE
+            receipt.featureArtifactId != null -> VERSION_WITH_FEATURE_LINEAGE
+            receipt.checkpointId != null -> VERSION_WITH_CHECKPOINT
+            else -> VERSION_NANOS
+        }
+        val bytes = encode(receipt, version)
         if (!directory.exists() && !directory.mkdirs()) {
             return TrainingReceiptWriteResult.REJECTED("Cannot create training receipt directory.")
         }
@@ -88,7 +91,7 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
             DataInputStream(ByteArrayInputStream(bytes)).use { input ->
                 require(input.readInt() == MAGIC)
                 val version = input.readInt()
-                require(version in VERSION_MILLIS..VERSION_WITH_FEATURE_LINEAGE)
+                require(version in VERSION_MILLIS..VERSION_WITH_CATALOG_LINEAGE)
                 val runId = input.readUTF()
                 val productId = input.readUTF()
                 val datasetSnapshotId = input.readUTF()
@@ -104,6 +107,9 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
                 val hasFeatureLineage = version >= VERSION_WITH_FEATURE_LINEAGE && input.readBoolean()
                 val featureArtifactId = if (hasFeatureLineage) input.readUTF() else null
                 val featureSchemaId = if (hasFeatureLineage) input.readUTF() else null
+                val featureCatalogId = if (
+                    version >= VERSION_WITH_CATALOG_LINEAGE && input.readBoolean()
+                ) input.readUTF() else null
                 val receipt = TrainingReceipt(
                     runId = runId,
                     productId = productId,
@@ -116,7 +122,8 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
                     detail = detail,
                     checkpointId = checkpointId,
                     featureArtifactId = featureArtifactId,
-                    featureSchemaId = featureSchemaId
+                    featureSchemaId = featureSchemaId,
+                    featureCatalogId = featureCatalogId
                 )
                 require(input.read() == -1)
                 require(file.name == fileFor(receipt.runId).name) {
@@ -153,6 +160,10 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
                         out.writeUTF(receipt.featureSchemaId)
                     }
                 }
+                if (version >= VERSION_WITH_CATALOG_LINEAGE) {
+                    out.writeBoolean(receipt.featureCatalogId != null)
+                    receipt.featureCatalogId?.let(out::writeUTF)
+                }
             }
         }.toByteArray()
 
@@ -182,6 +193,7 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
         const val VERSION_NANOS = 2
         const val VERSION_WITH_CHECKPOINT = 3
         const val VERSION_WITH_FEATURE_LINEAGE = 4
+        const val VERSION_WITH_CATALOG_LINEAGE = 5
         const val MAX_BYTES = 32 * 1024
         const val RECEIPT_SUFFIX = ".receipt"
     }
