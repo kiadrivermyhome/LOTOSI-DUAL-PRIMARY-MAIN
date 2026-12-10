@@ -571,3 +571,35 @@ It records only source-backed input/target/runtime boundaries and provides five 
 ### 15.3 Change boundary and next gate
 
 This D4 step is documentation-only. No application source, predictor, formula, score, weight, training data, worker, schema, feature calculator, runtime flag, checkpoint bytes or receipt was changed. D1 live DB evidence and D2 Feature Catalog approval remain OPEN. Do not implement the production trainer, typed resume or model promotion until all required specifications and upstream gates are approved.
+
+
+## 16. D1 evidence intake — physical-device coverage report and backup path (2026-12-10)
+
+**Handoff package reviewed:** `LOTOSI_BAN_GIAO_CHAT_MOI_2026-12-07(1).zip`. It contains the handoff Markdown and PDF reports only; it contains no SQLite database, SQLite export or app-generated backup. It therefore cannot certify live canonical row counts, evidence links or rolling history coverage.
+
+### 16.1 Existing in-app read-only audit
+
+The current application already exposes the needed canonical coverage view:
+
+- Open the Archive area and run **KIỂM TRA ĐỘ PHỦ LỊCH SỬ**.
+- The report is read-only and queries the canonical repository. It reports, by product/slot, canonical TRUE count, oldest/newest draw date, observed history span, scheduled draw dates due, uniquely covered dates, gap candidates, ambiguous/duplicate dates, records outside the current schedule and the exact automatic-training history decision.
+- For LOTTO 5/35, retain the single `ALL_SESSIONS` input stream while reviewing DAY_13 and NIGHT_21 coverage separately.
+- Gap candidates are not proof that a result was missed; they require source reconciliation. Do not auto-backfill from the audit.
+
+### 16.2 Existing encrypted backup path
+
+The current Settings screen provides **BACKUP / RESTORE** and writes exactly one encrypted file:
+
+- Filename: `LOTOSI_BACKUP.lotosi`
+- Device location: `Download/LOTOSI/LOTOSI_BACKUP.lotosi`
+- Encryption: AES-256-GCM with PBKDF2-HMAC-SHA256.
+- Archive includes a point-in-time SQLite snapshot at `database/lotosi-canonical-history.db`, persistent app files and sync checkpoints, plus per-file SHA-256 manifest.
+- Restore validation checks SQLite `integrity_check`, database version, required tables and foreign keys before restoring.
+
+The encrypted backup is sensitive. Never send the numeric backup password in chat. The file's existence/hash can be checked without the password, but direct inspection of its encrypted database contents requires local decryption with the app password; the read-only Archive coverage report is the evidence source for visible per-product/slot coverage.
+
+### 16.3 D1 disposition
+
+**D1 remains OPEN / NOT CERTIFIED.** The handoff ZIP is not a database artifact. The next evidence intake is the complete read-only Archive coverage report from the physical device, with every product/slot row visible. The app-generated encrypted backup may be supplied as a companion integrity/provenance artifact; it does not replace the readable coverage report.
+
+No code, canonical data, backup, schedule, source roster/quorum, training gate, predictor or model state was modified by this intake audit.
