@@ -302,7 +302,7 @@ class LotteryModelTrainingDataContractTest {
             fieldLineage = last.fieldLineage
         )
         val corrupted = FeatureDataset(
-            datasetId = "",
+            datasetId = fixture.dataset.datasetId,
             schema = fixture.dataset.schema,
             sourceSnapshotId = fixture.dataset.sourceSnapshotId,
             sourceHistoryFingerprint = fixture.dataset.sourceHistoryFingerprint,
@@ -321,5 +321,8 @@ class LotteryModelTrainingDataContractTest {
             )
         )
         assertTrue(result is LotteryFeatureSequenceTensorResult.REJECTED)
+        assertTrue(
+            (result as LotteryFeatureSequenceTensorResult.REJECTED).reason.contains("future leakage")
+        )
     }
 }
