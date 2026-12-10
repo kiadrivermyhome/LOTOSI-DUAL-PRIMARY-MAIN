@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.security.MessageDigest
 import java.time.Instant
 
 class BuildP9NeuralTrainingAuditReportUseCaseTest {
@@ -17,6 +18,9 @@ class BuildP9NeuralTrainingAuditReportUseCaseTest {
     private val started = Instant.parse("2026-12-04T08:00:00Z")
     private val completed = Instant.parse("2026-12-04T08:02:00Z")
     private val checkpointAt = Instant.parse("2026-12-04T08:01:00.123456789Z")
+    private val catalogId = MessageDigest.getInstance("SHA-256")
+        .digest("p9-catalog".toByteArray())
+        .joinToString("") { "%02x".format(it) }
     private val payload = LotteryResultPayload.NumberDraw(
         "MEGA_6_45", listOf("1", "2", "3", "4", "5", "6")
     )
@@ -80,11 +84,19 @@ class BuildP9NeuralTrainingAuditReportUseCaseTest {
         val dataset = FeatureDatasetCodec.create(
             value,
             schema,
-            listOf(FeatureSample(target, source.drawAt, listOf(source), listOf(0.5)))
+            listOf(
+                FeatureSample(
+                    target, source.drawAt, listOf(source), listOf(0.5),
+                    fieldLineage = listOf(
+                        FeatureFieldSourceLineage(listOf("feature.p9"), listOf(source))
+                    )
+                )
+            ),
+            semanticCatalogId = catalogId
         )
         val store = com.lotosi.app.data.FileFeatureArtifactRepository(temporaryFolder.newFolder())
         val artifact = FeatureArtifactCodec.create(
-            value, schema.schemaVersion, FeatureDatasetCodec.encode(dataset)
+            value, schema.schemaVersion, FeatureDatasetCodec.encode(dataset), catalogId
         )
         assertEquals(FeatureArtifactWriteResult.INSERTED, store.append(artifact))
         return FeatureFixture(store, artifact.artifactId, schema.schemaId)
@@ -118,7 +130,8 @@ class BuildP9NeuralTrainingAuditReportUseCaseTest {
         status: TrainingReceiptStatus = TrainingReceiptStatus.SUCCEEDED,
         runId: String = "run-p9",
         featureArtifactId: String? = null,
-        featureSchemaId: String? = null
+        featureSchemaId: String? = null,
+        featureCatalogId: String? = if (featureArtifactId != null) catalogId else null
     ) = TrainingReceipt(
         runId = runId,
         productId = value.productId,
@@ -131,7 +144,8 @@ class BuildP9NeuralTrainingAuditReportUseCaseTest {
         detail = "test receipt",
         checkpointId = checkpointId,
         featureArtifactId = featureArtifactId,
-        featureSchemaId = featureSchemaId
+        featureSchemaId = featureSchemaId,
+        featureCatalogId = featureCatalogId
     )
 
     private fun useCase(
@@ -174,6 +188,7 @@ class BuildP9NeuralTrainingAuditReportUseCaseTest {
         assertEquals(storedCheckpoint.checkpointId, report.entries.single().checkpointId)
         assertEquals(feature.artifactId, report.entries.single().featureArtifactId)
         assertEquals(feature.schemaId, report.entries.single().featureSchemaId)
+        assertEquals(catalogId, report.entries.single().featureCatalogId)
     }
 
     @Test fun successfulReceiptWithoutCheckpointIsNotReportedAsVerified() {
