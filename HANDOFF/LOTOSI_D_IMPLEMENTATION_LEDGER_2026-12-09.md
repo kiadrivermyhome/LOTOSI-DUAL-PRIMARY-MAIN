@@ -450,3 +450,16 @@ Source inputs: user-provided Python examples for Lotto 5/35, Mega 6/45, Power 6/
 
 Boundary: no production predictor, model weights, feature formulas, canonical history, training data, D3.2, model registry, forecast pipeline, UI, Training/Resume/Promotion flags, checkpoints or receipts were changed.
 Exact-head Kotlin compile, unit tests, API 35 instrumentation and Clean Source Guard are required for acceptance.
+
+
+## 17. P6 evidence-controlled SHADOW Challenger rotation planner (2026-12-10)
+
+- Added \`P6ShadowRotationPolicyCodec\`: immutable SHA-256 policy identity, no default acceptance thresholds, minimum inferential draw count, effect thresholds, Holm-adjusted p-value threshold and minimum 10,000 moving-block bootstrap iterations.
+- Added \`PlanP6ShadowChallengerRotationUseCase\`: validates the exact P6 paired OOS report and requires the policy declaration to precede the report's training freeze. A Challenger qualifies only when predeclared mean effect, moving-block bootstrap lower 95% bound, Student-t lower 95% bound, Newey-West/HAC p-value and Holm-adjusted family-wise p-value gates pass.
+- Missing/invalid inferential evidence disqualifies an individual Challenger and preserves the report as descriptive evidence; if none qualify, the plan explicitly returns \`BASELINE_ONLY_NO_QUALIFIED_CHALLENGER\`.
+- A qualified result is a deterministic recommendation for a subsequent SHADOW comparison only. It does not execute rotation, training, checkpointing or promotion.
+- The plan binds report/policy digests, product model-stream identity, comparison slot and canonical model training slots. LOTTO 5/35 remains one \`AI_LOTTO\` / \`ALL_SESSIONS\` stream across DAY_13 and NIGHT_21. MAX 3D and MAX 3D PRO remain distinct streams.
+- AppContainer exposes the planner as a read-only service. Registry candidate-selection, training and promotion flags remain false.
+- Five unit tests cover qualification, baseline-only fallback, post-freeze policy rejection, tampered-report rejection and LOTTO stream isolation.
+
+**Still OPEN:** no separate G3 candidate-bank rotation planner is added by this P6 step; G3's SPECIAL_ONLY and V32_ALL_PRIZES tracks remain isolated. The real trainer/optimizer/RNG-state codec is not introduced. The production trainer remains a deliberate disabled stub. All seven Feature Catalogs remain DRAFT pending independent approval; D1 live SQLite/365-day evidence remains open. These gates prevent automatic Challenger training/resume and Production Promotion.

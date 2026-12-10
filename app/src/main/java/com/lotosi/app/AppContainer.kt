@@ -48,6 +48,7 @@ import com.lotosi.app.domain.CompareAndPersistP6PairedChampionChallengerUseCase
 import com.lotosi.app.domain.ReadP6PairedReportInventoryUseCase
 import com.lotosi.app.domain.InspectP6PairedTrackInventoryUseCase
 import com.lotosi.app.domain.RunStoredP6PairedOosComparisonUseCase
+import com.lotosi.app.domain.PlanP6ShadowChallengerRotationUseCase
 import com.lotosi.app.domain.FreezeThreeDigitTopTenForecastUseCase
 import com.lotosi.app.domain.ThreeDigitTopTenForecastStore
 import com.lotosi.app.domain.RollingForecastOosEvaluationUseCase
@@ -169,6 +170,8 @@ class AppContainer(context: Context) {
         inspectP6PairedTrackInventory,
         compareAndPersistP6PairedChampionChallenger
     )
+    // Read-only, predeclared-evidence rotation recommendation; never starts training or promotion.
+    val planP6ShadowChallengerRotation = PlanP6ShadowChallengerRotationUseCase()
     val evaluateForecastAgainstCanonicalDraw = EvaluateForecastAgainstCanonicalDrawUseCase()
     val rollingForecastOosEvaluation = RollingForecastOosEvaluationUseCase(
         evaluateForecastAgainstCanonicalDraw,
