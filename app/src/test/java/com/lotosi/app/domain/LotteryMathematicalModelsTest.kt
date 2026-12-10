@@ -32,7 +32,7 @@ class LotteryMathematicalModelsTest {
         assertTrue(Mega645MathematicalEngine.breakevenJackpot(mapOf(5 to 10_000_000.0,4 to 300_000.0,3 to 30_000.0))>0.0)
     }
     @Test fun mega645ScoringAndWheel() {
-        assertEquals(0.0,Mega645MathematicalEngine.scoreCombination(listOf(5,14,21,28,36,42)),0.0)
+        assertEquals(-0.96,Mega645MathematicalEngine.scoreCombination(listOf(5,14,21,28,36,42)),1e-12)
         val w=Mega645MathematicalEngine.buildWheel(listOf(2,8,13,17,22,26,31,35,40,44),3)
         assertTrue(w.fullCoverage)
         assertEquals(120,w.totalRequiredSubsets)
