@@ -379,9 +379,14 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
                     !(date == cutoffDate && cutoffLocal.toLocalTime().isBefore(slot.resultAvailableAt))
             }
 
-        // The production admission gate requires every scheduled date in the
-        // rolling 365-day window, not just two rows whose dates span one year.
-        scheduledDates.filter { it != LocalDate.of(2026, 12, 1) }.forEach { date ->
+        // Two canonical POWER rows were inserted above. Reuse those exact dates
+        // instead of inserting a second canonical result for either scheduled day.
+        val preexistingScheduledDates = setOf(
+            historyRecord.identity.drawAt.atZone(zone).toLocalDate(),
+            record.identity.drawAt.atZone(zone).toLocalDate()
+        ).intersect(scheduledDates.toSet())
+        assertEquals(2, preexistingScheduledDates.size)
+        scheduledDates.filterNot { it in preexistingScheduledDates }.forEach { date ->
             val drawAt = date.atTime(slot.windowStart).atZone(zone).toInstant()
             val scheduledRecord = verifiedRecord(
                 identity(
@@ -421,7 +426,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
             val snapshotDrawIds = snapshot.draws.map { it.identity.drawId }.toSet()
             assertTrue(snapshotDrawIds.contains("snapshot-power-history-001"))
             assertTrue(snapshotDrawIds.contains("snapshot-power-001"))
-            assertEquals(scheduledDates.size + 1, snapshot.draws.size)
+            assertEquals(scheduledDates.size, snapshot.draws.size)
             assertEquals(snapshot, snapshotStore.read(snapshot.snapshotId))
         } finally {
             snapshotDirectory.deleteRecursively()
@@ -433,13 +438,13 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
         val cutoff = Instant.parse("2026-12-04T15:00:00Z")
         val zone = ZoneId.of("Asia/Ho_Chi_Minh")
         val cutoffDate = cutoff.atZone(zone).toLocalDate()
-        val firstRequiredDate = cutoffDate.minusDays(364L)
+        val firstRequiredDate = cutoffDate.minusDays(365L)
         val slots = LotteryProduct.LOTTO_5_35.drawSlots
 
-        // The production admission gate requires every calendar date to contain
+        // Automatic training requires 366 calendar dates, each containing
         // exactly one verified draw for each configured Lotto session.
         val verifiedRows = buildList {
-            for (offset in 0 until 365) {
+            for (offset in 0 until 366) {
                 val date = firstRequiredDate.plusDays(offset.toLong())
                 for (slot in slots) {
                     val drawAt = date.atTime(slot.windowStart).atZone(zone).toInstant()
@@ -462,7 +467,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
                 }
             }
         }
-        assertEquals(730, verifiedRows.size)
+        assertEquals(732, verifiedRows.size)
         verifiedRows.forEach { record ->
             assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
         }
@@ -472,14 +477,14 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
         try {
             val useCase = CreateDatasetSnapshotUseCase(repository, evidenceStore, snapshotStore)
             val result = useCase.execute(CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff))
-            assertTrue("Complete 365-day / 730-draw SQLite history must be admitted: $result",
+            assertTrue("Complete 366-day / 732-draw SQLite history must be admitted: $result",
                 result is DatasetSnapshotCreateResult.CREATED)
             val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
 
             assertEquals(DatasetSnapshotScope.ALL_SESSIONS, snapshot.drawSlot)
-            assertEquals(730, snapshot.draws.size)
-            assertEquals(365, snapshot.draws.count { it.identity.drawSlot == "DAY_13" })
-            assertEquals(365, snapshot.draws.count { it.identity.drawSlot == "NIGHT_21" })
+            assertEquals(732, snapshot.draws.size)
+            assertEquals(366, snapshot.draws.count { it.identity.drawSlot == "DAY_13" })
+            assertEquals(366, snapshot.draws.count { it.identity.drawSlot == "NIGHT_21" })
             assertEquals(
                 listOf("DAY_13", "NIGHT_21"),
                 snapshot.draws.take(2).map { it.identity.drawSlot }
@@ -491,10 +496,10 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
             val decision = TrainingHistoryWindowPolicy.evaluate(snapshot)
             assertTrue(decision.reason, decision.eligible)
-            assertEquals(365L, decision.minimumHistoryDays)
-            assertEquals(365L, decision.observedHistoryDays)
+            assertEquals(366L, decision.minimumHistoryDays)
+            assertEquals(366L, decision.observedHistoryDays)
             assertEquals(
-                mapOf("DAY_13" to 365L, "NIGHT_21" to 365L),
+                mapOf("DAY_13" to 366L, "NIGHT_21" to 366L),
                 decision.historyDaysBySessionSlot
             )
 

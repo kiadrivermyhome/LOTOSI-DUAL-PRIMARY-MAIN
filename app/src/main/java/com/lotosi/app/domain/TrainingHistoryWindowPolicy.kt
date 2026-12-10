@@ -85,7 +85,7 @@ object TrainingHistoryWindowPolicy {
                 slotCoverage.missingDates.firstOrNull()?.let { date ->
                     return "${product.productId}/$slotId schedule gap: $date has $slotId=0; " +
                         "${slotCoverage.missingDates.size} of ${slotCoverage.expectedDrawCount} " +
-                        "scheduled dates are missing in the rolling 365-day window."
+                        "scheduled dates are missing in the rolling ${TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS}-calendar-day window."
                 }
                 slotCoverage.duplicateDates.firstOrNull()?.let { date ->
                     return "${product.productId}/$slotId has duplicate canonical draws on $date " +
