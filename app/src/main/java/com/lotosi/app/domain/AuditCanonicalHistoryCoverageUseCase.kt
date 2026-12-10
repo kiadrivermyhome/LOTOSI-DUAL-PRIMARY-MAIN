@@ -17,6 +17,15 @@ data class CanonicalHistorySlotCoverage(
     val newestCanonicalDrawDate: LocalDate?,
     val historySpanDays: Long,
     val meetsMinimumTrainingHistorySpan: Boolean,
+    val rollingWindowStartDate: LocalDate,
+    val rollingScheduledDateCandidateCount: Int,
+    val rollingCoveredDateCount: Int,
+    val rollingGapCandidateCount: Int,
+    val rollingAmbiguousDateCount: Int,
+    val rollingUnscheduledDateCount: Int,
+    val meetsRollingScheduleCoverage: Boolean,
+    val rollingGapDatePreview: List<LocalDate>,
+    val rollingAmbiguousDatePreview: List<LocalDate>,
     val scheduledDateCandidateCount: Int,
     val coveredDateCount: Int,
     val gapCandidateCount: Int,
@@ -148,6 +157,30 @@ class AuditCanonicalHistoryCoverageUseCase(
                 val historySpanDays = TrainingHistoryWindowPolicy.historySpanDays(today, oldestCanonicalDrawDate)
                 val minimumHistoryDays = TrainingHistoryWindowPolicy.minimumHistoryDays(product.productId)
 
+                // Separate descriptive 365-day coverage from the stricter 366-day
+                // automatic-training admission policy. Never weaken the training gate.
+                val rollingWindowStartDate = today.minusDays(ROLLING_COVERAGE_DAYS - 1L)
+                val rollingDueCandidates = dueCandidates.filter { !it.isBefore(rollingWindowStartDate) }
+                val rollingGaps = rollingDueCandidates.filter { recordsByDate[it].isNullOrEmpty() }
+                val rollingAmbiguous = rollingDueCandidates.filter { (recordsByDate[it]?.size ?: 0) > 1 }
+                val rollingCovered = rollingDueCandidates.count { recordsByDate[it]?.size == 1 }
+                val rollingUnscheduledDates = records.asSequence()
+                    .map { it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate() }
+                    .filter { !it.isBefore(rollingWindowStartDate) && !it.isAfter(today) }
+                    .filter { candidateDate ->
+                        !product.isScheduled(candidateDate.dayOfWeek, slot.slotId) ||
+                            (candidateDate == today && todayNotYetDue)
+                    }
+                    .distinct()
+                    .sorted()
+                    .toList()
+                val meetsRollingScheduleCoverage =
+                    rollingDueCandidates.isNotEmpty() &&
+                        rollingCovered == rollingDueCandidates.size &&
+                        rollingGaps.isEmpty() &&
+                        rollingAmbiguous.isEmpty() &&
+                        rollingUnscheduledDates.isEmpty()
+
                 // Re-evaluate the exact rolling training window from canonical TRUE rows.
                 // LOTTO stays one ALL_SESSIONS model stream while retaining both session identities.
                 val trainingCutoffAt = auditedAt.truncatedTo(ChronoUnit.MILLIS)
@@ -203,6 +236,15 @@ class AuditCanonicalHistoryCoverageUseCase(
                     historySpanDays = historySpanDays,
                     minimumHistoryDays = minimumHistoryDays,
                     meetsMinimumTrainingHistorySpan = historySpanDays >= minimumHistoryDays,
+                    rollingWindowStartDate = rollingWindowStartDate,
+                    rollingScheduledDateCandidateCount = rollingDueCandidates.size,
+                    rollingCoveredDateCount = rollingCovered,
+                    rollingGapCandidateCount = rollingGaps.size,
+                    rollingAmbiguousDateCount = rollingAmbiguous.size,
+                    rollingUnscheduledDateCount = rollingUnscheduledDates.size,
+                    meetsRollingScheduleCoverage = meetsRollingScheduleCoverage,
+                    rollingGapDatePreview = rollingGaps.take(MAX_DATE_PREVIEW),
+                    rollingAmbiguousDatePreview = rollingAmbiguous.take(MAX_DATE_PREVIEW),
                     scheduledDateCandidateCount = dueCandidates.size,
                     coveredDateCount = covered,
                     gapCandidateCount = gaps.size,
@@ -242,5 +284,6 @@ class AuditCanonicalHistoryCoverageUseCase(
     private companion object {
         val LOTOSI_ZONE = ZoneId.of("Asia/Ho_Chi_Minh")
         const val MAX_DATE_PREVIEW = 12
+        const val ROLLING_COVERAGE_DAYS = 365L
     }
 }
