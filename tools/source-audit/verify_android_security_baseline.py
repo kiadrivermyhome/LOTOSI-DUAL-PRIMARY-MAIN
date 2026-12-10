@@ -137,10 +137,24 @@ def verify(root: Path) -> list[str]:
             "dialog/control accent must match the cyan UI palette")
     require(values.get("android:windowBackground") == "#030B1D",
             "dialog/window background must match the navy UI palette")
-    require(values.get("android:windowLightStatusBar") == "false" and
-            values.get("android:windowLightNavigationBar") == "false",
+    require("android:statusBarColor" not in values and
+            "android:navigationBarColor" not in values,
+            "API 35+ system bars must not rely on disabled/deprecated theme colors")
+
+    activity_path = root / "app/src/main/java/com/lotosi/app/MainActivity.kt"
+    require(activity_path.is_file(), "launcher Activity system-bar policy is missing")
+    activity_source = activity_path.read_text(encoding="utf-8")
+    require("WindowCompat.setDecorFitsSystemWindows(window, false)" in activity_source,
+            "Android 15+ must use the edge-to-edge WindowCompat path")
+    require("isAppearanceLightStatusBars = false" in activity_source and
+            "isAppearanceLightNavigationBars = false" in activity_source,
             "system bars must use light icons on dark surfaces")
-    checks.append("Native dialogs and system bars share the navy/cyan application theme")
+    require("ViewCompat.setOnApplyWindowInsetsListener" in activity_source and
+            "WindowInsetsCompat.Type.systemBars()" in activity_source and
+            "WindowInsetsCompat.Type.displayCutout()" in activity_source and
+            "view.setPadding(" in activity_source,
+            "edge-to-edge content must apply system-bar and display-cutout safe insets")
+    checks.append("Native dialogs and system bars use the navy/cyan theme with safe edge-to-edge insets")
 
     gradle = (root / "app/build.gradle.kts").read_text(encoding="utf-8")
     min_sdk = re.search(r"(?m)^\s*minSdk\s*=\s*(\d+)\s*$", gradle)

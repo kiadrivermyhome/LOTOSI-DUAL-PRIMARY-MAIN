@@ -56,10 +56,22 @@ STYLES = """<resources>
     <style name="LOTOSITheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:colorAccent">#00D3FF</item>
         <item name="android:windowBackground">#030B1D</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>"""
+
+MAIN_ACTIVITY = """WindowCompat.setDecorFitsSystemWindows(window, false)
+WindowCompat.getInsetsController(window, window.decorView).apply {
+    isAppearanceLightStatusBars = false
+    isAppearanceLightNavigationBars = false
+}
+ViewCompat.setOnApplyWindowInsetsListener(screen.root) { view, insets ->
+    val safeInsets = insets.getInsets(
+        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+    )
+    view.setPadding(safeInsets.left, safeInsets.top, safeInsets.right, safeInsets.bottom)
+    insets
+}
+"""
 
 GRADLE = """android {
     defaultConfig {
@@ -100,6 +112,9 @@ class AndroidSecurityBaselineTests(unittest.TestCase):
         (self.root / "app/src/main/res/xml/backup_rules.xml").write_text(BACKUP, encoding="utf-8")
         (self.root / "app/src/main/res/xml/data_extraction_rules.xml").write_text(EXTRACTION, encoding="utf-8")
         (self.root / "app/src/main/res/values/styles.xml").write_text(STYLES, encoding="utf-8")
+        activity_path = self.root / "app/src/main/java/com/lotosi/app/MainActivity.kt"
+        activity_path.parent.mkdir(parents=True, exist_ok=True)
+        activity_path.write_text(MAIN_ACTIVITY, encoding="utf-8")
         (self.root / "app/build.gradle.kts").write_text(GRADLE, encoding="utf-8")
         (self.root / "app/proguard-rules.pro").write_text("# worker keep rule\n", encoding="utf-8")
         (self.root / ".github/workflows").mkdir(parents=True, exist_ok=True)
@@ -140,6 +155,25 @@ class AndroidSecurityBaselineTests(unittest.TestCase):
     def test_valid_dark_tls_and_backup_policy_passes(self):
         checks = verify(self.root)
         self.assertGreaterEqual(len(checks), 5)
+
+    def test_system_bars_must_keep_light_icons_on_dark_surfaces(self):
+        path = self.root / "app/src/main/java/com/lotosi/app/MainActivity.kt"
+        path.write_text(
+            MAIN_ACTIVITY.replace("isAppearanceLightStatusBars = false",
+                                  "isAppearanceLightStatusBars = true"),
+            encoding="utf-8"
+        )
+        with self.assertRaisesRegex(SecurityBaselineError, "light icons"):
+            verify(self.root)
+
+    def test_edge_to_edge_must_apply_safe_insets(self):
+        path = self.root / "app/src/main/java/com/lotosi/app/MainActivity.kt"
+        path.write_text(
+            MAIN_ACTIVITY.replace("ViewCompat.setOnApplyWindowInsetsListener", "ViewCompat.listenerRemoved"),
+            encoding="utf-8"
+        )
+        with self.assertRaisesRegex(SecurityBaselineError, "safe insets"):
+            verify(self.root)
 
     def test_cleartext_traffic_is_rejected(self):
         path = self.root / "app/src/main/AndroidManifest.xml"
