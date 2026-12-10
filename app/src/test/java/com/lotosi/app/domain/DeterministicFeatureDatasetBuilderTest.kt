@@ -460,4 +460,68 @@ class DeterministicFeatureDatasetBuilderTest {
         }
     }
 
+
+    @Test
+    fun sixAndNineMonthCalendarLookbacksIncludeExactLowerBoundaryAndExcludeOneMillisecondBefore() {
+        val targetAt = Instant.parse("2026-12-01T11:00:00Z")
+
+        listOf(6L, 9L).forEach { months ->
+            val boundary = targetAt.atZone(zone).minusMonths(months).toInstant()
+            val outside = boundary.minusMillis(1)
+            val latest = targetAt.minusSeconds(86_400)
+            val target = draw("month-target-$months", targetAt, 25)
+            val source = DatasetSnapshotCodec.create(
+                productId = "MEGA_6_45",
+                poolId = LotteryDataPool.MEGA_POOL.poolId,
+                drawSlot = "EVENING",
+                cutoffAt = targetAt,
+                draws = listOf(
+                    draw("month-outside-$months", outside, 1),
+                    draw("month-boundary-$months", boundary, 7),
+                    draw("month-latest-$months", latest, 13),
+                    target
+                )
+            )
+            val captured = mutableListOf<FeatureCalculationContext>()
+            val first = object : FeatureValueCalculator {
+                override val formulaId = "test.count-one"
+                override val formulaVersion = "test-v1"
+
+                override fun calculate(
+                    definition: FeatureSemanticDefinition,
+                    context: FeatureCalculationContext
+                ): Double {
+                    if (definition.fieldId == "feature.alpha") captured += context
+                    return context.inputDraws.size.toDouble()
+                }
+            }
+            val result = builder.build(
+                source,
+                schema(),
+                catalog(
+                    firstLookback = FeatureLookbackWindow.CalendarDuration(
+                        months, FeatureLookbackDurationUnit.MONTHS
+                    ),
+                    secondLookback = FeatureLookbackWindow.DrawCount(1)
+                ),
+                calculators(first, CountCalculator("test.count-two"))
+            )
+            assertTrue("Build for $months-month window was rejected: $result",
+                result is FeatureDatasetBuildResult.BUILT)
+
+            val targetContext = captured.single {
+                it.targetIdentity.drawId == target.identity.drawId
+            }
+            assertEquals(
+                listOf("month-boundary-$months", "month-latest-$months"),
+                targetContext.inputDraws.map { it.identity.drawId }
+            )
+            assertEquals(boundary, targetContext.inputDraws.first().identity.drawAt)
+            assertTrue(targetContext.inputDraws.none {
+                it.identity.drawId == "month-outside-$months"
+            })
+            assertEquals(latest, targetContext.featureCutoffAt)
+        }
+    }
+
 }
