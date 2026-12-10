@@ -84,8 +84,8 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
     @Test
     fun reportsSixIndependentProductSlotsAndScheduleDerivedGapCandidates() {
         val actual = megaRecord(
-            drawId = "mega-2026-12-07",
-            drawAt = Instant.parse("2026-12-07T01:00:00Z")
+            drawId = "mega-2026-12-06",
+            drawAt = Instant.parse("2026-12-06T11:15:00Z")
         )
         val report = audit(listOf(actual))
 
@@ -113,8 +113,8 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
             drawAt = Instant.parse("2025-12-07T01:00:00Z")
         )
         val newest = megaRecord(
-            drawId = "mega-2026-12-06",
-            drawAt = Instant.parse("2026-12-06T11:15:00Z")
+            drawId = "mega-2026-12-07",
+            drawAt = Instant.parse("2026-12-07T01:00:00Z")
         )
         val report = audit(listOf(oldest, newest))
         val mega = report.slots.single {
