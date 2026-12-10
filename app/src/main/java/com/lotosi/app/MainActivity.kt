@@ -350,17 +350,21 @@ class MainActivity : ComponentActivity() {
                             "SHA-256: ${status.sha256}\n" +
                             "Thời điểm sửa: ${status.modifiedAtEpochSeconds?.let { java.time.Instant.ofEpochSecond(it).toString() } ?: "Không có metadata"}"
                 }
-                AlertDialog.Builder(this@MainActivity)
+                val dialog = AlertDialog.Builder(this@MainActivity)
                     .setTitle(if (status.isUnique) "KIỂM TRA BACKUP" else "BACKUP CHƯA SẴN SÀNG")
                     .setMessage(details)
                     .setPositiveButton("ĐÓNG", null)
-                    .show()
+                    .create()
+                dialog.setOnShowListener { applyBackupDialogStyle(dialog) }
+                dialog.show()
             } catch (error: Exception) {
-                AlertDialog.Builder(this@MainActivity)
+                val dialog = AlertDialog.Builder(this@MainActivity)
                     .setTitle("KHÔNG KIỂM TRA ĐƯỢC BACKUP")
                     .setMessage(error.message ?: "Không đọc được kho Download/LOTOSI.")
                     .setPositiveButton("ĐÓNG", null)
-                    .show()
+                    .create()
+                dialog.setOnShowListener { applyBackupDialogStyle(dialog) }
+                dialog.show()
             }
         }
     }
