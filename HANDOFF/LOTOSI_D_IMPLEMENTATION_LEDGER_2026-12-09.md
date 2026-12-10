@@ -557,7 +557,7 @@ Reviewed on PR HEAD `5b54771cf96b343af10b67285db6ddccdd6e93dc`:
 - `LotteryModelTrainingDataContract` contains product-specific supervised label encoders. POWER has separate MAIN 6/55 and SPECIAL 1/55 labels; MEGA has MAIN 6/45 only; LOTTO has MAIN 5/35 and BONUS 1/12 separately; MAX 3D products use prize-group count vectors over the 1,000-token domain, preserving three-digit leading-zero identity.
 - LOTTO's registered training input is one `ALL_SESSIONS` stream, retaining DAY_13/NIGHT_21 draw identity and separate MAIN/BONUS labels.
 - `LotteryFeatureSequenceTensor` is explicitly documented as an in-memory LSTM input contract with row-major `[timeStep, orderedFeature]` values. Its builder is a data adapter only; it explicitly does not execute an LSTM or authorize training. Requested `windowLength` is not an approved production hyperparameter.
-- `LotterySupervisedTrainingExampleBuilder` joins the exact snapshot, validated Feature Dataset, approved semantic Catalog and exact target. It builds data only and does not invoke/f it a trainer.
+- `LotterySupervisedTrainingExampleBuilder` joins the exact snapshot, validated Feature Dataset, approved semantic Catalog and exact target. It builds data only and does not invoke or fit a trainer.
 - Production `AppContainer` still injects a fail-closed executor returning `completed=false` with “No production trainer is wired; execution remains disabled.”
 - `NeuralCheckpoint` remains opaque bytes plus digest and existing run/product/snapshot/history/model/epoch/step/time/feature lineage. It has no typed architecture/weights/buffers/optimizer/scheduler/RNG envelope or decoder.
 - `TrainingReceipt` lacks typed parent checkpoint/receipt resume lineage. No exact-checkpoint resume runtime exists.
