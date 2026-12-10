@@ -420,3 +420,17 @@ This addendum is a documentation-only D4 activation. It changes no application s
 - Keep PR #25 Draft and unmerged; main remains unchanged. No additional branch was created.
 
 **Disposition:** D2 code remediation is COMPLETE at source/CI level. D2 semantic approval and D1 live DB certification remain OPEN. This section supersedes the earlier Section 13 remediation-pending wording, which remains as the historical audit record.
+
+
+## 15. D4.3-D — ARIMA and tabular data adapters (2026-12-10)
+
+**Scope:** in-memory, data-only adapters. No model fitting, runtime selection, persistence or production training.
+
+- ArimaTrainingSeriesBuilder creates a separate chronological hit/miss history for each candidate/channel. The exact target observation is separate from strictly-prior history. LOTTO retains one ALL_SESSIONS stream with each DAY_13/NIGHT_21 identity. Three-digit candidate IDs retain three characters and occurrence counts per prize group.
+- TabularTrainingExampleBuilder creates candidate-level rows for Random Forest/XGBoost consumers from the existing ordered candidate-specific fields in the exact registered Feature Catalog. Labels come from the exact target draw in the same snapshot. Product/model/pool, channel, prize scope, target identity, schema/catalog IDs and field lineage are retained.
+- POWER MAIN/SPECIAL and LOTTO MAIN/BONUS remain separate. LOTTO BONUS may equal MAIN. MAX 3D and MAX 3D PRO remain distinct model streams. 3D token multiplicity and leading zeroes are preserved.
+- The tabular adapter rejects DRAFT Catalogs. Test-only approved Catalog copies do not mutate the seven production Catalog records.
+- The adapters do not modify predictor code, weights, feature formulas, canonical history, training data, Forecast/Evaluation/Feedback journals, UI, workers, runtime registry, checkpoint or production pipeline.
+- Exact-head CI is required before acceptance. D1 live SQLite/365-day evidence and D2 formal Catalog approval remain OPEN. This work does not satisfy or bypass either gate.
+- Monte Carlo remains the next separate simulation-baseline task for all five product streams. It must reuse exact product constraints and must not create Neural Training Receipts.
+
