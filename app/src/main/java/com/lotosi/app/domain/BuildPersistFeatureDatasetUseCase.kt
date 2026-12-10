@@ -76,7 +76,8 @@ class BuildPersistFeatureDatasetUseCase(
             CreateValidatedFeatureArtifactRequest(
                 sourceSnapshotId = snapshot.snapshotId,
                 schema = request.schema,
-                samples = first.dataset.samples
+                samples = first.dataset.samples,
+                semanticCatalogId = request.catalog.catalogId
             )
         )
         if (createResult !is FeatureArtifactCreateResult.CREATED) {
@@ -90,7 +91,8 @@ class BuildPersistFeatureDatasetUseCase(
             ReadValidatedFeatureDatasetRequest(
                 artifactId = artifact.artifactId,
                 expectedProductId = snapshot.productId,
-                expectedSchemaId = request.schema.schemaId
+                expectedSchemaId = request.schema.schemaId,
+                expectedCatalogId = request.catalog.catalogId
             )
         )
         if (readBack !is ReadValidatedFeatureDatasetResult.VALID) {
@@ -100,6 +102,8 @@ class BuildPersistFeatureDatasetUseCase(
         }
         if (readBack.artifact.sourceSnapshotId != snapshot.snapshotId ||
             readBack.artifact.sourceHistoryFingerprint != snapshot.historyFingerprint ||
+            readBack.artifact.semanticCatalogId != request.catalog.catalogId ||
+            readBack.dataset.semanticCatalogId != request.catalog.catalogId ||
             readBack.dataset.datasetId != first.dataset.datasetId
         ) {
             return rejected(
