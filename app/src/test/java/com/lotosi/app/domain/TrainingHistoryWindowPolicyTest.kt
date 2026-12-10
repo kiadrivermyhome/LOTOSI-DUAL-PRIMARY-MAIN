@@ -183,8 +183,8 @@ class TrainingHistoryWindowPolicyTest {
     @Test
     fun oneMissingScheduledDrawIsRejectedAndReportedByDate() {
         val product = LotteryProduct.MEGA_6_45
-        val firstRequiredDate = cutoffDate.minusDays(364)
-        val missingDate = (0 until 365)
+        val firstRequiredDate = cutoffDate.minusDays(365)
+        val missingDate = (0 until 366)
             .map { firstRequiredDate.plusDays(it.toLong()) }
             .first { product.isScheduled(it.dayOfWeek, "EVENING") }
 
