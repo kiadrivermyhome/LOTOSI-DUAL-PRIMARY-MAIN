@@ -332,15 +332,26 @@ object FeatureDatasetCodec {
                 return "Catalog-bound feature sample is missing per-field lookback lineage."
             }
             if (sample.fieldLineage.isNotEmpty()) {
+                val schemaFieldIds = dataset.schema.fields.map { it.fieldId }
+                val schemaFieldOrder = schemaFieldIds.withIndex().associate { it.value to it.index }
                 val lineageFieldIds = sample.fieldLineage.flatMap { it.fieldIds }
-                if (lineageFieldIds != dataset.schema.fields.map { it.fieldId }) {
-                    return "Per-field lineage must cover schema fields exactly once and in schema order."
-                }
+                if (lineageFieldIds.size != schemaFieldIds.size ||
+                    lineageFieldIds.distinct().size != schemaFieldIds.size ||
+                    lineageFieldIds.toSet() != schemaFieldIds.toSet()
+                ) return "Per-field lineage must cover every schema field exactly once."
+
                 val lineageSourceUnion = linkedSetOf<DrawIdentity>()
+                var previousGroupFirstFieldIndex = -1
                 sample.fieldLineage.forEach { group ->
                     if (group.fieldIds.isEmpty() || group.sourceDraws.isEmpty() ||
                         group.sourceDraws.size > MAX_SOURCE_DRAWS_PER_SAMPLE
                     ) return "Per-field lineage group is empty or oversized."
+                    val groupFieldIndices = group.fieldIds.mapNotNull { schemaFieldOrder[it] }
+                    if (groupFieldIndices.size != group.fieldIds.size ||
+                        groupFieldIndices != groupFieldIndices.sorted() ||
+                        groupFieldIndices.first() <= previousGroupFirstFieldIndex
+                    ) return "Per-field lineage groups/fields are not in canonical schema order."
+                    previousGroupFirstFieldIndex = groupFieldIndices.first()
                     if (group.sourceDraws.distinct().size != group.sourceDraws.size ||
                         group.sourceDraws != group.sourceDraws.sortedWith(
                             compareBy<DrawIdentity> { it.drawAt }
