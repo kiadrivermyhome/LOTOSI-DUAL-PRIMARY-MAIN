@@ -137,29 +137,59 @@ class LOTOSIAutomaticDrawSyncWorker(
     }
 }
 
+/** Stable, side-effect-free work specification used by CI contract tests. */
+internal data class LOTOSIAutomaticDrawSyncWorkContract(
+    val uniqueName: String,
+    val tag: String,
+    val intervalMinutes: Long,
+    val requiredNetworkType: NetworkType,
+    val backoffPolicy: BackoffPolicy,
+    val backoffDelayMinutes: Long
+) {
+    fun validate() {
+        require(uniqueName.isNotBlank())
+        require(tag.isNotBlank())
+        require(intervalMinutes >= PeriodicWorkRequest.MIN_PERIODIC_INTERVAL_MILLIS / 60_000L)
+        require(requiredNetworkType == NetworkType.CONNECTED)
+        require(backoffPolicy == BackoffPolicy.EXPONENTIAL)
+        require(backoffDelayMinutes >= 15L)
+    }
+}
+
 /** Enqueues exactly one durable periodic worker for all configured product/slot streams. */
 object LOTOSIAutomaticDrawSyncScheduler {
     const val UNIQUE_WORK_NAME = "lotosi-automatic-draw-sync-v1"
     const val WORK_TAG = "lotosi-automatic-draw-sync"
     const val INTERVAL_MINUTES = 15L
 
-    internal fun buildRequest(): PeriodicWorkRequest =
-        PeriodicWorkRequestBuilder<LOTOSIAutomaticDrawSyncWorker>(
-            INTERVAL_MINUTES,
+    internal fun workContract() = LOTOSIAutomaticDrawSyncWorkContract(
+        uniqueName = UNIQUE_WORK_NAME,
+        tag = WORK_TAG,
+        intervalMinutes = INTERVAL_MINUTES,
+        requiredNetworkType = NetworkType.CONNECTED,
+        backoffPolicy = BackoffPolicy.EXPONENTIAL,
+        backoffDelayMinutes = 15L
+    ).also { it.validate() }
+
+    internal fun buildRequest(): PeriodicWorkRequest {
+        val contract = workContract()
+        return PeriodicWorkRequestBuilder<LOTOSIAutomaticDrawSyncWorker>(
+            contract.intervalMinutes,
             TimeUnit.MINUTES
         )
             .setConstraints(
                 Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiredNetworkType(contract.requiredNetworkType)
                     .build()
             )
             .setBackoffCriteria(
-                BackoffPolicy.EXPONENTIAL,
-                15,
+                contract.backoffPolicy,
+                contract.backoffDelayMinutes,
                 TimeUnit.MINUTES
             )
-            .addTag(WORK_TAG)
+            .addTag(contract.tag)
             .build()
+    }
 
     fun ensureScheduled(context: Context) {
         WorkManager.getInstance(context.applicationContext)
