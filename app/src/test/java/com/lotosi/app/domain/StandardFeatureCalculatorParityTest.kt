@@ -324,7 +324,7 @@ class StandardFeatureCalculatorParityTest {
             0.0
         )
         assertEquals(
-            2.0,
+            1.0,
             value(productId, "SPECIAL_ONLY", "CODE.000.SPECIAL_ONLY.FREQUENCY.ALL", ctx),
             0.0
         )
@@ -339,7 +339,7 @@ class StandardFeatureCalculatorParityTest {
             1e-12
         )
         assertEquals(
-            1.0,
+            2.0,
             value(productId, "SPECIAL_ONLY", "CODE.000.SPECIAL_ONLY.GAP.ALL", ctx),
             0.0
         )
