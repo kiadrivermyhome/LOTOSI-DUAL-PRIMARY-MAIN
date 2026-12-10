@@ -12,7 +12,8 @@ data class NeuralTrainingCommand(
     val datasetSnapshotId: String,
     val modelVersion: String,
     val featureArtifactId: String,
-    val featureSchemaId: String
+    val featureSchemaId: String,
+    val featureCatalogId: String
 ) {
     init {
         require(runId.isNotBlank())
@@ -21,6 +22,7 @@ data class NeuralTrainingCommand(
         require(modelVersion.isNotBlank())
         require(featureArtifactId.matches(Regex("[a-f0-9]{64}")))
         require(featureSchemaId.matches(Regex("[a-f0-9]{64}")))
+        require(featureCatalogId.matches(Regex("[a-f0-9]{64}")))
     }
 }
 
@@ -122,7 +124,8 @@ class AdmittedNeuralTrainingPipeline(
             ReadValidatedFeatureDatasetRequest(
                 artifactId = command.featureArtifactId,
                 expectedProductId = command.productId,
-                expectedSchemaId = command.featureSchemaId
+                expectedSchemaId = command.featureSchemaId,
+                expectedCatalogId = command.featureCatalogId
             )
         )
         if (featureRead !is ReadValidatedFeatureDatasetResult.VALID) {
@@ -134,6 +137,8 @@ class AdmittedNeuralTrainingPipeline(
         val featureDataset = featureRead.dataset
         if (featureArtifact.sourceSnapshotId != snapshot.snapshotId ||
             featureArtifact.sourceHistoryFingerprint != snapshot.historyFingerprint ||
+            featureArtifact.semanticCatalogId != command.featureCatalogId ||
+            featureDataset.semanticCatalogId != command.featureCatalogId ||
             featureArtifact.drawSlot != expectedTrainingScope ||
             featureDataset.schema.drawSlot != expectedTrainingScope ||
             featureDataset.sourceSnapshotId != snapshot.snapshotId ||
@@ -234,7 +239,8 @@ class AdmittedNeuralTrainingPipeline(
             detail = execution.detail.take(16_384),
             checkpointId = checkpoint?.checkpointId,
             featureArtifactId = command.featureArtifactId,
-            featureSchemaId = command.featureSchemaId
+            featureSchemaId = command.featureSchemaId,
+            featureCatalogId = command.featureCatalogId
         )
         return when (val saved = receiptStore.append(receipt)) {
             TrainingReceiptWriteResult.INSERTED,
