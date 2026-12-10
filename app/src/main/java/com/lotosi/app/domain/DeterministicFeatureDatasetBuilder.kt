@@ -244,11 +244,21 @@ class DeterministicFeatureDatasetBuilder(
                     "Feature sample cutoff violates the pre-target or snapshot cutoff boundary."
                 )
             }
+            val fieldLineage = lookbacks.map { lookback ->
+                FeatureFieldSourceLineage(
+                    fieldIds = catalog.definitions
+                        .filter { it.lookback == lookback }
+                        .map { it.fieldId },
+                    sourceDraws = inputsByLookback.getValue(lookback)
+                        .map { it.identity }
+                )
+            }
             samples += FeatureSample(
                 targetIdentity = targetDraw.identity,
                 featureCutoffAt = sampleCutoff,
                 sourceDraws = sourceDraws.map { it.identity },
-                values = fieldValues
+                values = fieldValues,
+                fieldLineage = fieldLineage
             )
         }
 
@@ -259,7 +269,9 @@ class DeterministicFeatureDatasetBuilder(
         }
 
         val dataset = try {
-            FeatureDatasetCodec.create(snapshot, schema, samples)
+            FeatureDatasetCodec.create(
+                snapshot, schema, samples, semanticCatalogId = catalog.catalogId
+            )
         } catch (error: Exception) {
             return FeatureDatasetBuildResult.REJECTED(
                 "Built Feature Dataset failed canonical validation: ${error.message ?: error.javaClass.simpleName}"
