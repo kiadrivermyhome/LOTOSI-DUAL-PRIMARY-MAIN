@@ -2549,6 +2549,42 @@ internal class DashboardScreenRenderer(
                             true
                         )
                     )
+                    val rollingStatus = when {
+                        slot.meetsRollingScheduleCoverage && slot.todaySessionNotYetDue ->
+                            "ĐỦ CÁC PHIÊN ĐÃ ĐẾN HẠN · PHIÊN HÔM NAY CHƯA ĐẾN HẠN"
+                        slot.meetsRollingScheduleCoverage -> "ĐẠT ĐỘ PHỦ LỊCH 365 NGÀY"
+                        else -> "CHƯA ĐẠT ĐỘ PHỦ LỊCH 365 NGÀY"
+                    }
+                    coverageCard.addView(
+                        styledText(
+                            "365 NGÀY GẦN NHẤT ${slot.rollingWindowStartDate} → ${coverage.cutoffDate}: " +
+                                "${slot.rollingCoveredDateCount}/${slot.rollingScheduledDateCandidateCount} phiên · " +
+                                "gap ${slot.rollingGapCandidateCount} · trùng ${slot.rollingAmbiguousDateCount} · " +
+                                "ngoài lịch ${slot.rollingUnscheduledDateCount} · $rollingStatus",
+                            10f,
+                            if (slot.meetsRollingScheduleCoverage && !slot.todaySessionNotYetDue) secondaryTextColor else warningColor,
+                            true
+                        )
+                    )
+                    if (slot.rollingGapDatePreview.isNotEmpty()) {
+                        coverageCard.addView(
+                            styledText(
+                                "Gap 365 ngày gần nhất: " + slot.rollingGapDatePreview.joinToString(", "),
+                                9f,
+                                warningColor
+                            )
+                        )
+                    }
+                    if (slot.rollingAmbiguousDatePreview.isNotEmpty()) {
+                        coverageCard.addView(
+                            styledText(
+                                "Nhiều bản ghi trong 365 ngày gần nhất: " +
+                                    slot.rollingAmbiguousDatePreview.joinToString(", "),
+                                9f,
+                                errorColor
+                            )
+                        )
+                    }
                     if (slot.gapDatePreview.isNotEmpty()) {
                         coverageCard.addView(
                             styledText(
@@ -2599,7 +2635,7 @@ internal class DashboardScreenRenderer(
         )
         coverageCard.addView(
             styledText(
-                "Lotto 5/35 dùng một stream ALL_SESSIONS gộp DAY_13 + NIGHT_21, yêu cầu tối thiểu ${TrainingHistoryWindowPolicy.MINIMUM_LOTTO_HISTORY_DAYS} ngày. Các sản phẩm còn lại yêu cầu ${TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS} ngày. Hai slot Lotto vẫn giữ danh tính riêng khi lưu và xác minh. Gap chỉ là ứng viên, cần đối chiếu nguồn trước khi backfill.",
+                "Độ phủ lịch 365 ngày được kiểm tra riêng cho từng slot; Lotto 5/35 cần đủ 365 DAY_13 và 365 NIGHT_21 (730 bản ghi đã xác minh). Điều kiện Neural Training vẫn giữ chính sách 366 ngày liên tục và kiểm tra đủ lịch quay; báo cáo gap chỉ là ứng viên, phải đối chiếu nguồn trước khi backfill.",
                 9f,
                 secondaryTextColor
             )
