@@ -220,7 +220,11 @@ class BuildP9NeuralTrainingAuditReportUseCase(
                         P9NeuralAuditStatus.VERIFIED_SUCCESS
                     else -> P9NeuralAuditStatus.VERIFIED_CHECKPOINT_LINEAGE
                 },
-                detail = if (receipt.featureArtifactId == null || receipt.featureSchemaId == null) {
+                detail = if (
+                    receipt.featureArtifactId == null ||
+                    receipt.featureSchemaId == null ||
+                    receipt.featureCatalogId == null
+                ) {
                     "Legacy receipt/checkpoint core lineage verified; Feature Store Catalog identity was not captured by this historical format."
                 } else {
                     "Receipt, checkpoint payload digest, run identity, feature artifact/schema/Catalog and immutable dataset snapshot verified."
