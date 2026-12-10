@@ -2,10 +2,14 @@ package com.lotosi.app
 
 import android.app.AlertDialog
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.view.Gravity
 import android.os.Bundle
 import android.text.InputType
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,11 +22,13 @@ import com.lotosi.app.presentation.PendingPairwiseCsvFileStore
 import com.lotosi.app.presentation.DashboardUiEvent
 import com.lotosi.app.presentation.DashboardViewModel
 import com.lotosi.app.presentation.DashboardViewModelFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var dashboardViewModel: DashboardViewModel? = null
     private var pendingPairwiseCsvPath: String? = null
+    private var backupRestoreBusy = false
     private val pairwiseCsvFileStore by lazy { PendingPairwiseCsvFileStore(cacheDir) }
 
     private val savePairwiseCsvLauncher =
@@ -187,6 +193,7 @@ class MainActivity : ComponentActivity() {
             .setPositiveButton("Sao lưu", null)
             .create()
         dialog.setOnShowListener {
+            applyBackupDialogStyle(dialog)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val password = passwordInput.copyPassword()
                 val confirmation = confirmationInput.copyPassword()
@@ -226,6 +233,7 @@ class MainActivity : ComponentActivity() {
             .setPositiveButton("Khôi phục", null)
             .create()
         dialog.setOnShowListener {
+            applyBackupDialogStyle(dialog)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val password = passwordInput.copyPassword()
                 if (password.size < 8 || password.size > 128 || !password.all { it in '0'..'9' }) {
@@ -242,11 +250,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun performBackup(password: CharArray) {
-        val viewModel = requireNotNull(dashboardViewModel) {
-            "LOTOSI dashboard ViewModel is not available."
+        if (backupRestoreBusy) {
+            password.fill('\u0000')
+            return
         }
+        backupRestoreBusy = true
+        val progress = createBackupProgressDialog(
+            "ĐANG SAO LƯU LOTOSI",
+            "Đang chụp dữ liệu, tạo manifest, mã hóa và xác minh tệp trong Download/LOTOSI.\nKhông đóng ứng dụng."
+        )
+        progress.show()
         lifecycleScope.launch {
             try {
+                val viewModel = requireNotNull(dashboardViewModel) {
+                    "LOTOSI dashboard ViewModel is not available."
+                }
                 val backupStore = LOTOSIBackupDocumentStore(applicationContext)
                 val summary = backupStore.writeFixedBackup { output ->
                     viewModel.exportBackup(output, password)
@@ -257,37 +275,59 @@ class MainActivity : ComponentActivity() {
                         storedFile.byteCount == summary.archiveBytes &&
                         storedFile.sha256 == summary.archiveSha256
                 ) {
-                    "Tệp backup chưa được xác minh khi đọc lại từ Download/LOTOSI trên điện thoại."
+                    "Tệp backup chưa được đọc lại và xác minh SHA-256 từ Download/LOTOSI."
                 }
-                val applicationFileCount = summary.entries.count { it.path.startsWith("app_files/") }
+
+                val applicationFileCount = summary.entries.count {
+                    it.path.startsWith("app_files/")
+                }
                 val databaseIncluded = summary.entries.any {
                     it.path == "database/lotosi-canonical-history.db"
                 }
                 val checkpointIncluded = summary.entries.any {
                     it.path.startsWith("shared_prefs/")
                 }
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("SAO LƯU LOTOSI HOÀN TẤT")
-                    .setMessage(
-                        "Tệp trên điện thoại: ĐÃ ĐỌC LẠI VÀ XÁC MINH SHA-256\n" +
-                            "Vị trí: Download/LOTOSI/LOTOSI_BACKUP.lotosi\n" +
-                            "Dung lượng trên điện thoại: ${storedFile.byteCount} byte\n" +
-                            "Tệp dữ liệu bên trong gói: ${summary.fileCount}\n" +
-                            "Tệp có SHA-256 trong manifest: ${summary.entries.size}/${summary.fileCount}\n" +
+                progress.dismiss()
+                showBackupRestoreResult(
+                    title = "SAO LƯU THÀNH CÔNG",
+                    message =
+                        "TRẠNG THÁI: ĐÃ GHI VÀ ĐỌC LẠI TỆP TRÊN ĐIỆN THOẠI\n\n" +
+                            "Tên tệp: LOTOSI_BACKUP.lotosi\n" +
+                            "Vị trí: Download/LOTOSI/\n" +
+                            "Số tệp dữ liệu đã sao lưu: ${summary.fileCount}\n" +
+                            "Tệp đã xác minh SHA-256: ${summary.entries.size}/${summary.fileCount}\n" +
                             "Tệp ứng dụng: $applicationFileCount\n" +
-                            "Cơ sở dữ liệu SQLite: ${if (databaseIncluded) "Có" else "Không"}\n" +
-                            "Checkpoint đồng bộ: ${if (checkpointIncluded) "Có" else "Không"}\n" +
-                            "Dung lượng gói mã hóa: ${summary.archiveBytes / 1024} KB\n" +
-                            "SHA-256: ${summary.archiveSha256}\n\n" +
-                            "Download/LOTOSI/LOTOSI_BACKUP.lotosi"
-                    )
-                    .setPositiveButton("ĐÓNG", null)
-                    .show()
+                            "Cơ sở dữ liệu SQLite: ${if (databaseIncluded) "CÓ" else "KHÔNG"}\n" +
+                            "Checkpoint đồng bộ: ${if (checkpointIncluded) "CÓ" else "KHÔNG"}\n" +
+                            "Tổng dung lượng dữ liệu: ${formatBackupBytes(summary.contentBytes)}\n" +
+                            "Dung lượng tệp đã lưu: ${storedFile.byteCount?.let(::formatBackupBytes) ?: "Không xác định"}\n\n" +
+                            "SHA-256: ${storedFile.sha256}\n\n" +
+                            "Chỉ xác nhận THÀNH CÔNG sau khi đọc lại tệp và SHA-256 khớp.",
+                    success = true
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: OutOfMemoryError) {
+                progress.dismiss()
+                showBackupRestoreResult(
+                    "SAO LƯU THẤT BẠI",
+                    "Android vẫn thiếu bộ nhớ khi tạo bản sao lưu. Không xác nhận đã lưu thành công. " +
+                        "Tệp backup cũ được giữ nguyên nếu chưa công bố bản mới.\n\nChi tiết: " +
+                        (error.message ?: "OutOfMemoryError"),
+                    success = false
+                )
             } catch (error: Exception) {
-                val detail = error.message?.take(160) ?: "Không rõ nguyên nhân"
-                Toast.makeText(this@MainActivity, "Sao lưu thất bại: $detail", Toast.LENGTH_LONG).show()
+                progress.dismiss()
+                showBackupRestoreResult(
+                    "SAO LƯU THẤT BẠI",
+                    "Không xác nhận được bản sao lưu. Tệp backup cũ không được chủ động xóa trước khi bản mới qua xác minh.\n\nLý do: " +
+                        (error.message ?: error.javaClass.simpleName),
+                    success = false
+                )
             } finally {
                 password.fill('\u0000')
+                backupRestoreBusy = false
+                if (progress.isShowing) progress.dismiss()
             }
         }
     }
@@ -326,49 +366,149 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun performRestore(password: CharArray) {
-        val viewModel = requireNotNull(dashboardViewModel) {
-            "LOTOSI dashboard ViewModel is not available."
+        if (backupRestoreBusy) {
+            password.fill('\u0000')
+            return
         }
+        backupRestoreBusy = true
+        val progress = createBackupProgressDialog(
+            "ĐANG PHỤC HỒI LOTOSI",
+            "Đang xác thực tệp, kiểm tra manifest và SHA-256, kiểm tra SQLite rồi mới phục hồi.\nDữ liệu canonical hiện có không bị ghi đè."
+        )
+        progress.show()
         lifecycleScope.launch {
             try {
+                val viewModel = requireNotNull(dashboardViewModel) {
+                    "LOTOSI dashboard ViewModel is not available."
+                }
                 val summary = LOTOSIBackupDocumentStore(applicationContext)
                     .readFixedBackup { input ->
                         viewModel.restoreBackup(input, password)
                     }
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("KHÔI PHỤC LOTOSI HOÀN TẤT")
-                    .setMessage(
-                        "Tệp nội dung đã kiểm tra SHA-256: ${summary.recoverableFileCount}\n" +
-                            "Tệp ứng dụng trong gói: ${summary.applicationFileCount}\n" +
+                progress.dismiss()
+                showBackupRestoreResult(
+                    title = "KHÔI PHỤC THÀNH CÔNG",
+                    message =
+                        "TRẠNG THÁI: TỆP ĐÃ XÁC THỰC VÀ PHỤC HỒI HOÀN TẤT\n\n" +
+                            "Tệp nội dung đã xác minh: ${summary.recoverableFileCount}\n" +
+                            "Tệp ứng dụng có trong gói: ${summary.applicationFileCount}\n" +
                             "Tệp ứng dụng mới phục hồi: ${summary.filesRestored}\n" +
-                            "Tệp ứng dụng đã có sẵn, nội dung trùng khớp: ${summary.filesAlreadyPresent}\n" +
-                            "Cơ sở dữ liệu SQLite: ${if (summary.databaseRestored) "Đã phục hồi" else "Chưa phục hồi"}\n" +
+                            "Tệp đã có sẵn và trùng khớp: ${summary.filesAlreadyPresent}\n" +
+                            "Cơ sở dữ liệu SQLite: ${if (summary.databaseRestored) "ĐÃ PHỤC HỒI" else "KHÔNG PHỤC HỒI"}\n" +
                             "Bản ghi kết quả: ${summary.recordCount}\n" +
-                            "Liên kết Evidence: ${summary.evidenceReferenceCount}\n" +
-                            "Nhật ký đối chiếu: ${summary.auditAttemptCount}\n" +
-                            "Checkpoint đồng bộ: ${if (summary.syncCheckpointIncluded) "Có trong gói" else "Không có trong gói"}\n" +
-                            "SHA-256 gói: ${summary.archiveSha256}"
-                    )
-                    .setPositiveButton("ĐÓNG", null)
-                    .show()
+                            "Evidence references: ${summary.evidenceReferenceCount}\n" +
+                            "Audit records: ${summary.auditAttemptCount}\n" +
+                            "Checkpoint đồng bộ: ${if (summary.syncCheckpointIncluded) "CÓ" else "KHÔNG CÓ"}\n\n" +
+                            "SHA-256 gói backup: ${summary.archiveSha256}\n\n" +
+                            "LOTOSI chỉ phục hồi khi kho canonical ban đầu trống. Dữ liệu đang có không bị ghi đè.",
+                    success = true
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: OutOfMemoryError) {
+                progress.dismiss()
+                showBackupRestoreResult(
+                    "KHÔI PHỤC THẤT BẠI",
+                    "Android không đủ bộ nhớ để hoàn tất phục hồi. Không được xác nhận là đã phục hồi thành công.\n\nChi tiết: " +
+                        (error.message ?: "OutOfMemoryError"),
+                    success = false
+                )
             } catch (error: Exception) {
+                progress.dismiss()
                 val presentation = LOTOSIBackupRestoreErrorMessage.from(error)
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle(presentation.title)
-                    .setMessage(presentation.message)
-                    .setPositiveButton(
-                        if (presentation.isWrongPassword) "NHẬP LẠI MẬT KHẨU" else "THỬ LẠI"
-                    ) { _, _ -> requestBackupSource() }
-                    .setNegativeButton("ĐÓNG", null)
-                    .show()
+                showBackupRestoreResult(
+                    presentation.title,
+                    presentation.message + "\n\nKhông có thông báo thành công vì quá trình phục hồi chưa hoàn tất.",
+                    success = false,
+                    retryRestore = presentation.isWrongPassword
+                )
             } finally {
                 password.fill('\u0000')
+                backupRestoreBusy = false
+                if (progress.isShowing) progress.dismiss()
             }
         }
     }
 
+    private fun createBackupProgressDialog(title: String, message: String): AlertDialog {
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(24), dp(12), dp(24), dp(18))
+            addView(
+                ProgressBar(this@MainActivity).apply { isIndeterminate = true },
+                LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(16) }
+            )
+            addView(
+                TextView(this@MainActivity).apply {
+                    text = message
+                    textSize = 14f
+                    setTextColor(Color.rgb(27, 45, 66))
+                    setLineSpacing(dp(3).toFloat(), 1f)
+                },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+        }
+        return AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(body)
+            .setCancelable(false)
+            .create()
+            .also { dialog ->
+                dialog.setOnShowListener { applyBackupDialogStyle(dialog) }
+            }
+    }
+
+    private fun applyBackupDialogStyle(dialog: AlertDialog) {
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.rgb(247, 250, 255)))
+        val titleId = resources.getIdentifier("alertTitle", "id", "android")
+        if (titleId != 0) {
+            dialog.findViewById<TextView>(titleId)?.setTextColor(Color.rgb(7, 31, 58))
+        }
+        dialog.findViewById<TextView>(android.R.id.message)
+            ?.setTextColor(Color.rgb(28, 46, 68))
+        listOf(
+            AlertDialog.BUTTON_POSITIVE,
+            AlertDialog.BUTTON_NEGATIVE,
+            AlertDialog.BUTTON_NEUTRAL
+        ).forEach { which ->
+            dialog.getButton(which)?.setTextColor(Color.rgb(0, 91, 160))
+        }
+    }
+
+    private fun showBackupRestoreResult(
+        title: String,
+        message: String,
+        success: Boolean,
+        retryRestore: Boolean = false
+    ) {
+        if (isFinishing || isDestroyed) return
+        val builder = AlertDialog.Builder(this)
+            .setTitle((if (success) "✓  " else "⚠  ") + title)
+            .setMessage(message)
+        if (retryRestore) {
+            builder.setPositiveButton("NHẬP LẠI MẬT KHẨU") { _, _ -> requestBackupSource() }
+                .setNegativeButton("ĐÓNG", null)
+        } else {
+            builder.setPositiveButton("ĐÓNG", null)
+        }
+        val dialog = builder.create()
+        dialog.setOnShowListener { applyBackupDialogStyle(dialog) }
+        dialog.show()
+    }
+
+    private fun formatBackupBytes(bytes: Long): String = when {
+        bytes >= 1024L * 1024L ->
+            String.format(java.util.Locale.ROOT, "%.2f MB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024L ->
+            String.format(java.util.Locale.ROOT, "%.1f KB", bytes / 1024.0)
+        else -> "$bytes byte"
+    }
+
     private fun createPasswordInput(hintText: String): EditText = EditText(this).apply {
         hint = hintText
+        setTextColor(Color.rgb(7, 31, 58))
+        setHintTextColor(Color.rgb(92, 112, 136))
         inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
         setSingleLine(true)
         importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
