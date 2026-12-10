@@ -117,6 +117,13 @@ class DeterministicFeatureDatasetBuilder(
         if (catalogError != null) {
             return FeatureDatasetBuildResult.REJECTED("Semantic catalog is invalid: $catalogError")
         }
+        val standardSemanticError =
+            StandardFeatureModelCatalogRegistry.validateStandardCatalogSemantics(schema, catalog)
+        if (standardSemanticError != null) {
+            return FeatureDatasetBuildResult.REJECTED(
+                "Standard feature semantic crosswalk failed: $standardSemanticError"
+            )
+        }
         if (!FeatureSemanticCatalogCodec.isApprovedForBuild(schema, catalog)) {
             return FeatureDatasetBuildResult.REJECTED(
                 "Feature semantic catalog is not fully approved; production build blocked."
