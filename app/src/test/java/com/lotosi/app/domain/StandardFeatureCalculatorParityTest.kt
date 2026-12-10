@@ -38,16 +38,17 @@ class StandardFeatureCalculatorParityTest {
         special: List<String>,
         first: List<String>,
         second: List<String>,
-        third: List<String>
+        third: List<String>,
+        productId: String = LotteryProduct.MAX_3D.productId
     ) = DatasetSnapshotDraw(
         identity = DrawIdentity(
-            LotteryProduct.MAX_3D.productId,
+            productId,
             drawId,
             Instant.parse(at),
             "EVENING"
         ),
         payload = LotteryResultPayload.ThreeDigitDraw(
-            LotteryProduct.MAX_3D.productId,
+            productId,
             mapOf(
                 "SPECIAL" to special,
                 "FIRST" to first,
@@ -238,6 +239,108 @@ class StandardFeatureCalculatorParityTest {
         assertEquals(
             2.0,
             value(lottoId, "NUMBER_CHANNELS", "BONUS.11.GAP.15D", lottoContext),
+            0.0
+        )
+    }
+
+    @Test
+    fun numericDensityClipsBothCandidateDomainEdges() {
+        val productId = LotteryProduct.MEGA_6_45.productId
+        val history = listOf(
+            numberDraw(
+                productId, "mega-edge-1", "2026-12-01T11:00:00Z", "EVENING",
+                listOf("01", "02", "06", "43", "44", "45")
+            ),
+            numberDraw(
+                productId, "mega-edge-2", "2026-12-03T11:00:00Z", "EVENING",
+                listOf("01", "02", "07", "43", "44", "45")
+            )
+        )
+        val ctx = context(productId, "EVENING", history)
+
+        assertEquals(
+            2.0,
+            value(productId, "NUMBER_CHANNELS", "MAIN.01.DENSITY.3M", ctx),
+            0.0
+        )
+        assertEquals(
+            2.0,
+            value(productId, "NUMBER_CHANNELS", "MAIN.45.DENSITY.3M", ctx),
+            0.0
+        )
+    }
+
+    @Test
+    fun max3dProHasDirectParityForAllPrizeAndSpecialOnlyScopesIncluding000And999() {
+        val productId = LotteryProduct.MAX_3D_PRO.productId
+        val history = listOf(
+            threeDigitDraw(
+                "max3dpro-1", "2026-12-01T11:00:00Z",
+                special = listOf("000", "001"),
+                first = listOf("010", "011", "012", "013"),
+                second = listOf("020", "021", "022", "023", "024", "025"),
+                third = listOf("030", "031", "032", "033", "034", "035", "036", "998"),
+                productId = productId
+            ),
+            threeDigitDraw(
+                "max3dpro-2", "2026-12-03T11:00:00Z",
+                special = listOf("002", "001"),
+                first = listOf("014", "015", "016", "017"),
+                second = listOf("026", "027", "028", "029", "040", "041"),
+                third = listOf("042", "043", "044", "045", "046", "047", "048", "999"),
+                productId = productId
+            )
+        )
+        val ctx = context(productId, "EVENING", history)
+
+        assertEquals(
+            1.0,
+            value(productId, "ALL_PRIZES", "CODE.000.ALL_PRIZES.FREQUENCY.ALL", ctx),
+            0.0
+        )
+        assertEquals(
+            2.0,
+            value(productId, "ALL_PRIZES", "CODE.000.ALL_PRIZES.DENSITY.ALL", ctx),
+            0.0
+        )
+        assertEquals(
+            0.96,
+            value(productId, "ALL_PRIZES", "CODE.000.ALL_PRIZES.HEAVY_LIGHT.ALL", ctx),
+            1e-12
+        )
+        assertEquals(
+            2.0,
+            value(productId, "ALL_PRIZES", "CODE.000.ALL_PRIZES.GAP.ALL", ctx),
+            0.0
+        )
+        assertEquals(
+            1.0,
+            value(productId, "ALL_PRIZES", "CODE.999.ALL_PRIZES.FREQUENCY.ALL", ctx),
+            0.0
+        )
+        assertEquals(
+            1.0,
+            value(productId, "ALL_PRIZES", "CODE.999.ALL_PRIZES.DENSITY.ALL", ctx),
+            0.0
+        )
+        assertEquals(
+            2.0,
+            value(productId, "SPECIAL_ONLY", "CODE.000.SPECIAL_ONLY.FREQUENCY.ALL", ctx),
+            0.0
+        )
+        assertEquals(
+            2.0,
+            value(productId, "SPECIAL_ONLY", "CODE.000.SPECIAL_ONLY.DENSITY.ALL", ctx),
+            0.0
+        )
+        assertEquals(
+            0.996,
+            value(productId, "SPECIAL_ONLY", "CODE.000.SPECIAL_ONLY.HEAVY_LIGHT.ALL", ctx),
+            1e-12
+        )
+        assertEquals(
+            1.0,
+            value(productId, "SPECIAL_ONLY", "CODE.000.SPECIAL_ONLY.GAP.ALL", ctx),
             0.0
         )
     }
