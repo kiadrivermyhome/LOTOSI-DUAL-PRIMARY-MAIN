@@ -23,12 +23,17 @@ class CandidateHitVector(
     }
 }
 
+/** Common target identity used by the supervised sample assembler. */
+sealed interface EncodedLotteryTrainingTarget {
+    val productId: String
+}
+
 /** Binary candidate labels for the exact MAIN and optional SPECIAL/BONUS channels. */
-data class NumberDrawTrainingTarget(
-    val productId: String,
+class NumberDrawTrainingTarget(
+    override val productId: String,
     val main: CandidateHitVector,
     val special: CandidateHitVector?
-) {
+) : EncodedLotteryTrainingTarget {
     init {
         val product = LotteryProduct.entries.singleOrNull { it.productId == productId }
             ?: error("Unknown training-target product.")
@@ -88,10 +93,10 @@ class ThreeDigitGroupCountVector(
 
 /** Prize-group-preserving count target for MAX 3D and MAX 3D PRO. */
 class ThreeDigitTrainingTarget(
-    val productId: String,
+    override val productId: String,
     val scope: ThreeDigitTrainingScope,
     groups: List<ThreeDigitGroupCountVector>
-) {
+) : EncodedLotteryTrainingTarget {
     val groups: List<ThreeDigitGroupCountVector> = groups.toList()
 
     init {
