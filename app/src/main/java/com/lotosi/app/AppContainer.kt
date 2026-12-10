@@ -41,6 +41,8 @@ import com.lotosi.app.domain.RequestG3SessionForecastUseCase
 import com.lotosi.app.domain.EvaluateG3CandidateBankSessionForecastsUseCase
 import com.lotosi.app.domain.CompareAndPersistThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
+import com.lotosi.app.domain.RunReadyG3CandidateBankOosUseCase
+import com.lotosi.app.domain.G3CandidateBankOosRunner
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosReportInventoryUseCase
 import com.lotosi.app.domain.P6PairedChampionChallengerComparisonUseCase
@@ -146,6 +148,12 @@ class AppContainer(context: Context) {
         g3CandidateBankRepository,
         g3TopTenForecastRepository,
         forecastEvaluationRepository
+    )
+    // Post-result OOS dispatch; only complete, unambiguous v2 session banks can run.
+    val runReadyG3CandidateBankOos = RunReadyG3CandidateBankOosUseCase(
+        g3CandidateBankRepository,
+        { readG3OosInventory.execute() },
+        G3CandidateBankOosRunner { request -> runStoredG3CandidateBankOos.execute(request) }
     )
     // P6 aggregate Champion–Challenger reports are stored separately from per-target
     // Evaluation receipts; this journal is passive until a validated comparison is supplied.

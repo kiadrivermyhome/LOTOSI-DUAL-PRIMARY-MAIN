@@ -463,3 +463,16 @@ Exact-head Kotlin compile, unit tests, API 35 instrumentation and Clean Source G
 - Five unit tests cover qualification, baseline-only fallback, post-freeze policy rejection, tampered-report rejection and LOTTO stream isolation.
 
 **Still OPEN:** no separate G3 candidate-bank rotation planner is added by this P6 step; G3's SPECIAL_ONLY and V32_ALL_PRIZES tracks remain isolated. The real trainer/optimizer/RNG-state codec is not introduced. The production trainer remains a deliberate disabled stub. All seven Feature Catalogs remain DRAFT pending independent approval; D1 live SQLite/365-day evidence remains open. These gates prevent automatic Challenger training/resume and Production Promotion.
+
+
+## 17. Post-result G3 OOS + feedback replay dispatcher (2026-12-10)
+
+- Added \`RunReadyG3CandidateBankOosUseCase\` to the existing app-scoped v2 Candidate Bank / Forecast / shared Evaluation / OOS report stores.
+- The dispatcher considers only valid v2 session banks. It waits for the exact declared \`oosEndAt\`, requires every predeclared target to have one unique frozen Forecast and one exact shared Evaluation under exactly one complete Evaluation version, and refuses corrupt/orphan/ambiguous/mismatched journals.
+- The OOS seed is deterministic from immutable Bank ID + selected complete Evaluation version. It invokes the existing stored OOS comparison with its required 10,000 bootstrap iterations; it does not create forecasts/actuals or alter scores/weights. Report certification remains \`DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED\`.
+- Existing 15-minute worker now runs: canonical sync/admission -> matured numeric Evaluation -> G3 session Evaluation -> readiness-gated G3 OOS -> read-only feedback replay projection. WorkManager output carries post-result counts. No parallel feedback journal was introduced.
+- P6 Champion/Challenger remains a manual explicit-role comparison. The worker does not choose a Champion or Challengers.
+- Neural training/resume remains disabled. No neural runtime/typed checkpoint decoder exists; no fake trainer was added. D1 live SQLite/365-day evidence and D2 independent Catalog approval remain required gates.
+- No Monte Carlo integration was added. No predictor, weights, features, history schema or canonical history was changed.
+- Exact-head Android compile/unit/API 35 instrumentation, CodeQL and Clean Source Guard are required before acceptance.
+

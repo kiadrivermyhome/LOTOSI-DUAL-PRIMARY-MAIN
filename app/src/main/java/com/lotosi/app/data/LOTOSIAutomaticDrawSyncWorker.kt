@@ -10,6 +10,7 @@ import androidx.work.PeriodicWorkRequest
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.lotosi.app.LOTOSIApplication
 import com.lotosi.app.domain.G3SessionWorkflowResult
 import kotlinx.coroutines.CancellationException
@@ -21,9 +22,10 @@ import java.util.concurrent.TimeUnit
 /**
  * Persistent background draw-sync and post-result evaluation.
  *
- * This worker never creates forecasts and never starts neural training. It only
- * admits results through the existing 2-of-3 canonical pipeline, then reconciles
- * immutable forecast receipts against exact canonical TRUE draws.
+ * It never creates forecasts, trains a model or promotes a candidate. It
+ * admits results through the existing 2-of-3 canonical pipeline, evaluates
+ * frozen forecasts, dispatches complete G3 OOS banks and builds a read-only
+ * feedback replay projection.
  */
 class LOTOSIAutomaticDrawSyncWorker(
     appContext: Context,
@@ -43,27 +45,58 @@ class LOTOSIAutomaticDrawSyncWorker(
                         val evaluatedAt = container.clock.instant()
                             .truncatedTo(ChronoUnit.MILLIS)
 
-                        // Generic Forecast Receipts: exact product + slot + target identity,
-                        // canonical TRUE history only, immutable Evaluation journal.
-                        container.evaluateMaturedForecastReceipts.execute(evaluatedAt)
+                        val numericEvaluation =
+                            container.evaluateMaturedForecastReceipts.execute(evaluatedAt)
 
-                        // G3 session forecasts use the shared Evaluation journal. Evaluate
-                        // each stored v2 bank so result scoring does not depend on an open
-                        // Dashboard or a manual "Evaluate" action.
+                        var g3Evaluated = 0
+                        var g3AlreadyEvaluated = 0
+                        var g3Pending = 0
+                        var g3Rejected = 0
                         container.g3CandidateBankRepository.listBankIds()
                             .sorted()
                             .forEach { bankId ->
                                 val bank = container.g3CandidateBankRepository.read(bankId)
                                 if (bank?.formatVersion == 2) {
-                                    val result = container.evaluateG3CandidateBankForecasts.execute(bankId)
-                                    if (result is G3SessionWorkflowResult.REJECTED) {
-                                        // Keep the job fail-closed. The immutable Bank is
-                                        // left untouched and is inspected again next cycle.
+                                    when (val result = container.evaluateG3CandidateBankForecasts.execute(bankId)) {
+                                        is G3SessionWorkflowResult.COMPLETED -> {
+                                            g3Evaluated += result.summary.completedCount
+                                            g3AlreadyEvaluated += result.summary.alreadyCompletedCount
+                                            g3Pending += result.summary.pendingCount
+                                            g3Rejected += result.summary.rejectedCount
+                                        }
+                                        is G3SessionWorkflowResult.REJECTED -> g3Rejected++
                                     }
                                 }
                             }
+
+                        // Runs only after all declared sessions have one exact Evaluation version
+                        // and the predeclared OOS range has ended. No partial-target scoring.
+                        val g3Oos = container.runReadyG3CandidateBankOos.execute(evaluatedAt)
+
+                        // Read-only projection over immutable Forecast/Evaluation journals.
+                        // +1 ms includes receipts evaluated at evaluatedAt under strict-before rules.
+                        val feedbackReplay = container.inspectFeedbackReplayDataset.execute(
+                            evaluatedAt.plusMillis(1)
+                        )
+
+                        Result.success(
+                            workDataOf(
+                                "numeric_evaluated_count" to numericEvaluation.evaluatedCount,
+                                "numeric_pending_count" to numericEvaluation.pendingCount,
+                                "g3_evaluated_count" to g3Evaluated,
+                                "g3_already_evaluated_count" to g3AlreadyEvaluated,
+                                "g3_pending_count" to g3Pending,
+                                "g3_rejected_count" to g3Rejected,
+                                "g3_oos_completed_count" to g3Oos.completedCount,
+                                "g3_oos_already_identical_count" to g3Oos.alreadyIdenticalCount,
+                                "g3_oos_waiting_count" to g3Oos.waitingCount,
+                                "g3_oos_blocked_count" to g3Oos.blockedCount,
+                                "feedback_numeric_eligible_count" to feedbackReplay.eligibleSampleCount,
+                                "feedback_numeric_attributed_count" to feedbackReplay.attributedNumericSampleCount,
+                                "feedback_g3_eligible_count" to feedbackReplay.eligibleG3SampleCount
+                            )
+                        )
                     }
-                    Result.success()
                 }
                 UpdateAllGamesRunResult.AlreadyRunning -> Result.retry()
                 is UpdateAllGamesRunResult.Rejected -> Result.retry()
