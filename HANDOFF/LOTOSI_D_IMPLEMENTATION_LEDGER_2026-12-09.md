@@ -428,3 +428,17 @@ This corrects the earlier D4 framing: do not assume five wholly new Neural archi
 - OOS design requires frozen pre-draw forecasts, same targets/cutoffs for all candidates, random and simple baselines, block-bootstrap confidence intervals, multiple-testing correction and HAC-aware forecast comparison where applicable.
 
 **State:** D4.3 is a proposed specification only. No application source, predictor, formula, model weights, training data, canonical schema, D3.2, production pipeline or runtime flag was changed. No CI was run by this docs-only update. D1 live canonical DB and D2 formal Catalog approval remain OPEN; Training/Resume/Promotion remain DISABLED.
+
+
+## 17. D4.3 source contract mapping — cross-check completed (2026-12-10)
+
+The four-family proposal was cross-checked against current integration source baseline `954b355bf53f993fb6a2d83d282d7f744bfc74a8` on `work/d-ai-learning`.
+
+- Product/pool identity is exact for all five streams: POWER_POOL, MEGA_POOL, LOTTO_POOL, THREED_SHARED_POOL (MAX_3D), MAX_3D_PRO_POOL.
+- POWER requires six unique MAIN and a special value outside MAIN; MEGA is six unique MAIN without special; LOTTO keeps ALL_SESSIONS and DAY_13/NIGHT_21 with MAIN/BONUS separate, and BONUS may repeat MAIN.
+- 3D result contract is exactly SPECIAL 2 + FIRST 4 + SECOND 6 + THIRD 8 = 20 three-digit strings. Leading zeroes are preserved; current validator does not enforce uniqueness.
+- Existing model registry and SHADOW outputs were recorded as comparators, not mislabeled as ARIMA/LSTM/RF/XGBoost implementations.
+- Proposed 3D training target uses group-aware counts [batch,4,1000] for ALL_PRIZES and [batch,1000] for SPECIAL_ONLY, preserving prize group and possible duplicate multiplicity. This is a proposal, not current production tensor schema.
+- FeatureDataset uses exact ordered schema/catalog/snapshot/cutoff and grouped field-level source lineage. Catalog approval remains a prerequisite.
+
+**D4.3 source-mapping status:** product/pool/channel/result contracts VERIFIED FROM SOURCE. Family model mapping and candidate objectives/configurations remain PROPOSED. No code or production behavior changed; this documentation commit does not execute tests or CI. D1 and D2 formal approval gates remain open; Training/Resume/Promotion remain disabled.

@@ -271,3 +271,18 @@ The approved taxonomy contains four families: ARIMA/Statistical Time Series, LST
 The D4.3 configs are initial SHADOW proposals, not production defaults. The exact tensor/schema, 3D prize-group target representation and final hyperparameters must be frozen before code implementation. Use the proposed rolling-origin evaluation and statistical validation; retain chi-square under validation, not as a model.
 
 **Execution boundary:** D4.3-A/B may prepare contract mapping and test-only fixtures. Model implementation waits for the relevant D1 live-data evidence and D2 Catalog semantic approval. Runtime and training remain disabled. No model-family choice or proposed hyperparameter is treated as owner-approved merely because it is documented.
+
+
+## 12. Source-grounded product and 3D payload constraints
+
+D4.3 was cross-checked against the current `work/d-ai-learning` integration source baseline `954b355bf53f993fb6a2d83d282d7f744bfc74a8`.
+
+- POWER: six unique MAIN numbers in 1..55; Jackpot 2 special number is required and cannot repeat MAIN.
+- MEGA: six unique MAIN numbers in 1..45; no special channel.
+- LOTTO: one ALL_SESSIONS stream, DAY_13/NIGHT_21 retained; five MAIN in 1..35 and one separate BONUS in 1..12, which may repeat MAIN.
+- MAX 3D: THREED_SHARED_POOL. MAX 3D PRO: MAX_3D_PRO_POOL. Product/model state must remain isolated.
+- 3D payload groups are exactly SPECIAL=2, FIRST=4, SECOND=6, THIRD=8; each value is a three-character string. Current validation does not enforce uniqueness. Training target must preserve prize-group identity and multiplicity.
+- Existing 3D SHADOW outputs remain SPECIAL_ONLY_TOP_10 and ALL_PRIZES_POOLED_TOP_10; new model families must not overwrite or silently reinterpret them.
+- All model inputs bind to exact product/slot/schema/catalog/snapshot/cutoff; DRAFT Catalog gate and future-leakage validation remain mandatory.
+
+See Section 8 of D4.3 for source blob provenance and proposed [batch,4,1000]/[batch,1000] group-aware target layouts. The latter are proposed model encodings, not current production tensor contracts.

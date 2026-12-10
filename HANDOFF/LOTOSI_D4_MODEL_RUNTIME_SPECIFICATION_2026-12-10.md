@@ -263,3 +263,16 @@ The owner has confirmed the four model families shown in the supplied reference.
 `HANDOFF/LOTOSI_D4_3_MODEL_FAMILY_PROPOSAL_2026-12-10.md`
 
 The proposal is LOTOSI-specific and does not require recovering old-project source. It does not claim that legacy weights/configurations have been restored. All 20 product-family combinations are proposed SHADOW candidates/baselines only; no model has been implemented, trained, approved for production or promoted by this documentation. The proposed initial numeric configurations require validation and separate approval before implementation. D1/D2 and Training/Resume/Promotion gates remain unchanged.
+
+
+## 12. D4.3 source-contract cross-check
+
+The D4.3 proposal now cites the current integration-source contract from `work/d-ai-learning` at source baseline `954b355bf53f993fb6a2d83d282d7f744bfc74a8`. It confirms:
+- POWER and MEGA are distinct PRODUCT_HISTORY streams; POWER Jackpot 2 is required and cannot repeat a MAIN number.
+- LOTTO is one ALL_SESSIONS stream with DAY_13/NIGHT_21 identities; MAIN and BONUS are separate, and BONUS may repeat MAIN.
+- MAX 3D uses THREED_SHARED_POOL; MAX 3D PRO uses MAX_3D_PRO_POOL; each has separate model identity/state.
+- 3D payload requires exactly 2 SPECIAL, 4 FIRST, 6 SECOND, 8 THIRD three-digit strings (20 total); uniqueness is not enforced by the current payload validator.
+- Existing model registry has online-logistic SHADOW comparators for 6-number/LOTTO, 3D SPECIAL_ONLY and ALL_PRIZES pooled SHADOW methods, plus random-control baseline. These are not implementations of the four new candidate model families.
+- FeatureDataset binds exact ordered schema, catalog lineage and grouped field-lookback provenance; all Catalogs remain DRAFT.
+
+The complete group-aware 3D target proposal and source blob references are in `HANDOFF/LOTOSI_D4_3_MODEL_FAMILY_PROPOSAL_2026-12-10.md`. Do not alter existing SHADOW outputs or production predictors while implementing future model-family candidates.

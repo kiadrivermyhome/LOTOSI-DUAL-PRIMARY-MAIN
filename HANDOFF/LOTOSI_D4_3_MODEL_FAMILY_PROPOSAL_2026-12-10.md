@@ -178,3 +178,74 @@ Tất cả tổ hợp dưới đây bắt đầu ở **PROPOSED_SHADOW**; đây 
 - D6/D7/D8/D9 chỉ tiếp tục theo đúng dependency gates; không tự promote.
 
 **Boundary:** tài liệu này không đổi predictor, feature formula, model weights, training data, canonical schema, D3.2, production pipeline hoặc runtime flags. Không cấp quyền production training.
+
+
+## 8. Current LOTOSI source-contract cross-check
+
+This section grounds the proposal against the current integration source on branch `work/d-ai-learning`, source code baseline `954b355bf53f993fb6a2d83d282d7f744bfc74a8` (the later `e6e3f022` commit only adds handoff documentation).
+
+### 8.1 Product streams, pools and draw scope
+
+| Model ID | Product | Pool ID | Input scope / slots | Source-backed rule |
+|---|---|---|---|---|
+| `AI_POWER` | POWER_6_55 | POWER_POOL | PRODUCT_HISTORY / EVENING | 6 unique MAIN in 1..55; specialNumber required in 1..55 and must differ from all MAIN values |
+| `AI_MEGA` | MEGA_6_45 | MEGA_POOL | PRODUCT_HISTORY / EVENING | Exactly 6 unique MAIN in 1..45; no specialNumber |
+| `AI_LOTTO` | LOTTO_5_35 | LOTTO_POOL | ALL_SESSIONS / DAY_13 + NIGHT_21 | Exactly 5 unique MAIN in 1..35 plus independent specialNumber in 1..12; bonus may equal a MAIN |
+| `AI_MAX3D` | MAX_3D | THREED_SHARED_POOL | PRODUCT_HISTORY / EVENING | Separate product stream; ThreeDigitDraw prize-group payload |
+| `AI_MAX3D_PRO` | MAX_3D_PRO | MAX_3D_PRO_POOL | PRODUCT_HISTORY / EVENING | Separate product stream and pool from MAX_3D |
+
+The current payload validator uses the field name `specialNumber` for both POWER's Jackpot 2 and LOTTO's bonus. Model/feature names may label the LOTTO channel BONUS, but adapters must map it to the exact payload field and retain the product-specific overlap rule.
+
+### 8.2 Exact 3D payload contract and target representation
+
+The current `LotteryResultPayload.ThreeDigitDraw` stores `prizeGroups: Map<String, List<String>>`. The validator requires exactly these four groups and counts:
+
+| Canonical group | Values per draw |
+|---|---:|
+| SPECIAL | 2 |
+| FIRST | 4 |
+| SECOND | 6 |
+| THIRD | 8 |
+| **Total** | **20** |
+
+Every item must match exactly three digits, including leading zeroes. The current validator checks group names/counts/token format, but does not impose uniqueness across the 20 tokens. Do not silently add a uniqueness rule or deduplicate tokens in model preprocessing/simulation.
+
+**Refined learning target proposal:**
+- Keep canonical group axis order `SPECIAL, FIRST, SECOND, THIRD`.
+- For an ALL_PRIZES model, use a group-aware count target with logical shape `[batch, 4, 1000]`; each cell counts how many times token 000..999 occurs in that prize group for the target draw. This retains prize-group identity and repeated-token multiplicity.
+- For SPECIAL_ONLY, use a target count vector with logical shape `[batch, 1000]` for exactly two SPECIAL values; it must not consume FIRST/SECOND/THIRD tokens.
+- The existing SHADOW output contract ranks top ten: `SPECIAL_ONLY_TOP_10` and `ALL_PRIZES_POOLED_TOP_10`. The group-aware training target is not permission to change those existing SHADOW outputs. Any model adapter must explicitly map group-aware target scores to the applicable forecast scope and preserve current production/SHADOW boundaries.
+- For the current count-based target, use a count-aware or per-slot objective only after permutation/duplicate semantics and gradient behavior are specified and tested. Do not flatten 20 prize values to an unordered binary set that loses duplicate counts.
+
+### 8.3 Existing SHADOW methods are comparators, not new-family implementations
+
+The current `LOTOSIModelRegistry` source already records:
+- POWER and MEGA: the source-matched six-number online-logistic SHADOW scorer.
+- LOTTO: one ALL_SESSIONS stream with independent MAIN 5/35 and BONUS 1/12 online-logistic SHADOW entries.
+- MAX 3D and MAX 3D PRO: separate product/model streams, each with SPECIAL_ONLY methods, an ALL_PRIZES pooled V3.2 method, and a random-control diagnostic baseline.
+
+These are existing comparators/output contracts. They are not evidence that ARIMA, LSTM or Random Forest/XGBoost have been implemented or trained. Monte Carlo random control must remain classified as a baseline and must not be promoted to a predictive model or Neural Training Receipt.
+
+### 8.4 Feature schema and provenance contract
+
+The current FeatureDataset contract binds product, pool, draw slot, ordered schema fields, source snapshot/history fingerprint, cutoff and (when catalog-bound) semantic Catalog ID. It supports grouped per-field lookback source lineage. The current standard semantic registry contains four 3D scopes across MAX 3D and MAX 3D PRO: ALL_PRIZES and SPECIAL_ONLY per product. All Catalogs remain DRAFT until approved.
+
+Consequences for D4:
+- A feature tensor must carry the exact schema ID, Catalog ID and ordered field list used to build it; 18,612 is the sum across catalogs, not the width of any one tensor.
+- No 3D feature input may merge SPECIAL_ONLY with ALL_PRIZES.
+- No LOTTO feature window may lose DAY_13/NIGHT_21 draw identity.
+- No model training/build may bypass the DRAFT Catalog gate.
+
+### 8.5 Source provenance for this cross-check
+
+Integration branch: `work/d-ai-learning`. Code source baseline: `954b355bf53f993fb6a2d83d282d7f744bfc74a8`.
+
+- `LotteryProduct.kt` — blob `68c73e58018c8baa580e4bb3c3d7611807861c3f`
+- `LotteryDataPool.kt` — blob `7618a4ba91a3398f97090a07ce703feceb4e04f4`
+- `LotteryResultPayload.kt` — blob `7ad05c05969e97d37d9bf2a7361f0875fb6efbe5`
+- `LOTOSIModelRegistry.kt` — blob `6c2c5ac26d95c985c2d7b2a77d4b0e25bc56e1fe`
+- `FeatureDatasetContract.kt` — blob `455e68f0b11fdb7204d050d162a076972a9e30cd`
+- `StandardFeatureModelCatalogRegistry.kt` — blob `f257d7acd65761b413be777f7850979ab348930d`
+- `LOTOSIModelRegistryTest.kt` — blob `dba4462a22d6da1db81e78b6a9d4820f94e41239`
+
+**Cross-check result:** product/pool/channel and 3D group contracts are now source-grounded. D4.3 remains a proposal; no runtime model is implemented by this document.
