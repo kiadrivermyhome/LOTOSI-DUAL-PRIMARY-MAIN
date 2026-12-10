@@ -104,4 +104,51 @@ class StandardFeatureModelCatalogRegistryTest {
             })
         }
     }
+
+    @Test
+    fun standardCatalogSemanticCrosswalkRejectsMetricFormulaMismatches() {
+        val models = StandardFeatureModelCatalogRegistry.models
+        models.forEach { model ->
+            assertNull(
+                StandardFeatureModelCatalogRegistry.validateStandardCatalogSemantics(
+                    model.schema, model.catalog
+                )
+            )
+        }
+
+        val mega = models.single { it.productId == LotteryProduct.MEGA_6_45.productId }
+        val mismatchedDefinitions = mega.catalog.definitions.map { definition ->
+            if (definition.fieldId.contains(".FREQUENCY.")) {
+                definition.copy(formulaId = "lotosi.number.gap.draw-count")
+            } else {
+                definition
+            }
+        }
+        val mismatched = FeatureSemanticCatalogCodec.create(
+            mega.schema, mega.catalog.catalogVersion, mismatchedDefinitions
+        )
+        assertTrue(
+            StandardFeatureModelCatalogRegistry.validateStandardCatalogSemantics(
+                mega.schema, mismatched
+            )?.contains("formula/metric contract") == true
+        )
+    }
+
+    @Test
+    fun threeDigitFrequencyAndGapFormulaIdsAreScopeNeutral() {
+        val models = StandardFeatureModelCatalogRegistry.models.filter {
+            it.productId == LotteryProduct.MAX_3D.productId ||
+                it.productId == LotteryProduct.MAX_3D_PRO.productId
+        }
+        val ids = models.flatMap { model ->
+            model.catalog.definitions.map { it.formulaId }
+        }.toSet()
+
+        assertTrue("Neutral three-digit frequency formula ID is missing.", 
+            "lotosi.threed.frequency.token-count" in ids)
+        assertTrue("Neutral three-digit gap formula ID is missing.",
+            "lotosi.threed.gap.draw-count" in ids)
+        assertTrue(ids.none { it.contains("all-prize-token-count") || it.contains("all-prize-draw-count") })
+    }
+
 }
