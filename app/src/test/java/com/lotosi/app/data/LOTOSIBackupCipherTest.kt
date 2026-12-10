@@ -151,7 +151,7 @@ class LOTOSIBackupCipherTest {
             assertFalse(truncatedOutput.exists())
         } finally {
             password.fill('\u0000')
-            wrongPassword.fill('\\u0000')
+            wrongPassword.fill('\u0000')
             directory.deleteRecursively()
         }
     }
