@@ -188,8 +188,41 @@ class BuildPersistFeatureDatasetUseCaseTest {
         )
 
         assertTrue(result is BuildPersistFeatureDatasetResult.REJECTED)
-        assertTrue((result as BuildPersistFeatureDatasetResult.REJECTED).reason.contains("365"))
+        assertTrue((result as BuildPersistFeatureDatasetResult.REJECTED).reason.contains("366"))
         assertTrue(repository.listArtifactIds().isEmpty())
+    }
+
+    @Test
+    fun exactRegisteredDraftCatalogBuildsAutomaticallyAfter366DayHistoryGate() {
+        val source = snapshot()
+        val model = StandardFeatureModelCatalogRegistry.models.single {
+            it.productId == LotteryProduct.MEGA_6_45.productId &&
+                it.featureScope == "NUMBER_CHANNELS"
+        }
+        assertTrue(model.catalog.definitions.all {
+            it.approvalStatus == FeatureDefinitionApproval.DRAFT
+        })
+        val repository = FileFeatureArtifactRepository(
+            temporaryFolder.newFolder("automatic-draft-feature-workflow")
+        )
+        val result = workflow(
+            source,
+            DeterministicFeatureDatasetBuilder(zone),
+            repository
+        ).execute(
+            BuildPersistFeatureDatasetRequest(
+                snapshotId = source.snapshotId,
+                schema = model.schema,
+                catalog = model.catalog,
+                calculators = StandardFeatureModelCatalogRegistry.calculators,
+                buildMode = FeatureDatasetBuildMode.AUTOMATIC_AFTER_HISTORY_GATE
+            )
+        )
+        assertTrue(
+            (result as? BuildPersistFeatureDatasetResult.REJECTED)?.reason ?: "build did not complete",
+            result is BuildPersistFeatureDatasetResult.BUILT
+        )
+        assertEquals(1, repository.listArtifactIds().size)
     }
 
     @Test

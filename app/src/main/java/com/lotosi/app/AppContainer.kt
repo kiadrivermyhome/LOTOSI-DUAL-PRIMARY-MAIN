@@ -75,6 +75,7 @@ import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
 import com.lotosi.app.domain.SeedStandardFeatureCatalogsUseCase
 import com.lotosi.app.domain.InspectFeedbackReplayDatasetUseCase
 import com.lotosi.app.domain.BuildForecastFeedbackAttributionUseCase
+import com.lotosi.app.domain.PrepareAutomaticFeatureDatasetsUseCase
 import com.lotosi.app.domain.FeatureValueCalculator
 import com.lotosi.app.domain.StandardFeatureModelCatalogRegistry
 import java.time.Clock
@@ -294,6 +295,15 @@ class AppContainer(context: Context) {
         deterministicFeatureDatasetBuilder,
         createValidatedFeatureArtifact,
         readValidatedFeatureDataset
+    )
+    // Automatic Feature Dataset preparation is driven only by the 366-day canonical
+    // history gate. It preserves DRAFT metadata, registered semantic definitions,
+    // and immutable artifact lineage; duplicate builds are idempotently skipped.
+    val prepareAutomaticFeatureDatasets = PrepareAutomaticFeatureDatasetsUseCase(
+        snapshotCreator = createDatasetSnapshot,
+        buildPersistFeatureDataset = buildPersistFeatureDataset,
+        artifactStore = featureArtifactRepository,
+        featureDatasetReader = readValidatedFeatureDataset
     )
     val createSnapshotAndBuildFeatureDataset = CreateSnapshotAndBuildFeatureDatasetUseCase(
         createDatasetSnapshot,

@@ -494,3 +494,14 @@ Exact-head Kotlin compile, unit tests, API 35 instrumentation and Clean Source G
 This change automates the **history eligibility gate only**. It does not pretend that training has run. The production `NeuralTrainingExecutor` in `AppContainer` still returns `completed=false`; there is no typed neural model runtime, checkpoint decoder or verified resume implementation yet. Feature Catalog build status is also unchanged. Therefore no production training flag was enabled and no model weight was modified by this commit. The next implementation must connect an actual, source-compatible trainer to this automatically evaluated gate rather than simply changing a boolean flag.
 
 **No change:** `main`, predictor equations, SHADOW scorer weights, feature formulas, canonical schema/data, lottery source/quorum, forecast algorithms or product/slot scopes. No new branch or parallel journal was created.
+
+
+## 19. Automatic Feature Dataset preparation — DRAFT Catalog auto path (2026-12-10)
+
+- Added `FeatureDatasetBuildMode`: manual builds retain the fully-approved Catalog requirement; automatic mode is available only after the exact 366-day schedule-complete `TrainingHistoryWindowPolicy` gate passes.
+- Automatic mode accepts only an exact product/pool/scope/schema/catalog identity from the seven registered LOTOSI model Catalogs. It still enforces the immutable semantic definition digest, standard formula crosswalk, exact calculator identity/version, finite/range checks, strictly pre-target inputs, deterministic replay and Feature Artifact read-back.
+- The automatic path does **not** rewrite any DRAFT Catalog as APPROVED and does not fabricate reviewer/reference/timestamp metadata.
+- Added `PrepareAutomaticFeatureDatasetsUseCase`: waits for every required slot (both LOTTO sessions), binds the audit's exact history fingerprint, creates/reuses the immutable canonical snapshot, builds the registered Feature Dataset and writes one content-addressed Feature Artifact per product/schema/history identity. Existing valid artifacts are read back and skipped; ambiguous or corrupted matches fail closed.
+- AppContainer and the existing 15-minute sync worker now invoke this preparation after the history audit and expose built/already-current/waiting/rejected counts. The job creates no new store or journal.
+- A unit test exercises an exact registered DRAFT Catalog: manual mode remains blocked, automatic mode builds only with the complete 366-day snapshot.
+- **Training execution is still a separate unfinished connection:** no trained model, neural receipt, checkpoint or resume is claimed by Feature Dataset preparation. The production executor remains the disabled stub until a real model runtime/decoder/resume implementation is connected and verified. No weights or prediction equations changed.

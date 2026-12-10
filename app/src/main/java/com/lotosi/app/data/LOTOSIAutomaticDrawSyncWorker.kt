@@ -83,6 +83,8 @@ class LOTOSIAutomaticDrawSyncWorker(
                         // Read-only automatic-history gate audit on every successful sync.
                         // This reports eligibility only; it cannot activate the disabled trainer.
                         val trainingHistoryAudit = container.auditCanonicalHistoryCoverage.execute()
+                        val automaticFeaturePreparation =
+                            container.prepareAutomaticFeatureDatasets.execute(trainingHistoryAudit)
                         val trainingReadinessByProduct = trainingHistoryAudit.slots
                             .groupBy { it.productId }
                         val trainingReadyStreamCount = trainingReadinessByProduct.values.count { slots ->
@@ -109,7 +111,17 @@ class LOTOSIAutomaticDrawSyncWorker(
                                 "automatic_training_history_ready_stream_count" to trainingReadyStreamCount,
                                 "automatic_training_history_waiting_stream_count" to trainingWaitingStreamCount,
                                 "automatic_training_history_required_days" to
-                                    TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS.toInt()
+                                    TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS.toInt(),
+                                "automatic_feature_dataset_model_stream_count" to
+                                    automaticFeaturePreparation.modelStreamCount,
+                                "automatic_feature_dataset_built_count" to
+                                    automaticFeaturePreparation.builtCount,
+                                "automatic_feature_dataset_already_current_count" to
+                                    automaticFeaturePreparation.alreadyCurrentCount,
+                                "automatic_feature_dataset_waiting_history_count" to
+                                    automaticFeaturePreparation.waitingHistoryCount,
+                                "automatic_feature_dataset_rejected_count" to
+                                    automaticFeaturePreparation.rejectedCount
                             )
                         )
                     }

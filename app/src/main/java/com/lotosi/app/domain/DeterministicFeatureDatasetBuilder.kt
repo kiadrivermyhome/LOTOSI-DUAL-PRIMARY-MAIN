@@ -150,6 +150,19 @@ class DeterministicFeatureDatasetBuilder(
                         "Automatic feature build requires the complete 366-day history gate: ${historyWindow.reason}"
                     )
                 }
+                val exactRegisteredCatalog = StandardFeatureModelCatalogRegistry.models.singleOrNull {
+                    it.productId == schema.productId &&
+                        it.poolId == schema.poolId &&
+                        it.trainingScope == schema.drawSlot &&
+                        it.schema.schemaId == schema.schemaId &&
+                        it.catalog.catalogId == catalog.catalogId &&
+                        it.catalog.catalogVersion == catalog.catalogVersion
+                }
+                if (exactRegisteredCatalog == null) {
+                    return FeatureDatasetBuildResult.REJECTED(
+                        "Automatic feature build accepts only an exact registered LOTOSI model Catalog and schema."
+                    )
+                }
             }
         }
 
