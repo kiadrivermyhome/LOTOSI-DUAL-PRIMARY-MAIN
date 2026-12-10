@@ -119,6 +119,7 @@ class AdmittedNeuralTrainingPipelineTest {
         val schema = featureSchema()
         val source = snapshot.draws.first().identity
         val target = snapshot.draws.last().identity
+        val catalogId = "e".repeat(64)
         val dataset = FeatureDatasetCodec.create(
             snapshot,
             schema,
@@ -127,12 +128,19 @@ class AdmittedNeuralTrainingPipelineTest {
                     targetIdentity = target,
                     featureCutoffAt = source.drawAt,
                     sourceDraws = listOf(source),
-                    values = listOf(1.0)
+                    values = listOf(1.0),
+                    fieldLineage = listOf(
+                        FeatureFieldSourceLineage(listOf("feature.test"), listOf(source))
+                    )
                 )
-            )
+            ),
+            semanticCatalogId = catalogId
         )
         return FeatureArtifactCodec.create(
-            snapshot, schema.schemaVersion, FeatureDatasetCodec.encode(dataset)
+            snapshot,
+            schema.schemaVersion,
+            FeatureDatasetCodec.encode(dataset),
+            semanticCatalogId = catalogId
         ) to schema
     }
 
@@ -168,7 +176,13 @@ class AdmittedNeuralTrainingPipelineTest {
     ): NeuralTrainingCommand {
         val artifact = featureArtifact(snapshot).first
         return NeuralTrainingCommand(
-            runId, productId, snapshotId, "model-v1", artifact.artifactId, featureSchemaId
+            runId,
+            productId,
+            snapshotId,
+            "model-v1",
+            artifact.artifactId,
+            featureSchemaId,
+            requireNotNull(artifact.semanticCatalogId)
         )
     }
 
@@ -223,6 +237,8 @@ class AdmittedNeuralTrainingPipelineTest {
         assertEquals(receipt.featureSchemaId, checkpoint?.featureSchemaId)
         assertNotNull(executor.receivedFeatureDataset)
         assertEquals(receipt.featureSchemaId, executor.receivedFeatureDataset?.schema?.schemaId)
+        assertEquals(receipt.featureCatalogId, executor.receivedFeatureDataset?.semanticCatalogId)
+        assertEquals("e".repeat(64), receipt.featureCatalogId)
         assertEquals(1, executor.calls)
         assertEquals(receipt, receipts.read("run-001"))
     }
