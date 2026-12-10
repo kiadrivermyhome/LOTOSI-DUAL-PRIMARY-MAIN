@@ -4234,7 +4234,7 @@ internal class DashboardScreenRenderer(
         }
 
     private fun darkenGradientForContrast(color: Int): Int {
-        const val factor = 0.58f
+        val factor = 0.58f
         return Color.rgb(
             (Color.red(color) * factor).toInt(),
             (Color.green(color) * factor).toInt(),
