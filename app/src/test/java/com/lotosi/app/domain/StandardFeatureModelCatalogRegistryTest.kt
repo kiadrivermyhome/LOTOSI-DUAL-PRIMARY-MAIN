@@ -132,6 +132,17 @@ class StandardFeatureModelCatalogRegistryTest {
                 mega.schema, mismatched
             )?.contains("formula/metric contract") == true
         )
+
+        val unregisteredVersion = FeatureSemanticCatalogCodec.create(
+            mega.schema,
+            "custom-unregistered-catalog-v1",
+            mega.catalog.definitions
+        )
+        assertTrue(
+            StandardFeatureModelCatalogRegistry.validateStandardCatalogSemantics(
+                mega.schema, unregisteredVersion
+            )?.contains("versions must be registered together") == true
+        )
     }
 
     @Test
