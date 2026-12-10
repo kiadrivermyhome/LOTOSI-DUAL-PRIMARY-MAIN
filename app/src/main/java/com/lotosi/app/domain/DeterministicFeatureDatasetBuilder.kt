@@ -28,6 +28,16 @@ data class FeatureFormulaIdentity(
 )
 
 /**
+ * Manual feature builds retain explicit Catalog approval.
+ * Automatic preparation is permitted only after the exact 366-day schedule-complete
+ * history gate; it does not rewrite Catalog approval metadata.
+ */
+enum class FeatureDatasetBuildMode {
+    MANUAL_APPROVED_ONLY,
+    AUTOMATIC_AFTER_HISTORY_GATE
+}
+
+/**
  * Read-only, field-specific input window. Payload collections are defensively
  * copied so a calculator cannot mutate the source snapshot or another field's input.
  */
@@ -90,7 +100,8 @@ class DeterministicFeatureDatasetBuilder(
         snapshot: DatasetSnapshot,
         schema: FeatureSchemaDefinition,
         catalog: FeatureSemanticCatalog,
-        calculators: List<FeatureValueCalculator>
+        calculators: List<FeatureValueCalculator>,
+        buildMode: FeatureDatasetBuildMode = FeatureDatasetBuildMode.MANUAL_APPROVED_ONLY
     ): FeatureDatasetBuildResult {
         DatasetSnapshotCodec.validate(snapshot)?.let {
             return FeatureDatasetBuildResult.REJECTED("Source snapshot is invalid: $it")
@@ -124,10 +135,22 @@ class DeterministicFeatureDatasetBuilder(
                 "Standard feature semantic crosswalk failed: $standardSemanticError"
             )
         }
-        if (!FeatureSemanticCatalogCodec.isApprovedForBuild(schema, catalog)) {
-            return FeatureDatasetBuildResult.REJECTED(
-                "Feature semantic catalog is not fully approved; production build blocked."
-            )
+        when (buildMode) {
+            FeatureDatasetBuildMode.MANUAL_APPROVED_ONLY -> {
+                if (!FeatureSemanticCatalogCodec.isApprovedForBuild(schema, catalog)) {
+                    return FeatureDatasetBuildResult.REJECTED(
+                        "Feature semantic catalog is not fully approved; manual build blocked."
+                    )
+                }
+            }
+            FeatureDatasetBuildMode.AUTOMATIC_AFTER_HISTORY_GATE -> {
+                val historyWindow = TrainingHistoryWindowPolicy.evaluate(snapshot)
+                if (!historyWindow.eligible) {
+                    return FeatureDatasetBuildResult.REJECTED(
+                        "Automatic feature build requires the complete 366-day history gate: ${historyWindow.reason}"
+                    )
+                }
+            }
         }
 
         val calculatorMap = linkedMapOf<FeatureFormulaIdentity, FeatureValueCalculator>()

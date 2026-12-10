@@ -28,6 +28,7 @@ data class CanonicalHistorySlotCoverage(
     val minimumHistoryDays: Long = TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS,
     /** Exact rolling-window decision used by the automatic training history gate. */
     val automaticTrainingEligible: Boolean = false,
+    val automaticTrainingHistoryFingerprint: String? = null,
     val automaticTrainingReadinessReason: String = "Automatic training history has not been evaluated.",
     val automaticTrainingObservedHistoryDays: Long = 0L,
     val automaticTrainingExpectedScheduledDrawCount: Int = 0,
@@ -209,6 +210,8 @@ class AuditCanonicalHistoryCoverageUseCase(
                     gapDatePreview = gaps.take(MAX_DATE_PREVIEW),
                     ambiguousDatePreview = ambiguous.take(MAX_DATE_PREVIEW),
                     automaticTrainingEligible = trainingDecision?.eligible == true,
+                    automaticTrainingHistoryFingerprint =
+                        trainingSnapshotAttempt.getOrNull()?.historyFingerprint,
                     automaticTrainingReadinessReason = trainingReason,
                     automaticTrainingObservedHistoryDays = trainingDecision?.observedHistoryDays ?: 0L,
                     automaticTrainingExpectedScheduledDrawCount = trainingExpected,

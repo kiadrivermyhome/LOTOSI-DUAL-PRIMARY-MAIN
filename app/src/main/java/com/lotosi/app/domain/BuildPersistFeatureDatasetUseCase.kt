@@ -8,7 +8,8 @@ data class BuildPersistFeatureDatasetRequest(
     val snapshotId: String,
     val schema: FeatureSchemaDefinition,
     val catalog: FeatureSemanticCatalog,
-    val calculators: List<FeatureValueCalculator>
+    val calculators: List<FeatureValueCalculator>,
+    val buildMode: FeatureDatasetBuildMode = FeatureDatasetBuildMode.MANUAL_APPROVED_ONLY
 )
 
 sealed interface BuildPersistFeatureDatasetResult {
@@ -44,7 +45,8 @@ class BuildPersistFeatureDatasetUseCase(
             snapshot,
             request.schema,
             request.catalog,
-            request.calculators
+            request.calculators,
+            request.buildMode
         )
         if (first !is FeatureDatasetBuildResult.BUILT) {
             return rejected((first as FeatureDatasetBuildResult.REJECTED).reason)
@@ -56,7 +58,8 @@ class BuildPersistFeatureDatasetUseCase(
             snapshot,
             request.schema,
             request.catalog,
-            request.calculators
+            request.calculators,
+            request.buildMode
         )
         if (replay !is FeatureDatasetBuildResult.BUILT) {
             return rejected(
