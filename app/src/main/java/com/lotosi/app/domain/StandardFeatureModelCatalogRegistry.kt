@@ -70,7 +70,7 @@ object StandardFeatureModelCatalogRegistry {
         val minimum: Double?
     ) {
         FREQUENCY(
-            "FREQUENCY", "All-prize token frequency", "tokenOccurrences",
+            "FREQUENCY", "Token frequency", "tokenOccurrences",
             "lotosi.threed.frequency.token-count",
             "count of exact three-character token appearances across all 20 validated SPECIAL/FIRST/SECOND/THIRD prize values in every prior draw in the snapshot",
             "Exact zero-padded token occurrence count within the explicitly selected prize scope.",
@@ -91,7 +91,7 @@ object StandardFeatureModelCatalogRegistry {
             null
         ),
         GAP(
-            "GAP", "All-prize gap in draws", "draws",
+            "GAP", "Token gap in draws", "draws",
             "lotosi.threed.gap.draw-count",
             "number of prior draws from the token's latest appearance in any prize group through the immediately preceding draw; 1 means it appeared in the immediately preceding draw; no hit maps to windowDrawCount+1",
             "Draw-count recency for the exact token within the explicitly selected prize scope.",
