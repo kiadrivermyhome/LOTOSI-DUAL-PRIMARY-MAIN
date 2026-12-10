@@ -4131,7 +4131,7 @@ internal class DashboardScreenRenderer(
     }
 
     private fun styleNavigation(view: TextView, selected: Boolean) {
-        view.setTextColor(if (selected) cyanColor else secondaryTextColor)
+        view.setTextColor(if (selected) primaryTextColor else secondaryTextColor)
         view.background = if (selected) {
             roundedGradientDrawable(
                 intArrayOf(Color.rgb(0, 176, 255), sapphireColor),
@@ -4217,7 +4217,10 @@ internal class DashboardScreenRenderer(
         }
 
     private fun roundedGradientDrawable(colors: IntArray, stroke: Int, radiusDp: Int): GradientDrawable =
-        GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors).apply {
+        GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            colors.map(::darkenGradientForContrast).toIntArray()
+        ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
             setStroke(dp(1), stroke)
@@ -4229,6 +4232,15 @@ internal class DashboardScreenRenderer(
             cornerRadius = dp(radiusDp).toFloat()
             setStroke(dp(1), stroke)
         }
+
+    private fun darkenGradientForContrast(color: Int): Int {
+        const val factor = 0.58f
+        return Color.rgb(
+            (Color.red(color) * factor).toInt(),
+            (Color.green(color) * factor).toInt(),
+            (Color.blue(color) * factor).toInt()
+        )
+    }
 
     private fun blend(foreground: Int, background: Int, ratio: Float): Int {
         val inverse = 1f - ratio
