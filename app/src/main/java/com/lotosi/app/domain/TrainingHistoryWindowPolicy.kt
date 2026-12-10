@@ -28,7 +28,7 @@ data class TrainingHistoryWindowDecision(
 /**
  * Dataset history scope follows the product model stream.
  *
- * Every product must cover the full rolling 365-calendar-day window. Each due
+ * Every product must cover the full rolling 366-calendar-day window. Each due
  * date in its configured draw schedule must have exactly one verified
  * canonical result for every configured slot. Lotto 5/35 remains one
  * ALL_SESSIONS model stream, with DAY_13 and NIGHT_21 independently verified
@@ -36,8 +36,8 @@ data class TrainingHistoryWindowDecision(
  * is reconciled; a date is never silently treated as a cancelled draw.
  */
 object TrainingHistoryWindowPolicy {
-    const val MINIMUM_HISTORY_DAYS = 365L
-    const val MINIMUM_LOTTO_HISTORY_DAYS = 365L
+    const val MINIMUM_HISTORY_DAYS = 366L
+    const val MINIMUM_LOTTO_HISTORY_DAYS = 366L
     private val LOTOSI_ZONE = ZoneId.of("Asia/Ho_Chi_Minh")
 
     private data class SlotCoverage(
@@ -291,9 +291,10 @@ object TrainingHistoryWindowPolicy {
         return ScheduleCoverage(bySlot, unexpectedSlots)
     }
 
+    /** Inclusive calendar-date count; 366 dates means a period longer than 365 days. */
     fun historySpanDays(cutoffDate: LocalDate, oldestDrawDate: LocalDate?): Long {
         if (oldestDrawDate == null || oldestDrawDate.isAfter(cutoffDate)) return 0L
-        return ChronoUnit.DAYS.between(oldestDrawDate, cutoffDate).coerceAtLeast(0L)
+        return ChronoUnit.DAYS.between(oldestDrawDate, cutoffDate).coerceAtLeast(0L) + 1L
     }
 
     /** Inclusive count of calendar dates represented by the oldest draw through cutoff. */

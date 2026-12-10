@@ -2,6 +2,7 @@ package com.lotosi.app.domain
 
 import java.time.Clock
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -24,7 +25,15 @@ data class CanonicalHistorySlotCoverage(
     val todaySessionNotYetDue: Boolean,
     val gapDatePreview: List<LocalDate>,
     val ambiguousDatePreview: List<LocalDate>,
-    val minimumHistoryDays: Long = TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS
+    val minimumHistoryDays: Long = TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS,
+    /** Exact rolling-window decision used by the automatic training history gate. */
+    val automaticTrainingEligible: Boolean = false,
+    val automaticTrainingReadinessReason: String = "Automatic training history has not been evaluated.",
+    val automaticTrainingObservedHistoryDays: Long = 0L,
+    val automaticTrainingExpectedScheduledDrawCount: Int = 0,
+    val automaticTrainingCoveredScheduledDrawCount: Int = 0,
+    val automaticTrainingMissingScheduledDrawCount: Int = 0,
+    val automaticTrainingDuplicateScheduledDrawCount: Int = 0
 )
 
 data class CanonicalHistoryCoverageReport(
@@ -136,6 +145,47 @@ class AuditCanonicalHistoryCoverageUseCase(
                 val historySpanDays = TrainingHistoryWindowPolicy.historySpanDays(today, oldestCanonicalDrawDate)
                 val minimumHistoryDays = TrainingHistoryWindowPolicy.minimumHistoryDays(product.productId)
 
+                // Re-evaluate the exact rolling training window from canonical TRUE rows.
+                // LOTTO stays one ALL_SESSIONS model stream while retaining both session identities.
+                val trainingCutoffAt = auditedAt.truncatedTo(ChronoUnit.MILLIS)
+                val trainingDraws = historyRecordsForWindow
+                    .filter { !it.identity.drawAt.isAfter(trainingCutoffAt) }
+                    .map { row ->
+                        DatasetSnapshotDraw(
+                            identity = row.identity,
+                            payload = row.payload,
+                            evidenceRecordIdsBySource = row.evidenceSha256BySource
+                        )
+                    }
+                val trainingScope = if (product.productId == "LOTTO_5_35") {
+                    DatasetSnapshotScope.ALL_SESSIONS
+                } else {
+                    slot.slotId
+                }
+                val trainingSnapshotAttempt = runCatching {
+                    DatasetSnapshotCodec.create(
+                        productId = product.productId,
+                        poolId = pool.poolId,
+                        drawSlot = trainingScope,
+                        cutoffAt = trainingCutoffAt,
+                        draws = trainingDraws
+                    )
+                }
+                val trainingDecision = trainingSnapshotAttempt.getOrNull()?.let {
+                    TrainingHistoryWindowPolicy.evaluate(it)
+                }
+                val trainingReason = trainingDecision?.reason
+                    ?: "Automatic training history snapshot could not be validated: " +
+                    (trainingSnapshotAttempt.exceptionOrNull()?.message ?: "no snapshot was produced.")
+                val trainingExpected = trainingDecision
+                    ?.expectedScheduledDrawCountBySlot?.get(slot.slotId) ?: 0
+                val trainingCovered = trainingDecision
+                    ?.coveredScheduledDrawCountBySlot?.get(slot.slotId) ?: 0
+                val trainingMissing = trainingDecision
+                    ?.missingScheduledDrawCountBySlot?.get(slot.slotId) ?: 0
+                val trainingDuplicate = trainingDecision
+                    ?.duplicateScheduledDrawCountBySlot?.get(slot.slotId) ?: 0
+
                 slotReports += CanonicalHistorySlotCoverage(
                     productId = product.productId,
                     displayName = product.displayName,
@@ -157,7 +207,14 @@ class AuditCanonicalHistoryCoverageUseCase(
                     recordsOutsideCurrentScheduleCount = outsideScheduleCount,
                     todaySessionNotYetDue = todayNotYetDue,
                     gapDatePreview = gaps.take(MAX_DATE_PREVIEW),
-                    ambiguousDatePreview = ambiguous.take(MAX_DATE_PREVIEW)
+                    ambiguousDatePreview = ambiguous.take(MAX_DATE_PREVIEW),
+                    automaticTrainingEligible = trainingDecision?.eligible == true,
+                    automaticTrainingReadinessReason = trainingReason,
+                    automaticTrainingObservedHistoryDays = trainingDecision?.observedHistoryDays ?: 0L,
+                    automaticTrainingExpectedScheduledDrawCount = trainingExpected,
+                    automaticTrainingCoveredScheduledDrawCount = trainingCovered,
+                    automaticTrainingMissingScheduledDrawCount = trainingMissing,
+                    automaticTrainingDuplicateScheduledDrawCount = trainingDuplicate
                 )
             }
         }

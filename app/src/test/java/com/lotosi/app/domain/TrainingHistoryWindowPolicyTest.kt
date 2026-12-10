@@ -17,13 +17,14 @@ class TrainingHistoryWindowPolicyTest {
         omitScheduledDate: LocalDate? = null,
         duplicateScheduledDate: LocalDate? = null,
         unscheduledDate: LocalDate? = null,
-        sparse365DaySpan: Boolean = false
+        sparse365DaySpan: Boolean = false,
+        historyCalendarDays: Int = TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS.toInt()
     ): DatasetSnapshot {
         val product = requireNotNull(LotteryProduct.entries.singleOrNull { it.productId == productId })
         require(productId != LotteryProduct.LOTTO_5_35.productId)
         val slot = product.drawSlots.single()
-        val firstRequiredDate = cutoffDate.minusDays(TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS - 1L)
-        val windowDates = (0 until TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS.toInt())
+        val firstRequiredDate = cutoffDate.minusDays(historyCalendarDays - 1L)
+        val windowDates = (0 until historyCalendarDays)
             .map { firstRequiredDate.plusDays(it.toLong()) }
         val scheduledDates = windowDates.filter { product.isScheduled(it.dayOfWeek, slot.slotId) }
         val selectedDates = if (sparse365DaySpan) {
@@ -81,8 +82,10 @@ class TrainingHistoryWindowPolicyTest {
     ): DatasetSnapshot {
         val productId = "LOTTO_5_35"
         val draws = mutableListOf<DatasetSnapshotDraw>()
-        for (offset in 0 until 365) {
-            val date = cutoffDate.minusDays((364 - offset).toLong())
+        for (offset in 0 until TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS.toInt()) {
+            val date = cutoffDate.minusDays(
+                (TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS - 1L - offset).toLong()
+            )
             for (slotId in listOf("DAY_13", "NIGHT_21")) {
                 if (slotId == "NIGHT_21" && date == omitNightOn) continue
                 val slot = LotteryProduct.LOTTO_5_35.drawSlots.single { it.slotId == slotId }
@@ -128,7 +131,7 @@ class TrainingHistoryWindowPolicyTest {
     }
 
     @Test
-    fun exactly365CalendarDaysWithEveryScheduledDrawPassesForAllNonLottoProducts() {
+    fun exactly366CalendarDaysWithEveryScheduledDrawPassesForAllNonLottoProducts() {
         listOf(
             LotteryProduct.MEGA_6_45,
             LotteryProduct.POWER_6_55,
@@ -140,8 +143,8 @@ class TrainingHistoryWindowPolicyTest {
             )
             val slotId = product.drawSlots.single().slotId
             assertTrue("${product.productId}: ${decision.reason}", decision.eligible)
-            assertEquals(365L, decision.minimumHistoryDays)
-            assertEquals(365L, decision.observedHistoryDays)
+            assertEquals(366L, decision.minimumHistoryDays)
+            assertEquals(366L, decision.observedHistoryDays)
             assertEquals(
                 decision.expectedScheduledDrawCountBySlot[slotId],
                 decision.coveredScheduledDrawCountBySlot[slotId]
@@ -150,6 +153,17 @@ class TrainingHistoryWindowPolicyTest {
             assertEquals(0, decision.missingScheduledDrawCountBySlot.getValue(slotId))
             assertEquals(0, decision.duplicateScheduledDrawCountBySlot.getValue(slotId))
         }
+    }
+
+    @Test
+    fun exactly365CalendarDaysAreInsufficientForAutomaticTraining() {
+        val decision = TrainingHistoryWindowPolicy.evaluate(
+            nonLottoSnapshot(historyCalendarDays = 365)
+        )
+        assertFalse(decision.eligible)
+        assertEquals(366L, decision.minimumHistoryDays)
+        assertTrue(decision.reason.contains("366"))
+        assertTrue(decision.reason.contains("schedule gap"))
     }
 
     @Test
@@ -211,11 +225,11 @@ class TrainingHistoryWindowPolicyTest {
     fun lottoRequiresBothSessionsOnEveryDayFor365CalendarDays() {
         val complete = TrainingHistoryWindowPolicy.evaluate(lottoSnapshot())
         assertTrue(complete.reason, complete.eligible)
-        assertEquals(365L, complete.minimumHistoryDays)
-        assertEquals(365L, complete.observedHistoryDays)
-        assertEquals(mapOf(DatasetSnapshotScope.ALL_SESSIONS to 365L), complete.historyDaysBySlot)
-        assertEquals(mapOf("DAY_13" to 365L, "NIGHT_21" to 365L), complete.historyDaysBySessionSlot)
-        assertEquals(mapOf("DAY_13" to 365, "NIGHT_21" to 365), complete.drawCountBySessionSlot)
+        assertEquals(366L, complete.minimumHistoryDays)
+        assertEquals(366L, complete.observedHistoryDays)
+        assertEquals(mapOf(DatasetSnapshotScope.ALL_SESSIONS to 366L), complete.historyDaysBySlot)
+        assertEquals(mapOf("DAY_13" to 366L, "NIGHT_21" to 366L), complete.historyDaysBySessionSlot)
+        assertEquals(mapOf("DAY_13" to 366, "NIGHT_21" to 366), complete.drawCountBySessionSlot)
         assertEquals(mapOf("DAY_13" to 365, "NIGHT_21" to 365), complete.expectedScheduledDrawCountBySlot)
         assertEquals(complete.expectedScheduledDrawCountBySlot, complete.coveredScheduledDrawCountBySlot)
 

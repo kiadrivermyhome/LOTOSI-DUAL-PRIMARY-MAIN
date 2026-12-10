@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.lotosi.app.LOTOSIApplication
 import com.lotosi.app.domain.G3SessionWorkflowResult
+import com.lotosi.app.domain.TrainingHistoryWindowPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -79,6 +80,17 @@ class LOTOSIAutomaticDrawSyncWorker(
                             evaluatedAt.plusMillis(1)
                         )
 
+                        // Read-only automatic-history gate audit on every successful sync.
+                        // This reports eligibility only; it cannot activate the disabled trainer.
+                        val trainingHistoryAudit = container.auditCanonicalHistoryCoverage.execute()
+                        val trainingReadinessByProduct = trainingHistoryAudit.slots
+                            .groupBy { it.productId }
+                        val trainingReadyStreamCount = trainingReadinessByProduct.values.count { slots ->
+                            slots.isNotEmpty() && slots.all { it.automaticTrainingEligible }
+                        }
+                        val trainingWaitingStreamCount =
+                            trainingReadinessByProduct.size - trainingReadyStreamCount
+
                         Result.success(
                             workDataOf(
                                 "numeric_evaluated_count" to numericEvaluation.evaluatedCount,
@@ -93,7 +105,11 @@ class LOTOSIAutomaticDrawSyncWorker(
                                 "g3_oos_blocked_count" to g3Oos.blockedCount,
                                 "feedback_numeric_eligible_count" to feedbackReplay.eligibleSampleCount,
                                 "feedback_numeric_attributed_count" to feedbackReplay.attributedNumericSampleCount,
-                                "feedback_g3_eligible_count" to feedbackReplay.eligibleG3SampleCount
+                                "feedback_g3_eligible_count" to feedbackReplay.eligibleG3SampleCount,
+                                "automatic_training_history_ready_stream_count" to trainingReadyStreamCount,
+                                "automatic_training_history_waiting_stream_count" to trainingWaitingStreamCount,
+                                "automatic_training_history_required_days" to
+                                    TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS.toInt()
                             )
                         )
                     }

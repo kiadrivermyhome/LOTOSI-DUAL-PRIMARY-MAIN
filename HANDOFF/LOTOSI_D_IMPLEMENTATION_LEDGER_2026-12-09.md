@@ -476,3 +476,21 @@ Exact-head Kotlin compile, unit tests, API 35 instrumentation and Clean Source G
 - No Monte Carlo integration was added. No predictor, weights, features, history schema or canonical history was changed.
 - Exact-head Android compile/unit/API 35 instrumentation, CodeQL and Clean Source Guard are required before acceptance.
 
+
+
+## 18. Automatic training history gate — 366-day continuous window (2026-12-10)
+
+**Owner direction:** A model stream must automatically become history-eligible after it has more than 365 calendar days of continuous, schedule-complete canonical history. No manual action is required to evaluate this condition. LOTTO 5/35 remains one `AI_LOTTO` / `ALL_SESSIONS` stream, and both `DAY_13` and `NIGHT_21` must be represented independently in the window.
+
+### Implemented on `work/d-ai-learning`
+- Raised the minimum from 365 to **366 calendar dates** for all five model streams.
+- The rolling window checks every due scheduled draw date and rejects missing, duplicate, unscheduled or unconfigured-slot rows. The newest eligible date is evaluated using the configured local result-availability cutoff.
+- The history coverage audit now builds a read-only, integrity-validated snapshot from canonical TRUE history and records the automatic-training readiness decision per product/slot.
+- The existing 15-minute draw-sync worker runs that audit after a successful canonical sync and exposes ready/waiting model-stream counts in WorkManager output.
+- No manual audit action is required; readiness is re-evaluated automatically after each successful sync.
+- Tests now cover exactly 365 days (rejected), 366 days with complete scheduled coverage (eligible), sparse history, missing/duplicate/unscheduled draws and both LOTTO sessions.
+
+### Explicit implementation boundary
+This change automates the **history eligibility gate only**. It does not pretend that training has run. The production `NeuralTrainingExecutor` in `AppContainer` still returns `completed=false`; there is no typed neural model runtime, checkpoint decoder or verified resume implementation yet. Feature Catalog build status is also unchanged. Therefore no production training flag was enabled and no model weight was modified by this commit. The next implementation must connect an actual, source-compatible trainer to this automatically evaluated gate rather than simply changing a boolean flag.
+
+**No change:** `main`, predictor equations, SHADOW scorer weights, feature formulas, canonical schema/data, lottery source/quorum, forecast algorithms or product/slot scopes. No new branch or parallel journal was created.
