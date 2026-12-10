@@ -22,8 +22,7 @@ class FileTrainingReceiptRepository(private val directory: File) : TrainingRecei
         val version = when {
             receipt.featureCatalogId != null -> VERSION_WITH_CATALOG_LINEAGE
             receipt.featureArtifactId != null -> VERSION_WITH_FEATURE_LINEAGE
-            receipt.checkpointId != null -> VERSION_WITH_CHECKPOINT
-            else -> VERSION_NANOS
+            else -> VERSION_WITH_CHECKPOINT
         }
         val bytes = encode(receipt, version)
         if (!directory.exists() && !directory.mkdirs()) {
