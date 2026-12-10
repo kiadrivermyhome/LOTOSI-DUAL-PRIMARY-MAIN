@@ -328,7 +328,7 @@ class DatasetSnapshotUseCaseTest {
         )
 
         assertTrue(result is DatasetSnapshotCreateResult.REJECTED)
-        assertTrue((result as DatasetSnapshotCreateResult.REJECTED).reason.contains("365"))
+        assertTrue((result as DatasetSnapshotCreateResult.REJECTED).reason.contains("366"))
         assertTrue(store.allSnapshots().isEmpty())
     }
 
