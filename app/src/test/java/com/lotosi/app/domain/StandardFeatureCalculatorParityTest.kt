@@ -271,6 +271,55 @@ class StandardFeatureCalculatorParityTest {
     }
 
     @Test
+    fun upperEdgesOfPowerMainSpecialAndLottoMainBonusAreClipped() {
+        val powerId = LotteryProduct.POWER_6_55.productId
+        val powerHistory = listOf(
+            numberDraw(
+                powerId, "power-edge-1", "2026-12-01T11:00:00Z", "EVENING",
+                listOf("50", "51", "52", "53", "54", "55"), "54"
+            ),
+            numberDraw(
+                powerId, "power-edge-2", "2026-12-03T11:00:00Z", "EVENING",
+                listOf("49", "50", "51", "52", "53", "54"), "54"
+            )
+        )
+        val powerContext = context(powerId, "EVENING", powerHistory)
+        assertEquals(
+            2.0,
+            value(powerId, "NUMBER_CHANNELS", "MAIN.55.DENSITY.3M", powerContext),
+            0.0
+        )
+        assertEquals(
+            2.0,
+            value(powerId, "NUMBER_CHANNELS", "SPECIAL.55.DENSITY.3M", powerContext),
+            0.0
+        )
+
+        val lottoId = LotteryProduct.LOTTO_5_35.productId
+        val lottoHistory = listOf(
+            numberDraw(
+                lottoId, "lotto-edge-1", "2026-12-01T06:00:00Z", "DAY_13",
+                listOf("30", "31", "32", "33", "34"), "11"
+            ),
+            numberDraw(
+                lottoId, "lotto-edge-2", "2026-12-01T14:00:00Z", "NIGHT_21",
+                listOf("29", "30", "31", "32", "34"), "11"
+            )
+        )
+        val lottoContext = context(lottoId, DatasetSnapshotScope.ALL_SESSIONS, lottoHistory)
+        assertEquals(
+            2.0,
+            value(lottoId, "NUMBER_CHANNELS", "MAIN.35.DENSITY.15D", lottoContext),
+            0.0
+        )
+        assertEquals(
+            2.0,
+            value(lottoId, "NUMBER_CHANNELS", "BONUS.12.DENSITY.15D", lottoContext),
+            0.0
+        )
+    }
+
+    @Test
     fun max3dProHasDirectParityForAllPrizeAndSpecialOnlyScopesIncluding000And999() {
         val productId = LotteryProduct.MAX_3D_PRO.productId
         val history = listOf(
