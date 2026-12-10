@@ -385,3 +385,26 @@ This addendum is a documentation-only D4 activation. It changes no application s
 - No tests or CI workflows were run by this documentation-only step. The conformance cases are defined, not executed; no runtime or neural training is claimed.
 
 **D4.2 result:** runtime responsibilities and required conformance evidence are now explicit. Proceed to concrete API/adapter implementation only after model-specific specifications and upstream D1/D2 approvals are reviewed. Do not enable Training/Resume/Promotion.
+
+
+## 15. D4 model-family taxonomy from owner reference (2026-12-10)
+
+The owner supplied a reference image naming four model families for lottery-data analysis:
+
+1. ARIMA / Statistical time series — trend, cycle, frequency and standard deviation.
+2. LSTM / Deep Learning — learn historical draw sequences using sliding windows.
+3. Random Forest / XGBoost — tabular feature assessment (frequency, absence cycles and prize statistics).
+4. Monte Carlo / Simulation — simulate draw scenarios and number-selection strategies.
+
+This corrects the earlier D4 framing: do not assume five wholly new Neural architectures. Treat the four items as model-family categories to audit and potentially reuse across the five isolated LOTOSI streams. Do not assume every family was implemented for every stream.
+
+**Evidence boundary:** the image documents the owner-provided taxonomy and intended analytical roles. It does not provide source paths, exact configurations, training scripts, trained weights, checkpoint files or product-to-model mapping. The public LottoForecast release notes inspected in this work say AI ranking is performed server-side with the model configured by an administrator on a separate Worker; that public release repository does not expose the private model source. The LoteAI PWA source is a frequency/delay heuristic port with preliminary walk-forward backtest, not proof of the four-family training stack. The source for the old trained models remains unverified.
+
+**D4 changes in interpretation:**
+- Audit all four families against all five product streams, up to 20 combinations, with exact source/commit and artifact evidence.
+- Specify state per family: statistical fit/diagnostics for ARIMA; window/tensor/weights/optimizer state for LSTM; feature schema/tree booster serialization for Random Forest/XGBoost; probability/constraint/PRNG/seed/iteration config for Monte Carlo.
+- Do not impose one optimizer or checkpoint format on all families. Simulation does not have neural weights; tree and statistical fitted state need compatible estimator serialization; LSTM resume may require full optimizer/scheduler/RNG state.
+- Reuse old pure model components only after verifying compatibility with LOTOSI's five products, current feature semantics, and exclusion of legacy source/data dependencies.
+- Keep D1/D2 approvals and existing no-go boundaries. Training, Resume and Promotion remain DISABLED.
+
+**Disposition:** model-family taxonomy RECORDED. Exact old source, weights/configuration and trained-state compatibility remain SOURCE_NOT_PROVIDED. D4.1/D4.2 are updated as plans only; no production code or test status changed.

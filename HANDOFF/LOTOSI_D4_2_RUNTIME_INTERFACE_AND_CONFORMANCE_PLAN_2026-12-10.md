@@ -233,3 +233,27 @@ Reviewed on `work/d4-neural-runtime`:
 - `app/src/main/java/com/lotosi/app/domain/LOTOSIModelRegistry.kt`
 - `app/src/main/java/com/lotosi/app/domain/FeatureDatasetContract.kt`
 - `HANDOFF/LOTOSI_D4_MODEL_RUNTIME_SPECIFICATION_2026-12-10.md`
+
+
+## 10. Family-specific runtime and state contracts — prior-project reuse gate
+
+D4 uses the four-family taxonomy recorded in D4.1 as the audit framework. RT-001…RT-048 remain architecture-neutral; their applicability must be mapped by family and product stream rather than assuming that every family uses a Neural optimizer or an identical checkpoint.
+
+| Family | Runtime state that must be captured | Restore/compatibility checks | Key conformance additions |
+|---|---|---|---|
+| ARIMA / Statistics | Series definition, differencing/seasonal orders, fitted coefficients/state, residual/diagnostic metadata, forecast horizon and implementation version | Same product/series identity, exact order/seasonal configuration, feature/data cutoff and compatible serialization | Fit/forecast reproducibility, invalid order rejection, residual diagnostics, strict pre-target chronology |
+| LSTM / Deep Learning | Architecture/config hash, tensor schema/order/window, weights/buffers, optimizer, scheduler, RNG, epoch/step and normalization state as required | Architecture hash, tensor shape/dtype, feature Catalog/schema, product stream, payload digest and exact parent checkpoint/receipt | Tensor-shape mismatch, checkpoint round-trip, deterministic resume, step monotonicity and cross-stream rejection |
+| Random Forest / XGBoost | Feature schema/order, target definition, estimator/booster config, fitted trees, objective, iteration/early-stopping metadata and library version | Exact feature order and preprocessing, target/objective compatibility, model/library serialization version and product identity | Missing/extra/reordered features, model round-trip/prediction parity, incompatible objective rejection |
+| Monte Carlo / Simulation | Probability/distribution spec, constraints, PRNG algorithm/version, seed policy, iteration count, scenario config and aggregation method | Same product rules, probability assumptions, generator and seed policy, code/config version | Same-seed reproducibility, distribution/constraint validity, statistical uncertainty and scenario boundary tests |
+
+### 10.1 Optimizer rule corrected
+
+There is no universal optimizer requirement across these four families. Optimizer and optimizer-state requirements apply only where the recovered algorithm uses such trainable state. For example, a simulation run is configured by its probability model and random-number generation rather than by neural weights; tree and statistical estimators must preserve the fitted estimator state and their own fitting parameters. The exact historical implementation governs; do not translate one family's persistence fields to another.
+
+### 10.2 Per-stream reuse matrix
+
+The prior-project audit must fill one row per product stream and family (up to 20 combinations) with: source path/commit, implementation type/version, exact configuration, input schema/window, target/objective, training/fitting evidence, fitted artifact/weights, state format, OOS evidence, and reuse decision. Use only these statuses: VERIFIED_REUSABLE, VERIFIED_NOT_PRESENT, INCOMPATIBLE, or SOURCE_NOT_PROVIDED. Do not mark a family AVAILABLE because its name appears in the taxonomy image.
+
+The common `AdmittedNeuralTrainingPipeline` remains the one admission/orchestration path. Model-family adapters may only be introduced behind the existing executor after their exact contracts are recovered and the applicable upstream gates are accepted. Monte Carlo or pure statistical analysis may be evaluation/baseline components and must not be represented as neural training receipts unless a separately approved training artifact actually exists.
+
+**D4.2 updated disposition:** family-aware contracts RECORDED. No runtime implementation, family selection, trained artifact, restore decoder, or resume behavior is approved or claimed by this documentation update.

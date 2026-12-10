@@ -217,3 +217,40 @@ All references below are on `work/d4-neural-runtime` at baseline `d46e0d35257997
 - `app/src/main/java/com/lotosi/app/domain/TrainingReceipt.kt`
 - `app/src/main/java/com/lotosi/app/domain/AdmittedNeuralTrainingPipeline.kt`
 - `app/src/main/java/com/lotosi/app/AppContainer.kt`
+
+
+## 10. Owner-provided model-family taxonomy — prior-project reference (2026-12-10)
+
+The project owner supplied a reference image identifying four model families and their intended roles for lottery data. This taxonomy is now the starting inventory for D4; it corrects the earlier framing that treated D4 as five unrelated neural-architecture designs.
+
+| Model family | Role stated in the supplied reference | Model-specific specification items to recover from prior source |
+|---|---|---|
+| ARIMA / Statistical time series | Analyze trends, cycles, frequency and standard deviation | Exact ARIMA/SARIMA order and seasonal terms if used; input series definition; fitting/estimation method; residual/diagnostic checks; forecast horizon; fitted state and version serialization |
+| LSTM / Deep Learning | Learn sequences of past draws using a sliding window | Window length/stride; tensor shape, dtype and feature order; target/label construction; architecture and layer dimensions; loss/masking; optimizer/scheduler; determinism; weights and optimizer-state checkpoint |
+| Random Forest / XGBoost | Evaluate tabular features such as frequency, absence cycles and prize statistics | Exact feature schema/order; target/label; estimator/objective; tree/boosting parameters; validation and early stopping; missing-value handling; model serialization and version |
+| Monte Carlo / Simulation | Simulate many draw scenarios and number-selection strategies | Probability model/distribution; draw constraints; random generator and seed policy; sample/iteration count; scenario construction; aggregation and uncertainty reporting; reproducible simulation configuration |
+
+### 10.1 Corrected D4 interpretation
+
+- The four rows are **model families**, not four confirmed deployed models and not proof by themselves that a historical source implementation or trained weight file is available.
+- The five LOTOSI product streams remain isolated: `AI_POWER`, `AI_MEGA`, `AI_LOTTO`, `AI_MAX3D`, and `AI_MAX3D_PRO`. Each family must be audited for each stream; do not assume all four families were used in all five streams.
+- D4 must first recover the prior project's exact implementation/configuration/weights evidence, then map the reusable parts to the current LOTOSI product and Feature Catalog contracts. No inferred default may fill a missing source setting.
+- ARIMA/statistical, LSTM, tree-based models and Monte Carlo do not share one optimizer/checkpoint contract. In particular, a simulation configuration is not trainable weights; tree ensembles require their own fitted-model serialization; a recurrent neural checkpoint may require weights plus optimizer/scheduler/RNG state to resume training; statistical fitted state must preserve its model order and estimation metadata.
+- The reference taxonomy does not authorize importing excluded legacy data providers, product identities, fixtures or source dependencies. Only algorithm/model components with reviewed source and clean LOTOSI product/data boundaries may be reused.
+
+### 10.2 Evidence status matrix
+
+| Evidence required from the prior project | Current status |
+|---|---|
+| Source files implementing each of the four families | NOT YET VERIFIED |
+| Product/stream mapping of each family to the five model streams | NOT YET VERIFIED |
+| Training scripts and exact configurations | NOT YET VERIFIED |
+| Feature order, sliding windows and target/label construction | NOT YET VERIFIED |
+| Loss/objective and fitting/optimizer configuration | NOT YET VERIFIED |
+| Fitted model files, Neural weights and optimizer state | NOT YET VERIFIED |
+| Checkpoint format, decoder and resume lineage | NOT YET VERIFIED |
+| Backtest/OOS reports and selection criteria | NOT YET VERIFIED |
+
+The public release notes previously inspected for LottoForecast state that AI ranking runs server-side and the model is configured by a separate Worker administrator. The public release repository does not expose the private source/model implementation. The LoteAI PWA repository is a small web port with a frequency/delay heuristic and a preliminary rolling backtest; it is not evidence of an implemented LSTM/ARIMA/Random-Forest training stack. Therefore neither repository is sufficient to sign off the four-family inventory.
+
+**D4.1 updated disposition:** model-family taxonomy RECORDED from owner-provided reference. Exact old-project implementation and trained artifacts remain to be recovered and verified. Five-stream model mapping, architecture/feature/target contracts and checkpoint compatibility remain PENDING until source evidence is available.
