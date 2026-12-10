@@ -352,3 +352,28 @@ This matrix records existing source identity and isolation requirements only. It
 ### 12.5 Change boundary for this activation
 
 This addendum is a documentation-only D4 activation. It changes no application source, D3.1/D3.2/D3.3 implementation, predictor, formula, scoring weights, training data, canonical schema, production pipeline, UI, worker, feature approval status or runtime enablement. Continue exclusively on `work/d-ai-learning`; keep PR #25 Draft and unmerged until the complete D acceptance evidence is available.
+
+## 13. D2 audit — 8 calculator, 7 Catalog, snapshot và approval dossier (2026-12-10)
+
+**Hồ sơ:** `HANDOFF/LOTOSI_D2_FEATURE_CATALOG_AUDIT_AND_APPROVAL_DOSSIER_2026-12-10.md`  
+**Source HEAD được rà soát:** `d46e0d35257997d70b6399963ed5d9242a0c345a`
+
+**D2.1 — 8 calculator:** code review đã lập bản đồ 4 numeric calculators và 4 three-digit calculators. Test parity hiện có kiểm tra ví dụ đại diện cho MEGA MAIN, POWER SPECIAL, LOTTO MAIN/BONUS và MAX 3D ALL_PRIZES/SPECIAL_ONLY. Chưa xem là statistical approval đầy đủ cho mọi product/window/boundary.
+
+**D2.2 — 7 Catalog:** xác nhận 7 scope, 18.612 definitions và 8 formula identity. Cấu trúc product/pool/channel/lookback được đối chiếu. Findings:
+- `CAT-01`: hai three-digit formula IDs mang tên all-prize đang dùng chung cho ALL_PRIZES và SPECIAL_ONLY; cần scope-neutral ID hoặc tách ID/version.
+- `CAT-02`: thiếu crosswalk fail-closed giữa metric suffix của field, formula ID/version và calculator implementation.
+- `CAT-03`: parity coverage còn thiếu MAX 3D PRO trực tiếp, một số lookback/calendar boundaries và candidate edges.
+
+**D2.3 — Snapshot/no-future-leakage:** source xác nhận cutoff, chronology, canonical TRUE/evidence, product/scope, source draw strictly-before target, finite feature values, deterministic replay và read-back lineage gates. Tests tương ứng đã tồn tại. Findings:
+- `LIN-01`: FeatureDataset/Artifact chưa lưu catalog ID/semantic digest; artifact không tự chứng minh semantic Catalog cụ thể đã sinh ra values.
+- `LIN-02`: FeatureSample lưu union source draws ở cấp sample, chưa lưu per-field lookback lineage.
+- `LIN-03`: live SQLite/device inventory vẫn chưa được xác minh; CI fixtures không thay thế D1 export.
+
+**D2.4 — Approval dossier:** bản dự thảo đã ghi đủ 7 Catalog scope/count và các trường cần phê duyệt. Toàn bộ 7 Catalog vẫn DRAFT; reviewer/reference/timestamp chưa có. Không tự đánh dấu APPROVED.
+
+**CI evidence:** PR validation workflows cho merge-check commit `ea2001a7c01edf7c31444dfcd304a56af4cf3807` (gồm PR head `d46e0d35257997d70b6399963ed5d9242a0c345a`) đều SUCCESS: Android CI [48431862290](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/48431862290), CodeQL [48431862284](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/48431862284), Clean Source Guard [48431862257](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/48431862257). API 35 instrumentation: 28/28 PASS. Đây là PR validation evidence, không phải Catalog approval hoặc live DB certification.
+
+**Change boundary:** documentation-only. Không thay đổi calculator, formula, Catalog fields/status, feature schema, snapshot/artifact format, algorithm, weights, training data, production pipeline, D3.1/D3.2/D3.3 hoặc runtime flags.
+
+**Decision:** D2 remains OPEN / ACTIVE. Resolve CAT-01/02/03 and LIN-01/02, obtain D1 live evidence, then perform formal independent approvals. Production Feature Build / Training / Resume / Promotion remain blocked.
