@@ -276,21 +276,21 @@ class StandardFeatureCalculatorParityTest {
         val powerHistory = listOf(
             numberDraw(
                 powerId, "power-edge-1", "2026-12-01T11:00:00Z", "EVENING",
-                listOf("50", "51", "52", "53", "54", "55"), "54"
+                listOf("50", "51", "52", "53", "54", "55"), "48"
             ),
             numberDraw(
                 powerId, "power-edge-2", "2026-12-03T11:00:00Z", "EVENING",
-                listOf("49", "50", "51", "52", "53", "54"), "54"
+                listOf("49", "50", "51", "52", "53", "55"), "54"
             )
         )
         val powerContext = context(powerId, "EVENING", powerHistory)
         assertEquals(
-            2.0,
+            1.0,
             value(powerId, "NUMBER_CHANNELS", "MAIN.55.DENSITY.3M", powerContext),
             0.0
         )
         assertEquals(
-            2.0,
+            1.0,
             value(powerId, "NUMBER_CHANNELS", "SPECIAL.55.DENSITY.3M", powerContext),
             0.0
         )
