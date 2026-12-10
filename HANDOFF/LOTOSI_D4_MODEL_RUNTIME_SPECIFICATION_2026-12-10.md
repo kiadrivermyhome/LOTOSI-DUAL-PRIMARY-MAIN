@@ -294,3 +294,8 @@ Implemented in integration source commit `089d9c9d4ae79b59616d6db9d9c9f30cb3c6de
 The data-contract layer now has a separate supervised-example builder. It joins a pre-target sequence tensor with the exact target payload from the same immutable DatasetSnapshot and requires an explicitly APPROVED semantic Catalog plus the standard semantic crosswalk. See `HANDOFF/LOTOSI_D4_3C_SUPERVISED_TRAINING_EXAMPLE_BUILDER_2026-12-10.md`.
 
 This is still a data adapter, not an executable LSTM or other model runtime. The adapter has 5 new unit tests; final exact-SHA aggregate CI evidence is pending at the time of this update. D1/D2 approval and Training/Resume/Promotion gates are unchanged.
+
+
+## 15. D4.3-B final CI reconciliation
+
+The earlier D4.3-B in-progress note is superseded by completed exact-SHA evidence for `089d9c9d4ae79b59616d6db9d9c9f30cb3c6decb`: Android CI SUCCESS (585 unit + 28 API 35 instrumentation, all passing), CodeQL SUCCESS and Clean Source Guard SUCCESS. Artifact ID `16356832849`, SHA-256 `dbc13b607000879ebc3c1e9f4480b5204a45e2daf1ee732ef5c77c90ba2f8f35`. This reconciliation does not apply to later D4.3-C source SHA `50f6b48a`.

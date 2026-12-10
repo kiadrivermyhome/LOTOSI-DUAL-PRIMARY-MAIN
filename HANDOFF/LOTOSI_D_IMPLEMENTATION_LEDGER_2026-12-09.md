@@ -483,3 +483,19 @@ A prior completed JUnit artifact from source parent `d8efa8eb` showed 585 total 
 **Boundary:** No predictor, scoring formula, model weights, training data, Feature Catalog production status, canonical history schema, D3.2, production pipeline or runtime flag changed. Production Catalogs remain DRAFT; D1/D2 gates stay open. Training/Resume/Promotion remain DISABLED.
 
 Full handoff: `HANDOFF/LOTOSI_D4_3C_SUPERVISED_TRAINING_EXAMPLE_BUILDER_2026-12-10.md`.
+
+
+## 20. D4.3-B final CI result reconciliation (2026-12-10)
+
+The formerly in-progress CI state listed in Section 18 is now resolved for source SHA `089d9c9d4ae79b59616d6db9d9c9f30cb3c6decb`:
+
+- Android CI run 48451411729: SUCCESS; 585 unit tests, 0 failures/errors/skipped.
+- API 35 instrumentation: 28 tests, 0 failures/errors/skipped.
+- CodeQL run 48451411719: SUCCESS.
+- Clean Source Guard run 48451411657: SUCCESS.
+- Artifact `LOTOSI-Android-CI-Results` ID `16356832849`; SHA-256 `dbc13b607000879ebc3c1e9f4480b5204a45e2daf1ee732ef5c77c90ba2f8f35`.
+- The 9 tests in `LotteryModelTrainingDataContractTest` passed.
+
+This closes D4.3-B verification only. D4.3-C source SHA `50f6b48a52d6327158f69509dc73f526cd913f81` has its own CI evidence: Kotlin compile and unit-test steps SUCCESS, CodeQL and Clean Source Guard SUCCESS; Android API 35 instrumentation remains IN PROGRESS as of this addendum. Do not transfer D4.3-B's aggregate counts to D4.3-C.
+
+Training/Resume/Promotion remain disabled.

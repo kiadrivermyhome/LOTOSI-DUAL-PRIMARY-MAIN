@@ -304,3 +304,14 @@ The product-specific target encoders and LSTM sequence tensor adapter are implem
 A supervised example must bind feature sequence and label from the same verified DatasetSnapshot. The new `LotterySupervisedTrainingExampleBuilder` requires exact target identity in both snapshot and FeatureDataset, exact model/product/pool/session/schema/Catalog match, an APPROVED Catalog, standard semantic crosswalk and a complete pre-target sequence. The target payload is read from the snapshot, never supplied independently.
 
 The builder is not a trainer. It produces no weights/checkpoint/receipt and does not change runtime flags. Five new tests cover exact MEGA pairing, LOTTO session/bonus rules, 3D scope, DRAFT Catalog rejection and snapshot mismatch. See D4.3-C handoff. Final aggregate test artifact is pending on source SHA `50f6b48a52d6327158f69509dc73f526cd913f81`.
+
+
+## 15. D4.3-B historical CI status reconciliation
+
+The in-progress CI references in the D4.3-B addendum were later completed on exact source SHA `089d9c9d4ae79b59616d6db9d9c9f30cb3c6decb`:
+- Android CI 48451411729 SUCCESS; 585 unit tests and 28 API 35 instrumentation tests, all passing with no skips/errors.
+- CodeQL 48451411719 SUCCESS.
+- Clean Source Guard 48451411657 SUCCESS.
+- Artifact ID 16356832849; SHA-256 `dbc13b607000879ebc3c1e9f4480b5204a45e2daf1ee732ef5c77c90ba2f8f35`.
+
+These are final D4.3-B results only. They do not certify the later D4.3-C commit `50f6b48a`; its exact-head Android job remains separate.
