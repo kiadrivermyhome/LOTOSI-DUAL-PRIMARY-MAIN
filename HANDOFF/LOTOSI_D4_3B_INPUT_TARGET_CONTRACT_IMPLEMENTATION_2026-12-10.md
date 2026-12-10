@@ -95,3 +95,14 @@ Android CI step evidence đã quan sát trên exact commit:
 - Không có weights mới, model đã train hoặc OOS evidence được tạo bởi commit này.
 
 **Boundary:** không thay predictor SHADOW, scoring formula, model weights, training data, Feature Catalog definitions/status, D3.2, production pipeline hoặc runtime enablement. D1/D2 gates còn mở; Training/Resume/Promotion tiếp tục DISABLED.
+
+
+## 5. Supervised sample assembly addendum — D4.3-C (2026-12-10)
+
+A new builder now binds the LSTM sequence tensor to the exact target payload in the same immutable DatasetSnapshot. It requires FeatureDataset snapshot validation, exact model/product/pool/slot/schema/Catalog lineage, the registered standard Catalog semantic crosswalk, explicit Catalog APPROVED metadata and target identity presence in both snapshot and FeatureDataset. The target is extracted from the immutable snapshot rather than accepted as an independent caller payload.
+
+A new JUnit class adds five tests: MEGA exact target pairing, LOTTO session + BONUS overlap, 3D ALL_PRIZES/SPECIAL_ONLY target binding, DRAFT Catalog rejection and mismatched snapshot rejection. Full detail is recorded in `HANDOFF/LOTOSI_D4_3C_SUPERVISED_TRAINING_EXAMPLE_BUILDER_2026-12-10.md`.
+
+**Exact source SHA:** `50f6b48a52d6327158f69509dc73f526cd913f81`. At this documentation point, Android compile/unit tests and Debug APK build had passed; Android API 35 instrumentation was still running. CodeQL and Clean Source Guard had passed. This run's exact aggregate test artifact is pending; do not carry forward test totals from a previous SHA.
+
+**No trainer or model state was created.** No optimizer, weights, model checkpoint, Training Receipt or Resume code was added. D1/D2 gates remain open and Training/Resume/Promotion remain disabled.

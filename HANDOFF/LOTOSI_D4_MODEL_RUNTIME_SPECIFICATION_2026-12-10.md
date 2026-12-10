@@ -287,3 +287,10 @@ Implemented in integration source commit `089d9c9d4ae79b59616d6db9d9c9f30cb3c6de
 - LSTM feature sequence tensor adapter preserves ordered schema, exact model/product/pool/slot/schema/Catalog lineage and strict pre-target cutoff.
 - Nine new domain tests were added. On exact final source SHA, Kotlin compile and unit-test step PASS; API 35 instrumentation and CodeQL analysis were still IN PROGRESS at documentation time.
 - This is data-contract code only; no trainer, optimizer, model weights or checkpoint decoder was added. RF/XGBoost row adapter, ARIMA fit/forecast adapter, Monte Carlo execution and D5 resume remain NOT IMPLEMENTED.
+
+
+## 14. D4.3-C supervised example assembly
+
+The data-contract layer now has a separate supervised-example builder. It joins a pre-target sequence tensor with the exact target payload from the same immutable DatasetSnapshot and requires an explicitly APPROVED semantic Catalog plus the standard semantic crosswalk. See `HANDOFF/LOTOSI_D4_3C_SUPERVISED_TRAINING_EXAMPLE_BUILDER_2026-12-10.md`.
+
+This is still a data adapter, not an executable LSTM or other model runtime. The adapter has 5 new unit tests; final exact-SHA aggregate CI evidence is pending at the time of this update. D1/D2 approval and Training/Resume/Promotion gates are unchanged.

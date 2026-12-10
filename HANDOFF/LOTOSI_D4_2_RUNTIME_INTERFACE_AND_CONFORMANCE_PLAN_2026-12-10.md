@@ -297,3 +297,10 @@ The product-specific target encoders and LSTM sequence tensor adapter are implem
 - Android API 35 SQLite instrumentation and CodeQL analysis were still IN PROGRESS at the time of this update.
 - RT plan is not equivalent to a production trainer. No family runtime is activated.
 - ARIMA/RF-XGBoost/Monte Carlo execution adapters and D5 typed checkpoint/resume remain unimplemented.
+
+
+## 14. D4.3-C supervised-example admission before runtime
+
+A supervised example must bind feature sequence and label from the same verified DatasetSnapshot. The new `LotterySupervisedTrainingExampleBuilder` requires exact target identity in both snapshot and FeatureDataset, exact model/product/pool/session/schema/Catalog match, an APPROVED Catalog, standard semantic crosswalk and a complete pre-target sequence. The target payload is read from the snapshot, never supplied independently.
+
+The builder is not a trainer. It produces no weights/checkpoint/receipt and does not change runtime flags. Five new tests cover exact MEGA pairing, LOTTO session/bonus rules, 3D scope, DRAFT Catalog rejection and snapshot mismatch. See D4.3-C handoff. Final aggregate test artifact is pending on source SHA `50f6b48a52d6327158f69509dc73f526cd913f81`.
