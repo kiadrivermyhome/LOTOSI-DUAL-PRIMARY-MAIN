@@ -75,11 +75,13 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
         )
     )
 
-    private fun audit(rows: List<CanonicalDrawHistoryRecord> = emptyList()) =
-        AuditCanonicalHistoryCoverageUseCase(
-            ReadCanonicalPoolHistoryUseCase(HistoryReader(rows)),
-            clock
-        ).execute()
+    private fun audit(
+        rows: List<CanonicalDrawHistoryRecord> = emptyList(),
+        fixedClock: Clock = clock
+    ) = AuditCanonicalHistoryCoverageUseCase(
+        ReadCanonicalPoolHistoryUseCase(HistoryReader(rows)),
+        fixedClock
+    ).execute()
 
     @Test
     fun reportsSixIndependentProductSlotsAndScheduleDerivedGapCandidates() {
@@ -202,6 +204,67 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
         assertEquals(1L, nightSlot.historySpanDays)
         assertTrue(daySlot.meetsMinimumTrainingHistorySpan)
         assertFalse(nightSlot.meetsMinimumTrainingHistorySpan)
+    }
+
+    @Test
+    fun completeLottoRolling365DayCoverageRequires365VerifiedRowsPerSession() {
+        val cutoff = java.time.LocalDate.of(2026, 12, 7)
+        val windowStart = cutoff.minusDays(364)
+        val rows = buildList {
+            repeat(365) { offset ->
+                val date = windowStart.plusDays(offset.toLong())
+                add(lottoRecord("DAY_13", date))
+                add(lottoRecord("NIGHT_21", date))
+            }
+        }
+        val afterBothSessions = Clock.fixed(
+            Instant.parse("2026-12-07T15:30:00Z"), // 22:30 Asia/Ho_Chi_Minh
+            ZoneId.of("UTC")
+        )
+        val report = audit(rows, afterBothSessions)
+        val lottoRows = report.slots.filter {
+            it.productId == LotteryProduct.LOTTO_5_35.productId
+        }
+
+        assertEquals(730, report.totalCanonicalRecordCount)
+        assertEquals(2, lottoRows.size)
+        lottoRows.forEach { slot ->
+            assertEquals(windowStart, slot.rollingWindowStartDate)
+            assertEquals(365, slot.rollingScheduledDateCandidateCount)
+            assertEquals(365, slot.rollingCoveredDateCount)
+            assertEquals(0, slot.rollingGapCandidateCount)
+            assertEquals(0, slot.rollingAmbiguousDateCount)
+            assertEquals(0, slot.rollingUnscheduledDateCount)
+            assertTrue(slot.meetsRollingScheduleCoverage)
+            // The independent automatic-training gate remains stricter at 366 days.
+            assertEquals(366L, slot.minimumHistoryDays)
+        }
+    }
+
+    @Test
+    fun missingLottoSessionRowFailsRolling365DayCoverage() {
+        val cutoff = java.time.LocalDate.of(2026, 12, 7)
+        val windowStart = cutoff.minusDays(364)
+        val rows = buildList {
+            repeat(365) { offset ->
+                val date = windowStart.plusDays(offset.toLong())
+                add(lottoRecord("DAY_13", date))
+                if (offset != 100) add(lottoRecord("NIGHT_21", date))
+            }
+        }
+        val afterBothSessions = Clock.fixed(
+            Instant.parse("2026-12-07T15:30:00Z"),
+            ZoneId.of("UTC")
+        )
+        val report = audit(rows, afterBothSessions)
+        val night = report.slots.single {
+            it.productId == LotteryProduct.LOTTO_5_35.productId && it.drawSlot == "NIGHT_21"
+        }
+
+        assertEquals(365, night.rollingScheduledDateCandidateCount)
+        assertEquals(364, night.rollingCoveredDateCount)
+        assertEquals(1, night.rollingGapCandidateCount)
+        assertFalse(night.meetsRollingScheduleCoverage)
     }
 
     @Test
