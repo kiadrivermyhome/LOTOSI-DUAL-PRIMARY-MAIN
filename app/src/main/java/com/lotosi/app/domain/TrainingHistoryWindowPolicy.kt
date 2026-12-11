@@ -1,15 +1,15 @@
 package com.lotosi.app.domain
 
 /**
- * History admission is based exclusively on the provider-issued natural draw
- * IDs. Calendar dates, weekday schedules and elapsed time do not create an
- * expected draw and cannot create a gap. Lotto 5/35 keeps its two session
- * identities on each row, while both sessions share one product-wide ID chain.
+ * Training history is anchored by the provider natural draw-ID sequence.
+ * The minimum count is derived from the largest registered DrawCount window
+ * plus one target draw. Dates, weekdays and elapsed time are never thresholds.
  */
 data class TrainingHistoryWindowDecision(
     val eligible: Boolean,
     val productId: String,
     val observedDrawCount: Int,
+    val requiredDrawCount: Int,
     val firstDrawId: String?,
     val lastDrawId: String?,
     val missingDrawIdCount: Long,
@@ -21,12 +21,26 @@ data class TrainingHistoryWindowDecision(
 )
 
 object TrainingHistoryWindowPolicy {
+    /** Largest numeric feature window plus one target record. All values are draw counts. */
+    fun requiredDrawCount(productId: String): Int {
+        val maxLookback = StandardFeatureModelCatalogRegistry.models
+            .filter { it.productId == productId }
+            .flatMap { model -> model.catalog.definitions }
+            .mapNotNull { definition ->
+                (definition.lookback as? FeatureLookbackWindow.DrawCount)?.count
+            }
+            .maxOrNull()
+        // AllAvailablePriorHistory products need at least one source draw and one target.
+        return (maxLookback ?: 1) + 1
+    }
+
     fun evaluate(snapshot: DatasetSnapshot): TrainingHistoryWindowDecision {
         val product = LotteryProduct.entries.singleOrNull { it.productId == snapshot.productId }
         if (product == null) {
             return rejected(snapshot, "Training blocked: unknown LOTOSI product.")
         }
 
+        val minimumDrawCount = requiredDrawCount(product.productId)
         val isLotto = product == LotteryProduct.LOTTO_5_35
         val validScope = if (isLotto) {
             DatasetSnapshotScope.isUnifiedLotto(snapshot.productId, snapshot.drawSlot)
@@ -36,11 +50,8 @@ object TrainingHistoryWindowPolicy {
         if (!validScope) {
             return rejected(
                 snapshot,
-                if (isLotto) {
-                    "Training blocked: Lotto 5/35 must use one ALL_SESSIONS sequence."
-                } else {
-                    "Training blocked: snapshot scope does not match the product."
-                }
+                "Training blocked: snapshot scope does not match the product training stream.",
+                minimumDrawCount
             )
         }
 
@@ -52,26 +63,40 @@ object TrainingHistoryWindowPolicy {
         if (invalidSlots.isNotEmpty()) {
             return rejected(
                 snapshot,
-                "${product.productId} contains unconfigured draw slot(s): ${invalidSlots.joinToString(", ")}."
+                "${product.productId} contains unconfigured draw slot(s): ${invalidSlots.joinToString(", ")}.",
+                minimumDrawCount
             )
         }
         if (!isLotto && snapshot.draws.any { it.identity.drawSlot != snapshot.drawSlot }) {
-            return rejected(snapshot, "${product.productId} snapshot contains a draw from another slot.")
+            return rejected(snapshot, "${product.productId} snapshot contains a draw from another slot.", minimumDrawCount)
         }
 
         val snapshotError = DatasetSnapshotCodec.validate(snapshot)
         if (snapshotError != null) {
-            return rejected(snapshot, "Training blocked: invalid immutable snapshot: $snapshotError")
+            return rejected(snapshot, "Training blocked: invalid immutable snapshot: $snapshotError", minimumDrawCount)
         }
 
         val sequence = DrawIdSequenceAuditor.audit(
             productId = product.productId,
             chronologicalDrawIds = snapshot.draws.map { it.identity.drawId }
         )
+        val countReady = sequence.observedRecordCount >= minimumDrawCount
+        val eligible = validScope && sequence.isContiguous && countReady
+        val reason = when {
+            !sequence.isContiguous -> "Training blocked: ${sequence.reason}"
+            !countReady ->
+                "Training blocked: continuous draw-ID sequence has ${sequence.observedRecordCount} draw(s); " +
+                    "at least $minimumDrawCount natural IDs are required for the largest registered feature window."
+            else ->
+                "Draw-ID sequence and draw-count window passed: ${sequence.reason} " +
+                    "Observed ${sequence.observedRecordCount}/$minimumDrawCount required draws."
+        }
+
         return TrainingHistoryWindowDecision(
-            eligible = validScope && sequence.isContiguous,
+            eligible = eligible,
             productId = product.productId,
             observedDrawCount = sequence.observedRecordCount,
+            requiredDrawCount = minimumDrawCount,
             firstDrawId = sequence.firstDrawId,
             lastDrawId = sequence.lastDrawId,
             missingDrawIdCount = sequence.missingDrawIdCount,
@@ -79,21 +104,19 @@ object TrainingHistoryWindowPolicy {
             duplicateDrawIds = sequence.duplicateDrawIds,
             invalidDrawIds = sequence.invalidDrawIds,
             outOfOrderTransitions = sequence.outOfOrderTransitions,
-            reason = if (sequence.isContiguous) {
-                "Draw-ID sequence passed: ${sequence.reason}"
-            } else {
-                "Training blocked: ${sequence.reason}"
-            }
+            reason = reason
         )
     }
 
     private fun rejected(
         snapshot: DatasetSnapshot,
-        reason: String
+        reason: String,
+        requiredDrawCount: Int = runCatching { requiredDrawCount(snapshot.productId) }.getOrDefault(1)
     ) = TrainingHistoryWindowDecision(
         eligible = false,
         productId = snapshot.productId,
         observedDrawCount = snapshot.draws.size,
+        requiredDrawCount = requiredDrawCount,
         firstDrawId = snapshot.draws.firstOrNull()?.identity?.drawId,
         lastDrawId = snapshot.draws.lastOrNull()?.identity?.drawId,
         missingDrawIdCount = 0L,
