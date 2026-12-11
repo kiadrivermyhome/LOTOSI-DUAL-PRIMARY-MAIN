@@ -49,7 +49,19 @@ class SyncDatePlanner {
         val canonicalRecords = records.filter { record ->
             record.identity.productId == product.productId &&
                 product.drawSlots.any { it.slotId == record.identity.drawSlot }
+        }.sortedWith { first, second ->
+            val firstValid = DrawIdSequenceAuditor.isNaturalDrawId(first.identity.drawId)
+            val secondValid = DrawIdSequenceAuditor.isNaturalDrawId(second.identity.drawId)
+            when {
+                firstValid && secondValid ->
+                    DrawIdSequenceAuditor.compareNaturalDrawIds(first.identity.drawId, second.identity.drawId)
+                firstValid -> -1
+                secondValid -> 1
+                else -> first.identity.drawId.compareTo(second.identity.drawId)
+            }
         }
+        // Do not distinct IDs here: repeated numeric codes are an integrity
+        // failure that the canonical sequence audit must expose.
         val canonicalIds = canonicalRecords.map { it.identity.drawId }
         val canonicalAudit = DrawIdSequenceAuditor.audit(product.productId, canonicalIds)
 
