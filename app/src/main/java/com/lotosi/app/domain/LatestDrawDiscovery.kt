@@ -1,8 +1,8 @@
 package com.lotosi.app.domain
 
 import com.lotosi.app.data.PrimarySource
+import java.math.BigInteger
 import java.time.Instant
-import java.time.ZoneId
 
 /** A product/slot pair whose latest published draw is being discovered. */
 data class LatestDrawDiscoveryQuery(
@@ -36,16 +36,15 @@ data class LatestDrawDiscoveryReport(
 )
 
 /**
- * Selects the newest observed draw frontier for one LOTOSI product and slot,
- * then evaluates exact-identity 2-of-3 on that frontier only.
+ * Selects the latest observed product/slot frontier by provider-issued
+ * natural draw ID. Timestamp, weekday, time-of-day and calendar spacing are
+ * metadata only and never choose which result is newest.
  *
- * Important: an older draw with a two-source quorum cannot hide a newer
- * single-source observation. Draw IDs, timestamps and slots are never merged.
- * This is a pure domain use case: no HTTP, persistence or neural training.
+ * An older draw with a two-source quorum cannot hide a larger observed ID
+ * that has only one source. IDs are compared numerically, so zero padding
+ * does not alter ordering.
  */
-class DiscoverLatestDrawUseCase(
-    private val zoneId: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
-) {
+class DiscoverLatestDrawUseCase {
     fun execute(
         query: LatestDrawDiscoveryQuery,
         observations: List<SourceObservation>
@@ -60,18 +59,10 @@ class DiscoverLatestDrawUseCase(
 
         val eligible = observations.filter { observation ->
             val identity = observation.identity
-            if (observation.source !in PrimarySource.ACTIVE_PRIMARY_SOURCES ||
-                identity.productId != product.productId ||
-                identity.drawSlot != slot.slotId
-            ) {
-                false
-            } else {
-                val local = identity.drawAt.atZone(zoneId)
-                val localTime = local.toLocalTime()
-                local.dayOfWeek in product.drawDays &&
-                    !localTime.isBefore(slot.windowStart) &&
-                    !localTime.isAfter(slot.windowEnd)
-            }
+            observation.source in PrimarySource.ACTIVE_PRIMARY_SOURCES &&
+                identity.productId == product.productId &&
+                identity.drawSlot == slot.slotId &&
+                DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId)
         }
 
         val ignoredCount = observations.size - eligible.size
@@ -84,29 +75,30 @@ class DiscoverLatestDrawUseCase(
                 latestObservations = emptyList(),
                 verification = null,
                 ignoredObservationCount = ignoredCount,
-                reason = "No eligible active-primary-source observations exist for this product and slot."
+                reason = "No valid natural draw-ID observations exist for this product and slot."
             )
         }
 
-        val latestAt = eligible.maxOf { it.identity.drawAt }
-        val latestRows = eligible.filter { it.identity.drawAt == latestAt }
+        val newestId = eligible.maxOf { BigInteger(it.identity.drawId) }
+        val latestRows = eligible.filter { BigInteger(it.identity.drawId) == newestId }
         val latestIdentities = latestRows.map { it.identity }.distinct()
             .sortedWith(
                 compareBy<DrawIdentity> { it.productId }
-                    .thenBy { it.drawId }
+                    .thenBy { BigInteger(it.drawId) }
                     .thenBy { it.drawSlot }
+                    .thenBy { it.drawAt }
             )
 
         if (latestIdentities.size != 1) {
             return LatestDrawDiscoveryReport(
                 query = query,
                 status = LatestDrawDiscoveryStatus.AMBIGUOUS,
-                latestDrawAt = latestAt,
+                latestDrawAt = latestIdentities.map { it.drawAt }.minOrNull(),
                 candidateIdentities = latestIdentities,
                 latestObservations = latestRows,
                 verification = null,
                 ignoredObservationCount = ignoredCount,
-                reason = "Multiple draw identities share the latest observed timestamp; discovery will not choose between them."
+                reason = "The maximum observed draw ID is attached to multiple distinct source identities; exact source identity is ambiguous."
             )
         }
 
@@ -119,18 +111,18 @@ class DiscoverLatestDrawUseCase(
         }
         val reason = when (status) {
             LatestDrawDiscoveryStatus.QUORUM_TRUE ->
-                "Newest observed draw has an exact 2-of-3 matching pair; candidate is ready for explicit Manual Refresh validation."
+                "Largest observed draw ID has an exact 2-of-3 matching pair; candidate is ready for explicit Manual Refresh validation."
             LatestDrawDiscoveryStatus.PENDING ->
-                "Newest observed draw has fewer than two matching active primary sources; older quorum results were not substituted."
+                "Largest observed draw ID has fewer than two matching active primary sources; an older ID quorum was not substituted."
             LatestDrawDiscoveryStatus.CONFLICT ->
-                "Newest observed draw has no matching source pair; canonical update is blocked."
+                "Largest observed draw ID has no matching source pair; canonical update is blocked."
             else -> error("Unexpected discovery status.")
         }
 
         return LatestDrawDiscoveryReport(
             query = query,
             status = status,
-            latestDrawAt = latestAt,
+            latestDrawAt = candidate.drawAt,
             candidateIdentities = listOf(candidate),
             latestObservations = latestRows,
             verification = verification,
