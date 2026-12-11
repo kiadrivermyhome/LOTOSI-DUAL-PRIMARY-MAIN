@@ -30,8 +30,8 @@ data class AutomaticFeatureDatasetPreparationReport(
 )
 
 /**
- * Prepares immutable Feature Artifacts automatically after the exact rolling
- * 366-calendar-day canonical-history gate passes.
+ * Prepares immutable Feature Artifacts automatically only after the
+ * product-wide natural draw-ID sequence and canonical evidence integrity pass.
  *
  * This does not alter Catalog approval metadata, feature formulas, predictors,
  * weights or model state. Automatic mode bypasses only the manual approval flag;
@@ -105,7 +105,7 @@ class PrepareAutomaticFeatureDatasetsUseCase(
             )
         val productSlots = coverage.slots.filter { it.productId == model.productId }
         val requiredSlots = if (model.productId == LotteryProduct.LOTTO_5_35.productId) {
-            product.drawSlots.map { it.slotId }
+            listOf(DatasetSnapshotScope.ALL_SESSIONS)
         } else {
             listOf(model.trainingScope)
         }
@@ -116,7 +116,7 @@ class PrepareAutomaticFeatureDatasetsUseCase(
         ) {
             return entry(
                 AutomaticFeatureDatasetPreparationStatus.WAITING_HISTORY,
-                reason = "Automatic history audit does not contain every required product/session slot."
+                reason = "Automatic history audit does not contain the required product-wide draw-ID sequence."
             )
         }
         val relevant = requiredSlots.map { required ->
@@ -135,7 +135,7 @@ class PrepareAutomaticFeatureDatasetsUseCase(
         ) {
             return entry(
                 AutomaticFeatureDatasetPreparationStatus.REJECTED,
-                reason = "Eligible session slots do not share one exact immutable history fingerprint."
+                reason = "Eligible product history does not expose one exact immutable history fingerprint."
             )
         }
         val expectedFingerprint = fingerprints.single()
