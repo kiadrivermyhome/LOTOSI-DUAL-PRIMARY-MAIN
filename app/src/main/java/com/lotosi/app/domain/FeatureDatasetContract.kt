@@ -133,8 +133,9 @@ class FeatureFieldSourceLineage(
 }
 
 /**
- * One supervised sample: features are computed only from the listed source
- * draws, no later than featureCutoffAt, and strictly before targetIdentity.
+ * One supervised sample: features are computed only from listed source draws
+ * whose natural draw IDs are strictly below targetIdentity.drawId. Timestamp
+ * fields are source provenance metadata and do not define sample ordering.
  */
 class FeatureSample internal constructor(
     val targetIdentity: DrawIdentity,
@@ -270,15 +271,19 @@ object FeatureDatasetCodec {
         }
 
         val targetIdentities = dataset.samples.map { it.targetIdentity }
-        if (targetIdentities.distinct().size != targetIdentities.size) {
-            return "Feature dataset contains duplicate target draws."
+        if (targetIdentities.any { !DrawIdSequenceAuditor.isNaturalDrawId(it.drawId) }) {
+            return "Feature dataset contains a non-natural target draw ID."
         }
-        if (dataset.samples != dataset.samples.sortedWith(
-                compareBy<FeatureSample> { it.targetIdentity.drawAt }
-                    .thenBy { it.targetIdentity.drawId }
-                    .thenBy { it.targetIdentity.drawSlot }
-            )
-        ) return "Feature samples are not in canonical target chronology."
+        if (targetIdentities.map { it.drawId.toBigInteger() }.distinct().size != targetIdentities.size) {
+            return "Feature dataset contains duplicate numeric target draw IDs."
+        }
+        if (dataset.samples != dataset.samples.sortedWith { first, second ->
+                DrawIdSequenceAuditor.compareNaturalDrawIds(
+                    first.targetIdentity.drawId,
+                    second.targetIdentity.drawId
+                )
+            }
+        ) return "Feature samples are not in ascending natural draw-ID order."
 
         for (sample in dataset.samples) {
             val target = sample.targetIdentity
@@ -287,39 +292,36 @@ object FeatureDatasetCodec {
                     dataset.schema.productId, dataset.schema.drawSlot, target.drawSlot
                 )
             ) return "Feature sample target product or training scope differs from its schema."
-            if (target.drawAt.isAfter(dataset.cutoffAt)) {
-                return "Feature sample target is later than its source snapshot cutoff."
+            if (!DrawIdSequenceAuditor.isNaturalDrawId(target.drawId)) {
+                return "Feature sample target ID is not a positive natural number."
             }
-            if (sample.featureCutoffAt.nano % 1_000_000 != 0 ||
-                sample.featureCutoffAt.isAfter(dataset.cutoffAt)
-            ) return "Feature sample cutoff is invalid or later than its source snapshot."
-            if (!sample.featureCutoffAt.isBefore(target.drawAt)) {
-                return "Feature sample cutoff is not strictly before its target draw; future leakage blocked."
+            // Timestamp is retained for provenance/display. ID order, not a
+            // timestamp comparison, defines the target boundary.
+            if (sample.featureCutoffAt.nano % 1_000_000 != 0) {
+                return "Feature sample provenance timestamp must use exact millisecond precision."
             }
             if (sample.sourceDraws.isEmpty() ||
                 sample.sourceDraws.size > MAX_SOURCE_DRAWS_PER_SAMPLE
             ) return "Feature sample source-draw lineage is missing or oversized."
-            if (sample.sourceDraws.distinct().size != sample.sourceDraws.size) {
-                return "Feature sample contains duplicate source-draw references."
+            if (sample.sourceDraws.any { !DrawIdSequenceAuditor.isNaturalDrawId(it.drawId) }) {
+                return "Feature sample contains a non-natural source draw ID."
             }
-            if (sample.sourceDraws != sample.sourceDraws.sortedWith(
-                    compareBy<DrawIdentity> { it.drawAt }
-                        .thenBy { it.drawId }
-                        .thenBy { it.drawSlot }
-                )
-            ) return "Feature source draws are not in chronological order."
+            if (sample.sourceDraws.map { it.drawId.toBigInteger() }.distinct().size != sample.sourceDraws.size) {
+                return "Feature sample contains duplicate numeric source draw IDs."
+            }
+            if (sample.sourceDraws != sample.sourceDraws.sortedWith { first, second ->
+                    DrawIdSequenceAuditor.compareNaturalDrawIds(first.drawId, second.drawId)
+                }
+            ) return "Feature source draws are not in ascending natural draw-ID order."
             for (source in sample.sourceDraws) {
                 if (source.productId != dataset.schema.productId ||
                     !DatasetSnapshotScope.acceptsDrawSlot(
                         dataset.schema.productId, dataset.schema.drawSlot, source.drawSlot
                     )
                 ) return "Feature sample references a source draw outside its product/training scope."
-                if (source.drawAt.isAfter(sample.featureCutoffAt) ||
-                    !source.drawAt.isBefore(target.drawAt)
-                ) return "Feature sample uses a source draw after its input cutoff or target; future leakage blocked."
-            }
-            if (sample.sourceDraws.last().drawAt.isAfter(sample.featureCutoffAt)) {
-                return "Feature sample cutoff precedes its latest source draw."
+                if (DrawIdSequenceAuditor.compareNaturalDrawIds(source.drawId, target.drawId) >= 0) {
+                    return "Feature sample uses a source draw ID that is not strictly below its target ID."
+                }
             }
             if (sample.values.size != dataset.schema.fields.size) {
                 return "Feature sample value count does not match the ordered schema fields."
@@ -352,13 +354,12 @@ object FeatureDatasetCodec {
                         groupFieldIndices.first() <= previousGroupFirstFieldIndex
                     ) return "Per-field lineage groups/fields are not in canonical schema order."
                     previousGroupFirstFieldIndex = groupFieldIndices.first()
-                    if (group.sourceDraws.distinct().size != group.sourceDraws.size ||
-                        group.sourceDraws != group.sourceDraws.sortedWith(
-                            compareBy<DrawIdentity> { it.drawAt }
-                                .thenBy { it.drawId }
-                                .thenBy { it.drawSlot }
-                        )
-                    ) return "Per-field lineage source draws must be unique and chronological."
+                    if (group.sourceDraws.any { !DrawIdSequenceAuditor.isNaturalDrawId(it.drawId) } ||
+                        group.sourceDraws.map { it.drawId.toBigInteger() }.distinct().size != group.sourceDraws.size ||
+                        group.sourceDraws != group.sourceDraws.sortedWith { first, second ->
+                            DrawIdSequenceAuditor.compareNaturalDrawIds(first.drawId, second.drawId)
+                        }
+                    ) return "Per-field lineage source draws must have unique ascending natural IDs."
                     for (source in group.sourceDraws) {
                         if (source !in sample.sourceDraws) {
                             return "Per-field lineage references a draw absent from sample lineage."
@@ -368,10 +369,9 @@ object FeatureDatasetCodec {
                                 dataset.schema.productId, dataset.schema.drawSlot, source.drawSlot
                             )
                         ) return "Per-field source draw is outside its product/training scope."
-                        if (!source.drawAt.isBefore(target.drawAt) ||
-                            source.drawAt.isAfter(sample.featureCutoffAt) ||
-                            source.drawAt.isAfter(dataset.cutoffAt)
-                        ) return "Per-field source draw violates the pre-target/cutoff boundary."
+                        if (DrawIdSequenceAuditor.compareNaturalDrawIds(source.drawId, target.drawId) >= 0) {
+                            return "Per-field source draw ID is not strictly below its target ID."
+                        }
                         lineageSourceUnion += source
                     }
                 }
