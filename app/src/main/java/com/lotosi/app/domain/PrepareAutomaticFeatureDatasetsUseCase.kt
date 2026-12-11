@@ -139,6 +139,11 @@ class PrepareAutomaticFeatureDatasetsUseCase(
             )
         }
         val expectedFingerprint = fingerprints.single()
+        val throughDrawId = relevant.single().lastDrawId
+            ?: return entry(
+                AutomaticFeatureDatasetPreparationStatus.WAITING_HISTORY,
+                reason = "The canonical ID sequence has no verified upper draw-ID boundary."
+            )
         val cutoffAt = coverage.auditedAt.truncatedTo(ChronoUnit.MILLIS)
 
         // A valid matching artifact is idempotent. Corrupt matching artifacts
@@ -195,7 +200,8 @@ class PrepareAutomaticFeatureDatasetsUseCase(
             CreateDatasetSnapshotRequest(
                 productId = model.productId,
                 cutoffAt = cutoffAt,
-                drawSlot = model.trainingScope
+                drawSlot = model.trainingScope,
+                throughDrawId = throughDrawId
             )
         )
         if (snapshotResult !is DatasetSnapshotCreateResult.CREATED) {
