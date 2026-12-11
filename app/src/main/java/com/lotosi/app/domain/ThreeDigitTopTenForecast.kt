@@ -759,8 +759,8 @@ class FreezeThreeDigitTopTenForecastUseCase(
             output.drawSlot, output.inputCutoffAt, output.historyFingerprint)
             ?: return rejected("The exact G3 SPECIAL input snapshot is missing or invalid.")
         val latest = snapshot.draws.last().identity
-        if (latest.drawId != output.sourceLatestDrawId || latest.drawAt != output.sourceLatestDrawAt) {
-            return rejected("G3 SPECIAL output differs from its input snapshot.")
+        if (latest.drawId != output.sourceLatestDrawId) {
+            return rejected("G3 SPECIAL output latest Draw ID differs from its input snapshot.")
         }
         val receipt = runCatching { ThreeDigitTopTenForecastFactory.fromSpecial(output, context) }
             .getOrElse { return rejected(it.message ?: "G3 SPECIAL receipt creation failed.") }
@@ -772,9 +772,14 @@ class FreezeThreeDigitTopTenForecastUseCase(
         context: ThreeDigitTopTenForecastContext
     ): ThreeDigitTopTenFreezeResult {
         if (output.mode != "SHADOW") return rejected("Only G3 SHADOW output may be frozen.")
-        verifiedSnapshot(output.inputSnapshotId, output.productId, output.poolId,
+        val snapshot = verifiedSnapshot(output.inputSnapshotId, output.productId, output.poolId,
             output.drawSlot, output.inputCutoffAt, output.historyFingerprint)
             ?: return rejected("The exact G3 V3.2 input snapshot is missing or invalid.")
+        val latest = snapshot.draws.lastOrNull()?.identity
+            ?: return rejected("G3 V3.2 input snapshot has no source draws.")
+        if (latest.drawId != output.sourceLatestDrawId) {
+            return rejected("G3 V3.2 output latest Draw ID differs from its input snapshot.")
+        }
         val receipt = runCatching { ThreeDigitTopTenForecastFactory.fromV32(output, context) }
             .getOrElse { return rejected(it.message ?: "G3 V3.2 receipt creation failed.") }
         return persist(receipt)
@@ -798,12 +803,12 @@ class FreezeThreeDigitTopTenForecastUseCase(
         val window = ThreeDigitTargetSessionKeyCodec.window(key)
         val latest = snapshot.draws.lastOrNull()?.identity
             ?: return rejected("G3 SPECIAL input snapshot has no source draws.")
-        if (latest.drawId != output.sourceLatestDrawId || latest.drawAt != output.sourceLatestDrawAt) {
-            return rejected("G3 SPECIAL output differs from its input snapshot.")
+        if (latest.drawId != output.sourceLatestDrawId) {
+            return rejected("G3 SPECIAL output latest Draw ID differs from its input snapshot.")
         }
-        if (!latest.drawAt.isBefore(window.windowStartAt) ||
-            !snapshot.cutoffAt.isBefore(window.windowStartAt)
-        ) return rejected("G3 SPECIAL snapshot/cutoff is not fully pre-window.")
+        if (!snapshot.cutoffAt.isBefore(window.windowStartAt)) {
+            return rejected("G3 SPECIAL forecast snapshot was not frozen before the target session window.")
+        }
         val receipt = runCatching { ThreeDigitTopTenForecastFactory.fromSpecialSession(output, context) }
             .getOrElse { return rejected(it.message ?: "G3 SPECIAL Forecast v3 creation failed.") }
         return persist(receipt)
@@ -827,9 +832,12 @@ class FreezeThreeDigitTopTenForecastUseCase(
         val window = ThreeDigitTargetSessionKeyCodec.window(key)
         val latest = snapshot.draws.lastOrNull()?.identity
             ?: return rejected("G3 V3.2 input snapshot has no source draws.")
-        if (!latest.drawAt.isBefore(window.windowStartAt) ||
-            !snapshot.cutoffAt.isBefore(window.windowStartAt)
-        ) return rejected("G3 V3.2 snapshot/cutoff is not fully pre-window.")
+        if (latest.drawId != output.sourceLatestDrawId) {
+            return rejected("G3 V3.2 output latest Draw ID differs from its input snapshot.")
+        }
+        if (!snapshot.cutoffAt.isBefore(window.windowStartAt)) {
+            return rejected("G3 V3.2 forecast snapshot was not frozen before the target session window.")
+        }
         val receipt = runCatching { ThreeDigitTopTenForecastFactory.fromV32Session(output, context) }
             .getOrElse { return rejected(it.message ?: "G3 V3.2 Forecast v3 creation failed.") }
         return persist(receipt)
@@ -845,6 +853,9 @@ class FreezeThreeDigitTopTenForecastUseCase(
             snapshot.poolId != poolId || snapshot.drawSlot != drawSlot ||
             snapshot.cutoffAt != cutoffAt || snapshot.historyFingerprint != fingerprint
         ) return null
+        if (!DrawIdSequenceAuditor.audit(productId, snapshot.draws.map { it.identity.drawId }).isContiguous) {
+            return null
+        }
         return snapshot
     }
 
@@ -941,18 +952,30 @@ class EvaluateThreeDigitTopTenForecastUseCase(
         ThreeDigitTopTenForecastReceiptCodec.validate(forecast)?.let { return rejected(it) }
         val canonicalActual = canonicalHistoryReader.readPoolHistory(
             poolId = forecast.poolId,
-            fromEpochMs = actual.identity.drawAt.toEpochMilli(),
-            toEpochMs = actual.identity.drawAt.toEpochMilli(),
+            fromEpochMs = null,
+            toEpochMs = null,
             drawSlot = forecast.drawSlot
-        ).singleOrNull { it.identity == actual.identity }
+        ).singleOrNull {
+            it.identity.productId == actual.identity.productId &&
+                it.identity.drawSlot == actual.identity.drawSlot &&
+                DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) &&
+                DrawIdSequenceAuditor.compareNaturalDrawIds(
+                    it.identity.drawId,
+                    actual.identity.drawId
+                ) == 0
+        }
         if (canonicalActual == null || canonicalActual != actual) {
             return rejected("The supplied actual result is not the exact row read from canonical history.")
         }
         if (!evaluationVersion.matches(EVALUATION_VERSION)) return rejected("G3 evaluation version is malformed.")
         if (evaluatedAt.isBefore(actual.identity.drawAt)) return rejected("G3 evaluation cannot precede the target draw.")
         val targetIdentityMismatch = when (forecast.formatVersion) {
-            2 -> actual.identity.drawAt != forecast.targetDrawAt ||
-                actual.identity.drawId != forecast.targetDrawId
+            2 -> !DrawIdSequenceAuditor.isNaturalDrawId(actual.identity.drawId) ||
+                !DrawIdSequenceAuditor.isNaturalDrawId(forecast.targetDrawId.orEmpty()) ||
+                DrawIdSequenceAuditor.compareNaturalDrawIds(
+                    actual.identity.drawId,
+                    forecast.targetDrawId.orEmpty()
+                ) != 0
             3 -> {
                 val key = forecast.targetSessionKey
                 key == null ||
@@ -965,7 +988,8 @@ class EvaluateThreeDigitTopTenForecastUseCase(
         }
         if (actual.identity.productId != forecast.productId || actual.poolId != forecast.poolId ||
             actual.identity.drawSlot != forecast.drawSlot ||
-            actual.identity.drawAt.atZone(ZONE).toLocalDate() != forecast.targetDrawDate ||
+            (forecast.formatVersion == 3 &&
+                actual.identity.drawAt.atZone(ZONE).toLocalDate() != forecast.targetDrawDate) ||
             targetIdentityMismatch
         ) return rejected("Canonical actual result does not match the frozen G3 target/session identity.")
         if (actual.verificationStatus != VerificationStatus.TRUE.name) return rejected("G3 evaluation requires a canonical TRUE result.")
