@@ -1145,76 +1145,43 @@ class DashboardUiStateReducerTest {
     }
 
     @Test
-    fun canonicalHistoryCoverageMapsTheExact366DayAdmissionGateWithoutEnablingTraining() {
+    fun canonicalHistoryCoverageMapsNaturalDrawIDSequenceAudit() {
         val slot = CanonicalHistorySlotCoverage(
             productId = LotteryProduct.MEGA_6_45.productId,
             displayName = LotteryProduct.MEGA_6_45.displayName,
             drawSlot = "EVENING",
-            firstDrawDate = LocalDate.of(2025, 1, 1),
-            cutoffDate = LocalDate.of(2026, 12, 11),
-            canonicalRecordCount = 157,
-            oldestCanonicalDrawDate = LocalDate.of(2025, 12, 11),
-            newestCanonicalDrawDate = LocalDate.of(2026, 12, 9),
-            historySpanDays = 366L,
-            meetsMinimumTrainingHistorySpan = true,
-            rollingWindowStartDate = LocalDate.of(2025, 12, 12),
-            rollingScheduledDateCandidateCount = 157,
-            rollingCoveredDateCount = 157,
-            rollingGapCandidateCount = 0,
-            rollingAmbiguousDateCount = 0,
-            rollingUnscheduledDateCount = 0,
-            meetsRollingScheduleCoverage = true,
-            rollingGapDatePreview = emptyList(),
-            rollingAmbiguousDatePreview = emptyList(),
-            scheduledDateCandidateCount = 157,
-            coveredDateCount = 157,
-            gapCandidateCount = 0,
-            ambiguousDateCount = 0,
-            recordsOutsideCurrentScheduleCount = 0,
-            todaySessionNotYetDue = false,
-            gapDatePreview = emptyList(),
-            ambiguousDatePreview = emptyList(),
-            minimumHistoryDays = 365L,
-            automaticTrainingEligible = true,
-            automaticTrainingHistoryFingerprint = "a".repeat(64),
-            automaticTrainingReadinessReason = "Automatic training history gate passed.",
-            automaticTrainingObservedHistoryDays = 366L,
-            automaticTrainingExpectedScheduledDrawCount = 157,
-            automaticTrainingCoveredScheduledDrawCount = 157,
-            automaticTrainingMissingScheduledDrawCount = 0,
-            automaticTrainingDuplicateScheduledDrawCount = 0,
-            automaticTrainingMissingDatePreview = listOf(LocalDate.of(2026, 12, 4)),
-            automaticTrainingDuplicateDatePreview = listOf(LocalDate.of(2026, 12, 6)),
-            automaticTrainingUnscheduledDatePreview = listOf(LocalDate.of(2026, 12, 5))
+            canonicalRecordCount = 3,
+            firstDrawId = "01594",
+            lastDrawId = "01596",
+            missingDrawIdCount = 1L,
+            missingDrawIdPreview = listOf("01595"),
+            duplicateDrawIds = emptyList(),
+            invalidDrawIds = emptyList(),
+            outOfOrderTransitions = emptyList(),
+            sequenceComplete = false,
+            sequenceReason = "MEGA_6_45 is missing 1 draw ID(s) between 01594 and 01596; preview: 01595."
         )
         val report = CanonicalHistoryCoverageReport(
             auditedAt = Instant.parse("2026-12-11T12:00:00Z"),
-            cutoffDate = LocalDate.of(2026, 12, 11),
-            totalCanonicalRecordCount = 157,
-            totalScheduledDateCandidateCount = 157,
-            totalCoveredDateCount = 157,
-            totalGapCandidateCount = 0,
-            totalAmbiguousDateCount = 0,
-            totalRecordsOutsideCurrentScheduleCount = 0,
+            totalCanonicalRecordCount = 3,
+            totalMissingDrawIdCount = 1L,
+            totalDuplicateDrawIdCount = 0,
+            totalInvalidDrawIdCount = 0,
+            totalOutOfOrderTransitionCount = 0,
             slots = listOf(slot)
         )
 
         val mapped = reducer.canonicalHistoryCoverageLoaded(reducer.initialState(), report)
             .canonicalHistoryCoverage
         assertTrue(mapped.hasRun)
+        assertEquals(3, mapped.totalCanonicalRecordCount)
+        assertEquals(1L, mapped.totalMissingDrawIdCount)
         val mappedSlot = mapped.slots.single()
-        assertTrue(mappedSlot.automaticTrainingEligible)
-        assertEquals("a".repeat(64), mappedSlot.automaticTrainingHistoryFingerprint)
-        assertEquals("Automatic training history gate passed.", mappedSlot.automaticTrainingReadinessReason)
-        assertEquals(366L, mappedSlot.automaticTrainingObservedHistoryDays)
-        assertEquals(157, mappedSlot.automaticTrainingExpectedScheduledDrawCount)
-        assertEquals(157, mappedSlot.automaticTrainingCoveredScheduledDrawCount)
-        assertEquals(0, mappedSlot.automaticTrainingMissingScheduledDrawCount)
-        assertEquals(0, mappedSlot.automaticTrainingDuplicateScheduledDrawCount)
-        assertEquals(listOf("2026-12-04"), mappedSlot.automaticTrainingMissingDatePreview)
-        assertEquals(listOf("2026-12-06"), mappedSlot.automaticTrainingDuplicateDatePreview)
-        assertEquals(listOf("2026-12-05"), mappedSlot.automaticTrainingUnscheduledDatePreview)
-        // These are D1 readiness diagnostics only; no production Training flag is changed here.
+        assertEquals("01594", mappedSlot.firstDrawId)
+        assertEquals("01596", mappedSlot.lastDrawId)
+        assertEquals(1L, mappedSlot.missingDrawIdCount)
+        assertEquals(listOf("01595"), mappedSlot.missingDrawIdPreview)
+        assertFalse(mappedSlot.sequenceComplete)
+        assertTrue(mappedSlot.sequenceReason.contains("01595"))
     }
-
 }
