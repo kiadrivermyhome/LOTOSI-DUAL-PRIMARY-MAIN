@@ -249,6 +249,33 @@ class DashboardUiStateReducerTest {
         assertTrue(state.updateAll.completedAt != null)
     }
 
+
+    @Test
+    fun backfillProgressReportsTheFixed161DrawIdWindowForEveryProduct() {
+        val tasks = reducer.initialState().products.map {
+            UpdateAllGamesTask(it.productId, it.name, it.slotId)
+        }
+        var state = reducer.initialState()
+
+        tasks.forEachIndexed { index, task ->
+            state = reducer.reduceUpdateEvent(
+                state,
+                UpdateAllGamesEvent.BackfillProgress(
+                    task = task,
+                    currentDate = LocalDate.of(2026, 12, 11),
+                    index = index + 1,
+                    total = tasks.size
+                )
+            )
+            assertTrue(state.updateAll.summary.contains("161 KỲ"))
+            assertFalse(state.updateAll.summary.contains("365 NGÀY"))
+            assertFalse(state.updateAll.summary.contains("180 NGÀY"))
+            if (task.productId == "LOTTO_5_35") {
+                assertTrue(state.updateAll.summary.contains("ALL_SESSIONS"))
+            }
+        }
+    }
+
     @Test
     fun rejectedAndAlreadyRunningEventsStopTheUiWithoutChangingSessionOrder() {
         val initial = reducer.updateAllStarted(reducer.initialState())

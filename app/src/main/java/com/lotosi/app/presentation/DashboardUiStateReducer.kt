@@ -919,7 +919,7 @@ class DashboardUiStateReducer(
 
         is UpdateAllGamesEvent.BackfillProgress -> {
             val label = "${event.task.displayName} · ${event.task.drawSlot}"
-            val windowLabel = if (event.task.productId == "LOTTO_5_35") "180 NGÀY · ALL_SESSIONS" else "365 NGÀY"
+            val windowLabel = if (event.task.productId == "LOTTO_5_35") "161 KỲ · ALL_SESSIONS" else "161 KỲ"
             state.copy(
                 updateAll = state.updateAll.copy(
                     currentSlotLabel = "$label · ${event.currentDate}",
