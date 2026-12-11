@@ -227,12 +227,12 @@ class UpdateAllGamesCoordinator(
                 backfillPlan.skippedCooldownCount > 0 -> "COOLDOWN"
                 else -> "ALREADY_CURRENT"
             },
-            reason = "Cửa sổ ${backfillPlan.windowStart} → ${backfillPlan.windowEnd}; " +
-                "${backfillPlan.alreadyStoredCount} ngày đã có, " +
-                "${backfillPlan.confirmedNotPublishedCount} ngày được ba nguồn xác nhận chưa công bố, " +
-                "${totalMissing} ngày còn thiếu/đang chờ.",
-            // Only show a draw date when there is an exact scheduled target.
-            // A cooldown-only window end is not necessarily a draw date.
+            reason = "Quét trang nguồn ${backfillPlan.windowStart} → ${backfillPlan.windowEnd}; " +
+                "${backfillPlan.scannedCalendarDateCount} ngày lịch đã kiểm tra, " +
+                "${backfillPlan.alreadyStoredCount} ngày có bản ghi, " +
+                "${backfillPlan.confirmedNotPublishedCount} ngày cả ba nguồn xác nhận không có kết quả, " +
+                "${totalMissing} ngày nguồn còn chờ truy vấn.",
+            // This is the exact calendar date being queried as a provider-page locator.
             inspectedDate = firstDate
         )
         onEvent(UpdateAllGamesEvent.PlanResolved(task, plan))
@@ -377,7 +377,7 @@ class UpdateAllGamesCoordinator(
         }
         val storedBeforeRun = backfillPlan.alreadyStoredCount
         val confirmedNotPublishedBeforeRun = backfillPlan.confirmedNotPublishedCount
-        val detail = "Backfill ${processed}/${totalMissing} ngày thiếu/đang chờ; " +
+        val detail = "Quét nguồn ${processed}/${totalMissing} ngày; " +
             "lưu mới ${aggregate.saved}, đã có sẵn ${storedBeforeRun + aggregate.alreadyCurrent}, " +
             "chờ xác minh ${aggregate.pending + backfillPlan.skippedCooldownCount}, " +
             "mâu thuẫn ${aggregate.conflicts}, chưa công bố ${aggregate.noData + confirmedNotPublishedBeforeRun}, " +
