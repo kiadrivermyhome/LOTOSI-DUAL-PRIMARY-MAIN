@@ -68,7 +68,7 @@ class StandardFeatureModelCatalogRegistryTest {
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, lotto.trainingScope)
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, lotto.schema.drawSlot)
         assertEquals(
-            setOf(30, 60, 120, 180),
+            setOf(30, 60, 120, 160),
             lotto.catalog.definitions
                 .mapNotNull { (it.lookback as? FeatureLookbackWindow.DrawCount)?.count }
                 .toSet()
