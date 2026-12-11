@@ -16,7 +16,6 @@ import kotlinx.coroutines.yield
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 
 interface ProductSlotCanonicalHistoryReader {
     fun readSessionHistory(productId: String, drawSlot: String): List<CanonicalDrawHistoryEntry>
@@ -40,7 +39,7 @@ interface LatestDrawDiscoveryRunner {
         now: Instant
     ): LatestDrawDiscoveryRun = discover(
         query,
-        LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")),
+        LocalDate.now(LOTOSITime.zoneId),
         now
     )
 }
@@ -166,7 +165,7 @@ class UpdateAllGamesCoordinator(
     private val manualRefresh: ManualRefreshRunner,
     @Suppress("UNUSED_PARAMETER")
     private val drawSyncCheckpoints: DrawSyncCheckpointStore,
-    private val clock: Clock = Clock.systemUTC(),
+    private val clock: Clock = LOTOSITime.systemClock(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val syncDatePlanner: SyncDatePlanner = SyncDatePlanner(),
     private val maxBackfillDatesPerSession: Int = DEFAULT_MISSING_ID_BATCH_SIZE
@@ -479,6 +478,6 @@ class UpdateAllGamesCoordinator(
     private companion object {
         const val REQUIRED_SESSION_COUNT = 6
         const val DEFAULT_MISSING_ID_BATCH_SIZE = 20
-        val LOTOSI_ZONE = ZoneId.of("Asia/Ho_Chi_Minh")
+        val LOTOSI_ZONE = LOTOSITime.zoneId
     }
 }

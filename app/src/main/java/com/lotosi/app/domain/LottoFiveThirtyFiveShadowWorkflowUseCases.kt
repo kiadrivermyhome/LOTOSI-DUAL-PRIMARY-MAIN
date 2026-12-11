@@ -2,7 +2,6 @@ package com.lotosi.app.domain
 
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 
 data class LottoFiveThirtyFiveShadowDiagnosticRequest(
     val cutoffAt: Instant,
@@ -95,7 +94,7 @@ data class LottoFiveThirtyFiveShadowForecastTarget(
 )
 
 object LottoFiveThirtyFiveShadowForecastTargetResolver {
-    private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+    private val zone = LOTOSITime.zoneId
 
     fun resolve(
         drawSlot: String,
