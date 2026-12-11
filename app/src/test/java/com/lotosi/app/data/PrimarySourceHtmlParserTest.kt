@@ -360,7 +360,7 @@ class PrimarySourceHtmlParserTest {
     }
 
     @Test
-    fun minhChinhRedirectBeyondImmediatelyPreviousDateRemainsInvalid() {
+    fun minhChinhRedirectToAnyEarlierDatedPageIsNotPublished() {
         val query = PrimarySourceDiscoveryQuery(
             productId = "POWER_6_55",
             localDate = java.time.LocalDate.of(2026, 12, 5),
@@ -376,13 +376,12 @@ class PrimarySourceHtmlParserTest {
             PrimarySource.MINH_CHINH, query, final,
             html.toByteArray(Charsets.UTF_8), retrievedAt, requestedUrl = requested
         )
-        assertTrue("An unexpected older redirect must remain INVALID: $result",
-            result is SourceFetchResult.Invalid)
+        assertEquals(SourceFetchResult.NotPublished, result)
     }
 
 
     @Test
-    fun xsktEmptyDailyPageIsNotPublishedBeforeTheEveningWindow() {
+    fun xsktEmptyDailyPageIsNotPublishedRegardlessOfWeekdayOrTime() {
         val html = """
             <html><head><title>Kết quả xổ số toàn quốc ngày 5/12/2026- KQXS 5/12</title></head>
             <body>
@@ -408,7 +407,7 @@ class PrimarySourceHtmlParserTest {
     }
 
     @Test
-    fun xsktEmptyDailyPageAtOrAfterTheWindowRemainsUnavailable() {
+    fun xsktEmptyDailyPageAtOrAfterTheFormerWindowIsStillNotPublished() {
         val query = PrimarySourceDiscoveryQuery(
             "POWER_6_55", java.time.LocalDate.of(2026, 12, 5), "EVENING"
         )
@@ -422,12 +421,11 @@ class PrimarySourceHtmlParserTest {
             PrimarySource.XSKT_COM_VN, query, url,
             html.toByteArray(Charsets.UTF_8), afterWindow, requestedUrl = url
         )
-        assertTrue("Do not infer NOT_PUBLISHED after the window: $result",
-            result is SourceFetchResult.Unavailable)
+        assertEquals(SourceFetchResult.NotPublished, result)
     }
 
     @Test
-    fun xsktLottoEmptyPagesRespectTheIndependentThirteenAndTwentyOneHourWindows() {
+    fun xsktLottoEmptyPagesAreNotPublishedWithoutUsingClockWindows() {
         val urlBySlot = mapOf(
             "DAY_13" to "https://xskt.com.vn/xslotto-13h/ngay-5-12-2026",
             "NIGHT_21" to "https://xskt.com.vn/xslotto-21h/ngay-5-12-2026"
@@ -481,12 +479,11 @@ class PrimarySourceHtmlParserTest {
             Instant.parse("2026-12-05T06:30:00Z"), // 13:30 local, after 13:00
             requestedUrl = urlBySlot.getValue("DAY_13")
         )
-        assertTrue("After the 13:00 slot, absent results are uncertain rather than not published",
-            dayAfterWindow is SourceFetchResult.Unavailable)
+        assertEquals(SourceFetchResult.NotPublished, dayAfterWindow)
     }
 
     @Test
-    fun xsktLottoAndroidNoResultDomIsRecognizedPerExactSlotAndPublicationWindow() {
+    fun xsktLottoAndroidNoResultDomIsRecognizedPerExactSlotRegardlessOfTime() {
         // Excerpts from the verified 2026-12-05 Android HTTP captures:
         // DAY_13 SHA-256 e36e60de3e5b2aeb239fd3b48f7a613e1ad3a39bcd602a27d602eedb3556f534
         // NIGHT_21 SHA-256 0aa880350868defd77c224f6f51f8d4fb57b7394ed198e493da7bede14ab9282
@@ -508,7 +505,7 @@ class PrimarySourceHtmlParserTest {
                     </div>
                     <a id="lotto-5/35-13h-xsl13"></a>
                     <h2><a href="/xslotto-13h">Xổ số Lotto 5/35 13h</a>
-                      <a href="/xslotto-13h/ngay-5-12-2026">XS Lotto Vietlott 13h ngày 5-12-2026</a>
+                      <a href="/xslotto-13h/ngay-5-12-2026">XS Lotto LOTOSI 13h ngày 5-12-2026</a>
                     </h2>
                     Không có kết quả nào được tìm thấy!
                     <br/><br/>Click vào <a href="#calendar">đây</a> để xem kết quả xổ số vào ngày khác
@@ -525,7 +522,7 @@ class PrimarySourceHtmlParserTest {
                     </div>
                     <a id="lotto-5/35-21h-xsl21"></a>
                     <h2><a href="/xslotto-21h">Xổ số Lotto 5/35 21h</a>
-                      <a href="/xslotto-21h/ngay-5-12-2026">XS Lotto Vietlott 21h ngày 5-12-2026</a>
+                      <a href="/xslotto-21h/ngay-5-12-2026">XS Lotto LOTOSI 21h ngày 5-12-2026</a>
                     </h2>
                     Không có kết quả nào được tìm thấy!
                     <br/><br/>Click vào <a href="#calendar">đây</a> để xem kết quả xổ số vào ngày khác
@@ -561,10 +558,7 @@ class PrimarySourceHtmlParserTest {
             Instant.parse("2026-12-05T06:30:00Z"), // 13:30 local
             requestedUrl = dayUrl
         )
-        assertTrue(
-            "An empty result after 13:00 must remain unavailable, not silently unpublished",
-            afterDayWindow is SourceFetchResult.Unavailable
-        )
+        assertEquals(SourceFetchResult.NotPublished, afterDayWindow)
     }
 
     @Test
