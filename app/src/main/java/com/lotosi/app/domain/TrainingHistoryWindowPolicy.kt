@@ -22,7 +22,7 @@ data class TrainingHistoryWindowDecision(
 data class DrawIdInputWindowSelection(
     val ready: Boolean,
     /** Compatibility name retained: now equals the fixed 161-ID input size, not a calendar-year count. */
-    val reference365DayDrawCount: Int,
+    val inputWindowDrawCount: Int,
     val requiredDrawCount: Int,
     val availableNaturalDrawCount: Int,
     val selectedDraws: List<DatasetSnapshotDraw>,
@@ -143,7 +143,7 @@ object TrainingHistoryWindowPolicy {
 
         return DrawIdInputWindowSelection(
             ready = ready,
-            reference365DayDrawCount = INPUT_WINDOW_DRAW_COUNT,
+            inputWindowDrawCount = INPUT_WINDOW_DRAW_COUNT,
             requiredDrawCount = INPUT_WINDOW_DRAW_COUNT,
             availableNaturalDrawCount = available,
             selectedDraws = selected,
@@ -250,7 +250,7 @@ object TrainingHistoryWindowPolicy {
     }
 
     private fun selectionRejected(
-        referenceCount: Int,
+        selectedInputDrawCount: Int,
         required: Int,
         available: Int,
         selected: List<DatasetSnapshotDraw>,
@@ -258,7 +258,7 @@ object TrainingHistoryWindowPolicy {
         reason: String
     ) = DrawIdInputWindowSelection(
         ready = false,
-        reference365DayDrawCount = referenceCount,
+        inputWindowDrawCount = referenceCount,
         requiredDrawCount = required,
         availableNaturalDrawCount = available,
         selectedDraws = selected,
