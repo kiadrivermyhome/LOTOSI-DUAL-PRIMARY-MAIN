@@ -220,6 +220,21 @@ class DeterministicFeatureDatasetBuilder(
                 )
                 continue
             }
+            val discontinuousLookback = lookbacks.firstOrNull { lookback ->
+                val fieldInputs = inputsByLookback.getValue(lookback)
+                !DrawIdSequenceAuditor.audit(
+                    snapshot.productId,
+                    fieldInputs.map { it.identity.drawId } + targetDraw.identity.drawId
+                ).isContiguous
+            }
+            if (discontinuousLookback != null) {
+                val missingField = catalog.definitions.first { it.lookback == discontinuousLookback }
+                skipped += FeatureDatasetBuildSkip(
+                    targetDraw.identity,
+                    "Natural Draw ID gap inside the pre-target window for field " + missingField.fieldId + "."
+                )
+                continue
+            }
 
             val contextsByLookback = inputsByLookback.mapValues { (_, fieldInputs) ->
                 FeatureCalculationContext(

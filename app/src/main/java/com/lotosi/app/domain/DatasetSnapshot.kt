@@ -239,6 +239,9 @@ object DatasetSnapshotCodec {
         if (draws != draws.sortedWith(comparator)) {
             return "Dataset snapshot draws are not in canonical ascending draw-ID order."
         }
+        if (draws.map { it.identity.drawId.toBigInteger() }.distinct().size != draws.size) {
+            return "Dataset snapshot contains duplicate numeric natural Draw IDs."
+        }
         if (draws.map { it.identity }.distinct().size != draws.size) {
             return "Dataset snapshot contains duplicate draw identities."
         }

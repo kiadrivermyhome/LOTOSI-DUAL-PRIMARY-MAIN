@@ -300,6 +300,13 @@ object LotteryFeatureSequenceTensorBuilder {
         if (window.last().targetIdentity != request.targetIdentity ||
             window.any { it.targetIdentity.productId != model.productId }
         ) return rejected("Sequence window does not terminate at the exact target/model identity.")
+        val targetSequence = DrawIdSequenceAuditor.audit(
+            model.productId,
+            window.map { it.targetIdentity.drawId }
+        )
+        if (!targetSequence.isContiguous) {
+            return rejected("Neural input target rows are not one continuous natural Draw ID sequence: ${targetSequence.reason}")
+        }
 
         val featureCount = dataset.schema.fields.size
         if (window.any { it.values.size != featureCount || it.values.any { value -> !value.isFinite() } }) {

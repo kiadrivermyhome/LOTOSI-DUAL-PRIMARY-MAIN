@@ -8,6 +8,8 @@ import com.lotosi.app.domain.CanonicalDrawHistoryIntegrity
 import com.lotosi.app.domain.CanonicalDrawHistoryIntegrityValidator
 import com.lotosi.app.domain.CanonicalDrawHistoryReader
 import com.lotosi.app.domain.CanonicalDrawHistoryRecord
+import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.LotteryDataPool
 import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.LotteryResultPayload
@@ -193,6 +195,29 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 identity.drawAt.toEpochMilli().toString(),
                 identity.drawSlot
             )
+            val sameNumericIdMetadata = db.rawQuery(
+                """
+                SELECT draw_id, draw_at_epoch_ms, draw_slot
+                FROM canonical_draws
+                WHERE product_id = ? AND ltrim(draw_id, '0') = ltrim(?, '0')
+                LIMIT 1
+                """.trimIndent(),
+                arrayOf(identity.productId, identity.drawId)
+            ).use { cursor ->
+                if (!cursor.moveToFirst()) null else Triple(
+                    cursor.getString(0),
+                    cursor.getLong(1),
+                    cursor.getString(2)
+                )
+            }
+            if (sameNumericIdMetadata != null &&
+                (sameNumericIdMetadata.first != identity.drawId ||
+                    sameNumericIdMetadata.second != identity.drawAt.toEpochMilli() ||
+                    sameNumericIdMetadata.third != identity.drawSlot)
+            ) {
+                return CanonicalDrawWriteResult.CONFLICT_REJECTED
+            }
+
             val existing = db.rawQuery(
                 """
                 SELECT pool_id, payload_kind, payload_data, verification_status
@@ -253,7 +278,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
     }
 
     /**
-     * Returns canonical history in chronological order. Filters are optional;
+     * Returns canonical history in natural Draw ID order. Filters are optional;
      * drawSlot is exact so separate daily slots (for example 13:00 and 21:00)
      * cannot be accidentally combined when a caller requests one slot.
      */
@@ -289,7 +314,6 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                    pool_id, payload_kind, payload_data, verification_status, saved_at_epoch_ms
             FROM canonical_draws
             $where
-            ORDER BY draw_at_epoch_ms ASC, product_id ASC, draw_id ASC, draw_slot ASC
             """.trimIndent(),
             args.toTypedArray()
         ).use { cursor ->
@@ -334,6 +358,8 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     )
                 }
             }
+        }.sortedWith { first, second ->
+            compareHistoryOrder(first.identity, second.identity)
         }
     }
 
@@ -616,12 +642,28 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     )
                 }
             }
-            .sortedWith(
-                compareBy<CanonicalDrawHistoryRecord> { it.identity.drawAt }
-                    .thenBy { it.identity.productId }
-                    .thenBy { it.identity.drawId }
-                    .thenBy { it.identity.drawSlot }
-            )
+            .sortedWith { first, second ->
+                compareHistoryOrder(first.identity, second.identity)
+            }
+    }
+
+    private fun compareHistoryOrder(
+        first: DrawIdentity,
+        second: DrawIdentity
+    ): Int {
+        val productOrder = first.productId.compareTo(second.productId)
+        if (productOrder != 0) return productOrder
+        val firstValid = DrawIdSequenceAuditor.isNaturalDrawId(first.drawId)
+        val secondValid = DrawIdSequenceAuditor.isNaturalDrawId(second.drawId)
+        val idOrder = when {
+            firstValid && secondValid ->
+                DrawIdSequenceAuditor.compareNaturalDrawIds(first.drawId, second.drawId)
+            firstValid -> -1
+            secondValid -> 1
+            else -> first.drawId.compareTo(second.drawId)
+        }
+        if (idOrder != 0) return idOrder
+        return first.drawSlot.compareTo(second.drawSlot)
     }
 
     private fun decodePayload(productId: String, kind: String, data: String): LotteryResultPayload {

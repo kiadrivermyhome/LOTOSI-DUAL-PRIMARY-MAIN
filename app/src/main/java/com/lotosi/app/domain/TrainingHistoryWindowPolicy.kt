@@ -168,12 +168,12 @@ object TrainingHistoryWindowPolicy {
         if (invalidSlots.isNotEmpty()) {
             return rejected(
                 snapshot,
-                "\${product.productId} contains unconfigured draw slot(s): \${invalidSlots.joinToString(", ")}.",
+                "${product.productId} contains unconfigured draw slot(s): ${invalidSlots.joinToString(", ")}.",
                 minimumFeatureCount
             )
         }
         if (!isLotto && snapshot.draws.any { it.identity.drawSlot != snapshot.drawSlot }) {
-            return rejected(snapshot, "\${product.productId} snapshot contains a draw from another slot.", minimumFeatureCount)
+            return rejected(snapshot, "${product.productId} snapshot contains a draw from another slot.", minimumFeatureCount)
         }
 
         val snapshotError = DatasetSnapshotCodec.validate(snapshot)
@@ -189,13 +189,13 @@ object TrainingHistoryWindowPolicy {
         val countReady = sequence.observedRecordCount >= minimumFeatureCount
         val eligible = validScope && sequence.isContiguous && countReady
         val reason = when {
-            !sequence.isContiguous -> "Training blocked: \${sequence.reason}"
+            !sequence.isContiguous -> "Training blocked: ${sequence.reason}"
             !countReady ->
-                "Training blocked: selected input has \${sequence.observedRecordCount} draw(s); " +
+                "Training blocked: selected input has ${sequence.observedRecordCount} draw(s); " +
                     "at least $minimumFeatureCount natural IDs are required by the largest registered feature window."
             else ->
-                "Selected input window passed: \${sequence.reason} " +
-                    "Observed \${sequence.observedRecordCount}/$required natural IDs."
+                "Selected input window passed: ${sequence.reason} " +
+                    "Observed ${sequence.observedRecordCount}/$required natural IDs."
         }
 
         return TrainingHistoryWindowDecision(

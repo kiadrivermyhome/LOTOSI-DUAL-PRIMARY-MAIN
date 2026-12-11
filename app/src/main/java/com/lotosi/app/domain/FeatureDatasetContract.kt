@@ -313,6 +313,13 @@ object FeatureDatasetCodec {
                     DrawIdSequenceAuditor.compareNaturalDrawIds(first.drawId, second.drawId)
                 }
             ) return "Feature source draws are not in ascending natural draw-ID order."
+            val sampleSequence = DrawIdSequenceAuditor.audit(
+                dataset.schema.productId,
+                sample.sourceDraws.map { it.drawId } + target.drawId
+            )
+            if (!sampleSequence.isContiguous) {
+                return "Feature sample source and target IDs are not one continuous natural sequence: ${sampleSequence.reason}"
+            }
             for (source in sample.sourceDraws) {
                 if (source.productId != dataset.schema.productId ||
                     !DatasetSnapshotScope.acceptsDrawSlot(
@@ -360,6 +367,13 @@ object FeatureDatasetCodec {
                             DrawIdSequenceAuditor.compareNaturalDrawIds(first.drawId, second.drawId)
                         }
                     ) return "Per-field lineage source draws must have unique ascending natural IDs."
+                    val groupSequence = DrawIdSequenceAuditor.audit(
+                        dataset.schema.productId,
+                        group.sourceDraws.map { it.drawId } + target.drawId
+                    )
+                    if (!groupSequence.isContiguous) {
+                        return "Per-field source and target IDs are not one continuous natural sequence: ${groupSequence.reason}"
+                    }
                     for (source in group.sourceDraws) {
                         if (source !in sample.sourceDraws) {
                             return "Per-field lineage references a draw absent from sample lineage."
