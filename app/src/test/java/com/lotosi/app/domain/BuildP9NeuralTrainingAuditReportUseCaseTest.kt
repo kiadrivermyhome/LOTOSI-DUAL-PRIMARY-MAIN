@@ -25,7 +25,7 @@ class BuildP9NeuralTrainingAuditReportUseCaseTest {
         "MEGA_6_45", listOf("1", "2", "3", "4", "5", "6")
     )
     private val identity = DrawIdentity(
-        "MEGA_6_45", "mega-audit-2026-12-02",
+        "MEGA_6_45", "01595",
         Instant.parse("2026-12-02T11:00:00Z"), "EVENING"
     )
 
@@ -37,7 +37,7 @@ class BuildP9NeuralTrainingAuditReportUseCaseTest {
         draws = listOf(
             DatasetSnapshotDraw(
                 identity.copy(
-                    drawId = identity.drawId + "-prior",
+                    drawId = "01594",
                     drawAt = identity.drawAt.minusSeconds(86_400)
                 ),
                 LotteryResultPayload.NumberDraw(
