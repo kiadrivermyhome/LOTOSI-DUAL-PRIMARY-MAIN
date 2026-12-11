@@ -212,7 +212,9 @@ class LatestDrawDiscoveryCoordinator(
                     reason = "The newest queried source date has an unavailable or invalid response. Older draw IDs were not substituted."
                 )
             }
-            // Only three explicit NOT_PUBLISHED responses permit looking back.
+            // Only three exact-source NOT_PUBLISHED responses permit looking back.
+            // A same-day negative is not a permanent no-draw decision; the caller
+            // keeps it retryable until a later source ID is published.
         }
 
         return LatestDrawDiscoveryRun(
