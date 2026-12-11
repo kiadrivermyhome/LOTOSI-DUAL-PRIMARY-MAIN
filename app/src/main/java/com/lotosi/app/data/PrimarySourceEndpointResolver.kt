@@ -32,8 +32,11 @@ object PrimarySourceEndpointResolver {
     ): PrimarySourceEndpointResolution {
         val product = LotteryProduct.entries.singleOrNull { it.productId == productId }
             ?: return PrimarySourceEndpointResolution.Rejected("Unknown LOTOSI product.")
-        val slot = product.drawSlots.singleOrNull { it.slotId == drawSlot }
-            ?: return PrimarySourceEndpointResolution.Rejected("Draw slot is not configured for this product.")
+        val lottoAllSessions = product.productId == LotteryProduct.LOTTO_5_35.productId &&
+            drawSlot == com.lotosi.app.domain.DatasetSnapshotScope.ALL_SESSIONS
+        val slot = if (lottoAllSessions) null else product.drawSlots.singleOrNull {
+            it.slotId == drawSlot
+        } ?: return PrimarySourceEndpointResolution.Rejected("Draw slot is not configured for this product.")
         if (targetDrawId != null && !DrawIdSequenceAuditor.isNaturalDrawId(targetDrawId)) {
             return PrimarySourceEndpointResolution.Rejected("Target draw ID must be a positive natural-number code.")
         }
@@ -42,7 +45,9 @@ object PrimarySourceEndpointResolver {
             indexPath(source, product)
                 ?: return PrimarySourceEndpointResolution.Rejected("Historical sources cannot be queried.")
         } else {
-            datedPath(source, product, localDate, slot.slotId)
+            val concreteSlot = slot?.slotId
+                ?: return PrimarySourceEndpointResolution.Rejected("Exact-date Lotto lookup requires a concrete session slot.")
+            datedPath(source, product, localDate, concreteSlot)
                 ?: return PrimarySourceEndpointResolution.Rejected("Historical sources cannot be queried.")
         }
         val host = approvedHost(source)
