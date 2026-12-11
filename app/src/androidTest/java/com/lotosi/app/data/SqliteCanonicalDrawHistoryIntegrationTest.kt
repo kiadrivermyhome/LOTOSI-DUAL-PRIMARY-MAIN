@@ -76,7 +76,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     @Test
     fun canonicalHistorySurvivesRepositoryCloseAndReopen() {
         val record = numberRecord(
-            "restart-persistence-001",
+            "00001",
             listOf("1", "7", "13", "19", "25", "31")
         )
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
@@ -100,7 +100,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun reconciliationAuditPersistsDissentingProviderEvidenceWithExactDrawLink() {
-        val identity = identity("MEGA_6_45", "mega-audit-dissent", "EVENING", "2026-12-02T11:00:00Z")
+        val identity = identity("MEGA_6_45", "00002", "EVENING", "2026-12-02T11:00:00Z")
         val results = mapOf(
             PrimarySource.XSKT_COM_VN to "1,2,3,4,5,6",
             PrimarySource.MINH_CHINH to "1,2,3,4,5,6",
@@ -159,7 +159,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun reconciliationAuditPersistsUnavailableProviderWithoutInventingEvidence() {
-        val identity = identity("MEGA_6_45", "mega-audit-unavailable", "EVENING", "2026-12-03T11:00:00Z")
+        val identity = identity("MEGA_6_45", "00003", "EVENING", "2026-12-03T11:00:00Z")
         val results = mapOf(
             PrimarySource.XSKT_COM_VN to "1,2,3,4,5,6",
             PrimarySource.MINH_CHINH to "1,2,3,4,5,6"
@@ -210,7 +210,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun saveReadAndIdempotentReplayPreserveCanonicalIdentityAndEvidence() {
-        val identity = identity("MEGA_6_45", "mega-round-001", "EVENING", "2026-12-02T11:00:00Z")
+        val identity = identity("MEGA_6_45", "00004", "EVENING", "2026-12-02T11:00:00Z")
         val payload = LotteryResultPayload.NumberDraw(
             "MEGA_6_45",
             listOf("4", "15", "29", "36", "39", "40")
@@ -247,7 +247,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun sameCanonicalResultWithFreshEvidenceIsIdempotentAndPreservesOriginalEvidenceLinks() {
-        val identity = identity("MEGA_6_45", "mega-round-refresh-001", "EVENING", "2026-12-03T11:00:00Z")
+        val identity = identity("MEGA_6_45", "00005", "EVENING", "2026-12-03T11:00:00Z")
         val payload = LotteryResultPayload.NumberDraw(
             "MEGA_6_45",
             listOf("4", "15", "29", "36", "39", "40")
@@ -278,7 +278,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun conflictingReplayIsRejectedWithoutOverwritingOriginalRow() {
-        val identity = identity("MEGA_6_45", "mega-round-002", "EVENING", "2026-12-03T11:00:00Z")
+        val identity = identity("MEGA_6_45", "00006", "EVENING", "2026-12-03T11:00:00Z")
         val original = LotteryResultPayload.NumberDraw(
             "MEGA_6_45",
             listOf("1", "2", "3", "4", "5", "6")
@@ -296,11 +296,11 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     @Test
     fun lottoDayAndNightSlotsRemainSeparateInCanonicalAndPoolReads() {
         val day = verifiedRecord(
-            identity("LOTTO_5_35", "lotto-day-001", "DAY_13", "2026-12-01T06:00:00Z"),
+            identity("LOTTO_5_35", "00007", "DAY_13", "2026-12-01T06:00:00Z"),
             LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("1", "8", "15", "22", "29"), "4")
         )
         val night = verifiedRecord(
-            identity("LOTTO_5_35", "lotto-night-001", "NIGHT_21", "2026-12-01T14:00:00Z"),
+            identity("LOTTO_5_35", "00008", "NIGHT_21", "2026-12-01T14:00:00Z"),
             LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("2", "9", "16", "23", "30"), "5")
         )
 
@@ -317,19 +317,19 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
         val dayPoolRows = repository.readPoolHistory(LotteryDataPool.LOTTO_POOL.poolId, drawSlot = "DAY_13")
         val nightPoolRows = repository.readPoolHistory(LotteryDataPool.LOTTO_POOL.poolId, drawSlot = "NIGHT_21")
-        assertEquals(listOf("lotto-day-001"), dayPoolRows.map { it.identity.drawId })
-        assertEquals(listOf("lotto-night-001"), nightPoolRows.map { it.identity.drawId })
+        assertEquals(listOf("00007"), dayPoolRows.map { it.identity.drawId })
+        assertEquals(listOf("00008"), nightPoolRows.map { it.identity.drawId })
     }
 
     @Test
     fun sqlitePoolReadAndAbcQueriesUseSameCanonicalRows() {
         val reference = listOf("1", "2", "3", "4", "5", "6")
         val rows: List<VerifiedPoolRecord> = listOf(
-            numberRecord("power-three", listOf("1", "2", "3", "40", "41", "42")),
-            numberRecord("power-four", listOf("1", "2", "3", "4", "40", "41")),
-            numberRecord("power-five", listOf("1", "2", "3", "4", "5", "40")),
-            numberRecord("power-six", reference),
-            numberRecord("power-bonus-only", listOf("7", "8", "9", "10", "11", "12"), special = "1")
+            numberRecord("00009", listOf("1", "2", "3", "40", "41", "42")),
+            numberRecord("00010", listOf("1", "2", "3", "4", "40", "41")),
+            numberRecord("00011", listOf("1", "2", "3", "4", "5", "40")),
+            numberRecord("00012", reference),
+            numberRecord("00013", listOf("7", "8", "9", "10", "11", "12"), special = "1")
         )
         rows.forEach { assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(it)) }
 
@@ -344,9 +344,9 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
             ) as CanonicalPoolHistoryQueryResult.Success)
                 .records.map { it.identity.drawId }.toSet()
 
-        assertEquals(setOf("power-three"), ids(AbcOverlapGroup.A))
-        assertEquals(setOf("power-four"), ids(AbcOverlapGroup.B))
-        assertEquals(setOf("power-five"), ids(AbcOverlapGroup.C))
+        assertEquals(setOf("00009"), ids(AbcOverlapGroup.A))
+        assertEquals(setOf("00010"), ids(AbcOverlapGroup.B))
+        assertEquals(setOf("00011"), ids(AbcOverlapGroup.C))
         assertEquals(5, repository.readPoolHistory(LotteryDataPool.POWER_POOL.poolId).size)
         assertTrue(repository.readPoolHistory(LotteryDataPool.MEGA_POOL.poolId).isEmpty())
     }
@@ -504,7 +504,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun threeDigitReadPreservesLeadingZeroTokens() {
-        val identity = identity("MAX_3D", "max3d-round-001", "EVENING", "2026-12-01T11:00:00Z")
+        val identity = identity("MAX_3D", "00014", "EVENING", "2026-12-01T11:00:00Z")
         val payload = LotteryResultPayload.ThreeDigitDraw(
             "MAX_3D",
             mapOf(
@@ -527,7 +527,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     @Test
     fun sqliteBackupSnapshotContainsCommittedCanonicalRowsEvidenceLinksAndPassesIntegrityCheck() {
         val record = numberRecord(
-            "backup-snapshot-power-001",
+            "00015",
             listOf("2", "8", "13", "21", "34", "55")
         )
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
@@ -564,9 +564,9 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun poolQueriesRejectUnknownPoolAndNeverReturnOtherProductRows() {
-        val power = numberRecord("power-isolated", listOf("1", "2", "3", "4", "5", "6"))
+        val power = numberRecord("00016", listOf("1", "2", "3", "4", "5", "6"))
         val mega = verifiedRecord(
-            identity("MEGA_6_45", "mega-isolated", "EVENING", "2026-12-04T11:00:00Z"),
+            identity("MEGA_6_45", "00017", "EVENING", "2026-12-04T11:00:00Z"),
             LotteryResultPayload.NumberDraw("MEGA_6_45", listOf("7", "8", "9", "10", "11", "12"))
         )
         repository.save(power)
