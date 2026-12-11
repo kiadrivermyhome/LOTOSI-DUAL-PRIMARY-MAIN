@@ -53,15 +53,21 @@ class DiscoverLatestDrawUseCase {
             it.productId == query.productId
         } ?: return invalid(query, observations.size, "Unknown LOTOSI product.")
 
-        val slot = product.drawSlots.singleOrNull {
-            it.slotId == query.drawSlot
-        } ?: return invalid(query, observations.size, "Draw slot is not configured for this product.")
+        val lottoAllSessions = product.productId == LotteryProduct.LOTTO_5_35.productId &&
+            query.drawSlot == DatasetSnapshotScope.ALL_SESSIONS
+        val acceptedSlots = if (lottoAllSessions) {
+            product.drawSlots.map { it.slotId }.toSet()
+        } else {
+            val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot }
+                ?: return invalid(query, observations.size, "Draw slot is not configured for this product.")
+            setOf(slot.slotId)
+        }
 
         val eligible = observations.filter { observation ->
             val identity = observation.identity
             observation.source in PrimarySource.ACTIVE_PRIMARY_SOURCES &&
                 identity.productId == product.productId &&
-                identity.drawSlot == slot.slotId &&
+                identity.drawSlot in acceptedSlots &&
                 DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId)
         }
 
