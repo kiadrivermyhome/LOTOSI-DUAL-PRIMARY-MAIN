@@ -24,7 +24,8 @@ data class CanonicalHistorySlotCoverage(
     val automaticTrainingEligible: Boolean,
     val automaticTrainingReadinessReason: String,
     val automaticTrainingObservedDrawCount: Int,
-    val automaticTrainingRequiredDrawCount: Int
+    val automaticTrainingRequiredDrawCount: Int,
+    val automaticTrainingSequenceComplete: Boolean
 )
 
 data class CanonicalHistoryCoverageReport(
@@ -147,7 +148,9 @@ class AuditCanonicalHistoryCoverageUseCase(
                 },
                 automaticTrainingObservedDrawCount = records.size,
                 automaticTrainingRequiredDrawCount = historyDecision?.requiredDrawCount
-                    ?: TrainingHistoryWindowPolicy.requiredDrawCount(product.productId)
+                    ?: TrainingHistoryWindowPolicy.requiredDrawCount(product.productId),
+                automaticTrainingSequenceComplete = historyDecision?.sequenceComplete
+                    ?: audit.isContiguous
             )
         }
 
