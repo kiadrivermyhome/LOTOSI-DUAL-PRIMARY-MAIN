@@ -40,7 +40,7 @@ class P6ShadowChallengerRotationPlannerTest {
     private fun actual(index: Int): CanonicalDrawHistoryRecord {
         val identity = DrawIdentity(
             productId = "MEGA_6_45",
-            drawId = "rotation-mega-" + (index + 1),
+            drawId = (16_000 + index + 1).toString().padStart(5, '0'),
             drawAt = targetDates[index].atTime(18, 0).atZone(zone).toInstant(),
             drawSlot = "EVENING"
         )
