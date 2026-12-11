@@ -1,6 +1,8 @@
 package com.lotosi.app.data
 
 import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.DatasetSnapshotScope
+import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.LotteryResultPayloadValidator
@@ -49,17 +51,26 @@ class PrimarySourceHtmlParser {
                 )
             } else null
             if (dateScopedResult != null) return dateScopedResult
-            val identity = discoverIdentity(source, query, document)
-            parse(
-                source = source,
-                identity = identity,
-                sourceUrl = sourceUrl,
-                rawEvidence = rawEvidence,
-                retrievedAt = retrievedAt,
-                requestedUrl = requestedUrl,
-                httpStatusCode = httpStatusCode,
-                responseHeaders = responseHeaders
-            )
+            val discovered = discoverIdentity(source, query, document)
+            when (
+                val parsed = parse(
+                    source = source,
+                    identity = discovered.identity,
+                    sourceUrl = sourceUrl,
+                    rawEvidence = rawEvidence,
+                    retrievedAt = retrievedAt,
+                    requestedUrl = requestedUrl,
+                    httpStatusCode = httpStatusCode,
+                    responseHeaders = responseHeaders
+                )
+            ) {
+                is SourceFetchResult.Found -> SourceFetchResult.Found(
+                    parsed.capture.copy(visibleDrawIds = discovered.visibleDrawIds)
+                )
+                SourceFetchResult.NotPublished -> SourceFetchResult.NotPublished
+                is SourceFetchResult.Unavailable -> parsed
+                is SourceFetchResult.Invalid -> parsed
+            }
         } catch (error: ParseRejected) {
             SourceFetchResult.Invalid(error.message ?: "Provider discovery DOM contract was not satisfied.")
         } catch (error: Exception) {
@@ -376,11 +387,16 @@ class PrimarySourceHtmlParser {
         }.getOrNull()
     }
 
+    private data class DiscoveredIndexIdentity(
+        val identity: DrawIdentity,
+        val visibleDrawIds: List<String>
+    )
+
     private fun discoverIdentity(
         source: PrimarySource,
         query: PrimarySourceDiscoveryQuery,
         document: Document
-    ): DrawIdentity {
+    ): DiscoveredIndexIdentity {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: reject("Unknown LOTOSI product.")
         val lottoAllSessions = product.productId == LotteryProduct.LOTTO_5_35.productId &&
@@ -479,11 +495,17 @@ class PrimarySourceHtmlParser {
             product.drawSlots.single { it.slotId == selected.drawSlot }.windowStart
         )
             .atZone(LOTOSI_ZONE).toInstant()
-        return DrawIdentity(
-            productId = product.productId,
-            drawId = selected.drawId,
-            drawAt = canonicalSlotAnchor,
-            drawSlot = selected.drawSlot
+        val visibleDrawIds = candidates.map { it.drawId }
+            .distinct()
+            .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
+        return DiscoveredIndexIdentity(
+            identity = DrawIdentity(
+                productId = product.productId,
+                drawId = selected.drawId,
+                drawAt = canonicalSlotAnchor,
+                drawSlot = selected.drawSlot
+            ),
+            visibleDrawIds = visibleDrawIds
         )
     }
 
