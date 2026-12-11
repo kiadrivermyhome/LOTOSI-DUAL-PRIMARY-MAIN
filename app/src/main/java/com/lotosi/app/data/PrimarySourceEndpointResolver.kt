@@ -33,9 +33,8 @@ object PrimarySourceEndpointResolver {
     ): PrimarySourceEndpointResolution {
         val product = LotteryProduct.entries.singleOrNull { it.productId == productId }
             ?: return PrimarySourceEndpointResolution.Rejected("Unknown LOTOSI product.")
-        if (localDate.dayOfWeek !in product.drawDays) {
-            return PrimarySourceEndpointResolution.Rejected("Product is not scheduled on the requested local date.")
-        }
+        // The local date selects a dated provider page only. Whether a draw
+        // exists is decided from the provider's published draw ID, not weekday.
         val slot = product.drawSlots.singleOrNull { it.slotId == drawSlot }
             ?: return PrimarySourceEndpointResolution.Rejected("Draw slot is not configured for this product.")
 
@@ -92,13 +91,8 @@ object PrimarySourceEndpointResolver {
         val local = identity.drawAt.atZone(LOTOSI_ZONE)
         val slot = product.drawSlots.singleOrNull { it.slotId == identity.drawSlot }
             ?: return PrimarySourceEndpointResolution.Rejected("Draw slot is not configured for this product.")
-        if (local.dayOfWeek !in product.drawDays) {
-            return PrimarySourceEndpointResolution.Rejected("Product is not scheduled on the requested local date.")
-        }
-        val time = local.toLocalTime()
-        if (time.isBefore(slot.windowStart) || time.isAfter(slot.windowEnd)) {
-            return PrimarySourceEndpointResolution.Rejected("Requested local draw time is outside the configured slot.")
-        }
+        // drawAt supplies the source-result date and canonical slot anchor.
+        // It is not a calendar schedule check or an exact broadcast-time claim.
         return resolveDiscovery(source, product.productId, local.toLocalDate(), slot.slotId)
     }
 }
