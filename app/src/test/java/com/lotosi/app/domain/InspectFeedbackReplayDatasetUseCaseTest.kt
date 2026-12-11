@@ -39,7 +39,7 @@ class InspectFeedbackReplayDatasetUseCaseTest {
             productId = "MEGA_6_45",
             drawSlot = "EVENING",
             targetDrawDate = targetDate,
-            targetDrawId = "mega-2026-12-06",
+            targetDrawId = "01597",
             targetDrawAt = targetAt,
             inputCutoffAt = inputCutoff,
             inputSnapshotId = sha("snapshot"),
@@ -70,7 +70,7 @@ class InspectFeedbackReplayDatasetUseCaseTest {
     ) = CanonicalDrawHistoryRecord(
         identity = DrawIdentity(
             "MEGA_6_45",
-            "mega-2026-12-06",
+            "01597",
             targetAt,
             "EVENING"
         ),
@@ -252,14 +252,15 @@ class InspectFeedbackReplayDatasetUseCaseTest {
         evidence: Map<String, String> = mapOf(
             PrimarySource.XSKT_COM_VN.name to sha("g3-xskt"),
             PrimarySource.MINH_CHINH.name to sha("g3-minhchinh")
-        )
+        ),
+        drawId: String = if (target.key.productId == "MAX_3D") "01166" else "00813"
     ): CanonicalDrawHistoryRecord {
         val productId = target.key.productId
         val actualAt = target.window.windowStartAt.plusSeconds(60)
         return CanonicalDrawHistoryRecord(
             identity = DrawIdentity(
                 productId,
-                "max3d-" + target.date,
+                drawId,
                 actualAt,
                 target.key.drawSlot
             ),
@@ -493,7 +494,7 @@ class InspectFeedbackReplayDatasetUseCaseTest {
         assertEquals(1, report.eligibleSampleCount)
         assertEquals(1, report.samples.size)
         assertEquals(frozen.receiptSha256, report.samples.single().evaluation.forecastReceiptSha256)
-        assertEquals("mega-2026-12-06", report.samples.single().canonicalActual.identity.drawId)
+        assertEquals("01597", report.samples.single().canonicalActual.identity.drawId)
         assertEquals(0, report.lineageMismatchCount)
         assertEquals(0, report.missingCanonicalActualCount)
     }
