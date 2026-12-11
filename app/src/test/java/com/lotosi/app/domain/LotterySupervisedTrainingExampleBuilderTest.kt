@@ -92,7 +92,15 @@ class LotterySupervisedTrainingExampleBuilderTest {
             "EVENING"
         }
         val draws = drawTimes(productId).mapIndexed { index, (atText, slot) ->
-            val drawId = productId + "-" + featureScope + "-" + index
+            val firstId = when (productId) {
+                "MEGA_6_45" -> 1594
+                "POWER_6_55" -> 1430
+                "LOTTO_5_35" -> 1041
+                "MAX_3D" -> 1164
+                "MAX_3D_PRO" -> 811
+                else -> error("Unknown fixture product.")
+            }
+            val drawId = (firstId + index).toString().padStart(5, '0')
             DatasetSnapshotDraw(
                 identity = DrawIdentity(productId, drawId, Instant.parse(atText), slot),
                 payload = payload(productId, index),
@@ -242,7 +250,7 @@ class LotterySupervisedTrainingExampleBuilderTest {
         }
         val targetCatalog = model.catalog
         val draws = drawTimes("MEGA_6_45").mapIndexed { index, (at, slot) ->
-            val drawId = "draft-mega-" + index
+            val drawId = (1594 + index).toString().padStart(5, '0')
             DatasetSnapshotDraw(
                 DrawIdentity("MEGA_6_45", drawId, Instant.parse(at), slot),
                 payload("MEGA_6_45", index),
