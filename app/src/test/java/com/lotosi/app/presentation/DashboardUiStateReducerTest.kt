@@ -1152,22 +1152,22 @@ class DashboardUiStateReducerTest {
             drawSlot = "EVENING",
             firstDrawDate = LocalDate.of(2025, 1, 1),
             cutoffDate = LocalDate.of(2026, 12, 11),
-            canonicalRecordCount = 170,
+            canonicalRecordCount = 157,
             oldestCanonicalDrawDate = LocalDate.of(2025, 12, 11),
             newestCanonicalDrawDate = LocalDate.of(2026, 12, 9),
             historySpanDays = 366L,
             meetsMinimumTrainingHistorySpan = true,
             rollingWindowStartDate = LocalDate.of(2025, 12, 12),
-            rollingScheduledDateCandidateCount = 170,
-            rollingCoveredDateCount = 170,
+            rollingScheduledDateCandidateCount = 157,
+            rollingCoveredDateCount = 157,
             rollingGapCandidateCount = 0,
             rollingAmbiguousDateCount = 0,
             rollingUnscheduledDateCount = 0,
             meetsRollingScheduleCoverage = true,
             rollingGapDatePreview = emptyList(),
             rollingAmbiguousDatePreview = emptyList(),
-            scheduledDateCandidateCount = 170,
-            coveredDateCount = 170,
+            scheduledDateCandidateCount = 157,
+            coveredDateCount = 157,
             gapCandidateCount = 0,
             ambiguousDateCount = 0,
             recordsOutsideCurrentScheduleCount = 0,
@@ -1179,17 +1179,17 @@ class DashboardUiStateReducerTest {
             automaticTrainingHistoryFingerprint = "a".repeat(64),
             automaticTrainingReadinessReason = "Automatic training history gate passed.",
             automaticTrainingObservedHistoryDays = 366L,
-            automaticTrainingExpectedScheduledDrawCount = 170,
-            automaticTrainingCoveredScheduledDrawCount = 170,
+            automaticTrainingExpectedScheduledDrawCount = 157,
+            automaticTrainingCoveredScheduledDrawCount = 157,
             automaticTrainingMissingScheduledDrawCount = 0,
             automaticTrainingDuplicateScheduledDrawCount = 0
         )
         val report = CanonicalHistoryCoverageReport(
-            auditedAt = now,
+            auditedAt = Instant.parse("2026-12-11T12:00:00Z"),
             cutoffDate = LocalDate.of(2026, 12, 11),
-            totalCanonicalRecordCount = 170,
-            totalScheduledDateCandidateCount = 170,
-            totalCoveredDateCount = 170,
+            totalCanonicalRecordCount = 157,
+            totalScheduledDateCandidateCount = 157,
+            totalCoveredDateCount = 157,
             totalGapCandidateCount = 0,
             totalAmbiguousDateCount = 0,
             totalRecordsOutsideCurrentScheduleCount = 0,
@@ -1204,8 +1204,8 @@ class DashboardUiStateReducerTest {
         assertEquals("a".repeat(64), mappedSlot.automaticTrainingHistoryFingerprint)
         assertEquals("Automatic training history gate passed.", mappedSlot.automaticTrainingReadinessReason)
         assertEquals(366L, mappedSlot.automaticTrainingObservedHistoryDays)
-        assertEquals(170, mappedSlot.automaticTrainingExpectedScheduledDrawCount)
-        assertEquals(170, mappedSlot.automaticTrainingCoveredScheduledDrawCount)
+        assertEquals(157, mappedSlot.automaticTrainingExpectedScheduledDrawCount)
+        assertEquals(157, mappedSlot.automaticTrainingCoveredScheduledDrawCount)
         assertEquals(0, mappedSlot.automaticTrainingMissingScheduledDrawCount)
         assertEquals(0, mappedSlot.automaticTrainingDuplicateScheduledDrawCount)
         // These are D1 readiness diagnostics only; no production Training flag is changed here.
