@@ -137,7 +137,7 @@ class DashboardArchiveRefreshInstrumentationTest {
         val archiveRow = finalState.archive.recentRecords.single()
         assertEquals("POWER_6_55", archiveRow.productId)
         assertEquals("EVENING", archiveRow.drawSlot)
-        assertEquals("dashboard-archive-power", archiveRow.drawId)
+        assertEquals("00019", archiveRow.drawId)
         assertEquals("2 - 11 - 19 - 27 - 38 - 54 | Bonus: 55", archiveRow.result)
         assertEquals(2, archiveRow.evidenceCount)
         assertTrue(
@@ -181,7 +181,7 @@ class DashboardArchiveRefreshInstrumentationTest {
 
             val identity = DrawIdentity(
                 productId = query.productId,
-                drawId = "dashboard-archive-power",
+                drawId = "00019",
                 drawAt = LocalDateTime.of(query.localDate, LocalTime.of(18, 15))
                     .atZone(ZoneId.of("Asia/Ho_Chi_Minh"))
                     .toInstant(),
