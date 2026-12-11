@@ -22,7 +22,7 @@ class CreateSnapshotAndBuildFeatureDatasetUseCaseTest {
         val product = LotteryProduct.MEGA_6_45
         val slot = product.drawSlots.single()
         val cutoffAt = Instant.parse("2026-12-08T00:00:00Z")
-        val draws = (0 until 120).map { index ->
+        val draws = (0 until 161).map { index ->
             val id = (1594 + index).toString().padStart(5, '0')
             // Timestamp metadata is deliberately irregular and not used to
             // decide inclusion or ordering of this training history window.
