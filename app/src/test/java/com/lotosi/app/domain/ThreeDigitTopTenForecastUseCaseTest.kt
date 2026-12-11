@@ -433,8 +433,15 @@ class ThreeDigitTopTenForecastUseCaseTest {
         assertTrue(evaluationStore.readAll().isEmpty())
 
         val baseActual = actual(target)
-        val mismatched = baseActual.copy(identity = baseActual.identity.copy(drawId = "another-draw-id"))
-        val rejected = useCase.execute(
+        val verifiedUseCase = EvaluateThreeDigitTopTenForecastUseCase(
+            forecastStore, evaluationStore, canonicalReader(baseActual)
+        )
+        // Keep the ID syntactically/numerically valid so this exercises a true
+        // identity mismatch rather than the natural-ID parser's rejection path.
+        val mismatched = baseActual.copy(
+            identity = baseActual.identity.copy(drawId = "999999999")
+        )
+        val rejected = verifiedUseCase.execute(
             forecast.forecastRunId,
             mismatched,
             "evaluation-v1",
