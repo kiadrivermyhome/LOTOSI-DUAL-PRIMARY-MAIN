@@ -67,10 +67,10 @@ class PrimarySourceHtmlParser {
 
 
     /**
-     * Classifies only date-scoped provider pages with a known no-result contract.
-     * Before the configured publication window, an empty valid XSKT page is
-     * NOT_PUBLISHED; at or after the window it is UNAVAILABLE, never a false
-     * permission to fall back to an older draw.
+     * Classifies only structurally valid, exact-date provider pages with a
+     * known no-result contract. Publication time and weekday are not used to
+     * infer missing draw IDs. Ambiguous or malformed pages remain unavailable
+     * or invalid and cannot authorize fallback.
      */
     private fun classifyDateScopedNoResult(
         source: PrimarySource,
@@ -191,7 +191,7 @@ class PrimarySourceHtmlParser {
 
         // A structurally valid exact-date page without this product/slot is
         // source-confirmed NOT_PUBLISHED. The date is not assumed to be a draw day.
-        SourceFetchResult.NotPublished
+        return SourceFetchResult.NotPublished
     }
 
     private fun hasXsktResultForQuery(
