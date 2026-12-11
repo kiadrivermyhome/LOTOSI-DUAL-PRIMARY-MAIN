@@ -7,6 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 class ClassicalModelDataAdaptersTest {
     private data class Fixture(
@@ -57,21 +59,21 @@ class ClassicalModelDataAdaptersTest {
             else -> error("Unknown fixture product.")
         }
 
-    private fun drawTimes(productId: String): List<Pair<String, String>> =
-        if (productId == "LOTTO_5_35") {
-            listOf(
-                "2026-12-01T06:00:00Z" to "DAY_13",
-                "2026-12-01T14:00:00Z" to "NIGHT_21",
-                "2026-12-02T06:00:00Z" to "DAY_13",
-                "2026-12-02T14:00:00Z" to "NIGHT_21"
-            )
-        } else {
-            listOf(
-                "2026-12-02T11:00:00Z" to "EVENING",
-                "2026-12-04T11:00:00Z" to "EVENING",
-                "2026-12-06T11:00:00Z" to "EVENING"
-            )
-        }
+    private fun drawTimes(productId: String): List<Pair<String, String>> {
+        val product = LotteryProduct.entries.single { it.productId == productId }
+        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+        val sessions = generateSequence(LocalDate.of(2025, 1, 1)) { it.plusDays(1) }
+            .flatMap { date ->
+                product.drawSlots.asSequence()
+                    .filter { product.isScheduled(date.dayOfWeek, it.slotId) }
+                    .sortedBy { it.windowStart }
+                    .map { slot ->
+                        date.atTime(slot.windowStart).atZone(zone).toInstant().toString() to slot.slotId
+                    }
+            }
+        val productStream = if (productId == "LOTTO_5_35") sessions.drop(1) else sessions
+        return productStream.take(161).toList()
+    }
 
     private fun fixture(
         productId: String,
@@ -129,7 +131,7 @@ class ClassicalModelDataAdaptersTest {
         val series = (result as ArimaSeriesResult.BUILT).series
         assertEquals(45, series.size)
         val seven = series.single { it.candidateId == "7" && it.channelId == "MAIN" }
-        assertEquals(2, seven.priorHistory.size)
+        assertEquals(160, seven.priorHistory.size)
         assertTrue(seven.priorHistory.all { it.identity.drawAt.isBefore(f.target.drawAt) })
         assertFalse(seven.priorHistory.any { it.identity == f.target })
         assertTrue(seven.target.hit)
