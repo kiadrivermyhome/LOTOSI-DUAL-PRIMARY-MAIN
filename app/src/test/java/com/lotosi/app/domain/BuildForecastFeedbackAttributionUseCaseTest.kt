@@ -123,6 +123,7 @@ class BuildForecastFeedbackAttributionUseCaseTest {
             (1..maximum).filterNot { it in predicted }.take(4)
         val actual = canonicalActual(
             forecast = forecast,
+            previousDrawId = draws.last().identity.drawId,
             payload = LotteryResultPayload.NumberDraw(
                 product.productId,
                 actualMain.map(Int::toString),
@@ -232,6 +233,7 @@ class BuildForecastFeedbackAttributionUseCaseTest {
         val actualBonus = predictedBonus.first()
         val actual = canonicalActual(
             forecast,
+            previousDrawId = draws.last().identity.drawId,
             LotteryResultPayload.NumberDraw(
                 product.productId,
                 actualMain.map(Int::toString),
@@ -244,11 +246,12 @@ class BuildForecastFeedbackAttributionUseCaseTest {
 
     private fun canonicalActual(
         forecast: ForecastReceipt,
+        previousDrawId: String,
         payload: LotteryResultPayload.NumberDraw
     ) = CanonicalDrawHistoryRecord(
         identity = DrawIdentity(
             forecast.productId,
-            forecast.targetDrawId ?: "02000",
+            forecast.targetDrawId ?: DrawIdSequenceAuditor.nextNaturalDrawId(previousDrawId),
             forecast.targetDrawAt,
             forecast.drawSlot
         ),
