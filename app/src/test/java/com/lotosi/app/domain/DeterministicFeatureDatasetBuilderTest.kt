@@ -536,12 +536,12 @@ class DeterministicFeatureDatasetBuilderTest {
 
 
     @Test
-    fun lottoCalendarWindowsAreReplacedByThirtySixtyOneTwentyAndOneEightyDrawWindows() {
+    fun lottoCalendarWindowsAreReplacedByThirtySixtyOneTwentyAndOneSixtyDrawWindows() {
         val model = StandardFeatureModelCatalogRegistry.models.single {
             it.productId == "LOTTO_5_35"
         }
         assertEquals(
-            setOf(30, 60, 120, 180),
+            setOf(30, 60, 120, 160),
             model.catalog.definitions
                 .mapNotNull { (it.lookback as? FeatureLookbackWindow.DrawCount)?.count }
                 .toSet()
