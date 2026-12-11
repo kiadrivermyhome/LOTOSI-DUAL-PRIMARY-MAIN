@@ -94,7 +94,7 @@ object ThreeDigitV32ShadowEngine {
         val expectedPool = LotteryDataPool.forProduct(snapshot.productId)?.poolId
             ?: return rejected("The 3D product has no configured canonical pool.")
         if (snapshot.poolId != expectedPool) return rejected("The 3D snapshot pool does not match its product.")
-        val zone = java.time.ZoneId.of("Asia/Ho_Chi_Minh")
+        val zone = LOTOSITime.zoneId
         if (snapshot.draws.any { draw ->
                 val localDate = draw.identity.drawAt.atZone(zone).toLocalDate()
                 !product.isScheduled(localDate.dayOfWeek, snapshot.drawSlot)
