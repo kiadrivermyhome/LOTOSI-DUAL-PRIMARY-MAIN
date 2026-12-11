@@ -138,18 +138,22 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
     }
 
     @Test
-    fun detectsChronologicalDrawIDRegression() {
+    fun naturalDrawIDOrderIsIndependentOfTimestampOrder() {
         val report = audit(
             listOf(
-                megaRecord("01596", "2026-11-27T11:00:00Z"),
-                megaRecord("01595", "2026-12-02T11:00:00Z")
+                megaRecord("01595", "2026-11-27T11:00:00Z"),
+                megaRecord("01594", "2026-12-02T11:00:00Z")
             )
         )
         val mega = report.slots.single { it.productId == "MEGA_6_45" }
 
-        assertFalse(mega.sequenceComplete)
-        assertEquals(listOf("01596→01595"), mega.outOfOrderTransitions)
-        assertEquals(1, report.totalOutOfOrderTransitionCount)
+        // The later date carries a lower ID; timestamps do not reorder the
+        // source sequence or create an out-of-order condition.
+        assertTrue(mega.sequenceComplete)
+        assertEquals("01594", mega.firstDrawId)
+        assertEquals("01595", mega.lastDrawId)
+        assertEquals(0L, mega.missingDrawIdCount)
+        assertTrue(mega.outOfOrderTransitions.isEmpty())
     }
 
     @Test
