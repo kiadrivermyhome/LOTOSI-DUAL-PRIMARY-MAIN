@@ -101,8 +101,11 @@ class LatestDrawDiscoveryCoordinator(
     ): LatestDrawDiscoveryRun {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: return noData(query, null, "Unknown LOTOSI product.", LatestDrawDiscoveryStatus.INVALID_QUERY)
-        val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot }
-            ?: return noData(query, null, "Draw slot is not configured for this product.", LatestDrawDiscoveryStatus.INVALID_QUERY)
+        val lottoAllSessions = product.productId == LotteryProduct.LOTTO_5_35.productId &&
+            query.drawSlot == com.lotosi.app.domain.DatasetSnapshotScope.ALL_SESSIONS
+        val slot = if (lottoAllSessions) null else product.drawSlots.singleOrNull {
+            it.slotId == query.drawSlot
+        } ?: return noData(query, null, "Draw slot is not configured for this product.", LatestDrawDiscoveryStatus.INVALID_QUERY)
 
         // The caller may pass the exact instant already used for planning/checkpointing.
         // Do not re-read wall time between selecting and discovering the same draw.
@@ -149,7 +152,7 @@ class LatestDrawDiscoveryCoordinator(
                                 PrimarySourceDiscoveryQuery(
                                     productId = product.productId,
                                     localDate = if (exactDateOnly) date else null,
-                                    drawSlot = slot.slotId,
+                                    drawSlot = query.drawSlot,
                                     targetDrawId = targetDrawId
                                 )
                             )
@@ -179,7 +182,11 @@ class LatestDrawDiscoveryCoordinator(
                         val identity = fetch.capture.observation.identity
                         val drawLocal = identity.drawAt.atZone(zoneId)
                         val exactRequestedDraw = identity.productId == product.productId &&
-                            identity.drawSlot == slot.slotId &&
+                            (if (lottoAllSessions) {
+                                product.drawSlots.any { it.slotId == identity.drawSlot }
+                            } else {
+                                identity.drawSlot == slot?.slotId
+                            }) &&
                             (!exactDateOnly || drawLocal.toLocalDate() == date) &&
                             DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId) &&
                             (targetDrawId == null ||
