@@ -23,7 +23,7 @@ class ManualRefreshCoordinatorTest {
     private val drawAt = Instant.parse("2026-12-02T11:00:00Z")
     private val retrievedAt = Instant.parse("2026-12-02T11:30:00Z")
     private val evaluatedAt = Instant.parse("2026-12-02T12:00:00Z")
-    private val identity = DrawIdentity("MEGA_6_45", "mega-2026-12-02", drawAt, "EVENING")
+    private val identity = DrawIdentity("MEGA_6_45", "01596", drawAt, "EVENING")
     private val matchingNumbers = listOf("1", "2", "3", "4", "5", "6")
     private val dissentingNumbers = listOf("7", "8", "9", "10", "11", "12")
 
