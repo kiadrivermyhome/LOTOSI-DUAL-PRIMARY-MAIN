@@ -54,7 +54,7 @@ class P6PairedChampionChallengerComparisonTest {
         CanonicalDrawHistoryRecord(
             identity = DrawIdentity(
                 productId = "MEGA_6_45",
-                drawId = "mega-paired-" + (index + 1),
+                drawId = (15_000 + index + 1).toString().padStart(5, '0'),
                 drawAt = scheduledDates[index].atTime(18, 0).atZone(zone).toInstant(),
                 drawSlot = "EVENING"
             ),
