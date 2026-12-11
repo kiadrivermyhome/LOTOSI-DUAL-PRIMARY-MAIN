@@ -23,6 +23,7 @@ import org.junit.Test
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 class UpdateAllGamesCoordinatorTest {
@@ -181,7 +182,7 @@ class UpdateAllGamesCoordinatorTest {
                 .sortedBy { it.identity.drawAt }
     }
 
-    private class SavingManualRunner(
+    private inner class SavingManualRunner(
         private val history: MutableHistoryReader
     ) : ManualRefreshRunner {
         val savedIds = mutableListOf<String>()
