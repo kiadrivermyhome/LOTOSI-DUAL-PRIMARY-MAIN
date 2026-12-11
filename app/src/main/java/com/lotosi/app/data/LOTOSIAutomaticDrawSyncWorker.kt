@@ -13,7 +13,6 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.lotosi.app.LOTOSIApplication
 import com.lotosi.app.domain.G3SessionWorkflowResult
-import com.lotosi.app.domain.TrainingHistoryWindowPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -110,8 +109,7 @@ class LOTOSIAutomaticDrawSyncWorker(
                                 "feedback_g3_eligible_count" to feedbackReplay.eligibleG3SampleCount,
                                 "automatic_training_history_ready_stream_count" to trainingReadyStreamCount,
                                 "automatic_training_history_waiting_stream_count" to trainingWaitingStreamCount,
-                                "automatic_training_history_required_days" to
-                                    TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS.toInt(),
+                                "automatic_training_history_policy" to "NATURAL_DRAW_ID_SEQUENCE_ONLY",
                                 "automatic_feature_dataset_model_stream_count" to
                                     automaticFeaturePreparation.modelStreamCount,
                                 "automatic_feature_dataset_built_count" to
