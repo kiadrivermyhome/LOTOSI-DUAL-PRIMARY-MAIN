@@ -1,7 +1,7 @@
 # LOTOSI D4.3 — Đề xuất đặc tả 4 nhóm mô hình cho 5 sản phẩm
 
 **Ngày:** 10/12/2026  
-**Nhánh:** `work/d4-neural-runtime`  
+**Nhánh:** `work/d-ai-learning (PR #25 integration branch)`  
 **Phạm vi:** Đặc tả đề xuất để triển khai candidate/SHADOW; không phải phê duyệt production.  
 **Căn cứ taxonomy:** hình tham chiếu do chủ dự án cung cấp: ARIMA/Thống kê chuỗi; LSTM/Deep Learning; Random Forest/XGBoost; Monte Carlo/Simulation.
 
