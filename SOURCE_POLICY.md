@@ -41,6 +41,20 @@ Canonical draw identity must include:
 
 Do not use province, region, station, or regional draw identity as a LOTOSI product key. Adapters must extract only these five approved products from the three primary sources and must reject unrelated lottery categories/pages. Do not infer a product result from a schedule entry alone.
 
+## Draw-ID sequence is the sole history-completeness rule — 2026-12-11
+
+**Canonical history completeness, missing-draw detection, Coverage and the history-admission gate use only the provider-issued draw IDs. Weekdays, calendar gaps, holidays, publication windows and elapsed time must never generate an expected draw or a missing-draw finding.**
+
+1. Every product has its own independent draw-ID sequence. A valid draw ID is a positive natural number represented by ASCII decimal digits. Normalize numerically for comparison and retain a minimum five-digit, zero-padded display form.
+2. Within each product, order verified canonical records by their draw chronology and require the numeric draw IDs to increase strictly. Report a missing draw only when an integer between two observed IDs is absent. Detect duplicate numeric IDs, invalid/non-natural IDs and chronological ID regressions.
+3. The first observed ID is the beginning of the currently available evidence chain; do not invent earlier IDs. The latest observed ID is the end of that chain. Any claim that the source history begins earlier requires actual provider evidence for those IDs.
+4. LOTTO_5_35 DAY_13 and NIGHT_21 remain distinct draw-slot identities and timestamps in canonical records, but their draw IDs form one continuous LOTTO_5_35 product-wide sequence. Do not restart the sequence at a session boundary.
+5. Dates and slots remain necessary identity/provenance fields and may be used to construct dated source-page URLs, validate the returned page date, preserve chronology and distinguish the Lotto sessions. They are not a draw-expectation calendar and cannot be used to infer that a result should exist on a date.
+6. Source discovery and backfill may inspect calendar dates as provider-page locators. They must not skip weekends or holidays based on `drawDays`. A structurally valid exact-date page that confirms no result may be recorded as `NOT_PUBLISHED`; a timeout, parse failure, redirect ambiguity or malformed page remains `UNAVAILABLE`/`INVALID`, never a fabricated no-draw result. Only all three active primary sources explicitly returning `NOT_PUBLISHED` permit a negative-date checkpoint.
+7. The exact-draw 2-of-3 rule remains unchanged. Provider captures must agree on product, numeric draw ID, source-confirmed date, Lotto slot where applicable and normalized payload. A source disagreement or unavailable provider remains subject to the existing fail-closed quorum rules.
+8. The schedule table below is reference/display/forecast metadata only. It may inform user-facing schedule descriptions, but it must not be read by source discovery, sync planning, history coverage, sequence auditing or training history admission.
+9. Do not synthesize draw IDs from dates, weekdays, counters generated locally or missing-number assumptions. Only IDs extracted from approved provider evidence can enter canonical history.
+
 ## Reconciliation rules
 
 - **LOCKED INVARIANT:** `MINIMUM_PRIMARY_QUORUM = 2` is immutable. Any two distinct active sources matching the same canonical draw identity and normalized result produce `TRUE`. Manual Refresh may use two unique configured adapters; a third response is optional and cannot veto the matching pair.
