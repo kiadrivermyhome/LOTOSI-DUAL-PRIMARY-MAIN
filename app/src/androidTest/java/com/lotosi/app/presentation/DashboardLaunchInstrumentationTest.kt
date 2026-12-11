@@ -136,6 +136,41 @@ class DashboardLaunchInstrumentationTest {
                 "KIỂM TRA ĐỘ PHỦ LỊCH SỬ" in visibleTexts
             )
 
+            // Exercise the real read-only D1 audit action and assert the 366-day
+            // date previews are rendered separately from the descriptive 365-day panel.
+            instrumentation.runOnMainSync {
+                val historyAuditButton = findTextView(content, "KIỂM TRA ĐỘ PHỦ LỊCH SỬ")
+                assertNotNull("D1 history coverage audit button is missing.", historyAuditButton)
+                historyAuditButton!!.performClick()
+            }
+
+            val historyAuditDeadline = System.currentTimeMillis() + 10_000
+            do {
+                SystemClock.sleep(50)
+                visibleTexts = mutableListOf()
+                content = activity.findViewById<ViewGroup>(android.R.id.content)
+                instrumentation.runOnMainSync { collectText(content, visibleTexts) }
+            } while (
+                !visibleTexts.any { it.startsWith("CỔNG LỊCH SỬ D1 / 366 NGÀY:") } &&
+                System.currentTimeMillis() < historyAuditDeadline
+            )
+            assertTrue(
+                "D1 audit must render its 366-day admission diagnostics.",
+                visibleTexts.any { it.startsWith("CỔNG LỊCH SỬ D1 / 366 NGÀY:") }
+            )
+            assertTrue(
+                "D1 audit must render the readiness reason and fingerprint.",
+                visibleTexts.any {
+                    it.contains("Automatic training history") && it.contains("fingerprint")
+                }
+            )
+            assertTrue(
+                "D1 audit must keep Training disabled regardless of the history gate result.",
+                visibleTexts.any {
+                    it.contains("không có nghĩa AI Training, Resume hoặc Promotion đã được bật")
+                }
+            )
+
             instrumentation.runOnMainSync {
                 val auditButton = findTextView(content, "KIỂM TRA RECEIPT / CHECKPOINT (P9)")
                 assertNotNull("P9 audit button is missing.", auditButton)
