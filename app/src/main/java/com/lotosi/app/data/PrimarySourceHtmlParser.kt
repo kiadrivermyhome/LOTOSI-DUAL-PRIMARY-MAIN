@@ -111,10 +111,11 @@ class PrimarySourceHtmlParser {
         retrievedAt: Instant,
         document: Document
     ): SourceFetchResult? {
+        val queryDate = query.localDate ?: return null
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId } ?: return null
         val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot } ?: return null
-        val sourceDate = query.localDate.dayOfMonth.toString() + "-" +
-            query.localDate.monthValue + "-" + query.localDate.year
+        val sourceDate = queryDate.dayOfMonth.toString() + "-" +
+            queryDate.monthValue + "-" + queryDate.year
         val expectedPath = if (query.productId == "LOTTO_5_35") {
             val session = when (query.drawSlot) {
                 "DAY_13" -> "13h"
@@ -139,8 +140,8 @@ class PrimarySourceHtmlParser {
             approvedXsktPath(sourceUrl) != expectedPath
         ) return null
 
-        val displayDate = query.localDate.dayOfMonth.toString() + "/" +
-            query.localDate.monthValue + "/" + query.localDate.year
+        val displayDate = queryDate.dayOfMonth.toString() + "/" +
+            queryDate.monthValue + "/" + queryDate.year
 
         if (query.productId == "LOTTO_5_35") {
             val session = if (query.drawSlot == "DAY_13") "13h" else "21h"
@@ -169,8 +170,8 @@ class PrimarySourceHtmlParser {
             val resultAnchor = document.select("#center-content a[id]")
                 .firstOrNull { it.id() == resultAnchorId }
             val resultHeading = resultAnchor?.nextElementSibling()?.takeIf { it.tagName() == "h2" }
-            val sourceDate = query.localDate.dayOfMonth.toString() + "-" +
-                query.localDate.monthValue + "-" + query.localDate.year
+            val sourceDate = queryDate.dayOfMonth.toString() + "-" +
+                queryDate.monthValue + "-" + queryDate.year
             val androidStructureMatches =
                 pageHeading.equals(expectedPageHeading, ignoreCase = true) &&
                     resultHeading != null &&
@@ -203,20 +204,21 @@ class PrimarySourceHtmlParser {
         query: PrimarySourceDiscoveryQuery,
         document: Document
     ): Boolean {
+        val queryDate = query.localDate ?: return false
         if (query.productId == "LOTTO_5_35") {
             return document.select("table.result").any { table ->
                 val meta = table.selectFirst(".kmt")?.text().orEmpty()
                 val context = candidateContext(table, document)
                 productFromText(context) == query.productId &&
                     runCatching {
-                        drawDate(context) == query.localDate &&
+                        drawDate(context) == queryDate &&
                             lottoSlot(meta + " " + context) == query.drawSlot
                     }.getOrDefault(false)
             }
         }
         return document.select("div.box-ketqua").any { container ->
             productFromText(container.text()) == query.productId &&
-                runCatching { drawDate(container.text()) == query.localDate }.getOrDefault(false)
+                runCatching { drawDate(container.text()) == queryDate }.getOrDefault(false)
         }
     }
 
@@ -226,6 +228,7 @@ class PrimarySourceHtmlParser {
         sourceUrl: String,
         document: Document
     ): Boolean {
+        val queryDate = query.localDate ?: return false
         val contract = when (query.productId) {
             "MEGA_6_45" -> Triple("kqxs-mega-645", "Mega 6/45", "vkt-mega")
             "POWER_6_55" -> Triple("kqxs-power-655", "Power 6/55", "vkt-power")
@@ -236,7 +239,7 @@ class PrimarySourceHtmlParser {
         }
         val pathDate = String.format(
             Locale.ROOT, "%02d-%02d-%04d",
-            query.localDate.dayOfMonth, query.localDate.monthValue, query.localDate.year
+            queryDate.dayOfMonth, queryDate.monthValue, queryDate.year
         )
         val expectedPath = "/" + contract.first + "-ngay-" + pathDate
 
@@ -255,7 +258,7 @@ class PrimarySourceHtmlParser {
 
         val displayDate = String.format(
             Locale.ROOT, "%02d/%02d/%04d",
-            query.localDate.dayOfMonth, query.localDate.monthValue, query.localDate.year
+            queryDate.dayOfMonth, queryDate.monthValue, queryDate.year
         )
         val title = document.title()
         val content = document.selectFirst("#contentmodule")?.text().orEmpty()
@@ -274,7 +277,7 @@ class PrimarySourceHtmlParser {
         val hasResultForRequestedDate = document
             .select("article.vk-niemyet." + contract.third)
             .any { article ->
-                runCatching { drawDate(article.text()) == query.localDate }.getOrDefault(false)
+                runCatching { drawDate(article.text()) == queryDate }.getOrDefault(false)
             }
         return !hasResultForRequestedDate
     }
@@ -285,10 +288,11 @@ class PrimarySourceHtmlParser {
         sourceUrl: String,
         document: Document
     ): Boolean {
+        val queryDate = query.localDate ?: return false
         val requestedDate = minhChinhDailyUrlDate(requestedUrl) ?: return false
         val finalDate = minhChinhDailyUrlDate(sourceUrl) ?: return false
-        if (requestedDate != query.localDate ||
-            !finalDate.isBefore(query.localDate) ||
+        if (requestedDate != queryDate ||
+            !finalDate.isBefore(queryDate) ||
             document.select("div.content_vl").isEmpty()
         ) return false
 
@@ -308,21 +312,22 @@ class PrimarySourceHtmlParser {
         sourceUrl: String,
         document: Document
     ): Boolean {
-        if (minhChinhDailyUrlDate(requestedUrl) != query.localDate ||
-            minhChinhDailyUrlDate(sourceUrl) != query.localDate
+        val queryDate = query.localDate ?: return false
+        if (minhChinhDailyUrlDate(requestedUrl) != queryDate ||
+            minhChinhDailyUrlDate(sourceUrl) != queryDate
         ) return false
 
         data class DateCard(val productId: String, val slotId: String?)
 
-        val displayDate = query.localDate.dayOfMonth.toString() + "/" +
-            query.localDate.monthValue + "/" + query.localDate.year
+        val displayDate = queryDate.dayOfMonth.toString() + "/" +
+            queryDate.monthValue + "/" + queryDate.year
         val cards = document.select("div.content_vl").mapNotNull { content ->
             val title = content.parent()?.selectFirst(".title")?.text().orEmpty()
             val productId = productFromText(title) ?: return@mapNotNull null
             val dateText = content.selectFirst(".ngay")?.text().orEmpty()
             val parsedDate = runCatching { drawDate(dateText) }.getOrNull()
                 ?: return@mapNotNull null
-            if (parsedDate != query.localDate) return@mapNotNull null
+            if (parsedDate != queryDate) return@mapNotNull null
             val slotId = if (productId == LotteryProduct.LOTTO_5_35.productId) {
                 runCatching { lottoSlot(dateText) }.getOrNull()
             } else {
