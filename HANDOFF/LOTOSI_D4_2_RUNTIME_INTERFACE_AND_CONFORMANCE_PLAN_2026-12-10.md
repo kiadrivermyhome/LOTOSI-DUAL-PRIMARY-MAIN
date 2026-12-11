@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-10 (Asia/Ho_Chi_Minh)  
 **Repository:** `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`  
-**Implementation branch:** `work/d4-neural-runtime`  
+**Implementation branch:** `work/d-ai-learning (PR #25 integration branch)`  
 **Base D4.1 commit:** `33bb54a868e1a2b2e7c1dd9db289780e4e584f07`  
 **Scope:** architecture-neutral runtime boundary and executable conformance-test requirements for the five isolated model streams.
 
@@ -224,7 +224,7 @@ Order of implementation after review: approve model-specific specifications → 
 
 ## 9. Source references
 
-Reviewed on `work/d4-neural-runtime`:
+Reviewed on `work/d-ai-learning (PR #25 integration branch)`:
 
 - `app/src/main/java/com/lotosi/app/domain/AdmittedNeuralTrainingPipeline.kt`
 - `app/src/main/java/com/lotosi/app/domain/NeuralCheckpoint.kt`
