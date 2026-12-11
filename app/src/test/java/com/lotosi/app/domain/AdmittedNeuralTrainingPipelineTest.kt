@@ -18,7 +18,7 @@ class AdmittedNeuralTrainingPipelineTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
 
     private val identity = DrawIdentity(
-        "MEGA_6_45", "mega-2026-12-02",
+        "MEGA_6_45", "01596",
         Instant.parse("2026-12-02T11:00:00Z"), "EVENING"
     )
     private val raw = "training source bytes".toByteArray()
@@ -58,7 +58,7 @@ class AdmittedNeuralTrainingPipelineTest {
         evidenceRecordIds: Map<PrimarySource, String>,
         drawIdentity: DrawIdentity = identity,
         drawPayload: LotteryResultPayload = payload,
-        historyDays: Long = 366L
+        omitImmediatePriorId: Boolean = false
     ): DatasetSnapshot {
         val evidenceReferences = evidenceRecordIds.mapKeys { it.key.name }
         val priorEvidenceReferences = evidenceRecordIds.map { (source, id) ->
@@ -66,43 +66,47 @@ class AdmittedNeuralTrainingPipelineTest {
                 .digest(("prior:" + id).toByteArray())
                 .joinToString("") { "%02x".format(it) }
         }.toMap()
-        val product = LotteryProduct.MEGA_6_45
-        val slot = product.drawSlots.single { it.slotId == drawIdentity.drawSlot }
-        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
-        val cutoffAt = Instant.parse("2026-12-03T00:00:00Z")
-        val cutoffLocal = cutoffAt.atZone(zone)
-        val firstDate = cutoffLocal.toLocalDate().minusDays(historyDays - 1L)
-        val dates = (0 until historyDays.toInt()).map { firstDate.plusDays(it.toLong()) }
-        val targetDate = drawIdentity.drawAt.atZone(zone).toLocalDate()
+        require(DrawIdSequenceAuditor.isNaturalDrawId(drawIdentity.drawId))
+        val targetNumber = drawIdentity.drawId.toBigInteger()
+        val priorIds = listOf(targetNumber - java.math.BigInteger("3"),
+            targetNumber - java.math.BigInteger("2"), targetNumber - java.math.BigInteger.ONE)
+            .map { it.toString().padStart(5, '0') }
+            .filterNot { omitImmediatePriorId && it == (targetNumber - java.math.BigInteger.ONE).toString().padStart(5, '0') }
+        val priorTimes = listOf(
+            drawIdentity.drawAt.minusSeconds(7L * 24 * 60 * 60),
+            drawIdentity.drawAt.minusSeconds(24L * 60 * 60),
+            drawIdentity.drawAt.minusSeconds(3L * 24 * 60 * 60)
+        )
         val priorPayload = LotteryResultPayload.NumberDraw(
             "MEGA_6_45", listOf("7", "8", "9", "10", "11", "12")
         )
-        val draws = dates.filter { date ->
-            product.isScheduled(date.dayOfWeek, slot.slotId) &&
-                !(date == cutoffLocal.toLocalDate() &&
-                    cutoffLocal.toLocalTime().isBefore(slot.resultAvailableAt))
-        }.map { date ->
-            if (date == targetDate) {
-                DatasetSnapshotDraw(drawIdentity, drawPayload, evidenceReferences)
-            } else {
-                val id = "history-$date"
-                val identity = DrawIdentity(
-                    product.productId,
+        val priorDraws = priorIds.mapIndexed { index, id ->
+            DatasetSnapshotDraw(
+                DrawIdentity(
+                    drawIdentity.productId,
                     id,
-                    date.atTime(slot.windowStart).atZone(zone).toInstant(),
-                    slot.slotId
-                )
-                DatasetSnapshotDraw(identity, priorPayload, priorEvidenceReferences)
-            }
+                    priorTimes[index],
+                    drawIdentity.drawSlot
+                ),
+                priorPayload,
+                priorEvidenceReferences
+            )
         }
-        require(draws.count { it.identity.drawAt.atZone(zone).toLocalDate() == targetDate } == 1) {
-            "The admitted target draw must be inside the configured 366-date history window."
+        val draws = (priorDraws + DatasetSnapshotDraw(
+            drawIdentity,
+            drawPayload,
+            evidenceReferences
+        )).sortedWith { first, second ->
+            DrawIdSequenceAuditor.compareNaturalDrawIds(
+                first.identity.drawId,
+                second.identity.drawId
+            )
         }
         return DatasetSnapshotCodec.create(
-            productId = product.productId,
+            productId = drawIdentity.productId,
             poolId = "MEGA_POOL",
-            drawSlot = slot.slotId,
-            cutoffAt = cutoffAt,
+            drawSlot = drawIdentity.drawSlot,
+            cutoffAt = Instant.parse("2026-12-03T00:00:00Z"),
             draws = draws
         )
     }
@@ -335,10 +339,10 @@ class AdmittedNeuralTrainingPipelineTest {
     }
 
 
-    @Test fun trainingIsBlockedBeforeExecutorWhenHistoryIsShorterThan366Days() {
+    @Test fun trainingIsBlockedBeforeExecutorWhenNaturalDrawIDSequenceHasAGap() {
         val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
         val request = configured(evidence)
-        val snap = snapshot(request.evidenceRecordIds, historyDays = 363L)
+        val snap = snapshot(request.evidenceRecordIds, omitImmediatePriorId = true)
         val executor = RecordingExecutor()
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
 
@@ -346,7 +350,7 @@ class AdmittedNeuralTrainingPipelineTest {
             .run(command(snap), request)
 
         assertTrue(result is NeuralTrainingPipelineResult.Blocked)
-        assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("366"))
+        assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("missing"))
         assertEquals(0, executor.calls)
         assertNull(receipts.read("run-001"))
     }
@@ -356,7 +360,7 @@ class AdmittedNeuralTrainingPipelineTest {
         val request = configured(evidence)
         val evidenceReferences = request.evidenceRecordIds.mapKeys { it.key.name }
         val staleIdentity = identity.copy(
-            drawId = "mega-2026-12-02-different-id",
+            drawId = "01597",
             drawAt = Instant.parse("2026-12-02T11:00:00Z")
         )
         val staleSnapshot = snapshot(request.evidenceRecordIds, drawIdentity = staleIdentity)
