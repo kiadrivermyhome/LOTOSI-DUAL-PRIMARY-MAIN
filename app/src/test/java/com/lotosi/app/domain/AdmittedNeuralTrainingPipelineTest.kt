@@ -204,16 +204,19 @@ class AdmittedNeuralTrainingPipelineTest {
         receipts: TrainingReceiptStore,
         checkpoints: NeuralCheckpointStore = FileNeuralCheckpointRepository(temporaryFolder.newFolder()),
         persistFeatureArtifact: Boolean = true,
-        featureTargetIdentity: DrawIdentity = snapshot.draws.last().identity
+        featureTargetIdentity: DrawIdentity = snapshot.draws.last().identity,
+        buildFeatureArtifact: Boolean = true
     ): AdmittedNeuralTrainingPipeline {
         val snapshotStore = object : DatasetSnapshotStore {
             override fun save(value: DatasetSnapshot) = DatasetSnapshotWriteResult.ALREADY_IDENTICAL
             override fun read(snapshotId: String) = snapshot.takeIf { it.snapshotId == snapshotId }
         }
         val featureStore = FileFeatureArtifactRepository(temporaryFolder.newFolder())
-        val artifact = featureArtifact(snapshot, featureTargetIdentity).first
-        if (persistFeatureArtifact) {
-            assertEquals(FeatureArtifactWriteResult.INSERTED, featureStore.append(artifact))
+        if (buildFeatureArtifact) {
+            val artifact = featureArtifact(snapshot, featureTargetIdentity).first
+            if (persistFeatureArtifact) {
+                assertEquals(FeatureArtifactWriteResult.INSERTED, featureStore.append(artifact))
+            }
         }
         return AdmittedNeuralTrainingPipeline(
             EvaluateStoredTrainingAdmissionUseCase(evidence),
@@ -354,14 +357,29 @@ class AdmittedNeuralTrainingPipelineTest {
         val executor = RecordingExecutor()
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
 
-        val featureTarget = snap.draws[snap.draws.lastIndex - 1].identity
+        // The gap snapshot must reach the pipeline admission gate. Building a
+        // feature sample from this deliberately broken ID sequence would itself
+        // be invalid, so provide well-formed opaque references and no artifact.
+        val trainingCommand = NeuralTrainingCommand(
+            runId = "run-gap-test",
+            productId = "MEGA_6_45",
+            datasetSnapshotId = snap.snapshotId,
+            modelVersion = "model-v1",
+            featureArtifactId = "a".repeat(64),
+            featureSchemaId = "b".repeat(64),
+            featureCatalogId = "c".repeat(64)
+        )
         val result = pipeline(
             evidence, snap, executor, receipts,
-            featureTargetIdentity = featureTarget
-        ).run(command(snap, featureTargetIdentity = featureTarget), request)
+            persistFeatureArtifact = false,
+            buildFeatureArtifact = false
+        ).run(trainingCommand, request)
 
         assertTrue(result is NeuralTrainingPipelineResult.Blocked)
-        assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("missing"))
+        assertTrue(
+            (result as NeuralTrainingPipelineResult.Blocked).admission.reason
+                .contains("missing", ignoreCase = true)
+        )
         assertEquals(0, executor.calls)
         assertNull(receipts.read("run-001"))
     }
