@@ -73,6 +73,8 @@ object LotterySupervisedTrainingExampleBuilder {
         DatasetSnapshotCodec.validate(snapshot)?.let {
             return rejected("Dataset snapshot is invalid: $it")
         }
+        val historyWindow = TrainingHistoryWindowPolicy.evaluate(snapshot)
+        if (!historyWindow.eligible) return rejected(historyWindow.reason)
         FeatureDatasetCodec.validateAgainst(snapshot, dataset)?.let {
             return rejected("Feature Dataset is invalid against the exact snapshot: $it")
         }
