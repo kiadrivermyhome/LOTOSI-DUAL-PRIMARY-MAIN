@@ -76,7 +76,8 @@ class LotterySupervisedTrainingExampleBuilderTest {
 
     private fun fixture(
         productId: String,
-        featureScope: String
+        featureScope: String,
+        drawCount: Int = 161
     ): Fixture {
         val model = StandardFeatureModelCatalogRegistry.models.single {
             it.productId == productId && it.featureScope == featureScope
@@ -94,7 +95,7 @@ class LotterySupervisedTrainingExampleBuilderTest {
         } else {
             "EVENING"
         }
-        val draws = drawTimes(productId).mapIndexed { index, (atText, slot) ->
+        val draws = drawTimes(productId).take(drawCount).mapIndexed { index, (atText, slot) ->
             val firstId = when (productId) {
                 "MEGA_6_45" -> 1594
                 "POWER_6_55" -> 1430
@@ -289,6 +290,22 @@ class LotterySupervisedTrainingExampleBuilderTest {
         assertTrue(
             (result as LotterySupervisedTrainingExampleResult.REJECTED).reason.contains("not approved")
         )
+    }
+
+    @Test
+    fun supervisedTrainingBuilderRejects160DrawSnapshot() {
+        val f = fixture("MEGA_6_45", "NUMBER_CHANNELS", drawCount = 160)
+        val result = LotterySupervisedTrainingExampleBuilder.build(
+            f.snapshot,
+            f.dataset,
+            f.catalog,
+            BuildLotterySupervisedTrainingExampleRequest(
+                "AI_MEGA", f.targetIdentity, 2,
+                f.dataset.schema.schemaId, f.catalog.catalogId
+            )
+        )
+        assertTrue(result is LotterySupervisedTrainingExampleResult.REJECTED)
+        assertTrue((result as LotterySupervisedTrainingExampleResult.REJECTED).reason.contains("161"))
     }
 
     @Test
