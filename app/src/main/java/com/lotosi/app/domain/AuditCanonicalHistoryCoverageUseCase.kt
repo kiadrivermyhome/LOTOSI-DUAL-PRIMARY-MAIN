@@ -102,7 +102,19 @@ class AuditCanonicalHistoryCoverageUseCase(
                 chronologicalDrawIds = records.map { it.identity.drawId }
             )
 
-            val snapshotResult = if (records.isEmpty()) {
+            val allInputDraws = records.map { record ->
+                DatasetSnapshotDraw(
+                    identity = record.identity,
+                    payload = record.payload,
+                    evidenceRecordIdsBySource = record.evidenceSha256BySource
+                )
+            }
+            val inputWindow = TrainingHistoryWindowPolicy.selectInputWindow(
+                productId = product.productId,
+                draws = allInputDraws,
+                asOf = auditedAt
+            )
+            val snapshotResult = if (!inputWindow.ready) {
                 null
             } else {
                 runCatching {
@@ -111,19 +123,12 @@ class AuditCanonicalHistoryCoverageUseCase(
                         poolId = pool.poolId,
                         drawSlot = drawSlot,
                         cutoffAt = auditedAt,
-                        draws = records.map { record ->
-                            DatasetSnapshotDraw(
-                                identity = record.identity,
-                                payload = record.payload,
-                                evidenceRecordIdsBySource = record.evidenceSha256BySource
-                            )
-                        }
+                        draws = inputWindow.selectedDraws
                     )
                 }.getOrNull()
             }
             val historyDecision = snapshotResult?.let(TrainingHistoryWindowPolicy::evaluate)
-            val historyReady = audit.isContiguous &&
-                historyDecision?.eligible == true
+            val historyReady = historyDecision?.eligible == true
 
             CanonicalHistorySlotCoverage(
                 productId = product.productId,
@@ -142,15 +147,13 @@ class AuditCanonicalHistoryCoverageUseCase(
                 automaticTrainingHistoryFingerprint = snapshotResult?.historyFingerprint,
                 automaticTrainingEligible = historyReady,
                 automaticTrainingReadinessReason = when {
-                    !audit.isContiguous -> audit.reason
-                    historyDecision == null -> "A validated immutable snapshot could not be created from canonical evidence."
+                    !inputWindow.ready -> inputWindow.reason
+                    historyDecision == null -> "The selected Draw ID input window could not be persisted as an immutable snapshot."
                     else -> historyDecision.reason
                 },
-                automaticTrainingObservedDrawCount = records.size,
-                automaticTrainingRequiredDrawCount = historyDecision?.requiredDrawCount
-                    ?: TrainingHistoryWindowPolicy.requiredDrawCount(product.productId),
-                automaticTrainingSequenceComplete = historyDecision?.sequenceComplete
-                    ?: audit.isContiguous
+                automaticTrainingObservedDrawCount = inputWindow.selectedDraws.size,
+                automaticTrainingRequiredDrawCount = inputWindow.requiredDrawCount,
+                automaticTrainingSequenceComplete = inputWindow.sequence?.isContiguous == true
             )
         }
 

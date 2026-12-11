@@ -405,8 +405,9 @@ object DatasetSnapshotCodec {
 
 /**
  * Builds one product-specific immutable input snapshot from verified canonical
- * pool history. The canonical pool reader enforces data provenance; this use
- * case fixes product identity and the inclusive historical cutoff.
+ * pool history. The trailing 365-day reference period determines only the
+ * required number of draws; actual input rows are selected backwards by
+ * provider natural Draw ID and must form one continuous sequence.
  */
 interface DatasetSnapshotCreator {
     fun execute(request: CreateDatasetSnapshotRequest): DatasetSnapshotCreateResult
@@ -487,13 +488,28 @@ class CreateDatasetSnapshotUseCase(
         if (boundedProductRows.isEmpty()) {
             return rejected("No verified canonical draws exist at or below the requested draw-ID boundary.")
         }
+        val candidateDraws = boundedProductRows.map { row ->
+            DatasetSnapshotDraw(
+                identity = row.identity,
+                payload = row.payload,
+                evidenceRecordIdsBySource = row.evidenceSha256BySource.toSortedMap()
+            )
+        }
+        val inputWindow = TrainingHistoryWindowPolicy.selectInputWindow(
+            productId = product.productId,
+            draws = candidateDraws,
+            asOf = request.cutoffAt
+        )
+        if (!inputWindow.ready) return rejected(inputWindow.reason)
+        val selectedIdentities = inputWindow.selectedDraws.map { it.identity }.toSet()
+        val selectedRows = boundedProductRows.filter { it.identity in selectedIdentities }
 
         val expectedManagerId = globalSupervisor.managerIdFor(product.productId)
             ?: return rejected("Global supervisor has no manager for the requested snapshot product.")
         val expectedModelId = globalSupervisor.modelIdFor(product.productId)
             ?: return rejected("Global supervisor has no model route for the requested snapshot product.")
 
-        for (row in boundedProductRows) {
+        for (row in selectedRows) {
             val route = globalSupervisor.route(row.identity)
                 ?: return rejected(
                     "Global supervisor cannot route canonical draw " +
@@ -544,18 +560,7 @@ class CreateDatasetSnapshotUseCase(
             }
         }
 
-        val draws = boundedProductRows.sortedWith { first, second ->
-            DrawIdSequenceAuditor.compareNaturalDrawIds(
-                first.identity.drawId,
-                second.identity.drawId
-            )
-        }.map { row ->
-            DatasetSnapshotDraw(
-                identity = row.identity,
-                payload = row.payload,
-                evidenceRecordIdsBySource = row.evidenceSha256BySource.toSortedMap()
-            )
-        }
+        val draws = inputWindow.selectedDraws
         val snapshot = runCatching {
             DatasetSnapshotCodec.create(
                 productId = product.productId,
