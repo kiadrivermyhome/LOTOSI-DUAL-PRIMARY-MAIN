@@ -260,7 +260,7 @@ class DatasetSnapshotUseCaseTest {
 
 
     @Test
-    fun lottoTrainingSnapshotCombines366DaysAndBothSessionsInOneStream() {
+    fun lottoTrainingSnapshotCombinesBothSessionsInOneNaturalIDStream() {
         val lottoCutoff = Instant.parse("2026-12-04T15:00:00Z")
         val cutoffDate = lottoCutoff.atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate()
         val rows = completeLottoHistory(cutoffDate)
@@ -350,7 +350,7 @@ class DatasetSnapshotUseCaseTest {
             result is DatasetSnapshotCreateResult.CREATED)
         val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, snapshot.drawSlot)
-        assertEquals(732, snapshot.draws.size)
+        assertEquals(40, snapshot.draws.size)
         val decision = TrainingHistoryWindowPolicy.evaluate(snapshot)
         assertTrue(decision.reason, decision.eligible)
         assertEquals(40, decision.observedDrawCount)
