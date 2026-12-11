@@ -57,6 +57,8 @@ object ArimaTrainingSeriesBuilder {
         DatasetSnapshotCodec.validate(snapshot)?.let {
             return rejected("Invalid snapshot: $it")
         }
+        val historyWindow = TrainingHistoryWindowPolicy.evaluate(snapshot)
+        if (!historyWindow.eligible) return rejected(historyWindow.reason)
         val model = LOTOSIModelRegistry.streams.singleOrNull { it.modelId == request.modelId }
             ?: return rejected("Unknown model stream.")
         if (snapshot.productId != model.productId || snapshot.poolId != model.poolId) {
@@ -266,6 +268,8 @@ object TabularTrainingExampleBuilder {
             !request.expectedCatalogId.matches(ClassicalAdapterSha256)
         ) return rejected("Expected schema/catalog identity is malformed.")
         DatasetSnapshotCodec.validate(snapshot)?.let { return rejected("Invalid snapshot: $it") }
+        val historyWindow = TrainingHistoryWindowPolicy.evaluate(snapshot)
+        if (!historyWindow.eligible) return rejected(historyWindow.reason)
         FeatureDatasetCodec.validateAgainst(snapshot, dataset)?.let {
             return rejected("Feature Dataset is invalid against snapshot: $it")
         }
