@@ -28,6 +28,17 @@ interface LatestDrawDiscoveryRunner {
         drawDate: LocalDate,
         now: Instant
     ): LatestDrawDiscoveryRun = discover(query, drawDate, now)
+
+    /**
+     * Fetches a specific natural draw ID from product index pages. The default
+     * fallback is safe: callers must verify the returned ID equals targetDrawId
+     * before any canonical write.
+     */
+    suspend fun discoverByDrawId(
+        query: LatestDrawDiscoveryQuery,
+        targetDrawId: String,
+        now: Instant
+    ): LatestDrawDiscoveryRun = discover(query, LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")), now)
 }
 
 interface ManualRefreshRunner {
