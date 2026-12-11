@@ -29,7 +29,7 @@ class FileDatasetSnapshotRepositoryTest {
             DatasetSnapshotDraw(
                 identity = DrawIdentity(
                     "MEGA_6_45",
-                    "mega-001",
+                    "01594",
                     Instant.parse("2026-12-02T11:00:00Z"),
                     "EVENING"
                 ),
