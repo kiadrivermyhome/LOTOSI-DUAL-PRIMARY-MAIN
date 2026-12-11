@@ -17,7 +17,13 @@ data class CanonicalHistorySlotCoverage(
     val invalidDrawIds: List<String>,
     val outOfOrderTransitions: List<String>,
     val sequenceComplete: Boolean,
-    val sequenceReason: String
+    val sequenceReason: String,
+    /** Exact snapshot lineage for the same ID sequence used by feature preparation. */
+    val automaticTrainingHistoryFingerprint: String?,
+    /** Readiness is sequence/schema/evidence integrity only; it does not enable AI training. */
+    val automaticTrainingEligible: Boolean,
+    val automaticTrainingReadinessReason: String,
+    val automaticTrainingObservedDrawCount: Int
 )
 
 data class CanonicalHistoryCoverageReport(
@@ -31,28 +37,29 @@ data class CanonicalHistoryCoverageReport(
 )
 
 /**
- * Read-only product-wide draw-ID sequence audit over canonical TRUE history.
+ * Read-only product-wide natural draw-ID audit over canonical TRUE history.
  *
- * No expected draw dates are generated. Missing IDs are calculated only as
- * natural-number gaps between provider-issued IDs observed in canonical rows.
- * Lotto DAY_13 and NIGHT_21 rows are combined into one LOTTO_5_35 sequence;
- * their slot identities remain unchanged on each canonical record.
+ * No expected dates, weekday calendars or elapsed-time thresholds are created.
+ * A draw is missing only when its natural-number ID lies between observed IDs.
+ * Lotto DAY_13 and NIGHT_21 retain separate identities but form one product-wide
+ * sequence and one ALL_SESSIONS snapshot.
  *
- * This use case never queries providers, writes history, backfills results,
- * creates Forecast/Evaluation receipts or starts training.
+ * Snapshot fingerprint is retained for exact feature preparation lineage.
+ * This audit never writes history, fetches providers or starts neural training.
  */
 class AuditCanonicalHistoryCoverageUseCase(
     private val readCanonicalPoolHistory: ReadCanonicalPoolHistoryUseCase,
     private val clock: Clock = Clock.systemUTC()
 ) {
     fun execute(): CanonicalHistoryCoverageReport {
-        val auditedAt = clock.instant()
+        val auditedAt = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
         val reports = LotteryProduct.entries.map { product ->
             val pool = LotteryDataPool.forProduct(product.productId)
                 ?: error("No canonical pool is configured for ${product.productId}.")
             val read = readCanonicalPoolHistory.execute(
                 CanonicalPoolHistoryQuery(
                     poolId = pool.poolId,
+                    toEpochMs = auditedAt.toEpochMilli(),
                     drawSlot = null
                 )
             )
@@ -60,25 +67,59 @@ class AuditCanonicalHistoryCoverageUseCase(
                 is CanonicalPoolHistoryQueryResult.Success -> read.records
                 is CanonicalPoolHistoryQueryResult.Rejected ->
                     error("Canonical history read rejected for ${product.productId}: ${read.reason}")
-            }.filter { it.identity.productId == product.productId }
-                .sortedWith(
-                    compareBy<CanonicalDrawHistoryRecord> { it.identity.drawAt }
-                        .thenBy { it.identity.drawSlot }
-                        .thenBy { it.identity.drawId }
-                )
+            }.filter { record ->
+                record.identity.productId == product.productId &&
+                    record.verificationStatus == VerificationStatus.TRUE.name &&
+                    CanonicalDrawHistoryIntegrityValidator.validate(
+                        identity = record.identity,
+                        poolId = record.poolId,
+                        payload = record.payload,
+                        verificationStatus = record.verificationStatus,
+                        evidenceSha256BySource = record.evidenceSha256BySource
+                    ) == CanonicalDrawHistoryIntegrity.Valid
+            }.sortedWith(
+                compareBy<CanonicalDrawHistoryRecord> { it.identity.drawAt }
+                    .thenBy { it.identity.drawSlot }
+                    .thenBy { it.identity.drawId }
+            )
 
+            val drawSlot = if (product == LotteryProduct.LOTTO_5_35) {
+                DatasetSnapshotScope.ALL_SESSIONS
+            } else {
+                product.drawSlots.single().slotId
+            }
             val audit = DrawIdSequenceAuditor.audit(
                 productId = product.productId,
                 chronologicalDrawIds = records.map { it.identity.drawId }
             )
+
+            val snapshotResult = if (records.isEmpty()) {
+                null
+            } else {
+                runCatching {
+                    DatasetSnapshotCodec.create(
+                        productId = product.productId,
+                        poolId = pool.poolId,
+                        drawSlot = drawSlot,
+                        cutoffAt = auditedAt,
+                        draws = records.map { record ->
+                            DatasetSnapshotDraw(
+                                identity = record.identity,
+                                payload = record.payload,
+                                evidenceRecordIdsBySource = record.evidenceSha256BySource
+                            )
+                        }
+                    )
+                }.getOrNull()
+            }
+            val historyDecision = snapshotResult?.let(TrainingHistoryWindowPolicy::evaluate)
+            val historyReady = audit.isContiguous &&
+                historyDecision?.eligible == true
+
             CanonicalHistorySlotCoverage(
                 productId = product.productId,
                 displayName = product.displayName,
-                drawSlot = if (product == LotteryProduct.LOTTO_5_35) {
-                    DatasetSnapshotScope.ALL_SESSIONS
-                } else {
-                    product.drawSlots.single().slotId
-                },
+                drawSlot = drawSlot,
                 canonicalRecordCount = records.size,
                 firstDrawId = audit.firstDrawId,
                 lastDrawId = audit.lastDrawId,
@@ -88,7 +129,15 @@ class AuditCanonicalHistoryCoverageUseCase(
                 invalidDrawIds = audit.invalidDrawIds,
                 outOfOrderTransitions = audit.outOfOrderTransitions,
                 sequenceComplete = audit.isContiguous,
-                sequenceReason = audit.reason
+                sequenceReason = audit.reason,
+                automaticTrainingHistoryFingerprint = snapshotResult?.historyFingerprint,
+                automaticTrainingEligible = historyReady,
+                automaticTrainingReadinessReason = when {
+                    !audit.isContiguous -> audit.reason
+                    historyDecision == null -> "A validated immutable snapshot could not be created from canonical evidence."
+                    else -> historyDecision.reason
+                },
+                automaticTrainingObservedDrawCount = records.size
             )
         }
 
