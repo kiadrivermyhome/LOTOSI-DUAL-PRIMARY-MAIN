@@ -609,6 +609,61 @@ class PrimarySourceHtmlParserTest {
             result is SourceFetchResult.Invalid)
     }
 
+    @Test
+    fun minhChinhExactDatedPageWithOtherProductResultConfirmsRequestedProductNotPublished() {
+        val date = java.time.LocalDate.of(2026, 12, 5)
+        val url = "https://www.minhchinh.com/xo-so-dien-toan/05-12-2026.html"
+        val html = """
+            <html><head><title>Kết quả xổ số ngày 05/12/2026</title></head><body>
+              <section>
+                <div class="title">Kết quả Lotto 5/35</div>
+                <div class="content_vl">
+                  <div class="ngay">Kết quả QSMT kỳ #01046 ngày 05/12/2026 - Lúc 13:00</div>
+                  <div class="box_ketqua">03 12 18 28 33 07</div>
+                </div>
+              </section>
+            </body></html>
+        """.trimIndent()
+        val result = parser.parseDiscovery(
+            PrimarySource.MINH_CHINH,
+            PrimarySourceDiscoveryQuery("POWER_6_55", date, "EVENING"),
+            url,
+            html.toByteArray(Charsets.UTF_8),
+            retrievedAt,
+            requestedUrl = url
+        )
+
+        assertEquals(SourceFetchResult.NotPublished, result)
+    }
+
+    @Test
+    fun minhChinhExactDatePageWithMalformedRequestedProductCardIsNotMisclassifiedAsNotPublished() {
+        val date = java.time.LocalDate.of(2026, 12, 5)
+        val url = "https://www.minhchinh.com/xo-so-dien-toan/05-12-2026.html"
+        val html = """
+            <html><head><title>Kết quả xổ số ngày 05/12/2026</title></head><body>
+              <section>
+                <div class="title">Kết quả Power 6/55</div>
+                <div class="content_vl">
+                  <div class="ngay">Kết quả QSMT kỳ #01431 ngày 05/12/2026</div>
+                  <div class="box_ketqua">Kết quả đang cập nhật</div>
+                </div>
+              </section>
+            </body></html>
+        """.trimIndent()
+        val result = parser.parseDiscovery(
+            PrimarySource.MINH_CHINH,
+            PrimarySourceDiscoveryQuery("POWER_6_55", date, "EVENING"),
+            url,
+            html.toByteArray(Charsets.UTF_8),
+            retrievedAt,
+            requestedUrl = url
+        )
+
+        assertTrue("A present but malformed target card must remain INVALID: $result",
+            result is SourceFetchResult.Invalid)
+    }
+
     private data class Case(
         val productId: String,
         val drawId: String,
