@@ -69,7 +69,7 @@ class TrainingHistoryWindowPolicyTest {
             )
             assertTrue(product.productId + ": " + selected.reason, selected.ready)
             assertEquals(161, selected.requiredDrawCount)
-            assertEquals(161, selected.reference365DayDrawCount)
+            assertEquals(161, selected.inputWindowDrawCount)
             assertEquals(190, selected.availableNaturalDrawCount)
             assertEquals(161, selected.selectedDraws.size)
             assertEquals("10029", selected.selectedDraws.first().identity.drawId)
