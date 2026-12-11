@@ -285,7 +285,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
     private fun seedCanonicalDraw() {
         val identity = DrawIdentity(
             productId = LotteryProduct.POWER_6_55.productId,
-            drawId = "backup-roundtrip-power-0001",
+            drawId = "00018",
             drawAt = Instant.parse("2026-11-28T11:00:00Z"),
             drawSlot = "EVENING"
         )
