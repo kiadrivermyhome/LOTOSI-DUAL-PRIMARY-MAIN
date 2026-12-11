@@ -21,27 +21,23 @@ class CreateSnapshotAndBuildFeatureDatasetUseCaseTest {
     private fun snapshot(): DatasetSnapshot {
         val product = LotteryProduct.MEGA_6_45
         val slot = product.drawSlots.single()
-        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
-        val dates = generateSequence(LocalDate.of(2025, 12, 1)) { it.plusDays(1) }
-            .takeWhile { !it.isAfter(LocalDate.of(2026, 12, 7)) }
-            .filter { product.isScheduled(it.dayOfWeek, slot.slotId) }
-            .toList()
-        val draws = dates.mapIndexed { index, date ->
-            val id = "p3-3-draw-" + (index + 1)
+        val cutoffAt = Instant.parse("2026-12-08T00:00:00Z")
+        val draws = (0 until 120).map { index ->
+            val id = (1594 + index).toString().padStart(5, '0')
+            // Timestamp metadata is deliberately irregular and not used to
+            // decide inclusion or ordering of this training history window.
+            val daysBefore = ((index * 7) % 90) + 1
+            val drawAt = cutoffAt.minusSeconds(daysBefore * 24L * 60L * 60L)
+                .plusSeconds(index.toLong())
             DatasetSnapshotDraw(
-                identity = DrawIdentity(
-                    product.productId,
-                    id,
-                    date.atTime(slot.windowStart).atZone(zone).toInstant(),
-                    slot.slotId
-                ),
+                identity = DrawIdentity(product.productId, id, drawAt, slot.slotId),
                 payload = LotteryResultPayload.NumberDraw(
                     product.productId,
                     ((index % 7) * 6 + 1..(index % 7) * 6 + 6).map(Int::toString)
                 ),
                 evidenceRecordIdsBySource = mapOf(
-                    "XSKT_COM_VN" to sha("xskt:" + id),
-                    "MINH_CHINH" to sha("minhchinh:" + id)
+                    "XSKT_COM_VN" to sha("xskt:$id"),
+                    "MINH_CHINH" to sha("minhchinh:$id")
                 )
             )
         }
@@ -49,8 +45,7 @@ class CreateSnapshotAndBuildFeatureDatasetUseCaseTest {
             productId = product.productId,
             poolId = requireNotNull(LotteryDataPool.forProduct(product.productId)).poolId,
             drawSlot = slot.slotId,
-            cutoffAt = draws.last().identity.drawAt.atZone(zone).toLocalDate()
-                .atTime(23, 59).atZone(zone).toInstant(),
+            cutoffAt = cutoffAt,
             draws = draws
         )
     }
