@@ -60,13 +60,13 @@ class SyncDatePlannerTest {
     }
 
     @Test
-    fun confirmedNotPublishedDatesAndStoredDatesAreNotRequeried() {
+    fun confirmedNotPublishedDatesAndCooldownDatesAreNotRequeried() {
         val today = LocalDate.of(2026, 12, 5)
         val now = today.atTime(19, 0).atZone(zone).toInstant()
         val checkpoints = InMemoryDrawSyncCheckpointStore()
         val query = LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
         val noDrawDate = today.minusDays(1)
-        checkpoints.markConfirmedNotPublished(query, noDrawDate)
+        checkpoints.markConfirmedNotPublished(query, noDrawDate, now.toEpochMilli())
         checkpoints.markAttempt(query, today, now.toEpochMilli())
 
         val plan = SyncDatePlanner(checkpoints).planBackfill(query, emptyList(), now)
@@ -75,5 +75,19 @@ class SyncDatePlannerTest {
         assertTrue(today !in plan.targetDates)
         assertEquals(1, plan.confirmedNotPublishedCount)
         assertEquals(1, plan.skippedCooldownCount)
+    }
+
+    @Test
+    fun previouslyConfirmedNoResultForTodayIsClearedAndSourceIsRetried() {
+        val today = LocalDate.of(2026, 12, 5)
+        val now = today.atTime(19, 0).atZone(zone).toInstant()
+        val checkpoints = InMemoryDrawSyncCheckpointStore()
+        val query = LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
+        checkpoints.markConfirmedNotPublished(query, today, now.toEpochMilli() - 1_000L)
+
+        val plan = SyncDatePlanner(checkpoints).planBackfill(query, emptyList(), now)
+
+        assertTrue(today in plan.targetDates)
+        assertFalse(checkpoints.isConfirmedNotPublished(query, today, now.toEpochMilli()))
     }
 }
