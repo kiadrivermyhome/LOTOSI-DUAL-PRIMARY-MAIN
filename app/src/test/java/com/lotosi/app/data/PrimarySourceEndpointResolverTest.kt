@@ -105,16 +105,21 @@ class PrimarySourceEndpointResolverTest {
     }
 
     @Test
-    fun discoveryResolverRejectsUnscheduledDateInvalidSlotAndHistoricalProvider() {
-        val date = java.time.LocalDate.parse("2026-12-06")
+    fun discoveryResolverAcceptsNonDrawDatesAsSourceLocatorsButRejectsInvalidSlotsAndHistoricalProviders() {
+        val nonDrawDate = java.time.LocalDate.parse("2026-12-06")
         assertTrue(
             PrimarySourceEndpointResolver.resolveDiscovery(
-                PrimarySource.XSKT_COM_VN, "POWER_6_55", date, "EVENING"
-            ) is PrimarySourceEndpointResolution.Rejected
+                PrimarySource.XSKT_COM_VN, "POWER_6_55", nonDrawDate, "EVENING"
+            ) is PrimarySourceEndpointResolution.Resolved
         )
         assertTrue(
             PrimarySourceEndpointResolver.resolveDiscovery(
-                PrimarySource.XSKT_COM_VN, "LOTTO_5_35", date, "EVENING"
+                PrimarySource.XSKT_COM_VN, "LOTTO_5_35", nonDrawDate, "DAY_13"
+            ) is PrimarySourceEndpointResolution.Resolved
+        )
+        assertTrue(
+            PrimarySourceEndpointResolver.resolveDiscovery(
+                PrimarySource.XSKT_COM_VN, "LOTTO_5_35", nonDrawDate, "EVENING"
             ) is PrimarySourceEndpointResolution.Rejected
         )
         assertTrue(
@@ -125,11 +130,11 @@ class PrimarySourceEndpointResolverTest {
         )
     }
 
-    @Test fun rejectsUnscheduledDrawsAndHistoricalSources() {
-        val wrongDay = id("MEGA_6_45", "2026-11-28T11:00:00Z", "EVENING")
-        val wrongSlot = id("LOTTO_5_35", "2026-12-03T06:00:00Z", "EVENING")
-        assertTrue(PrimarySourceEndpointResolver.resolve(PrimarySource.XSKT_COM_VN, wrongDay) is PrimarySourceEndpointResolution.Rejected)
-        assertTrue(PrimarySourceEndpointResolver.resolve(PrimarySource.MINH_NGOC_NET_VN, wrongSlot) is PrimarySourceEndpointResolution.Rejected)
+    @Test fun sourceIdentityDoesNotRejectAWeekendOrOutOfWindowTime() {
+        val nonDrawDate = id("MEGA_6_45", "2026-11-28T03:00:00Z", "EVENING")
+        val invalidSlot = id("LOTTO_5_35", "2026-12-03T06:00:00Z", "EVENING")
+        assertTrue(PrimarySourceEndpointResolver.resolve(PrimarySource.XSKT_COM_VN, nonDrawDate) is PrimarySourceEndpointResolution.Resolved)
+        assertTrue(PrimarySourceEndpointResolver.resolve(PrimarySource.MINH_NGOC_NET_VN, invalidSlot) is PrimarySourceEndpointResolution.Rejected)
         assertTrue(PrimarySourceEndpointResolver.resolve(PrimarySource.XOSO_XYZ, id("MEGA_6_45", "2026-11-27T11:00:00Z", "EVENING")) is PrimarySourceEndpointResolution.Rejected)
     }
 }
