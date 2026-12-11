@@ -1159,7 +1159,11 @@ class DashboardUiStateReducerTest {
             invalidDrawIds = emptyList(),
             outOfOrderTransitions = emptyList(),
             sequenceComplete = false,
-            sequenceReason = "MEGA_6_45 is missing 1 draw ID(s) between 01594 and 01596; preview: 01595."
+            sequenceReason = "MEGA_6_45 is missing 1 draw ID(s) between 01594 and 01596; preview: 01595.",
+            automaticTrainingHistoryFingerprint = null,
+            automaticTrainingEligible = false,
+            automaticTrainingReadinessReason = "MEGA_6_45 is missing draw ID 01595.",
+            automaticTrainingObservedDrawCount = 3
         )
         val report = CanonicalHistoryCoverageReport(
             auditedAt = Instant.parse("2026-12-11T12:00:00Z"),
