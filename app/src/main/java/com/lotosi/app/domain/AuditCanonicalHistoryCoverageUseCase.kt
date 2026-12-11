@@ -77,11 +77,20 @@ class AuditCanonicalHistoryCoverageUseCase(
                         verificationStatus = record.verificationStatus,
                         evidenceSha256BySource = record.evidenceSha256BySource
                     ) == CanonicalDrawHistoryIntegrity.Valid
-            }.sortedWith(
-                compareBy<CanonicalDrawHistoryRecord> { it.identity.drawAt }
-                    .thenBy { it.identity.drawSlot }
-                    .thenBy { it.identity.drawId }
-            )
+            }.sortedWith { first, second ->
+                val idOrder = DrawIdSequenceAuditor.compareNaturalDrawIds(
+                    first.identity.drawId,
+                    second.identity.drawId
+                )
+                if (idOrder != 0) idOrder else {
+                    compareValuesBy(
+                        first,
+                        second,
+                        { it.identity.drawSlot },
+                        { it.identity.drawAt }
+                    )
+                }
+            }
 
             val drawSlot = if (product == LotteryProduct.LOTTO_5_35) {
                 DatasetSnapshotScope.ALL_SESSIONS
