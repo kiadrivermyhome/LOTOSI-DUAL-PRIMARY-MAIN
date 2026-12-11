@@ -2,6 +2,7 @@ package com.lotosi.app.data
 
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.DrawIdSequenceAuditor
+import com.lotosi.app.domain.DatasetSnapshotScope
 import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
@@ -230,11 +231,12 @@ class UpdateAllGamesCoordinator(
                 historyReader.readSessionHistory(product.productId, slot.slotId)
             }.distinctBy { record ->
                 Triple(record.identity.productId, record.identity.drawId, record.identity.drawSlot)
-            }.sortedWith(
-                compareBy<CanonicalDrawHistoryEntry> { it.identity.drawAt }
-                    .thenBy { it.identity.drawSlot }
-                    .thenBy { it.identity.drawId }
-            )
+            }.sortedWith { first, second ->
+                DrawIdSequenceAuditor.compareNaturalDrawIds(
+                    first.identity.drawId,
+                    second.identity.drawId
+                )
+            }
         }
 
     private suspend fun executeSession(
@@ -243,7 +245,10 @@ class UpdateAllGamesCoordinator(
     ): UpdateAllGamesSessionOutcome {
         val product = LotteryProduct.entries.singleOrNull { it.productId == task.productId }
             ?: return failed("Unknown LOTOSI product: ${task.productId}")
-        val query = LatestDrawDiscoveryQuery(task.productId, task.drawSlot)
+        val query = LatestDrawDiscoveryQuery(
+            task.productId,
+            if (product == LotteryProduct.LOTTO_5_35) DatasetSnapshotScope.ALL_SESSIONS else task.drawSlot
+        )
         var records = try {
             readProductHistory(product)
         } catch (cancelled: CancellationException) {
@@ -269,7 +274,12 @@ class UpdateAllGamesCoordinator(
         var lastReport: ManualRefreshReport? = null
         val candidate = discovery.refreshCandidate
         if (candidate != null) {
-            if (candidate.productId != task.productId || candidate.drawSlot != task.drawSlot ||
+            val candidateSlotValid = if (product == LotteryProduct.LOTTO_5_35) {
+                product.drawSlots.any { it.slotId == candidate.drawSlot }
+            } else {
+                candidate.drawSlot == task.drawSlot
+            }
+            if (candidate.productId != task.productId || !candidateSlotValid ||
                 !DrawIdSequenceAuditor.isNaturalDrawId(candidate.drawId)
             ) {
                 aggregate = aggregate.include(UpdateAllGamesDisposition.CONFLICT)
@@ -302,7 +312,8 @@ class UpdateAllGamesCoordinator(
         } catch (error: Exception) {
             return failed("Không đọc lại được Canonical History: ${error.message ?: error.javaClass.simpleName}")
         }
-        var sequencePlan = syncDatePlanner.plan(query, records, clock.instant())
+        var observedDrawIds = discovery.observedDrawIds
+        var sequencePlan = syncDatePlanner.plan(query, records, clock.instant(), observedDrawIds)
         val targets = sequencePlan.missingDrawIds.take(maxBackfillDatesPerSession)
         var processed = 0
 
@@ -320,6 +331,8 @@ class UpdateAllGamesCoordinator(
                     continue
                 }
                 lastDiscovery = targeted
+                observedDrawIds = (observedDrawIds + targeted.observedDrawIds)
+                    .distinctBy { it.toBigIntegerOrNull() ?: it }
                 val exact = targeted.refreshCandidate
                 if (exact != null &&
                     exact.productId == product.productId &&
@@ -367,13 +380,13 @@ class UpdateAllGamesCoordinator(
             } catch (error: Exception) {
                 return failed("Không đọc lại được dữ liệu sau backfill ID: ${error.message ?: error.javaClass.simpleName}")
             }
-            sequencePlan = syncDatePlanner.plan(query, records, clock.instant())
-            if (sequencePlan.sequenceAudit?.isContiguous == true) break
+            sequencePlan = syncDatePlanner.plan(query, records, clock.instant(), observedDrawIds)
+            if (sequencePlan.missingDrawIds.isEmpty()) break
         }
 
         // The sequence is re-audited after every exact-ID attempt. An unavailable
         // ID lookup stays pending; dates are never substituted as a recovery key.
-        if (sequencePlan.sequenceAudit?.isContiguous != true &&
+        if (sequencePlan.missingDrawIds.isNotEmpty() &&
             aggregate.pending == 0 && aggregate.conflicts == 0 && aggregate.failed == 0
         ) {
             aggregate = aggregate.include(UpdateAllGamesDisposition.PENDING)
@@ -381,11 +394,11 @@ class UpdateAllGamesCoordinator(
 
         val missingCount = sequencePlan.sequenceAudit?.missingDrawIdCount
             ?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0
-        val remaining = if (sequencePlan.sequenceAudit?.isContiguous == true) 0 else missingCount
+        val remaining = maxOf(sequencePlan.missingDrawIds.size, missingCount)
         val sessionDisposition = when {
             aggregate.failed > 0 -> UpdateAllGamesDisposition.FAILED
             aggregate.conflicts > 0 -> UpdateAllGamesDisposition.CONFLICT
-            aggregate.pending > 0 || sequencePlan.sequenceAudit?.isContiguous != true ->
+            aggregate.pending > 0 || sequencePlan.missingDrawIds.isNotEmpty() || sequencePlan.sequenceAudit?.isContiguous != true ->
                 UpdateAllGamesDisposition.PENDING
             aggregate.saved > 0 -> UpdateAllGamesDisposition.SAVED
             aggregate.alreadyCurrent > 0 -> UpdateAllGamesDisposition.ALREADY_CURRENT
