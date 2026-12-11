@@ -159,7 +159,8 @@ class ClassicalModelDataAdaptersTest {
         val main = series.single { it.candidateId == "1" && it.channelId == "MAIN" }
         val bonus = series.single { it.candidateId == "1" && it.channelId == "BONUS" }
         assertEquals("NIGHT_21", main.target.identity.drawSlot)
-        assertEquals(listOf("DAY_13", "NIGHT_21", "DAY_13"), main.priorHistory.map { it.identity.drawSlot })
+        assertEquals(160, main.priorHistory.size)
+        assertEquals(listOf("DAY_13", "NIGHT_21", "DAY_13"), main.priorHistory.takeLast(3).map { it.identity.drawSlot })
         assertTrue(main.target.hit && bonus.target.hit)
     }
 
