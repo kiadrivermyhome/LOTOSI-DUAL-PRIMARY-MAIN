@@ -27,13 +27,14 @@ import com.lotosi.app.domain.RequestG3SessionForecastUseCase
 import com.lotosi.app.domain.AuditCanonicalHistoryCoverageUseCase
 import com.lotosi.app.domain.RunLottoFiveThirtyFiveShadowDiagnosticUseCase
 import com.lotosi.app.domain.FreezeLottoFiveThirtyFiveShadowForecastUseCase
+import com.lotosi.app.domain.LOTOSITime
 import java.time.Clock
 
 class DashboardViewModelFactory(
     private val getProductCatalog: GetProductCatalogUseCase,
     private val updateAllGamesRunner: UpdateAllGamesRunner,
     private val getDashboardArchiveOverview: GetDashboardArchiveOverviewUseCase,
-    private val clock: Clock = Clock.systemUTC(),
+    private val clock: Clock = LOTOSITime.systemClock(),
     private val readCanonicalPairwiseOverlapHistory: ReadCanonicalPairwiseOverlapHistoryUseCase? = null,
     private val buildP9NeuralTrainingAuditReport: BuildP9NeuralTrainingAuditReportUseCase? = null,
     private val backupCoordinator: LOTOSIBackupCoordinator? = null,

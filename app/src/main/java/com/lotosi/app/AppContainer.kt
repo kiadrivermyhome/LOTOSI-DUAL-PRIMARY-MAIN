@@ -78,12 +78,12 @@ import com.lotosi.app.domain.BuildForecastFeedbackAttributionUseCase
 import com.lotosi.app.domain.PrepareAutomaticFeatureDatasetsUseCase
 import com.lotosi.app.domain.FeatureValueCalculator
 import com.lotosi.app.domain.StandardFeatureModelCatalogRegistry
+import com.lotosi.app.domain.LOTOSITime
 import java.time.Clock
-import java.time.ZoneId
 
 class AppContainer(context: Context) {
     // One injectable wall-time source for sync planning and dashboard timestamps.
-    val clock: Clock = Clock.systemUTC()
+    val clock: Clock = LOTOSITime.systemClock()
     // Static architecture contract; it does not start prediction or training.
     val architectureTopology = LOTOSIArchitectureTopology()
     // Deterministic control-plane routing; this does not start prediction or training.
@@ -286,7 +286,7 @@ class AppContainer(context: Context) {
         freezeForecastReceipt
     )
     val deterministicFeatureDatasetBuilder = DeterministicFeatureDatasetBuilder(
-        ZoneId.of("Asia/Ho_Chi_Minh")
+        LOTOSITime.zoneId
     )
     // This workflow remains fail-closed until the corresponding DRAFT catalog is reviewed
     // and explicit approval evidence is supplied for the requested model stream.
@@ -296,9 +296,9 @@ class AppContainer(context: Context) {
         createValidatedFeatureArtifact,
         readValidatedFeatureDataset
     )
-    // Automatic Feature Dataset preparation is driven only by the 366-day canonical
-    // history gate. It preserves DRAFT metadata, registered semantic definitions,
-    // and immutable artifact lineage; duplicate builds are idempotently skipped.
+    // Automatic Feature Dataset preparation is driven only by the fixed 161 natural
+    // provider Draw-ID input gate. Calendar-day coverage never substitutes for Draw IDs.
+    // It preserves DRAFT metadata and immutable artifact lineage; duplicate builds are skipped.
     val prepareAutomaticFeatureDatasets = PrepareAutomaticFeatureDatasetsUseCase(
         snapshotCreator = createDatasetSnapshot,
         buildPersistFeatureDataset = buildPersistFeatureDataset,

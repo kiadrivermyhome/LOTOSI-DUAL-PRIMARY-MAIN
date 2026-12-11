@@ -1,6 +1,7 @@
 package com.lotosi.app.domain
 
 import java.time.Clock
+import com.lotosi.app.domain.LOTOSITime
 import java.time.Instant
 
 data class CanonicalHistorySlotCoverage(
@@ -51,7 +52,7 @@ data class CanonicalHistoryCoverageReport(
  */
 class AuditCanonicalHistoryCoverageUseCase(
     private val readCanonicalPoolHistory: ReadCanonicalPoolHistoryUseCase,
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock = LOTOSITime.systemClock()
 ) {
     fun execute(): CanonicalHistoryCoverageReport {
         val auditedAt = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
