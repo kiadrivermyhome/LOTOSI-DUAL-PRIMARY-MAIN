@@ -79,11 +79,45 @@ class SyncDatePlannerTest {
         )
         val plan = SyncDatePlanner().plan(query, records, now)
 
-        assertEquals("ID_SEQUENCE_GAP", plan.status)
+        assertEquals("ID_BACKFILL_REQUIRED", plan.status)
         assertNull(plan.date)
         assertEquals(listOf("01431"), plan.missingDrawIds)
         assertEquals(1L, plan.sequenceAudit?.missingDrawIdCount)
         assertTrue(plan.reason.contains("01431"))
+    }
+
+    @Test
+    fun providerObservedIdsAreFetchTargetsButDoNotCountAsCanonicalCoverage() {
+        val query = LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
+        val plan = SyncDatePlanner().plan(
+            query,
+            emptyList(),
+            now,
+            observedProviderDrawIds = listOf("01430", "01432", "01430")
+        )
+
+        assertEquals("ID_BACKFILL_REQUIRED", plan.status)
+        assertEquals(0, plan.sequenceAudit?.observedRecordCount)
+        assertEquals(1L, plan.sourceIndexAudit?.missingDrawIdCount)
+        assertEquals(listOf("01430", "01431", "01432"), plan.missingDrawIds)
+        assertEquals(0, plan.sequenceAudit?.missingDrawIdCount)
+    }
+
+    @Test
+    fun providerObservedIDsAlreadyInCanonicalHistoryAreNotQueuedAgain() {
+        val query = LatestDrawDiscoveryQuery("MEGA_6_45", "EVENING")
+        val records = listOf(
+            record("MEGA_6_45", "EVENING", "01594", "2026-11-27T11:00:00Z"),
+            record("MEGA_6_45", "EVENING", "01595", "2026-12-02T11:00:00Z"),
+            record("MEGA_6_45", "EVENING", "01596", "2026-12-06T11:00:00Z")
+        )
+        val plan = SyncDatePlanner().plan(
+            query, records, now, observedProviderDrawIds = listOf("01594", "01595", "01596")
+        )
+
+        assertEquals("ID_SEQUENCE_COMPLETE", plan.status)
+        assertTrue(plan.sequenceAudit?.isContiguous == true)
+        assertEquals(emptyList<String>(), plan.missingDrawIds)
     }
 
     @Test
