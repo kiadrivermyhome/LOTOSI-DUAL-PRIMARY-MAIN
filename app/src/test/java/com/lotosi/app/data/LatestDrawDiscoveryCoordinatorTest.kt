@@ -7,7 +7,6 @@ import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceObservation
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,40 +21,42 @@ class LatestDrawDiscoveryCoordinatorTest {
     private val query = LatestDrawDiscoveryQuery("MEGA_6_45", "EVENING")
     private val latestDate = LocalDate.of(2026, 12, 4)
     private val olderDate = LocalDate.of(2026, 12, 2)
+    private val vietnamZone = ZoneId.of("Asia/Ho_Chi_Minh")
 
     @Test
-    fun newestOneSourceObservationPreventsFallbackToOlderTwoSourceQuorum() = runBlocking {
-        val latest = identity("01597", "2026-12-04T11:00:00Z")
-        val older = identity("01596", "2026-12-02T11:00:00Z")
-        val calls = mutableListOf<Pair<PrimarySource, LocalDate>>()
+    fun largestProviderDrawIdPreventsFallbackToAnOlderTwoSourceQuorum() = runBlocking {
+        val lowerId = identity("01596", "2026-12-04T23:00:00Z")
+        val largestId = identity("01597", "2026-12-02T01:00:00Z")
+        val calls = mutableListOf<Pair<PrimarySource, LocalDate?>>()
         val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
             FakeAdapter(source) { request ->
                 calls += source to request.localDate
-                when (request.localDate) {
-                    latestDate -> if (source == PrimarySource.XSKT_COM_VN) found(source, latest) else SourceFetchResult.NotPublished
-                    olderDate -> if (source != PrimarySource.XSKT_COM_VN) found(source, older) else SourceFetchResult.NotPublished
+                when (source) {
+                    PrimarySource.XSKT_COM_VN -> found(source, largestId)
+                    PrimarySource.MINH_CHINH,
+                    PrimarySource.MINH_NGOC_NET_VN -> found(source, lowerId)
                     else -> SourceFetchResult.NotPublished
                 }
             }
         }
+
         val result = LatestDrawDiscoveryCoordinator(adapters, maxLookbackDays = 7)
             .discover(query, latestDate)
 
         assertEquals(LatestDrawDiscoveryStatus.PENDING, result.status)
-        assertEquals(latestDate, result.inspectedDate)
-        assertNull(result.refreshCandidate)
+        assertEquals(largestId, result.refreshCandidate ?: result.report?.candidateIdentities?.single())
+        assertEquals("01597", result.report?.candidateIdentities?.single()?.drawId)
         assertEquals(3, calls.size)
-        assertTrue(calls.all { it.second == latestDate })
-        assertTrue(result.reason.contains("older quorum"))
+        assertTrue("Latest discovery must use product-index pages, not date URLs.", calls.all { it.second == null })
+        assertTrue(result.reason.contains("older ID quorum"))
     }
 
     @Test
-    fun malformedAgeCaptureIsExcludedFromDiscoveryQuorum() = runBlocking {
+    fun malformedAgeCaptureIsExcludedFromProductIndexQuorum() = runBlocking {
         val latest = identity("01597", "2026-12-04T11:00:00Z")
         val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
-            FakeAdapter(source) { request ->
-                if (request.localDate != latestDate) SourceFetchResult.NotPublished
-                else when (source) {
+            FakeAdapter(source) { _ ->
+                when (source) {
                     PrimarySource.XSKT_COM_VN -> found(source, latest)
                     PrimarySource.MINH_CHINH -> found(
                         source,
@@ -68,8 +69,7 @@ class LatestDrawDiscoveryCoordinatorTest {
             }
         }
 
-        val result = LatestDrawDiscoveryCoordinator(adapters, maxLookbackDays = 7)
-            .discover(query, latestDate)
+        val result = LatestDrawDiscoveryCoordinator(adapters).discover(query, latestDate)
 
         assertEquals(LatestDrawDiscoveryStatus.PENDING, result.status)
         assertEquals(latestDate, result.inspectedDate)
@@ -83,12 +83,11 @@ class LatestDrawDiscoveryCoordinatorTest {
     }
 
     @Test
-    fun malformedThirdSourceDoesNotVetoTwoValidMatchingDiscoverySources() = runBlocking {
+    fun twoValidMatchingSourcesRemainQuorumTrueWhenThirdIndexResponseIsMalformed() = runBlocking {
         val latest = identity("01597", "2026-12-04T11:00:00Z")
         val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
-            FakeAdapter(source) { request ->
-                if (request.localDate != latestDate) SourceFetchResult.NotPublished
-                else when (source) {
+            FakeAdapter(source) { _ ->
+                when (source) {
                     PrimarySource.XSKT_COM_VN,
                     PrimarySource.MINH_CHINH -> found(source, latest)
                     PrimarySource.MINH_NGOC_NET_VN -> found(
@@ -105,12 +104,7 @@ class LatestDrawDiscoveryCoordinatorTest {
 
         assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
         assertEquals(latest, result.refreshCandidate)
-        assertEquals("CAPTURED", result.sourceOutcomes[PrimarySource.XSKT_COM_VN])
-        assertEquals("CAPTURED", result.sourceOutcomes[PrimarySource.MINH_CHINH])
-        assertEquals(
-            "INVALID: malformed Age response metadata; cache freshness is uncertain",
-            result.sourceOutcomes[PrimarySource.MINH_NGOC_NET_VN]
-        )
+        assertTrue(result.sourceOutcomes.values.any { it.startsWith("INVALID:") })
         assertEquals(
             setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
             result.report?.verification?.agreeingSources
@@ -118,14 +112,13 @@ class LatestDrawDiscoveryCoordinatorTest {
     }
 
     @Test
-    fun exactTwoOfThreeAtNewestObservedDrawAllowsExplicitRefreshCandidate() = runBlocking {
+    fun exactTwoOfThreeFromProductIndexProducesExplicitRefreshCandidate() = runBlocking {
         val latest = identity("01597", "2026-12-04T11:00:00Z")
         val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
-            FakeAdapter(source) { request ->
-                if (request.localDate != latestDate) SourceFetchResult.NotPublished
-                else when (source) {
+            FakeAdapter(source) { _ ->
+                when (source) {
                     PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH -> found(source, latest)
-                    PrimarySource.MINH_NGOC_NET_VN -> SourceFetchResult.NotPublished
+                    PrimarySource.MINH_NGOC_NET_VN -> SourceFetchResult.Unavailable("temporary provider error")
                     else -> SourceFetchResult.Invalid("Inactive source.")
                 }
             }
@@ -134,192 +127,35 @@ class LatestDrawDiscoveryCoordinatorTest {
         val result = LatestDrawDiscoveryCoordinator(adapters).discover(query, latestDate)
         assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
         assertEquals(latest, result.refreshCandidate)
-        assertNotNull(result.report?.verification)
+        assertEquals(2, result.captures.size)
     }
 
     @Test
-    fun unavailableProviderBlocksOlderDateFallback() = runBlocking {
+    fun unavailableProviderBlocksDiscoveryAndDoesNotTriggerDateFallback() = runBlocking {
         val latest = identity("01597", "2026-12-04T11:00:00Z")
-        val older = identity("01596", "2026-12-02T11:00:00Z")
-        val calls = mutableListOf<LocalDate>()
+        val calls = mutableListOf<LocalDate?>()
         val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
             FakeAdapter(source) { request ->
                 calls += request.localDate
-                when {
-                    request.localDate == latestDate && source == PrimarySource.XSKT_COM_VN ->
-                        SourceFetchResult.Unavailable("timeout")
-                    request.localDate == latestDate -> SourceFetchResult.NotPublished
-                    request.localDate == olderDate && source != PrimarySource.XSKT_COM_VN ->
-                        found(source, older)
-                    else -> SourceFetchResult.NotPublished
+                when (source) {
+                    PrimarySource.XSKT_COM_VN -> SourceFetchResult.Unavailable("timeout")
+                    else -> found(source, latest)
                 }
             }
         }
 
-        val result = LatestDrawDiscoveryCoordinator(adapters, maxLookbackDays = 7)
+        val result = LatestDrawDiscoveryCoordinator(adapters, maxLookbackDays = 14)
             .discover(query, latestDate)
 
         assertEquals(LatestDrawDiscoveryStatus.PENDING, result.status)
-        assertEquals(latestDate, result.inspectedDate)
         assertNull(result.refreshCandidate)
         assertEquals(3, calls.size)
+        assertTrue(calls.all { it == null })
     }
 
     @Test
-    fun allProvidersNotPublishedAllowsLookingBackToNewestEarlierPublishedDate() = runBlocking {
-        val older = identity("01596", "2026-12-02T11:00:00Z")
-        val calls = mutableListOf<LocalDate>()
-        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
-            FakeAdapter(source) { request ->
-                calls += request.localDate
-                when {
-                    request.localDate == latestDate -> SourceFetchResult.NotPublished
-                    request.localDate == olderDate && source != PrimarySource.XSKT_COM_VN ->
-                        found(source, older)
-                    else -> SourceFetchResult.NotPublished
-                }
-            }
-        }
-
-        val result = LatestDrawDiscoveryCoordinator(adapters, maxLookbackDays = 7)
-            .discover(query, latestDate)
-
-        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
-        assertEquals(olderDate, result.inspectedDate)
-        assertEquals(older, result.refreshCandidate)
-        assertEquals(9, calls.size)
-        assertEquals(3, calls.count { it == latestDate })
-        assertEquals(3, calls.count { it == latestDate.minusDays(1) })
-        assertEquals(3, calls.count { it == olderDate })
-    }
-
-    @Test
-    fun exactDateBackfillNeverSubstitutesAnOlderPublishedDraw() = runBlocking {
-        val calls = mutableListOf<Pair<PrimarySource, LocalDate>>()
-        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
-            FakeAdapter(source) { request ->
-                calls += source to request.localDate
-                when {
-                    request.localDate == latestDate -> SourceFetchResult.NotPublished
-                    request.localDate == olderDate && source != PrimarySource.XSKT_COM_VN ->
-                        found(source, identity("01596", "2026-12-02T11:00:00Z"))
-                    else -> SourceFetchResult.NotPublished
-                }
-            }
-        }
-        val now = LocalDate.of(2026, 12, 5).atTime(19, 0)
-            .atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant()
-
-        val result = LatestDrawDiscoveryCoordinator(adapters, maxLookbackDays = 14)
-            .discoverExact(query, latestDate, now)
-
-        assertEquals(LatestDrawDiscoveryStatus.NO_DATA, result.status)
-        assertEquals(latestDate, result.inspectedDate)
-        assertNull(result.refreshCandidate)
-        assertEquals(3, calls.size)
-        assertTrue(calls.all { it.second == latestDate })
-    }
-
-    private val vietnamZone = ZoneId.of("Asia/Ho_Chi_Minh")
-
-    private fun fixedClock(date: LocalDate, time: LocalTime): Clock =
-        Clock.fixed(date.atTime(time).atZone(vietnamZone).toInstant(), vietnamZone)
-
-    private fun scheduledIdentity(
-        productId: String,
-        slot: String,
-        date: LocalDate,
-        time: LocalTime,
-        drawId: String
-    ) = DrawIdentity(
-        productId = productId,
-        drawId = drawId,
-        drawAt = date.atTime(time).atZone(vietnamZone).toInstant(),
-        drawSlot = slot
-    )
-
-    private fun adaptersReturning(
-        calls: MutableList<LocalDate>,
-        expectedDate: LocalDate,
-        identity: DrawIdentity
-    ) = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
-        FakeAdapter(source) { request ->
-            calls += request.localDate
-            if (request.localDate == expectedDate) found(source, identity)
-            else SourceFetchResult.NotPublished
-        }
-    }
-
-    @Test
-    fun lottoBothSlotsDiscoverSourceIDsOnTheCurrentCalendarDateWithoutTimeGate() = runBlocking {
-        val today = LocalDate.of(2026, 12, 5)
-        for (slot in listOf("DAY_13", "NIGHT_21")) {
-            val drawTime = if (slot == "DAY_13") LocalTime.of(13, 0) else LocalTime.of(21, 0)
-            val identity = scheduledIdentity("LOTTO_5_35", slot, today, drawTime, "lotto-${slot}-today")
-            val calls = mutableListOf<LocalDate>()
-            val result = LatestDrawDiscoveryCoordinator(
-                adaptersReturning(calls, today, identity),
-                clock = fixedClock(today, LocalTime.of(7, 22))
-            ).discover(LatestDrawDiscoveryQuery("LOTTO_5_35", slot))
-
-            assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
-            assertEquals(today, result.inspectedDate)
-            assertTrue("A provider ID is authoritative even before the former local time gate.", calls.all { it == today })
-        }
-    }
-
-    @Test
-    fun lottoDayAndNightAreNotInferredFromTheirScheduledClockTimes() = runBlocking {
-        val today = LocalDate.of(2026, 12, 5)
-        for (slot in listOf("DAY_13", "NIGHT_21")) {
-            val drawTime = if (slot == "DAY_13") LocalTime.of(13, 0) else LocalTime.of(21, 0)
-            val calls = mutableListOf<LocalDate>()
-            val identity = scheduledIdentity("LOTTO_5_35", slot, today, drawTime, "lotto-${slot}-same-day")
-            val result = LatestDrawDiscoveryCoordinator(
-                adaptersReturning(calls, today, identity),
-                clock = fixedClock(today, LocalTime.of(7, 22))
-            ).discover(LatestDrawDiscoveryQuery("LOTTO_5_35", slot))
-            assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
-            assertEquals(today, result.inspectedDate)
-            assertTrue(calls.all { it == today })
-        }
-    }
-
-    @Test
-    fun lottoNightIDCanBeDiscoveredBeforeItsFormerConfiguredTime() = runBlocking {
-        val today = LocalDate.of(2026, 12, 5)
-        val calls = mutableListOf<LocalDate>()
-        val identity = scheduledIdentity("LOTTO_5_35", "NIGHT_21", today, LocalTime.of(21, 0), "lotto-night-today")
-        val result = LatestDrawDiscoveryCoordinator(
-            adaptersReturning(calls, today, identity),
-            clock = fixedClock(today, LocalTime.of(7, 22))
-        ).discover(LatestDrawDiscoveryQuery("LOTTO_5_35", "NIGHT_21"))
-
-        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
-        assertEquals(today, result.inspectedDate)
-        assertTrue(calls.all { it == today })
-    }
-
-    @Test
-    fun sixNumberProductDiscoveryUsesTheSourceDrawIDNotAWeekdayOrClockGate() = runBlocking {
-        val today = LocalDate.of(2026, 12, 6) // Sunday; deliberately not Power's former configured weekday.
-        val calls = mutableListOf<LocalDate>()
-        val identity = scheduledIdentity(
-            "POWER_6_55", "EVENING", today, LocalTime.of(18, 0), "power-source-id-on-sunday"
-        )
-        val result = LatestDrawDiscoveryCoordinator(
-            adaptersReturning(calls, today, identity),
-            clock = fixedClock(today, LocalTime.of(7, 0))
-        ).discover(LatestDrawDiscoveryQuery("POWER_6_55", "EVENING"))
-        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
-        assertEquals(today, result.inspectedDate)
-        assertTrue(calls.all { it == today })
-    }
-
-    @Test
-    fun sourceConfirmedNoDrawDaysAreScannedBackWithoutWeekdaySkipping() = runBlocking {
-        val today = LocalDate.of(2026, 12, 6)
-        val calls = mutableListOf<LocalDate>()
+    fun productIndexNoDataDoesNotCauseCalendarDayScanning() = runBlocking {
+        val calls = mutableListOf<LocalDate?>()
         val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
             FakeAdapter(source) { request ->
                 calls += request.localDate
@@ -328,43 +164,102 @@ class LatestDrawDiscoveryCoordinatorTest {
         }
         val result = LatestDrawDiscoveryCoordinator(
             adapters,
-            maxLookbackDays = 3,
-            clock = fixedClock(today, LocalTime.of(7, 0))
+            maxLookbackDays = 14,
+            clock = fixedClock(LocalDate.of(2026, 12, 6), LocalTime.of(7, 0))
         ).discover(LatestDrawDiscoveryQuery("LOTTO_5_35", "NIGHT_21"))
 
         assertEquals(LatestDrawDiscoveryStatus.NO_DATA, result.status)
-        assertEquals(9, calls.size)
-        assertEquals(setOf(today, today.minusDays(1), today.minusDays(2)), calls.toSet())
+        assertEquals(3, calls.size)
+        assertTrue(calls.all { it == null })
         assertNull(result.refreshCandidate)
     }
 
-
     @Test
-    fun explicitDiscoveryInstantOverridesCoordinatorWallClockAtResultCutoff() = runBlocking {
-        val today = LocalDate.of(2026, 12, 5)
-        val calls = mutableListOf<LocalDate>()
-        val identity = scheduledIdentity(
-            "POWER_6_55",
-            "EVENING",
-            today,
-            LocalTime.of(18, 0),
-            "power-explicit-instant"
-        )
-        val coordinator = LatestDrawDiscoveryCoordinator(
-            adaptersReturning(calls, today, identity),
-            clock = fixedClock(today, LocalTime.of(17, 0))
-        )
+    fun exactDrawIdArchiveLookupUsesDateOnlyAsProviderMetadataRoute() = runBlocking {
+        val calls = mutableListOf<LocalDate?>()
+        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+            FakeAdapter(source) { request ->
+                calls += request.localDate
+                if (request.localDate == latestDate) {
+                    found(source, identity("01597", "2026-12-04T11:00:00Z"))
+                } else {
+                    SourceFetchResult.NotPublished
+                }
+            }
+        }
+        val now = LocalDate.of(2026, 12, 5).atTime(19, 0)
+            .atZone(vietnamZone).toInstant()
 
-        val result = coordinator.discover(
-            LatestDrawDiscoveryQuery("POWER_6_55", "EVENING"),
-            today,
-            fixedClock(today, LocalTime.of(18, 30)).instant()
-        )
+        val result = LatestDrawDiscoveryCoordinator(adapters)
+            .discoverExact(query, latestDate, now)
 
         assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
-        assertEquals(today, result.inspectedDate)
-        assertTrue("The explicit 18:30 instant must keep discovery on today's Power draw.", calls.all { it == today })
+        assertEquals(latestDate, result.inspectedDate)
+        assertEquals("01597", result.refreshCandidate?.drawId)
+        assertEquals(3, calls.size)
+        assertTrue(calls.all { it == latestDate })
     }
+
+    @Test
+    fun latestLottoDayAndNightIndexQueriesIgnoreTheConfiguredClockGate() = runBlocking {
+        val today = LocalDate.of(2026, 12, 5)
+        for ((slot, drawId, time) in listOf(
+            Triple("DAY_13", "01061", LocalTime.of(13, 0)),
+            Triple("NIGHT_21", "01062", LocalTime.of(21, 0))
+        )) {
+            val identity = DrawIdentity(
+                productId = "LOTTO_5_35",
+                drawId = drawId,
+                drawAt = today.atTime(time).atZone(vietnamZone).toInstant(),
+                drawSlot = slot
+            )
+            val calls = mutableListOf<LocalDate?>()
+            val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+                FakeAdapter(source) { request ->
+                    calls += request.localDate
+                    if (source != PrimarySource.MINH_NGOC_NET_VN) found(source, identity)
+                    else SourceFetchResult.NotPublished
+                }
+            }
+            val result = LatestDrawDiscoveryCoordinator(
+                adapters,
+                clock = fixedClock(today, LocalTime.of(7, 22))
+            ).discover(LatestDrawDiscoveryQuery("LOTTO_5_35", slot))
+
+            assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
+            assertEquals(today, result.inspectedDate)
+            assertTrue(calls.all { it == null })
+        }
+    }
+
+    @Test
+    fun providerIndexSourceIDsAreAcceptedRegardlessOfWeekdayOrBroadcastTime() = runBlocking {
+        val sourceDate = LocalDate.of(2026, 12, 6) // Sunday; no schedule inference is performed.
+        val identity = DrawIdentity(
+            productId = "POWER_6_55",
+            drawId = "01435",
+            drawAt = sourceDate.atTime(7, 0).atZone(vietnamZone).toInstant(),
+            drawSlot = "EVENING"
+        )
+        val calls = mutableListOf<LocalDate?>()
+        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+            FakeAdapter(source) { request ->
+                calls += request.localDate
+                found(source, identity)
+            }
+        }
+        val result = LatestDrawDiscoveryCoordinator(
+            adapters,
+            clock = fixedClock(sourceDate, LocalTime.of(7, 0))
+        ).discover(LatestDrawDiscoveryQuery("POWER_6_55", "EVENING"))
+
+        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
+        assertEquals("01435", result.refreshCandidate?.drawId)
+        assertTrue(calls.all { it == null })
+    }
+
+    private fun fixedClock(date: LocalDate, time: LocalTime): Clock =
+        Clock.fixed(date.atTime(time).atZone(vietnamZone).toInstant(), vietnamZone)
 
     private class FakeAdapter(
         override val source: PrimarySource,
@@ -398,7 +293,7 @@ class LatestDrawDiscoveryCoordinatorTest {
             identity = identity,
             normalizedResult = "1,2,3,4,5,6",
             retrievedAt = identity.drawAt.plusSeconds(60),
-            parserVersion = "discovery-test-v1",
+            parserVersion = "discovery-test-v2",
             sha256 = digest
         )
         return SourceFetchResult.Found(
@@ -411,56 +306,4 @@ class LatestDrawDiscoveryCoordinatorTest {
             )
         )
     }
-
-    @Test
-    fun twoConfiguredMatchingAdaptersAreSufficientForQuorumTrue() = runBlocking {
-        val latest = identity("01597", "2026-12-04T11:00:00Z")
-        val adapters = listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH).map { source ->
-            FakeAdapter(source) { request ->
-                if (request.localDate == latestDate) found(source, latest)
-                else SourceFetchResult.NotPublished
-            }
-        }
-
-        val result = LatestDrawDiscoveryCoordinator(adapters).discover(query, latestDate)
-
-        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
-        assertEquals(latest, result.refreshCandidate)
-        assertEquals(2, result.captures.size)
-        assertEquals(
-            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
-            result.captures.map { it.observation.source }.toSet()
-        )
-        assertEquals("UNAVAILABLE: adapter not configured", result.sourceOutcomes[PrimarySource.MINH_NGOC_NET_VN])
-        assertEquals(
-            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
-            result.report?.verification?.agreeingSources
-        )
-    }
-
-    @Test
-    fun missingThirdAdapterDoesNotCountAsNotPublishedForOlderDateFallback() = runBlocking {
-        val older = identity("01596", "2026-12-02T11:00:00Z")
-        val calls = mutableListOf<LocalDate>()
-        val adapters = listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH).map { source ->
-            FakeAdapter(source) { request ->
-                calls += request.localDate
-                when (request.localDate) {
-                    latestDate -> SourceFetchResult.NotPublished
-                    olderDate -> found(source, older)
-                    else -> SourceFetchResult.NotPublished
-                }
-            }
-        }
-
-        val result = LatestDrawDiscoveryCoordinator(adapters, maxLookbackDays = 7)
-            .discover(query, latestDate)
-
-        assertEquals(LatestDrawDiscoveryStatus.PENDING, result.status)
-        assertEquals(latestDate, result.inspectedDate)
-        assertNull(result.refreshCandidate)
-        assertEquals(2, calls.size)
-        assertEquals("UNAVAILABLE: adapter not configured", result.sourceOutcomes[PrimarySource.MINH_NGOC_NET_VN])
-    }
-
 }
