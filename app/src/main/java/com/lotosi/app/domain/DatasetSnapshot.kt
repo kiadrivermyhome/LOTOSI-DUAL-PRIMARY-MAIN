@@ -408,9 +408,9 @@ object DatasetSnapshotCodec {
 
 /**
  * Builds one product-specific immutable input snapshot from verified canonical
- * pool history. The trailing 365-day reference period determines only the
- * required number of draws; actual input rows are selected backwards by
- * provider natural Draw ID and must form one continuous sequence.
+ * pool history. Every product contributes exactly 161 consecutive natural
+ * provider Draw IDs, selected backwards from the upper ID boundary.
+ * Dates and timestamps do not determine which draw rows enter the window.
  */
 interface DatasetSnapshotCreator {
     fun execute(request: CreateDatasetSnapshotRequest): DatasetSnapshotCreateResult
