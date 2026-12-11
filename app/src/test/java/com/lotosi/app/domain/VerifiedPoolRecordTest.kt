@@ -9,7 +9,7 @@ import java.time.Instant
 class VerifiedPoolRecordTest {
     private val identity = DrawIdentity(
         productId = "MEGA_6_45",
-        drawId = "mega-2026-12-04",
+        drawId = "01598",
         drawAt = Instant.parse("2026-12-04T11:00:00Z"),
         drawSlot = "EVENING"
     )
