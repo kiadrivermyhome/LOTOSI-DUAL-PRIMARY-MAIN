@@ -21,11 +21,11 @@ import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportWriteResult
 import com.lotosi.app.domain.LOTOSIModelRegistry
 import com.lotosi.app.domain.LOTOSIModelEntryRole
 import com.lotosi.app.domain.LOTOSIModelStreamStatus
+import com.lotosi.app.domain.LOTOSITime
 import com.lotosi.app.domain.LOTOSIModelTrainingInputScope
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
@@ -95,9 +95,9 @@ internal object G3FeedbackAttributionUiMapper {
 
 class DashboardUiStateReducer(
     products: List<com.lotosi.app.domain.LotteryProduct>,
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock = LOTOSITime.systemClock()
 ) {
-    private val zoneId = ZoneId.of("Asia/Ho_Chi_Minh")
+    private val zoneId = LOTOSITime.zoneId
     private val initialProducts = products.flatMap { product ->
         product.drawSlots.map { slot ->
             ProductRowUiState(

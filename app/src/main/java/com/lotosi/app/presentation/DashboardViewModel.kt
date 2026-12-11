@@ -702,7 +702,7 @@ class DashboardViewModel(
                 val message = when (result) {
                     is G3ManualForecastRequestResult.FROZEN -> {
                         val target = result.target
-                        val zone = java.time.ZoneId.of("Asia/Ho_Chi_Minh")
+                        val zone = LOTOSITime.zoneId
                         val windowStart = target.publicationWindowStartAt.atZone(zone).toLocalTime()
                         val windowEnd = target.publicationWindowEndAt.atZone(zone).toLocalTime()
                         "ĐÃ ĐÓNG BĂNG G3 SHADOW · ${target.sessionKey.productId} · " +
