@@ -2,7 +2,6 @@ package com.lotosi.app.domain
 
 import java.math.BigInteger
 import java.time.Instant
-import java.time.temporal.ChronoUnit
 
 data class TrainingHistoryWindowDecision(
     val eligible: Boolean,
@@ -22,6 +21,7 @@ data class TrainingHistoryWindowDecision(
 
 data class DrawIdInputWindowSelection(
     val ready: Boolean,
+    /** Compatibility name retained: now equals the fixed 160-ID input size, not a calendar-year count. */
     val reference365DayDrawCount: Int,
     val requiredDrawCount: Int,
     val availableNaturalDrawCount: Int,
@@ -31,108 +31,121 @@ data class DrawIdInputWindowSelection(
 )
 
 /**
- * Count the last 365 days only to determine the number of rows required.
- * The input window itself is selected backwards from the largest natural
- * provider Draw ID and must be one continuous increasing numeric sequence.
+ * All five LOTOSI products use one fixed 160-draw input contract.
+ * The largest canonical natural Draw ID is the upper boundary; selection walks
+ * backwards numerically and keeps exactly 160 consecutive product-wide IDs.
+ * Timestamps remain provenance only and never select or order input draws.
+ *
+ * LOTTO 5/35 has one shared stream: DAY_13 and NIGHT_21 retain their row-level
+ * slot identities while both sessions are included in the same 160-ID window.
  */
 object TrainingHistoryWindowPolicy {
-    /** Largest registered DrawCount feature window plus one target record. */
+    const val INPUT_WINDOW_DRAW_COUNT = 160
+
+    /** Fixed source-data window for every supported product. */
     fun requiredDrawCount(productId: String): Int {
-        val maxLookback = StandardFeatureModelCatalogRegistry.models
-            .filter { it.productId == productId }
-            .flatMap { it.catalog.definitions }
-            .mapNotNull { definition ->
-                (definition.lookback as? FeatureLookbackWindow.DrawCount)?.count
-            }
-            .maxOrNull()
-        return (maxLookback ?: 1) + 1
+        require(LotteryProduct.entries.any { it.productId == productId }) {
+            "Unknown LOTOSI product: " + productId
+        }
+        return INPUT_WINDOW_DRAW_COUNT
     }
 
+    /**
+     * [asOf] is deliberately not used for row selection. Evidence chronology is
+     * independently checked against the immutable snapshot cutoff; this method
+     * selects only by provider-issued natural Draw IDs.
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun selectInputWindow(
         productId: String,
         draws: List<DatasetSnapshotDraw>,
         asOf: Instant
     ): DrawIdInputWindowSelection {
-        val minimumFeatureCount = requiredDrawCount(productId)
-        val referenceStart = asOf.minus(365, ChronoUnit.DAYS)
-        val invalidReferenceIds = draws.filter { draw ->
-            !DrawIdSequenceAuditor.isNaturalDrawId(draw.identity.drawId) &&
-                !draw.identity.drawAt.isBefore(referenceStart) &&
-                !draw.identity.drawAt.isAfter(asOf)
-        }.map { it.identity.drawId }.distinct().sorted()
-        if (invalidReferenceIds.isNotEmpty()) {
+        if (LotteryProduct.entries.none { it.productId == productId }) {
             return selectionRejected(
-                0,
-                minimumFeatureCount,
-                0,
-                emptyList(),
-                null,
-                "The 365-day reference period contains invalid natural Draw ID(s): " +
-                    invalidReferenceIds.take(20).joinToString(", ") + "."
+                0, INPUT_WINDOW_DRAW_COUNT, 0, emptyList(), null,
+                "Unknown LOTOSI product; no input window can be selected."
             )
         }
 
-        val referenceIds = draws.asSequence()
-            .filter { !it.identity.drawAt.isBefore(referenceStart) && !it.identity.drawAt.isAfter(asOf) }
-            .filter { DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) }
-            .map { BigInteger(it.identity.drawId) }
+        val featureRequiredCount = largestFeatureLookbackPlusTarget(productId)
+        if (featureRequiredCount > INPUT_WINDOW_DRAW_COUNT) {
+            return selectionRejected(
+                INPUT_WINDOW_DRAW_COUNT,
+                INPUT_WINDOW_DRAW_COUNT,
+                0,
+                emptyList(),
+                null,
+                "The registered feature Catalog for " + productId + " requires " +
+                    featureRequiredCount + " draws including its target; " +
+                    "this exceeds the fixed 160-draw input contract."
+            )
+        }
+
+        val invalidIds = draws.asSequence()
+            .filterNot { DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) }
+            .map { it.identity.drawId }
             .distinct()
-            .toSet()
-        val referenceCount = referenceIds.size
-        if (referenceCount == 0) {
+            .sorted()
+            .toList()
+        if (invalidIds.isNotEmpty()) {
             return selectionRejected(
-                0,
-                minimumFeatureCount,
+                INPUT_WINDOW_DRAW_COUNT,
+                INPUT_WINDOW_DRAW_COUNT,
                 0,
                 emptyList(),
                 null,
-                "No verified natural Draw ID exists in the trailing 365-day reference period."
+                "Canonical history contains non-natural Draw ID(s): " +
+                    invalidIds.take(20).joinToString(", ") + "."
             )
         }
 
-        val required = maxOf(minimumFeatureCount, referenceCount)
-        val naturalRows = draws.filter { DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) }
-        val groupedById = naturalRows.groupBy { BigInteger(it.identity.drawId) }.toSortedMap()
-        val latestGroups = groupedById.entries.toList().takeLast(required)
+        val groupedByNumericId = draws
+            .groupBy { BigInteger(it.identity.drawId) }
+            .toSortedMap()
+        val latestGroups = groupedByNumericId.entries.toList().takeLast(INPUT_WINDOW_DRAW_COUNT)
         val selected = latestGroups.flatMap { it.value }.sortedWith { first, second ->
-            DrawIdSequenceAuditor.compareNaturalDrawIds(
+            val idOrder = DrawIdSequenceAuditor.compareNaturalDrawIds(
                 first.identity.drawId,
                 second.identity.drawId
-            ).let { order ->
-                if (order != 0) order
-                else compareValuesBy(
-                    first,
-                    second,
-                    { it.identity.productId },
-                    { it.identity.drawSlot },
-                    { it.identity.drawAt }
-                )
-            }
+            )
+            if (idOrder != 0) idOrder
+            else compareValuesBy(
+                first,
+                second,
+                { it.identity.productId },
+                { it.identity.drawSlot },
+                { it.identity.drawAt }
+            )
         }
-        val availableCount = groupedById.size
+
         val sequence = if (selected.isEmpty()) null else DrawIdSequenceAuditor.audit(
             productId,
             selected.map { it.identity.drawId }
         )
-        val countReady = availableCount >= required && latestGroups.size == required
+        val available = groupedByNumericId.size
+        val countReady = latestGroups.size == INPUT_WINDOW_DRAW_COUNT &&
+            available >= INPUT_WINDOW_DRAW_COUNT &&
+            selected.size == INPUT_WINDOW_DRAW_COUNT
         val ready = countReady && sequence?.isContiguous == true
         val reason = when {
+            sequence != null && !sequence.isContiguous ->
+                "The latest 160 natural Draw IDs are not one continuous sequence: " + sequence.reason
             !countReady ->
-                "The 365-day reference period contains $referenceCount draw ID(s); " +
-                    "$required consecutive natural IDs are required, but only $availableCount " +
-                    "distinct natural IDs are available."
+                "Exactly 160 natural Draw IDs are required for " + productId + "; " +
+                    "only " + available + " distinct numeric IDs and " +
+                    selected.size + " row(s) are available."
             sequence == null -> "No natural Draw ID input window could be selected."
-            !sequence.isContiguous ->
-                "The latest $required IDs do not form a continuous natural-number sequence: " + sequence.reason
             else ->
-                "The 365-day reference period contains $referenceCount draw ID(s). Selected " +
-                    required + " consecutive IDs " + sequence.firstDrawId + " → " + sequence.lastDrawId + "."
+                "Selected exactly 160 consecutive natural Draw IDs " +
+                    sequence.firstDrawId + " → " + sequence.lastDrawId + "."
         }
+
         return DrawIdInputWindowSelection(
             ready = ready,
-            reference365DayDrawCount = referenceCount,
-            requiredDrawCount = required,
-            availableNaturalDrawCount = availableCount,
+            reference365DayDrawCount = INPUT_WINDOW_DRAW_COUNT,
+            requiredDrawCount = INPUT_WINDOW_DRAW_COUNT,
+            availableNaturalDrawCount = available,
             selectedDraws = selected,
             sequence = sequence,
             reason = reason
@@ -141,11 +154,19 @@ object TrainingHistoryWindowPolicy {
 
     fun evaluate(snapshot: DatasetSnapshot): TrainingHistoryWindowDecision {
         val product = LotteryProduct.entries.singleOrNull { it.productId == snapshot.productId }
-        if (product == null) {
-            return rejected(snapshot, "Training blocked: unknown LOTOSI product.")
+            ?: return rejected(snapshot, "Training blocked: unknown LOTOSI product.")
+
+        val required = INPUT_WINDOW_DRAW_COUNT
+        val featureRequiredCount = largestFeatureLookbackPlusTarget(product.productId)
+        if (featureRequiredCount > required) {
+            return rejected(
+                snapshot,
+                "Training blocked: registered feature Catalog requires " + featureRequiredCount +
+                    " draws including target; fixed input permits only 160.",
+                required
+            )
         }
 
-        val minimumFeatureCount = requiredDrawCount(product.productId)
         val isLotto = product == LotteryProduct.LOTTO_5_35
         val validScope = if (isLotto) {
             DatasetSnapshotScope.isUnifiedLotto(snapshot.productId, snapshot.drawSlot)
@@ -156,7 +177,7 @@ object TrainingHistoryWindowPolicy {
             return rejected(
                 snapshot,
                 "Training blocked: snapshot scope does not match the product training stream.",
-                minimumFeatureCount
+                required
             )
         }
 
@@ -168,34 +189,35 @@ object TrainingHistoryWindowPolicy {
         if (invalidSlots.isNotEmpty()) {
             return rejected(
                 snapshot,
-                "${product.productId} contains unconfigured draw slot(s): ${invalidSlots.joinToString(", ")}.",
-                minimumFeatureCount
+                product.productId + " contains unconfigured draw slot(s): " +
+                    invalidSlots.joinToString(", ") + ".",
+                required
             )
         }
         if (!isLotto && snapshot.draws.any { it.identity.drawSlot != snapshot.drawSlot }) {
-            return rejected(snapshot, "${product.productId} snapshot contains a draw from another slot.", minimumFeatureCount)
+            return rejected(snapshot, product.productId + " snapshot contains a draw from another slot.", required)
         }
 
         val snapshotError = DatasetSnapshotCodec.validate(snapshot)
         if (snapshotError != null) {
-            return rejected(snapshot, "Training blocked: invalid immutable snapshot: $snapshotError", minimumFeatureCount)
+            return rejected(snapshot, "Training blocked: invalid immutable snapshot: " + snapshotError, required)
         }
 
         val sequence = DrawIdSequenceAuditor.audit(
             productId = product.productId,
             chronologicalDrawIds = snapshot.draws.map { it.identity.drawId }
         )
-        val required = maxOf(minimumFeatureCount, snapshot.draws.size)
-        val countReady = sequence.observedRecordCount >= minimumFeatureCount
+        val countReady = sequence.observedRecordCount == INPUT_WINDOW_DRAW_COUNT &&
+            snapshot.draws.size == INPUT_WINDOW_DRAW_COUNT
         val eligible = validScope && sequence.isContiguous && countReady
         val reason = when {
-            !sequence.isContiguous -> "Training blocked: ${sequence.reason}"
+            !sequence.isContiguous -> "Training blocked: " + sequence.reason
             !countReady ->
-                "Training blocked: selected input has ${sequence.observedRecordCount} draw(s); " +
-                    "at least $minimumFeatureCount natural IDs are required by the largest registered feature window."
+                "Training blocked: exactly 160 natural Draw IDs are required; " +
+                    "observed " + sequence.observedRecordCount + "."
             else ->
-                "Selected input window passed: ${sequence.reason} " +
-                    "Observed ${sequence.observedRecordCount}/$required natural IDs."
+                "Selected input passed: exactly 160 consecutive natural Draw IDs " +
+                    sequence.firstDrawId + " → " + sequence.lastDrawId + "."
         }
 
         return TrainingHistoryWindowDecision(
@@ -213,6 +235,18 @@ object TrainingHistoryWindowPolicy {
             outOfOrderTransitions = sequence.outOfOrderTransitions,
             reason = reason
         )
+    }
+
+    /** Current standard Catalogs must fit 159 prior draws plus one target. */
+    private fun largestFeatureLookbackPlusTarget(productId: String): Int {
+        val maxLookback = StandardFeatureModelCatalogRegistry.models
+            .filter { it.productId == productId }
+            .flatMap { it.catalog.definitions }
+            .mapNotNull { definition ->
+                (definition.lookback as? FeatureLookbackWindow.DrawCount)?.count
+            }
+            .maxOrNull()
+        return (maxLookback ?: 1) + 1
     }
 
     private fun selectionRejected(
@@ -235,7 +269,7 @@ object TrainingHistoryWindowPolicy {
     private fun rejected(
         snapshot: DatasetSnapshot,
         reason: String,
-        requiredDrawCount: Int = runCatching { requiredDrawCount(snapshot.productId) }.getOrDefault(1)
+        requiredDrawCount: Int = INPUT_WINDOW_DRAW_COUNT
     ) = TrainingHistoryWindowDecision(
         eligible = false,
         productId = snapshot.productId,
