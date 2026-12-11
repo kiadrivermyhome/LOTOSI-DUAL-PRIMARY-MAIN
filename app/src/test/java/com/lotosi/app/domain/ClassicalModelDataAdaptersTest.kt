@@ -78,7 +78,8 @@ class ClassicalModelDataAdaptersTest {
     private fun fixture(
         productId: String,
         featureScope: String,
-        approved: Boolean = true
+        approved: Boolean = true,
+        drawCount: Int = 161
     ): Fixture {
         val standard = StandardFeatureModelCatalogRegistry.models.single {
             it.productId == productId && it.featureScope == featureScope
@@ -89,7 +90,7 @@ class ClassicalModelDataAdaptersTest {
             DatasetSnapshotScope.ALL_SESSIONS
         } else "EVENING"
 
-        val draws = drawTimes(productId).mapIndexed { index, (at, slot) ->
+        val draws = drawTimes(productId).take(drawCount).mapIndexed { index, (at, slot) ->
             val drawId = (1594 + index).toString().padStart(5, '0')
             DatasetSnapshotDraw(
                 DrawIdentity(productId, drawId, Instant.parse(at), slot),
@@ -244,6 +245,22 @@ class ClassicalModelDataAdaptersTest {
         )
         assertTrue(result is TabularExampleResult.REJECTED)
         assertTrue((result as TabularExampleResult.REJECTED).reason.contains("not approved"))
+    }
+
+    @Test
+    fun bothClassicalTrainingAdaptersRejectHistoryShorterThan161Draws() {
+        val f = fixture("MEGA_6_45", "NUMBER_CHANNELS", drawCount = 160)
+        val arima = ArimaTrainingSeriesBuilder.build(
+            f.snapshot, BuildArimaSeriesRequest("AI_MEGA", f.target)
+        )
+        val tabular = TabularTrainingExampleBuilder.build(
+            f.snapshot, f.dataset, f.catalog,
+            BuildTabularExampleRequest("AI_MEGA", f.target, f.dataset.schema.schemaId, f.catalog.catalogId)
+        )
+        assertTrue(arima is ArimaSeriesResult.REJECTED)
+        assertTrue((arima as ArimaSeriesResult.REJECTED).reason.contains("161"))
+        assertTrue(tabular is TabularExampleResult.REJECTED)
+        assertTrue((tabular as TabularExampleResult.REJECTED).reason.contains("161"))
     }
 
     @Test
