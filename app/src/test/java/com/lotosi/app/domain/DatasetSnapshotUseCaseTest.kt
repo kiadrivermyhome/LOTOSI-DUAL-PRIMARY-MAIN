@@ -86,10 +86,10 @@ class DatasetSnapshotUseCaseTest {
     }
 
     private fun completePowerHistory(@Suppress("UNUSED_PARAMETER") cutoffAt: Instant = cutoff): List<CanonicalDrawHistoryRecord> {
-        // Fixed input contract: exactly 160 consecutive natural Draw IDs.
+        // Fixed input contract: exactly 161 consecutive natural Draw IDs.
         // Calendar gaps are metadata only.
-        return (0 until 160).map { index ->
-            val offsetDays = if (index == 159) 0L else (159 - index) * 2L + (index % 4).toLong()
+        return (0 until 161).map { index ->
+            val offsetDays = if (index == 160) 0L else (160 - index) * 2L + (index % 4).toLong()
             val date = LocalDate.of(2026, 12, 3).minusDays(offsetDays)
             powerRow(
                 id = (1430 + index).toString().padStart(5, '0'),
@@ -222,7 +222,7 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun throughDrawIdSelectsSnapshotBoundaryEvenWhenSourceTimestampsAreOutOfOrder() {
-        val rows = (0 until 160).map { index ->
+        val rows = (0 until 161).map { index ->
             val drawAt = when (index) {
                 0 -> "2026-12-03T10:00:00Z"
                 1 -> "2026-12-01T10:00:00Z"
@@ -237,14 +237,14 @@ class DatasetSnapshotUseCaseTest {
                 CreateDatasetSnapshotRequest(
                     productId = "POWER_6_55",
                     cutoffAt = cutoff,
-                    throughDrawId = "01589"
+                    throughDrawId = "01590"
                 )
             )
         )
 
-        assertEquals(160, snapshot.draws.size)
+        assertEquals(161, snapshot.draws.size)
         assertEquals("01430", snapshot.draws.first().identity.drawId)
-        assertEquals("01589", snapshot.draws.last().identity.drawId)
+        assertEquals("01590", snapshot.draws.last().identity.drawId)
         assertTrue(snapshot.draws.first().identity.drawAt.isAfter(snapshot.draws.last().identity.drawAt))
     }
 
@@ -309,7 +309,7 @@ class DatasetSnapshotUseCaseTest {
 
         assertEquals(null, reader.requestedDrawSlot)
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, combined.drawSlot)
-        assertEquals(160, combined.draws.size)
+        assertEquals(161, combined.draws.size)
         assertEquals(
             listOf("DAY_13", "NIGHT_21"),
             combined.draws.take(2).map { it.identity.drawSlot }
@@ -326,8 +326,8 @@ class DatasetSnapshotUseCaseTest {
 
         val decision = TrainingHistoryWindowPolicy.evaluate(combined)
         assertTrue(decision.reason, decision.eligible)
-        assertEquals(160, decision.observedDrawCount)
-        assertEquals("01063", decision.firstDrawId)
+        assertEquals(161, decision.observedDrawCount)
+        assertEquals("01062", decision.firstDrawId)
         assertEquals("01222", decision.lastDrawId)
         assertEquals(0L, decision.missingDrawIdCount)
 
@@ -371,12 +371,12 @@ class DatasetSnapshotUseCaseTest {
             result is DatasetSnapshotCreateResult.CREATED)
         val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, snapshot.drawSlot)
-        assertEquals(160, snapshot.draws.size)
+        assertEquals(161, snapshot.draws.size)
         val decision = TrainingHistoryWindowPolicy.evaluate(snapshot)
         assertTrue(decision.reason, decision.eligible)
-        assertEquals(160, decision.observedDrawCount)
+        assertEquals(161, decision.observedDrawCount)
         assertEquals(0L, decision.missingDrawIdCount)
-        assertEquals("01063", decision.firstDrawId)
+        assertEquals("01062", decision.firstDrawId)
         assertEquals("01222", decision.lastDrawId)
         assertEquals(1, store.allSnapshots().size)
 
