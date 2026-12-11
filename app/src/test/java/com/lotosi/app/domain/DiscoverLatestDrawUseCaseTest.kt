@@ -34,14 +34,14 @@ class DiscoverLatestDrawUseCaseTest {
             identity = draw,
             normalizedResult = result,
             retrievedAt = draw.drawAt.plusSeconds(60),
-            parserVersion = "discovery-test-v1",
+            parserVersion = "discovery-test-v2",
             sha256 = digest
         )
     }
 
     @Test
-    fun newestDrawWithTwoMatchingSourcesAndOneDissentingSourceIsQuorumTrue() {
-        val latest = identity("mega-01597", "2026-12-04T11:00:00Z")
+    fun largestDrawIdWithTwoMatchingSourcesAndOneDissentingSourceIsQuorumTrue() {
+        val latest = identity("01597", "2026-12-04T11:00:00Z")
         val report = useCase.execute(
             query,
             listOf(
@@ -63,28 +63,28 @@ class DiscoverLatestDrawUseCaseTest {
     }
 
     @Test
-    fun newestSingleSourceDrawIsPendingAndOlderQuorumIsNotSubstituted() {
-        val older = identity("mega-01596", "2026-12-02T11:00:00Z")
-        val latest = identity("mega-01597", "2026-12-04T11:00:00Z")
+    fun largestDrawIdWinsEvenWhenItsMetadataTimestampIsEarlier() {
+        val lowerId = identity("01596", "2026-12-04T23:00:00Z")
+        val largestId = identity("01597", "2026-12-02T01:00:00Z")
         val report = useCase.execute(
             query,
             listOf(
-                observation(PrimarySource.XSKT_COM_VN, older),
-                observation(PrimarySource.MINH_CHINH, older),
-                observation(PrimarySource.MINH_NGOC_NET_VN, latest)
+                observation(PrimarySource.XSKT_COM_VN, lowerId),
+                observation(PrimarySource.MINH_CHINH, lowerId),
+                observation(PrimarySource.MINH_NGOC_NET_VN, largestId)
             )
         )
 
         assertEquals(LatestDrawDiscoveryStatus.PENDING, report.status)
-        assertEquals(latest, report.candidateIdentities.single())
+        assertEquals("01597", report.candidateIdentities.single().drawId)
         assertEquals(1, report.latestObservations.size)
         assertEquals(VerificationStatus.PENDING, report.verification?.status)
-        assertTrue(report.reason.contains("older quorum results were not substituted"))
+        assertTrue(report.reason.contains("older ID quorum was not substituted"))
     }
 
     @Test
-    fun latestDrawWithTwoDifferentResultsIsConflict() {
-        val latest = identity("mega-01597", "2026-12-04T11:00:00Z")
+    fun largestDrawIdWithTwoDifferentResultsIsConflict() {
+        val latest = identity("01597", "2026-12-04T11:00:00Z")
         val report = useCase.execute(
             query,
             listOf(
@@ -100,7 +100,7 @@ class DiscoverLatestDrawUseCaseTest {
 
     @Test
     fun duplicateConflictingObservationMakesThatSourceUnusable() {
-        val latest = identity("mega-01597", "2026-12-04T11:00:00Z")
+        val latest = identity("01597", "2026-12-04T11:00:00Z")
         val report = useCase.execute(
             query,
             listOf(
@@ -117,10 +117,9 @@ class DiscoverLatestDrawUseCaseTest {
     }
 
     @Test
-    fun distinctDrawIdsAtSameLatestTimestampAreAmbiguous() {
-        val at = "2026-12-04T11:00:00Z"
-        val first = identity("mega-01597", at)
-        val second = identity("mega-01598", at)
+    fun sameMaximumDrawIdWithDifferentSourceDateIdentityIsAmbiguous() {
+        val first = identity("01598", "2026-12-04T11:00:00Z")
+        val second = identity("01598", "2026-12-05T11:00:00Z")
         val report = useCase.execute(
             query,
             listOf(
@@ -135,15 +134,15 @@ class DiscoverLatestDrawUseCaseTest {
     }
 
     @Test
-    fun lottoDayAndNightSlotsAreDiscoveredIndependently() {
+    fun lottoDayAndNightRetainTheirOwnSlotsWhileIDsRemainNumericallyComparable() {
         val day = identity(
-            "lotto-01047",
+            "01047",
             "2026-12-04T06:00:00Z",
             productId = "LOTTO_5_35",
             slot = "DAY_13"
         )
         val night = identity(
-            "lotto-01048",
+            "01048",
             "2026-12-04T14:00:00Z",
             productId = "LOTTO_5_35",
             slot = "NIGHT_21"
@@ -174,7 +173,7 @@ class DiscoverLatestDrawUseCaseTest {
 
     @Test
     fun inactiveSourcesAreIgnoredAndCannotCreateQuorum() {
-        val latest = identity("mega-01597", "2026-12-04T11:00:00Z")
+        val latest = identity("01597", "2026-12-04T11:00:00Z")
         val report = useCase.execute(
             query,
             listOf(
@@ -193,22 +192,40 @@ class DiscoverLatestDrawUseCaseTest {
     }
 
     @Test
-    fun unscheduledDrawAndUnknownProductSlotAreRejected() {
-        val unscheduled = identity("power-01433", "2026-12-06T11:00:00Z", "POWER_6_55")
+    fun calendarWeekdayAndClockAreNotAdmissionFiltersForDrawIdDiscovery() {
+        val sourceIdentity = identity("01433", "2026-12-06T01:00:00Z", "POWER_6_55")
         val report = useCase.execute(
             LatestDrawDiscoveryQuery("POWER_6_55", "EVENING"),
             listOf(
-                observation(PrimarySource.XSKT_COM_VN, unscheduled),
-                observation(PrimarySource.MINH_CHINH, unscheduled)
+                observation(PrimarySource.XSKT_COM_VN, sourceIdentity),
+                observation(PrimarySource.MINH_CHINH, sourceIdentity)
             )
         )
-        assertEquals(LatestDrawDiscoveryStatus.NO_DATA, report.status)
-        assertEquals(2, report.ignoredObservationCount)
+        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, report.status)
+        assertEquals("01433", report.candidateIdentities.single().drawId)
+        assertEquals(0, report.ignoredObservationCount)
 
         val invalidSlot = useCase.execute(
             LatestDrawDiscoveryQuery("LOTTO_5_35", "EVENING"),
             emptyList()
         )
         assertEquals(LatestDrawDiscoveryStatus.INVALID_QUERY, invalidSlot.status)
+    }
+
+    @Test
+    fun nonNaturalDrawIdsAreIgnoredBeforeChoosingTheLatestFrontier() {
+        val latest = identity("01597", "2026-12-04T11:00:00Z")
+        val malformed = identity("0159A", "2026-12-05T11:00:00Z")
+        val report = useCase.execute(
+            query,
+            listOf(
+                observation(PrimarySource.XSKT_COM_VN, latest),
+                observation(PrimarySource.MINH_CHINH, latest),
+                observation(PrimarySource.MINH_NGOC_NET_VN, malformed)
+            )
+        )
+        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, report.status)
+        assertEquals("01597", report.candidateIdentities.single().drawId)
+        assertEquals(1, report.ignoredObservationCount)
     }
 }
