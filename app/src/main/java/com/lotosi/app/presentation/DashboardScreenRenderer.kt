@@ -2485,13 +2485,13 @@ internal class DashboardScreenRenderer(
 
         val coverage = canonicalHistoryCoverage
         addSectionHeading(
-            "ĐỘ PHỦ LỊCH SỬ CHUẨN · READ-ONLY",
-            "Đối chiếu các ngày/slot theo lịch đang khai báo với bản ghi canonical TRUE đã lưu. Gap chỉ là ứng viên cần xác minh, không mặc định là kỳ bị thiếu."
+            "KIỂM ĐỊNH CHUỖI MÃ KỲ · READ-ONLY",
+            "Chỉ dùng mã kỳ tự nhiên tăng dần theo từng sản phẩm. Ngày nghỉ hoặc khoảng cách ngày không tạo kỳ thiếu. Lotto 5/35 được đối chiếu chung hai phiên theo một chuỗi mã kỳ."
         )
         val coverageCard = card()
         when {
             coverage.isLoading -> coverageCard.addView(
-                styledText("ĐANG KIỂM TRA ĐỘ PHỦ LỊCH SỬ...", 11f, warningColor, true)
+                styledText("ĐANG KIỂM ĐỊNH CHUỖI MÃ KỲ...", 11f, warningColor, true)
             )
             coverage.error != null -> coverageCard.addView(
                 styledText(coverage.error, 11f, errorColor, true)
@@ -2499,25 +2499,10 @@ internal class DashboardScreenRenderer(
             coverage.hasRun -> {
                 coverageCard.addView(
                     styledText(
-                        "CANONICAL TRUE ${coverage.totalCanonicalRecordCount} · PHIÊN LỊCH ĐÃ ĐẾN HẠN ${coverage.totalScheduledDateCandidateCount}",
+                        "CANONICAL TRUE ${coverage.totalCanonicalRecordCount} · THIẾU MÃ ${coverage.totalMissingDrawIdCount} · TRÙNG ${coverage.totalDuplicateDrawIdCount} · MÃ SAI ${coverage.totalInvalidDrawIdCount}",
                         11f,
                         primaryTextColor,
                         true
-                    )
-                )
-                coverageCard.addView(
-                    styledText(
-                        "CÓ 1 BẢN GHI ${coverage.totalCoveredDateCount} · GAP ỨNG VIÊN ${coverage.totalGapCandidateCount} · MƠ HỒ ${coverage.totalAmbiguousDateCount}",
-                        10f,
-                        if (coverage.totalGapCandidateCount + coverage.totalAmbiguousDateCount > 0) warningColor else secondaryTextColor,
-                        true
-                    )
-                )
-                coverageCard.addView(
-                    styledText(
-                        "BẢN GHI NGOÀI LỊCH HIỆN HÀNH ${coverage.totalRecordsOutsideCurrentScheduleCount} · MỐC KIỂM TRA ${coverage.cutoffDate}",
-                        10f,
-                        secondaryTextColor
                     )
                 )
                 coverage.slots.forEach { slot ->
@@ -2531,140 +2516,45 @@ internal class DashboardScreenRenderer(
                     )
                     coverageCard.addView(
                         styledText(
-                            "Đã lưu ${slot.canonicalRecordCount} · lịch đến hạn ${slot.scheduledDateCandidateCount} · phủ duy nhất ${slot.coveredDateCount} · gap ${slot.gapCandidateCount} · mơ hồ ${slot.ambiguousDateCount}",
+                            "Đã xác minh ${slot.canonicalRecordCount} kỳ · mã đầu ${slot.firstDrawId ?: "—"} · mã cuối ${slot.lastDrawId ?: "—"}",
                             10f,
                             secondaryTextColor
                         )
                     )
                     coverageCard.addView(
                         styledText(
-                            "Dữ liệu: " + (slot.oldestCanonicalDrawDate ?: "—") +
-                                " → " + (slot.newestCanonicalDrawDate ?: "—") +
-                                if (slot.todaySessionNotYetDue) " · phiên hôm nay chưa đến hạn" else "",
+                            if (slot.sequenceComplete) "CHUỖI MÃ KỲ LIÊN TỤC · PASS" else "CHUỖI MÃ KỲ CẦN XỬ LÝ",
                             10f,
-                            mutedTextColor
-                        )
-                    )
-                    coverageCard.addView(
-                        styledText(
-                            "LỊCH SỬ ${slot.historySpanDays}/${slot.minimumHistoryDays} NGÀY · " +
-                                if (slot.meetsMinimumTrainingHistorySpan) "ĐẠT MỐC TỐI THIỂU" else "CHƯA ĐỦ ${slot.minimumHistoryDays} NGÀY",
-                            10f,
-                            if (slot.meetsMinimumTrainingHistorySpan) secondaryTextColor else warningColor,
+                            if (slot.sequenceComplete) secondaryTextColor else warningColor,
                             true
                         )
                     )
-                    val rollingStatus = when {
-                        slot.meetsRollingScheduleCoverage && slot.todaySessionNotYetDue ->
-                            "ĐỦ CÁC PHIÊN ĐÃ ĐẾN HẠN · PHIÊN HÔM NAY CHƯA ĐẾN HẠN"
-                        slot.meetsRollingScheduleCoverage -> "ĐẠT ĐỘ PHỦ LỊCH 365 NGÀY"
-                        else -> "CHƯA ĐẠT ĐỘ PHỦ LỊCH 365 NGÀY"
-                    }
-                    coverageCard.addView(
-                        styledText(
-                            "365 NGÀY GẦN NHẤT ${slot.rollingWindowStartDate} → ${coverage.cutoffDate}: " +
-                                "${slot.rollingCoveredDateCount}/${slot.rollingScheduledDateCandidateCount} phiên · " +
-                                "gap ${slot.rollingGapCandidateCount} · trùng ${slot.rollingAmbiguousDateCount} · " +
-                                "ngoài lịch ${slot.rollingUnscheduledDateCount} · $rollingStatus",
-                            10f,
-                            if (slot.meetsRollingScheduleCoverage && !slot.todaySessionNotYetDue) secondaryTextColor else warningColor,
-                            true
-                        )
-                    )
-                    val automaticHistoryStatus = if (slot.automaticTrainingEligible) "ĐẠT" else "CHƯA ĐẠT"
-                    coverageCard.addView(
-                        styledText(
-                            "CỔNG LỊCH SỬ D1 / 366 NGÀY: $automaticHistoryStatus · " +
-                                "${slot.automaticTrainingObservedHistoryDays}/366 ngày · " +
-                                "kỳ dự kiến ${slot.automaticTrainingExpectedScheduledDrawCount} · " +
-                                "đã phủ ${slot.automaticTrainingCoveredScheduledDrawCount} · " +
-                                "thiếu ${slot.automaticTrainingMissingScheduledDrawCount} · " +
-                                "trùng ${slot.automaticTrainingDuplicateScheduledDrawCount}",
-                            10f,
-                            if (slot.automaticTrainingEligible) secondaryTextColor else warningColor,
-                            true
-                        )
-                    )
-                    coverageCard.addView(
-                        styledText(
-                            slot.automaticTrainingReadinessReason + " · fingerprint " +
-                                (slot.automaticTrainingHistoryFingerprint?.take(12) ?: "—"),
-                            9f,
-                            mutedTextColor
-                        )
-                    )
-                    if (slot.automaticTrainingMissingDatePreview.isNotEmpty()) {
+                    coverageCard.addView(styledText(slot.sequenceReason, 9f, mutedTextColor))
+                    if (slot.missingDrawIdPreview.isNotEmpty()) {
                         coverageCard.addView(
-                            styledText(
-                                "THIẾU TRONG CỬA SỔ 366 NGÀY: " +
-                                    slot.automaticTrainingMissingDatePreview.joinToString(", "),
-                                9f,
-                                warningColor
-                            )
+                            styledText("MÃ KỲ THIẾU: " + slot.missingDrawIdPreview.joinToString(", "), 9f, warningColor)
                         )
                     }
-                    if (slot.automaticTrainingDuplicateDatePreview.isNotEmpty()) {
+                    if (slot.duplicateDrawIds.isNotEmpty()) {
                         coverageCard.addView(
-                            styledText(
-                                "TRÙNG TRONG CỬA SỔ 366 NGÀY: " +
-                                    slot.automaticTrainingDuplicateDatePreview.joinToString(", "),
-                                9f,
-                                warningColor
-                            )
+                            styledText("MÃ KỲ TRÙNG: " + slot.duplicateDrawIds.joinToString(", "), 9f, errorColor)
                         )
                     }
-                    if (slot.automaticTrainingUnscheduledDatePreview.isNotEmpty()) {
+                    if (slot.invalidDrawIds.isNotEmpty()) {
                         coverageCard.addView(
-                            styledText(
-                                "NGOÀI LỊCH TRONG CỬA SỔ 366 NGÀY: " +
-                                    slot.automaticTrainingUnscheduledDatePreview.joinToString(", "),
-                                9f,
-                                warningColor
-                            )
+                            styledText("MÃ KỲ KHÔNG HỢP LỆ: " + slot.invalidDrawIds.joinToString(", "), 9f, errorColor)
                         )
                     }
-                    if (slot.rollingGapDatePreview.isNotEmpty()) {
+                    if (slot.outOfOrderTransitions.isNotEmpty()) {
                         coverageCard.addView(
-                            styledText(
-                                "Gap 365 ngày gần nhất: " + slot.rollingGapDatePreview.joinToString(", "),
-                                9f,
-                                warningColor
-                            )
-                        )
-                    }
-                    if (slot.rollingAmbiguousDatePreview.isNotEmpty()) {
-                        coverageCard.addView(
-                            styledText(
-                                "Nhiều bản ghi trong 365 ngày gần nhất: " +
-                                    slot.rollingAmbiguousDatePreview.joinToString(", "),
-                                9f,
-                                errorColor
-                            )
-                        )
-                    }
-                    if (slot.gapDatePreview.isNotEmpty()) {
-                        coverageCard.addView(
-                            styledText(
-                                "Ngày gap ứng viên: " + slot.gapDatePreview.joinToString(", "),
-                                9f,
-                                warningColor
-                            )
-                        )
-                    }
-                    if (slot.ambiguousDatePreview.isNotEmpty()) {
-                        coverageCard.addView(
-                            styledText(
-                                "Ngày có nhiều bản ghi: " + slot.ambiguousDatePreview.joinToString(", "),
-                                9f,
-                                errorColor
-                            )
+                            styledText("MÃ KỲ ĐẢO THỨ TỰ: " + slot.outOfOrderTransitions.joinToString(", "), 9f, errorColor)
                         )
                     }
                 }
             }
             else -> coverageCard.addView(
                 styledText(
-                    "Chưa chạy kiểm tra. Báo cáo chỉ đọc, không tự nạp bổ sung lịch sử.",
+                    "Chưa chạy kiểm định. Báo cáo chỉ đọc, không tự nạp bổ sung lịch sử.",
                     10f,
                     secondaryTextColor
                 )
@@ -2674,7 +2564,7 @@ internal class DashboardScreenRenderer(
             coverageCard.addView(styledText("Audit: $it", 9f, mutedTextColor))
         }
         val coverageButton = Button(context).apply {
-            text = if (coverage.isLoading) "ĐANG KIỂM TRA..." else "KIỂM TRA ĐỘ PHỦ LỊCH SỬ"
+            text = if (coverage.isLoading) "ĐANG KIỂM ĐỊNH..." else "KIỂM ĐỊNH CHUỖI MÃ KỲ"
             isEnabled = !coverage.isLoading
             isAllCaps = false
             textSize = 12f
@@ -2690,22 +2580,7 @@ internal class DashboardScreenRenderer(
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(9) }
         )
-        coverageCard.addView(
-            styledText(
-                "Độ phủ lịch 365 ngày được kiểm tra riêng cho từng slot; Lotto 5/35 cần đủ 365 DAY_13 và 365 NIGHT_21 (730 bản ghi đã xác minh). Điều kiện Neural Training vẫn giữ chính sách 366 ngày liên tục và kiểm tra đủ lịch quay; báo cáo gap chỉ là ứng viên, phải đối chiếu nguồn trước khi backfill.",
-                9f,
-                secondaryTextColor
-            )
-        )
-        coverageCard.addView(
-            styledText(
-                "Cổng lịch sử 366 ngày chỉ xác nhận điều kiện dữ liệu D1; không có nghĩa AI Training, Resume hoặc Promotion đã được bật.",
-                9f,
-                secondaryTextColor
-            )
-        )
         addCard(coverageCard)
-
         addSectionHeading(
             "THỐNG KÊ CẶP KẾT QUẢ A/B/C",
             "Đối chiếu toàn bộ các cặp kỳ đã xác minh trong từng bể dữ liệu."
