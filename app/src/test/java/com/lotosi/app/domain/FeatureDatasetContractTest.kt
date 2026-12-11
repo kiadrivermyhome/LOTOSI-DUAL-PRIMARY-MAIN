@@ -204,10 +204,25 @@ class FeatureDatasetContractTest {
 
     @Test
     fun featureSourceBoundaryUsesNaturalIDsNotTimestamps() {
-        val source = snapshot()
-        val target = DrawIdentity("MEGA_6_45", "01002", secondAt, "EVENING")
-        val lowerIdSource = DrawIdentity("MEGA_6_45", "01001", thirdAt, "EVENING")
-        val higherIdSource = DrawIdentity("MEGA_6_45", "01003", firstAt, "EVENING")
+        val base = snapshot()
+        val source = DatasetSnapshotCodec.create(
+            productId = base.productId,
+            poolId = base.poolId,
+            drawSlot = base.drawSlot,
+            cutoffAt = base.cutoffAt,
+            draws = base.draws.map { draw ->
+                val time = when (draw.identity.drawId) {
+                    "01001" -> thirdAt
+                    "01002" -> secondAt
+                    "01003" -> firstAt
+                    else -> draw.identity.drawAt
+                }
+                draw.copy(identity = draw.identity.copy(drawAt = time))
+            }
+        )
+        val target = source.draws[1].identity
+        val lowerIdSource = source.draws[0].identity
+        val higherIdSource = source.draws[2].identity
 
         // Timestamp metadata may be later than the target or appear out of
         // chronological order. A lower provider ID remains a valid source.
