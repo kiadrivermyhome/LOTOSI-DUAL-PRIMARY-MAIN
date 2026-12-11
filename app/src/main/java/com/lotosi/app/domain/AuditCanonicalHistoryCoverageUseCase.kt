@@ -56,10 +56,11 @@ class AuditCanonicalHistoryCoverageUseCase(
         val reports = LotteryProduct.entries.map { product ->
             val pool = LotteryDataPool.forProduct(product.productId)
                 ?: error("No canonical pool is configured for ${product.productId}.")
+            // Full product history is audited by provider draw ID. The audit
+            // timestamp is report metadata, not a lower/upper draw selection key.
             val read = readCanonicalPoolHistory.execute(
                 CanonicalPoolHistoryQuery(
                     poolId = pool.poolId,
-                    toEpochMs = auditedAt.toEpochMilli(),
                     drawSlot = null
                 )
             )
