@@ -63,6 +63,21 @@ class SyncDatePlannerTest {
     }
 
     @Test
+    fun sourceIndexIDsCreateTargetsButDoNotMarkCanonicalHistoryComplete() {
+        val plan = planner().plan(
+            query,
+            emptyList(),
+            now,
+            observedProviderDrawIds = listOf("01594", "01596")
+        )
+
+        assertEquals("ID_BACKFILL_REQUIRED", plan.status)
+        assertEquals(0, plan.sequenceAudit?.observedRecordCount)
+        assertEquals(1L, plan.sourceIndexAudit?.missingDrawIdCount)
+        assertEquals(listOf("01594", "01595", "01596"), plan.missingDrawIds)
+    }
+
+    @Test
     fun aMissingNaturalIDCreatesAnIDTargetRatherThanADateTarget() {
         val plan = planner().plan(
             query,
@@ -73,7 +88,7 @@ class SyncDatePlannerTest {
             now
         )
 
-        assertEquals("ID_SEQUENCE_GAP", plan.status)
+        assertEquals("ID_BACKFILL_REQUIRED", plan.status)
         assertEquals(listOf("01595"), plan.missingDrawIds)
         assertEquals(1L, plan.sequenceAudit?.missingDrawIdCount)
         assertNull(plan.date)
