@@ -1,126 +1,83 @@
 package com.lotosi.app.data
 
-import com.lotosi.app.domain.DatasetSnapshotScope
 import com.lotosi.app.domain.DrawIdSequenceAudit
 import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LotteryProduct
 import java.math.BigInteger
 import java.time.Instant
-import java.time.ZoneId
 
 /**
- * ID-first plan for one product history stream.
- * The legacy class name is retained to avoid breaking existing wiring; it
- * contains no date targets and does not use timestamps to determine the window.
+ * Product-wide natural draw-ID plan. Calendar dates and elapsed time are not
+ * inputs to sequence completeness or missing-ID detection.
  */
 data class SyncDatePlan(
     val date: java.time.LocalDate? = null,
     val status: String,
     val reason: String,
     val inspectedDate: java.time.LocalDate? = null,
-    val sequenceAudit: DrawIdSequenceAudit? = null,
-    /** Exact provider-issued IDs to request from product index/archive pages. */
-    val targetDrawIds: List<String> = emptyList()
+    val sequenceAudit: DrawIdSequenceAudit? = null
 ) {
     val missingDrawIds: List<String>
-        get() = targetDrawIds
+        get() = sequenceAudit?.missingDrawIdPreview.orEmpty()
 }
 
-class SyncDatePlanner(
-    @Suppress("UNUSED_PARAMETER")
-    drawSyncCheckpoints: DrawSyncCheckpointStore? = null,
-    @Suppress("UNUSED_PARAMETER")
-    zoneId: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
-) {
+class SyncDatePlanner {
     /**
-     * Audits all stored records for the requested product, including both Lotto
-     * sessions. It seeds a relative initial window from IDs actually visible
-     * on approved provider index pages. It then repairs only exact natural IDs
-     * missing from canonical history. Date/time is not used to generate targets.
+     * Provider index IDs are observation only: repeated IDs across providers
+     * are expected, so they are deduplicated against canonical IDs before the
+     * natural-number interval is audited. Duplicate canonical records remain
+     * duplicated and are still reported as a data-integrity failure.
      */
     fun plan(
         query: LatestDrawDiscoveryQuery,
         records: List<CanonicalDrawHistoryEntry>,
         @Suppress("UNUSED_PARAMETER") now: Instant,
-        providerObservedDrawIds: List<String> = emptyList()
+        observedProviderDrawIds: Iterable<String> = emptyList()
     ): SyncDatePlan {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
-            ?: return SyncDatePlan(
-                status = "INVALID_PRODUCT",
-                reason = "Unknown LOTOSI product."
-            )
-        val lottoAllSessions = product.productId == LotteryProduct.LOTTO_5_35.productId &&
-            query.drawSlot == DatasetSnapshotScope.ALL_SESSIONS
-        if (!lottoAllSessions && product.drawSlots.none { it.slotId == query.drawSlot }) {
-            return SyncDatePlan(
-                status = "INVALID_SLOT",
-                reason = "Draw slot is not configured for this product."
-            )
+            ?: return SyncDatePlan(status = "INVALID_PRODUCT", reason = "Unknown LOTOSI product.")
+        if (product.drawSlots.none { it.slotId == query.drawSlot } &&
+            !(product == LotteryProduct.LOTTO_5_35 &&
+                query.drawSlot == com.lotosi.app.domain.DatasetSnapshotScope.ALL_SESSIONS)
+        ) {
+            return SyncDatePlan(status = "INVALID_SLOT", reason = "Draw slot is not configured for this product.")
         }
 
-        val productRecords = records.asSequence()
-            .filter { record ->
-                record.identity.productId == product.productId &&
-                    product.drawSlots.any { it.slotId == record.identity.drawSlot } &&
-                    DrawIdSequenceAuditor.isNaturalDrawId(record.identity.drawId)
-            }
-            .sortedWith { first, second ->
-                DrawIdSequenceAuditor.compareNaturalDrawIds(
-                    first.identity.drawId,
-                    second.identity.drawId
-                )
-            }
-            .toList()
-
-        val storedIds = productRecords.map { it.identity.drawId }.distinct()
-        val audit = DrawIdSequenceAuditor.audit(
-            productId = product.productId,
-            chronologicalDrawIds = storedIds
-        )
-        val storedNumericIds = storedIds.mapTo(mutableSetOf()) { BigInteger(it) }
-        val visibleIds = providerObservedDrawIds
+        val productRecords = records.filter { record ->
+            record.identity.productId == product.productId &&
+                product.drawSlots.any { it.slotId == record.identity.drawSlot }
+        }
+        val canonicalIds = productRecords.map { it.identity.drawId }
+        val canonicalNumericIds = canonicalIds.mapNotNull { id ->
+            if (DrawIdSequenceAuditor.isNaturalDrawId(id)) BigInteger(id) else null
+        }.toSet()
+        val newProviderIds = observedProviderDrawIds.filter { id ->
+            DrawIdSequenceAuditor.isNaturalDrawId(id) && BigInteger(id) !in canonicalNumericIds
+        }
+        val combinedIds = (canonicalIds + newProviderIds)
             .filter(DrawIdSequenceAuditor::isNaturalDrawId)
-            .distinctBy { BigInteger(it) }
             .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
 
-        // IDs published in the source index but not yet present in canonical
-        // history seed an initial relative window without a date-range guess.
-        val visibleNotStored = visibleIds.filter { BigInteger(it) !in storedNumericIds }
-        // Internal sequence gaps are known from canonical history itself.
-        val internalGaps = audit.missingDrawIdPreview
-        val targets = (visibleNotStored + internalGaps)
-            .filter(DrawIdSequenceAuditor::isNaturalDrawId)
-            .distinctBy { BigInteger(it) }
-            .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
-            .asReversed()
-
+        val audit = DrawIdSequenceAuditor.audit(product.productId, combinedIds)
+        val hasObservedHistory = combinedIds.isNotEmpty()
         val status = when {
-            productRecords.isEmpty() && targets.isNotEmpty() -> "SEED_FROM_PROVIDER_INDEX_IDS"
-            productRecords.isEmpty() -> "DISCOVER_LATEST_ID"
-            targets.isNotEmpty() && !audit.isContiguous -> "ID_SEQUENCE_GAP_AND_INDEX_BACKFILL"
-            targets.isNotEmpty() -> "INDEX_WINDOW_BACKFILL"
+            !hasObservedHistory -> "DISCOVER_LATEST_ID"
             audit.isContiguous -> "ID_SEQUENCE_COMPLETE"
             else -> "ID_SEQUENCE_GAP"
         }
         val reason = when {
-            productRecords.isEmpty() && targets.isNotEmpty() ->
-                "Initial history window is derived from natural IDs visible on approved provider indexes; no calendar range is used."
-            productRecords.isEmpty() ->
-                "No canonical or provider-index draw IDs are available. Training history remains blocked until source IDs are observed."
-            targets.isNotEmpty() ->
-                "Backfill targets are exact natural draw IDs not yet stored: ${targets.joinToString(", ")}. Dates are used only as source provenance."
+            !hasObservedHistory ->
+                "No natural draw IDs are stored or observed. Query the three approved provider product-index pages."
             audit.isContiguous ->
                 audit.reason
             else ->
-                audit.reason + " Missing IDs may be requested only by exact provider-issued draw ID; calendar dates are not backfill targets."
+                audit.reason + " Missing IDs may be requested only by exact provider-issued draw ID; never by calendar date."
         }
-
         return SyncDatePlan(
             status = status,
             reason = reason,
-            sequenceAudit = audit,
-            targetDrawIds = targets
+            sequenceAudit = audit
         )
     }
 }
