@@ -52,14 +52,14 @@ class ManualRefreshSqliteIntegrationTest {
     fun admittedManualRefreshPersistsFiveProductsAndSixIndependentDrawSlots() {
         val scenarios = listOf(
             RefreshScenario(
-                identity("MEGA_6_45", "mega-2026-12-04-01597", "EVENING", "2026-12-04T11:00:00Z"),
+                identity("MEGA_6_45", "01597", "EVENING", "2026-12-04T11:00:00Z"),
                 LotteryResultPayload.NumberDraw(
                     "MEGA_6_45",
                     listOf("13", "23", "30", "32", "33", "40")
                 )
             ),
             RefreshScenario(
-                identity("POWER_6_55", "power-2026-12-03-fixture", "EVENING", "2026-12-03T11:00:00Z"),
+                identity("POWER_6_55", "01430", "EVENING", "2026-12-03T11:00:00Z"),
                 LotteryResultPayload.NumberDraw(
                     "POWER_6_55",
                     listOf("2", "11", "19", "27", "38", "54"),
@@ -67,7 +67,7 @@ class ManualRefreshSqliteIntegrationTest {
                 )
             ),
             RefreshScenario(
-                identity("LOTTO_5_35", "lotto-2026-12-04-day-fixture", "DAY_13", "2026-12-04T06:00:00Z"),
+                identity("LOTTO_5_35", "01041", "DAY_13", "2026-12-04T06:00:00Z"),
                 LotteryResultPayload.NumberDraw(
                     "LOTTO_5_35",
                     listOf("1", "5", "13", "19", "32"),
@@ -75,7 +75,7 @@ class ManualRefreshSqliteIntegrationTest {
                 )
             ),
             RefreshScenario(
-                identity("LOTTO_5_35", "lotto-2026-12-04-night-fixture", "NIGHT_21", "2026-12-04T14:00:00Z"),
+                identity("LOTTO_5_35", "01042", "NIGHT_21", "2026-12-04T14:00:00Z"),
                 LotteryResultPayload.NumberDraw(
                     "LOTTO_5_35",
                     listOf("8", "10", "15", "27", "34"),
@@ -83,7 +83,7 @@ class ManualRefreshSqliteIntegrationTest {
                 )
             ),
             RefreshScenario(
-                identity("MAX_3D", "max3d-2026-12-04-fixture", "EVENING", "2026-12-04T11:00:00Z"),
+                identity("MAX_3D", "01234", "EVENING", "2026-12-04T11:00:00Z"),
                 LotteryResultPayload.ThreeDigitDraw(
                     "MAX_3D",
                     mapOf(
@@ -95,7 +95,7 @@ class ManualRefreshSqliteIntegrationTest {
                 )
             ),
             RefreshScenario(
-                identity("MAX_3D_PRO", "max3dpro-2026-12-03-fixture", "EVENING", "2026-12-03T11:00:00Z"),
+                identity("MAX_3D_PRO", "00990", "EVENING", "2026-12-03T11:00:00Z"),
                 LotteryResultPayload.ThreeDigitDraw(
                     "MAX_3D_PRO",
                     mapOf(
@@ -154,14 +154,57 @@ class ManualRefreshSqliteIntegrationTest {
         val lottoRows = repository.readHistory(productId = "LOTTO_5_35")
         assertEquals(2, lottoRows.size)
         assertEquals(setOf("DAY_13", "NIGHT_21"), lottoRows.map { it.identity.drawSlot }.toSet())
+        assertEquals(listOf("01041", "01042"), lottoRows.map { it.identity.drawId })
+        assertEquals(
+            mapOf("01041" to "DAY_13", "01042" to "NIGHT_21"),
+            lottoRows.associate { it.identity.drawId to it.identity.drawSlot }
+        )
         assertEquals(6, repository.readHistory().map { it.identity }.toSet().size)
+    }
+
+    @Test
+    fun lottoNaturalDrawIdCannotBeReusedForTheOtherDailySession() {
+        fun agreeingSources(identity: DrawIdentity, payload: LotteryResultPayload) = mapOf(
+            PrimarySource.XSKT_COM_VN to found(PrimarySource.XSKT_COM_VN, identity, payload),
+            PrimarySource.MINH_CHINH to found(PrimarySource.MINH_CHINH, identity, payload),
+            PrimarySource.MINH_NGOC_NET_VN to SourceFetchResult.Unavailable(
+                "fixture third provider unavailable"
+            )
+        )
+
+        val dayIdentity = identity(
+            "LOTTO_5_35", "01041", "DAY_13", "2026-12-04T06:00:00Z"
+        )
+        val dayPayload = LotteryResultPayload.NumberDraw(
+            "LOTTO_5_35", listOf("1", "5", "13", "19", "32"), "9"
+        )
+        val dayReport = runBlocking {
+            coordinator(dayIdentity, agreeingSources(dayIdentity, dayPayload)).refresh(dayIdentity)
+        }
+        assertEquals(ManualRefreshStatus.SAVED, dayReport.status)
+
+        val nightIdentity = identity(
+            "LOTTO_5_35", "01041", "NIGHT_21", "2026-12-04T14:00:00Z"
+        )
+        val nightPayload = LotteryResultPayload.NumberDraw(
+            "LOTTO_5_35", listOf("8", "10", "15", "27", "34"), "9"
+        )
+        val nightReport = runBlocking {
+            coordinator(nightIdentity, agreeingSources(nightIdentity, nightPayload)).refresh(nightIdentity)
+        }
+
+        assertEquals(ManualRefreshStatus.STORAGE_REJECTED, nightReport.status)
+        val stored = repository.readHistory(productId = "LOTTO_5_35")
+        assertEquals(1, stored.size)
+        assertEquals("01041", stored.single().identity.drawId)
+        assertEquals("DAY_13", stored.single().identity.drawSlot)
     }
 
     @Test
     fun conflictingThreeProviderResultsPersistAuditButNeverCanonicalHistory() {
         val identity = identity(
             "MEGA_6_45",
-            "mega-conflict-fixture",
+            "01600",
             "EVENING",
             "2026-12-04T11:00:00Z"
         )
@@ -197,7 +240,7 @@ class ManualRefreshSqliteIntegrationTest {
     fun staleAgreeingEvidenceFailsAdmissionAndNeverWritesCanonicalHistory() {
         val identity = identity(
             "MEGA_6_45",
-            "mega-stale-fixture",
+            "01601",
             "EVENING",
             "2026-12-04T11:00:00Z"
         )

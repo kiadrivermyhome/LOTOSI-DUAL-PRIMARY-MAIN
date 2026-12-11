@@ -777,9 +777,6 @@ class FreezeThreeDigitTopTenForecastUseCase(
             ?: return rejected("The exact G3 V3.2 input snapshot is missing or invalid.")
         val latest = snapshot.draws.lastOrNull()?.identity
             ?: return rejected("G3 V3.2 input snapshot has no source draws.")
-        if (latest.drawId != output.sourceLatestDrawId) {
-            return rejected("G3 V3.2 output latest Draw ID differs from its input snapshot.")
-        }
         val receipt = runCatching { ThreeDigitTopTenForecastFactory.fromV32(output, context) }
             .getOrElse { return rejected(it.message ?: "G3 V3.2 receipt creation failed.") }
         return persist(receipt)
@@ -832,9 +829,6 @@ class FreezeThreeDigitTopTenForecastUseCase(
         val window = ThreeDigitTargetSessionKeyCodec.window(key)
         val latest = snapshot.draws.lastOrNull()?.identity
             ?: return rejected("G3 V3.2 input snapshot has no source draws.")
-        if (latest.drawId != output.sourceLatestDrawId) {
-            return rejected("G3 V3.2 output latest Draw ID differs from its input snapshot.")
-        }
         if (!snapshot.cutoffAt.isBefore(window.windowStartAt)) {
             return rejected("G3 V3.2 forecast snapshot was not frozen before the target session window.")
         }
