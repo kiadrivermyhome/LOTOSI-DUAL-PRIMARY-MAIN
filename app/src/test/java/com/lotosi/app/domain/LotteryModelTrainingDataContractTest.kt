@@ -134,7 +134,15 @@ class LotteryModelTrainingDataContractTest {
     ): SequenceFixture {
         val poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId
         val snapshotDraws = draws.mapIndexed { index, (atText, slot) ->
-            val drawId = "$productId-draw-$index"
+            val firstId = when (productId) {
+                "MEGA_6_45" -> 1594
+                "POWER_6_55" -> 1430
+                "LOTTO_5_35" -> 1041
+                "MAX_3D" -> 1164
+                "MAX_3D_PRO" -> 811
+                else -> error("Unknown fixture product.")
+            }
+            val drawId = (firstId + index).toString().padStart(5, '0')
             DatasetSnapshotDraw(
                 identity = DrawIdentity(productId, drawId, Instant.parse(atText), slot),
                 payload = payloadFor(productId, index),
