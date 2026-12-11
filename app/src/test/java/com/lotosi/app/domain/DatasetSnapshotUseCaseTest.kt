@@ -438,9 +438,11 @@ class DatasetSnapshotUseCaseTest {
     fun evidenceRetrievedAfterSnapshotAsOfIsRejectedForANaturalDrawId() {
         val rows = completePowerHistory()
         val reader = FakeReader(rows, respectFilters = false)
-        val result = useCase(rows, reader).execute(
-            CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
-        )
+        val result = useCase(
+            rows = rows,
+            reader = reader,
+            evidenceStore = MemoryEvidenceStore(rows, retrievalOffsetSeconds = 25L * 60L * 60L)
+        ).execute(CreateDatasetSnapshotRequest("POWER_6_55", cutoff))
         assertTrue(result is DatasetSnapshotCreateResult.REJECTED)
     }
 
