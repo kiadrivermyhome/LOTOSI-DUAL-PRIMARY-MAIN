@@ -4,7 +4,6 @@ import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LotteryProduct
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
 
 data class SyncDatePlan(
@@ -14,33 +13,27 @@ data class SyncDatePlan(
     val inspectedDate: LocalDate? = null
 )
 
+/**
+ * Dates are provider-page locators only. The planner scans every calendar day
+ * in the product's source history range and never predicts that a draw should
+ * exist on a particular weekday. Actual draw existence and completeness are
+ * determined solely by provider-issued draw IDs.
+ */
 data class SyncDateBackfillPlan(
     val windowStart: LocalDate,
     val cutoffDate: LocalDate,
     val windowEnd: LocalDate,
-    val scheduledDateCount: Int,
+    val scannedCalendarDateCount: Int,
     val alreadyStoredCount: Int,
     val confirmedNotPublishedCount: Int,
     val skippedCooldownCount: Int,
     val targetDates: List<LocalDate>
 )
 
-/**
- * Builds past-only backfill plans. Standard products and Lotto 5/35 use a 365-day
- * history window. Lotto DAY_13 and NIGHT_21 requests remain separate so each
- * canonical draw is fetched and validated while the model history stays ALL_SESSIONS.
- */
 class SyncDatePlanner(
     private val drawSyncCheckpoints: DrawSyncCheckpointStore,
-    private val zoneId: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh"),
-    private val historyWindowDays: Long = 365L,
-    private val scheduleAlignmentDays: Long = 7L
+    private val zoneId: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
 ) {
-    init {
-        require(historyWindowDays > 0L)
-        require(scheduleAlignmentDays in 0L..7L)
-    }
-
     fun planBackfill(
         query: LatestDrawDiscoveryQuery,
         records: List<CanonicalDrawHistoryEntry>,
@@ -48,35 +41,13 @@ class SyncDatePlanner(
     ): SyncDateBackfillPlan {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: return emptyPlan(now)
-        val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot }
-            ?: return emptyPlan(now)
+        if (product.drawSlots.none { it.slotId == query.drawSlot }) return emptyPlan(now)
 
-        val localNow = LocalDateTime.ofInstant(now, zoneId)
-        val today = localNow.toLocalDate()
-        val effectiveHistoryWindowDays = if (query.productId == "LOTTO_5_35") {
-            365L // Historical fetch/backfill range is intentionally independent of the AI training gate.
-        } else {
-            historyWindowDays
-        }
-        val cutoffDate = today.minusDays(effectiveHistoryWindowDays)
-        val windowStart = maxOf(product.firstDrawDate, cutoffDate.minusDays(scheduleAlignmentDays))
-        val todaySlotIsDue = today.dayOfWeek in product.drawDays &&
-            !localNow.toLocalTime().isBefore(slot.resultAvailableAt)
-        val windowEnd = if (today.dayOfWeek in product.drawDays && !todaySlotIsDue) {
-            today.minusDays(1)
-        } else {
-            today
-        }
-
+        val today = now.atZone(zoneId).toLocalDate()
+        val windowStart = product.firstDrawDate
+        val windowEnd = today
         if (windowStart.isAfter(windowEnd)) {
-            return SyncDateBackfillPlan(windowStart, cutoffDate, windowEnd, 0, 0, 0, 0, emptyList())
-        }
-
-        val scheduledDates = mutableListOf<LocalDate>()
-        var date = windowStart
-        while (!date.isAfter(windowEnd)) {
-            if (date.dayOfWeek in product.drawDays) scheduledDates += date
-            date = date.plusDays(1)
+            return SyncDateBackfillPlan(windowStart, windowStart, windowEnd, 0, 0, 0, 0, emptyList())
         }
 
         val storedDates = records.asSequence()
@@ -91,23 +62,26 @@ class SyncDatePlanner(
         var confirmedNotPublished = 0
         var skippedCooldown = 0
         val targets = mutableListOf<LocalDate>()
-
-        scheduledDates.forEach { candidateDate ->
+        var date = windowStart
+        var scanned = 0
+        while (!date.isAfter(windowEnd)) {
+            scanned++
             when {
-                candidateDate in storedDates -> alreadyStored++
-                drawSyncCheckpoints.isConfirmedNotPublished(query, candidateDate) ->
+                date in storedDates -> alreadyStored++
+                drawSyncCheckpoints.isConfirmedNotPublished(query, date) ->
                     confirmedNotPublished++
-                !drawSyncCheckpoints.canAttempt(query, candidateDate, now.toEpochMilli()) ->
+                !drawSyncCheckpoints.canAttempt(query, date, now.toEpochMilli()) ->
                     skippedCooldown++
-                else -> targets += candidateDate
+                else -> targets += date
             }
+            date = date.plusDays(1)
         }
 
         return SyncDateBackfillPlan(
             windowStart = windowStart,
-            cutoffDate = cutoffDate,
+            cutoffDate = windowStart,
             windowEnd = windowEnd,
-            scheduledDateCount = scheduledDates.size,
+            scannedCalendarDateCount = scanned,
             alreadyStoredCount = alreadyStored,
             confirmedNotPublishedCount = confirmedNotPublished,
             skippedCooldownCount = skippedCooldown,
@@ -116,8 +90,8 @@ class SyncDatePlanner(
     }
 
     /**
-     * Compatibility planner for the normal incremental sync path.
-     * The initial historical backfill is handled only by planBackfill().
+     * Compatibility planner for one incremental refresh. Discovery itself
+     * scans older calendar dates until sources identify the latest published ID.
      */
     fun plan(
         query: LatestDrawDiscoveryQuery,
@@ -126,65 +100,32 @@ class SyncDatePlanner(
     ): SyncDatePlan {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: return SyncDatePlan(null, "INVALID_QUERY", "Unknown LOTOSI product.")
-        val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot }
-            ?: return SyncDatePlan(null, "INVALID_QUERY", "Unknown draw slot.")
-
-        val localNow = LocalDateTime.ofInstant(now, zoneId)
-        val today = localNow.toLocalDate()
-        val latestEligibleDate = (0L..31L)
-            .asSequence()
-            .map { today.minusDays(it) }
-            .firstOrNull { date ->
-                !date.isBefore(product.firstDrawDate) &&
-                    date.dayOfWeek in product.drawDays &&
-                    (date != today || !localNow.toLocalTime().isBefore(slot.resultAvailableAt))
-            } ?: return SyncDatePlan(
-                null, "NOT_DUE", "Chưa đến thời điểm kiểm tra kỳ quay mới."
-            )
-
-        val savedDates = records.mapTo(sortedSetOf()) {
-            it.identity.drawAt.atZone(zoneId).toLocalDate()
-        }
-        val datesToCheck = if (savedDates.isEmpty()) {
-            listOf(latestEligibleDate)
-        } else {
-            buildList {
-                var date = savedDates.first()
-                while (!date.isAfter(latestEligibleDate)) {
-                    if (!date.isBefore(product.firstDrawDate) &&
-                        date.dayOfWeek in product.drawDays &&
-                        date !in savedDates
-                    ) {
-                        add(date)
-                    }
-                    date = date.plusDays(1)
-                }
-            }
+        if (product.drawSlots.none { it.slotId == query.drawSlot }) {
+            return SyncDatePlan(null, "INVALID_QUERY", "Unknown draw slot.")
         }
 
-        for (date in datesToCheck) {
-            if (drawSyncCheckpoints.isConfirmedNotPublished(query, date)) continue
-            if (!drawSyncCheckpoints.canAttempt(query, date, now.toEpochMilli())) {
-                return SyncDatePlan(
-                    null,
-                    "COOLDOWN",
-                    "Kỳ $date vừa được kiểm tra. Tạm hoãn truy vấn lại để tránh quét lặp.",
-                    date
-                )
-            }
+        val today = now.atZone(zoneId).toLocalDate()
+        if (drawSyncCheckpoints.isConfirmedNotPublished(query, today)) {
             return SyncDatePlan(
-                date,
+                today,
                 "INSPECT",
-                "Có ngày quay còn thiếu hoặc kỳ mới chưa được lưu.",
-                date
+                "Today is source-confirmed without a draw; discovery will locate the latest published draw ID.",
+                today
             )
         }
-
+        if (!drawSyncCheckpoints.canAttempt(query, today, now.toEpochMilli())) {
+            return SyncDatePlan(
+                null,
+                "COOLDOWN",
+                "Ngày nguồn $today vừa được kiểm tra; tạm hoãn truy vấn lặp.",
+                today
+            )
+        }
         return SyncDatePlan(
-            null,
-            "ALREADY_CURRENT",
-            "Không có ngày quay còn thiếu trong phạm vi dữ liệu đã lưu. Không gửi request đến nguồn.",
-            latestEligibleDate
+            date = today,
+            status = "INSPECT",
+            reason = "Inspect today's dated source pages; provider draw IDs determine the latest published result.",
+            inspectedDate = today
         )
     }
 
