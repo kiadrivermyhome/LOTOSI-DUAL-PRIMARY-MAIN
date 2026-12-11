@@ -206,8 +206,8 @@ class DatasetSnapshotUseCaseTest {
     }
 
     @Test
-    fun createsOneProductSnapshotWithInclusiveCutoffAndEvidenceLineage() {
-        val rows = completePowerHistory() + powerRow("02000", "2026-12-05T11:00:00Z")
+    fun createsOneProductSnapshotWithInclusiveEvidenceAsOfAndNaturalIDOrder() {
+        val rows = completePowerHistory()
         val reader = FakeReader(rows)
         val store = MemoryStore()
         val result = useCase(rows, reader, store).execute(
@@ -216,15 +216,38 @@ class DatasetSnapshotUseCaseTest {
         val snapshot = created(result)
 
         assertEquals(LotteryDataPool.POWER_POOL.poolId, snapshot.poolId)
-        val expectedRows = rows.filter { !it.identity.drawAt.isAfter(cutoff) }
-        assertEquals(expectedRows.size, snapshot.draws.size)
-        assertEquals(expectedRows.map { it.identity.drawId }, snapshot.draws.map { it.identity.drawId })
-        assertTrue(snapshot.draws.all { !it.identity.drawAt.isAfter(cutoff) })
+        val expectedIds = rows.map { it.identity.drawId }
+            .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
+        assertEquals(rows.size, snapshot.draws.size)
+        assertEquals(expectedIds, snapshot.draws.map { it.identity.drawId })
         assertEquals(rows.first().evidenceSha256BySource, snapshot.draws.first().evidenceRecordIdsBySource)
         assertEquals(LotteryDataPool.POWER_POOL.poolId, reader.requestedPoolId)
         assertEquals("Snapshot query has no date-based lower boundary.", null, reader.requestedFromEpochMs)
-        assertEquals(cutoff.toEpochMilli(), reader.requestedToEpochMs)
+        assertEquals("Snapshot query has no date-based upper boundary.", null, reader.requestedToEpochMs)
         assertEquals(snapshot, store.read(snapshot.snapshotId))
+    }
+
+    @Test
+    fun throughDrawIdSelectsSnapshotBoundaryEvenWhenSourceTimestampsAreOutOfOrder() {
+        val rows = listOf(
+            powerRow("01430", "2026-12-03T10:00:00Z"),
+            powerRow("01431", "2026-12-01T10:00:00Z"),
+            powerRow("01432", "2026-12-02T10:00:00Z")
+        )
+        val store = MemoryStore()
+        val snapshot = created(
+            useCase(rows, FakeReader(rows), store).execute(
+                CreateDatasetSnapshotRequest(
+                    productId = "POWER_6_55",
+                    cutoffAt = cutoff,
+                    throughDrawId = "01431"
+                )
+            )
+        )
+
+        assertEquals(listOf("01430", "01431"), snapshot.draws.map { it.identity.drawId })
+        assertEquals("01431", snapshot.draws.last().identity.drawId)
+        assertTrue(snapshot.draws.first().identity.drawAt.isAfter(snapshot.draws.last().identity.drawAt))
     }
 
     @Test
@@ -414,8 +437,8 @@ class DatasetSnapshotUseCaseTest {
     }
 
     @Test
-    fun readerReturningFutureDrawFailsClosed() {
-        val rows = listOf(powerRow("draw-future", "2026-12-05T11:00:00Z"))
+    fun evidenceRetrievedAfterSnapshotAsOfIsRejectedForANaturalDrawId() {
+        val rows = listOf(powerRow("01444", "2026-12-05T11:00:00Z"))
         val reader = FakeReader(rows, respectFilters = false)
         val result = useCase(rows, reader).execute(
             CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
