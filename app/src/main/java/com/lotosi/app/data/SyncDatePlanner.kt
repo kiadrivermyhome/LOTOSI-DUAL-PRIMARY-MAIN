@@ -8,26 +8,28 @@ import java.math.BigInteger
 import java.time.Instant
 
 /**
- * Product-wide natural draw-ID plan. Calendar dates and elapsed time are not
- * inputs to sequence completeness or missing-ID detection.
+ * Canonical and source-index sequence audits are deliberately separated.
+ * Canonical completion is based only on 2-of-3 verified stored draws.
  */
 data class SyncDatePlan(
     val date: java.time.LocalDate? = null,
     val status: String,
     val reason: String,
     val inspectedDate: java.time.LocalDate? = null,
-    val sequenceAudit: DrawIdSequenceAudit? = null
-) {
-    val missingDrawIds: List<String>
-        get() = sequenceAudit?.missingDrawIdPreview.orEmpty()
-}
+    val sequenceAudit: DrawIdSequenceAudit? = null,
+    val sourceIndexAudit: DrawIdSequenceAudit? = null,
+    val missingDrawIds: List<String> = emptyList()
+)
 
 class SyncDatePlanner {
     /**
-     * Provider index IDs are observation only: repeated IDs across providers
-     * are expected, so they are deduplicated against canonical IDs before the
-     * natural-number interval is audited. Duplicate canonical records remain
-     * duplicated and are still reported as a data-integrity failure.
+     * Builds exact-ID lookup targets from (a) IDs visible on approved provider
+     * index pages that are not yet canonical and (b) missing numeric IDs
+     * between canonical records and provider-index observations.
+     *
+     * Provider index IDs are observations, not verified canonical rows.
+     * Repeated IDs across providers are expected and deduplicated. Canonical
+     * duplicates remain visible to the canonical audit.
      */
     fun plan(
         query: LatestDrawDiscoveryQuery,
@@ -44,40 +46,79 @@ class SyncDatePlanner {
             return SyncDatePlan(status = "INVALID_SLOT", reason = "Draw slot is not configured for this product.")
         }
 
-        val productRecords = records.filter { record ->
+        val canonicalRecords = records.filter { record ->
             record.identity.productId == product.productId &&
                 product.drawSlots.any { it.slotId == record.identity.drawSlot }
         }
-        val canonicalIds = productRecords.map { it.identity.drawId }
-        val canonicalNumericIds = canonicalIds.mapNotNull { id ->
-            if (DrawIdSequenceAuditor.isNaturalDrawId(id)) BigInteger(id) else null
-        }.toSet()
-        val newProviderIds = observedProviderDrawIds.filter { id ->
-            DrawIdSequenceAuditor.isNaturalDrawId(id) && BigInteger(id) !in canonicalNumericIds
-        }
-        val combinedIds = (canonicalIds + newProviderIds)
+        val canonicalIds = canonicalRecords.map { it.identity.drawId }
+        val canonicalAudit = DrawIdSequenceAuditor.audit(product.productId, canonicalIds)
+
+        val observedNumericIds = observedProviderDrawIds
             .filter(DrawIdSequenceAuditor::isNaturalDrawId)
+            .map(::BigInteger)
+            .distinct()
+            .sorted()
+        val canonicalNumericIds = canonicalIds.asSequence()
+            .filter(DrawIdSequenceAuditor::isNaturalDrawId)
+            .map(::BigInteger)
+            .toSet()
+        val sourceIds = observedNumericIds.map(::formatNaturalId)
+        val sourceAudit = if (sourceIds.isEmpty()) null else
+            DrawIdSequenceAuditor.audit(product.productId, sourceIds)
+
+        val notYetCanonical = observedNumericIds
+            .filter { it !in canonicalNumericIds }
+            .map(::formatNaturalId)
+        val sourceGaps = sourceAudit?.missingDrawIdPreview.orEmpty()
+        val canonicalGaps = canonicalAudit.missingDrawIdPreview
+        val targets = (notYetCanonical + sourceGaps + canonicalGaps)
+            .distinctBy(::BigInteger)
             .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
 
-        val audit = DrawIdSequenceAuditor.audit(product.productId, combinedIds)
-        val hasObservedHistory = combinedIds.isNotEmpty()
+        val canonicalComplete = canonicalRecords.isNotEmpty() &&
+            canonicalAudit.isContiguous
         val status = when {
-            !hasObservedHistory -> "DISCOVER_LATEST_ID"
-            audit.isContiguous -> "ID_SEQUENCE_COMPLETE"
-            else -> "ID_SEQUENCE_GAP"
+            canonicalComplete && targets.isEmpty() -> "ID_SEQUENCE_COMPLETE"
+            canonicalRecords.isEmpty() && observedNumericIds.isEmpty() -> "DISCOVER_LATEST_ID"
+            else -> "ID_BACKFILL_REQUIRED"
         }
         val reason = when {
-            !hasObservedHistory ->
+            canonicalComplete && targets.isEmpty() ->
+                canonicalAudit.reason
+            canonicalRecords.isEmpty() && observedNumericIds.isEmpty() ->
                 "No natural draw IDs are stored or observed. Query the three approved provider product-index pages."
-            audit.isContiguous ->
-                audit.reason
-            else ->
-                audit.reason + " Missing IDs may be requested only by exact provider-issued draw ID; never by calendar date."
+            else -> buildString {
+                append("Canonical IDs: ")
+                append(canonicalAudit.firstDrawId ?: "—")
+                append(" → ")
+                append(canonicalAudit.lastDrawId ?: "—")
+                append("; provider index observed ")
+                append(observedNumericIds.size)
+                append(" distinct IDs; ")
+                append(targets.size)
+                append(" exact natural draw ID(s) require 2-of-3 retrieval and canonical admission.")
+                if (canonicalAudit.missingDrawIdPreview.isNotEmpty()) {
+                    append(" Canonical gap(s): ")
+                    append(canonicalAudit.missingDrawIdPreview.joinToString(", "))
+                    append(".")
+                }
+                if (sourceGaps.isNotEmpty()) {
+                    append(" Provider-index gap(s): ")
+                    append(sourceGaps.joinToString(", "))
+                    append(".")
+                }
+            }
         }
+
         return SyncDatePlan(
             status = status,
             reason = reason,
-            sequenceAudit = audit
+            sequenceAudit = canonicalAudit,
+            sourceIndexAudit = sourceAudit,
+            missingDrawIds = targets
         )
     }
+
+    private fun formatNaturalId(value: BigInteger): String =
+        value.toString().padStart(5, '0')
 }
