@@ -1,94 +1,106 @@
 package com.lotosi.app.data
 
+import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.LotteryDataPool
+import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LotteryProduct
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.temporal.ChronoUnit
+import java.time.Instant
 
 class SyncDatePlannerTest {
-    private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+    private val now = Instant.parse("2026-12-11T00:00:00Z")
 
-    @Test
-    fun emptyHistoryPlansEveryCalendarDateFromProductStartThroughToday() {
-        val today = LocalDate.of(2026, 12, 5)
-        val now = today.atTime(19, 0).atZone(zone).toInstant()
-        val product = LotteryProduct.POWER_6_55
-        val plan = SyncDatePlanner(InMemoryDrawSyncCheckpointStore()).planBackfill(
-            LatestDrawDiscoveryQuery(product.productId, "EVENING"),
-            emptyList(),
-            now
+    private fun record(productId: String, slot: String, id: String, drawAt: String) =
+        CanonicalDrawHistoryEntry(
+            identity = DrawIdentity(productId, id, Instant.parse(drawAt), slot),
+            poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId,
+            payload = when (productId) {
+                "MEGA_6_45" -> LotteryResultPayload.NumberDraw(
+                    productId, listOf("1", "2", "3", "4", "5", "6")
+                )
+                "POWER_6_55" -> LotteryResultPayload.NumberDraw(
+                    productId, listOf("1", "2", "3", "4", "5", "6"), "30"
+                )
+                "LOTTO_5_35" -> LotteryResultPayload.NumberDraw(
+                    productId, listOf("1", "2", "3", "4", "5"), "12"
+                )
+                else -> LotteryResultPayload.ThreeDigitDraw(
+                    productId,
+                    mapOf(
+                        "SPECIAL" to listOf("000", "001"),
+                        "FIRST" to listOf("002", "003", "004", "005"),
+                        "SECOND" to listOf("006", "007", "008", "009", "010", "011"),
+                        "THIRD" to listOf("012", "013", "014", "015", "016", "017", "018", "019")
+                    )
+                )
+            },
+            verificationStatus = "TRUE",
+            evidenceSha256BySource = emptyMap()
         )
 
-        val expectedCalendarDates = ChronoUnit.DAYS.between(product.firstDrawDate, today).toInt() + 1
-        assertEquals(product.firstDrawDate, plan.windowStart)
-        assertEquals(product.firstDrawDate, plan.cutoffDate)
-        assertEquals(today, plan.windowEnd)
-        assertEquals(expectedCalendarDates, plan.scannedCalendarDateCount)
-        assertEquals(expectedCalendarDates, plan.targetDates.size)
-        assertTrue(plan.targetDates.all { !it.isBefore(product.firstDrawDate) && !it.isAfter(today) })
-        // The planner returns the full calendar range as page locators; no
-        // product weekday schedule exists or participates in completeness.
-        assertEquals(plan.targetDates.sortedDescending(), plan.targetDates)
-        assertFalse(plan.targetDates.any { it.isAfter(today) })
-    }
-
     @Test
-    fun lottoDayAndNightScanTheSameCalendarDatesWithoutTimeOrWeekdayFiltering() {
-        val today = LocalDate.of(2026, 12, 5)
-        val now = today.atTime(7, 0).atZone(zone).toInstant()
-        val planner = SyncDatePlanner(InMemoryDrawSyncCheckpointStore())
-
-        val day = planner.planBackfill(
-            LatestDrawDiscoveryQuery("LOTTO_5_35", "DAY_13"), emptyList(), now
-        )
-        val night = planner.planBackfill(
-            LatestDrawDiscoveryQuery("LOTTO_5_35", "NIGHT_21"), emptyList(), now
-        )
-
-        assertEquals(day.windowStart, night.windowStart)
-        assertEquals(day.windowEnd, night.windowEnd)
-        assertEquals(day.scannedCalendarDateCount, night.scannedCalendarDateCount)
-        assertEquals(day.targetDates, night.targetDates)
-        assertTrue(today in day.targetDates)
-        assertTrue(today in night.targetDates)
-        assertEquals(day.scannedCalendarDateCount, day.targetDates.size)
-        assertEquals(night.scannedCalendarDateCount, night.targetDates.size)
-    }
-
-    @Test
-    fun confirmedNotPublishedDatesAndCooldownDatesAreNotRequeried() {
-        val today = LocalDate.of(2026, 12, 5)
-        val now = today.atTime(19, 0).atZone(zone).toInstant()
-        val checkpoints = InMemoryDrawSyncCheckpointStore()
+    fun emptyHistoryRequestsProductIndexDiscoveryAndDoesNotInventDateTargets() {
         val query = LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
-        val noDrawDate = today.minusDays(1)
-        checkpoints.markConfirmedNotPublished(query, noDrawDate, now.toEpochMilli())
-        checkpoints.markAttempt(query, today, now.toEpochMilli())
+        val plan = SyncDatePlanner().plan(query, emptyList(), now)
 
-        val plan = SyncDatePlanner(checkpoints).planBackfill(query, emptyList(), now)
-
-        assertTrue(noDrawDate !in plan.targetDates)
-        assertTrue(today !in plan.targetDates)
-        assertEquals(1, plan.confirmedNotPublishedCount)
-        assertEquals(1, plan.skippedCooldownCount)
+        assertEquals("DISCOVER_LATEST_ID", plan.status)
+        assertNull(plan.date)
+        assertNull(plan.inspectedDate)
+        assertEquals(0, plan.sequenceAudit?.observedRecordCount)
+        assertTrue(plan.reason.contains("product-index"))
     }
 
     @Test
-    fun previouslyConfirmedNoResultForTodayIsClearedAndSourceIsRetried() {
-        val today = LocalDate.of(2026, 12, 5)
-        val now = today.atTime(19, 0).atZone(zone).toInstant()
-        val checkpoints = InMemoryDrawSyncCheckpointStore()
+    fun consecutiveIDsPassAcrossIrregularCalendarIntervals() {
+        val query = LatestDrawDiscoveryQuery("MEGA_6_45", "EVENING")
+        val records = listOf(
+            record("MEGA_6_45", "EVENING", "01594", "2026-11-27T11:00:00Z"),
+            record("MEGA_6_45", "EVENING", "01595", "2026-12-02T11:00:00Z"),
+            record("MEGA_6_45", "EVENING", "01596", "2026-12-06T11:00:00Z")
+        )
+        val plan = SyncDatePlanner().plan(query, records, now)
+
+        assertEquals("ID_SEQUENCE_COMPLETE", plan.status)
+        assertNull(plan.date)
+        assertTrue(plan.sequenceAudit?.isContiguous == true)
+        assertEquals(emptyList<String>(), plan.missingDrawIds)
+    }
+
+    @Test
+    fun gapPlanExposesOnlyTheMissingNaturalDrawID() {
         val query = LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
-        checkpoints.markConfirmedNotPublished(query, today, now.toEpochMilli() - 1_000L)
+        val records = listOf(
+            record("POWER_6_55", "EVENING", "01430", "2026-11-28T11:00:00Z"),
+            record("POWER_6_55", "EVENING", "01432", "2026-12-03T11:00:00Z")
+        )
+        val plan = SyncDatePlanner().plan(query, records, now)
 
-        val plan = SyncDatePlanner(checkpoints).planBackfill(query, emptyList(), now)
+        assertEquals("ID_SEQUENCE_GAP", plan.status)
+        assertNull(plan.date)
+        assertEquals(listOf("01431"), plan.missingDrawIds)
+        assertEquals(1L, plan.sequenceAudit?.missingDrawIdCount)
+        assertTrue(plan.reason.contains("01431"))
+    }
 
-        assertTrue(today in plan.targetDates)
-        assertFalse(checkpoints.isConfirmedNotPublished(query, today, now.toEpochMilli()))
+    @Test
+    fun lottoUsesOneNaturalIDSequenceAcrossBothDistinctSessions() {
+        val query = LatestDrawDiscoveryQuery("LOTTO_5_35", "DAY_13")
+        val records = listOf(
+            record("LOTTO_5_35", "DAY_13", "01041", "2026-12-01T06:00:00Z"),
+            record("LOTTO_5_35", "NIGHT_21", "01042", "2026-12-01T14:00:00Z"),
+            record("LOTTO_5_35", "DAY_13", "01043", "2026-12-03T06:00:00Z"),
+            record("LOTTO_5_35", "NIGHT_21", "01044", "2026-12-03T14:00:00Z")
+        )
+        val plan = SyncDatePlanner().plan(query, records, now)
+
+        assertEquals("ID_SEQUENCE_COMPLETE", plan.status)
+        assertEquals(4, plan.sequenceAudit?.observedRecordCount)
+        assertEquals("01041", plan.sequenceAudit?.firstDrawId)
+        assertEquals("01044", plan.sequenceAudit?.lastDrawId)
+        assertTrue(plan.sequenceAudit?.isContiguous == true)
     }
 }
