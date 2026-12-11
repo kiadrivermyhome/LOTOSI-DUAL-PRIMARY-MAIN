@@ -67,7 +67,10 @@ data class CanonicalHistoryCoverageSlotUiState(
     val automaticTrainingExpectedScheduledDrawCount: Int = 0,
     val automaticTrainingCoveredScheduledDrawCount: Int = 0,
     val automaticTrainingMissingScheduledDrawCount: Int = 0,
-    val automaticTrainingDuplicateScheduledDrawCount: Int = 0
+    val automaticTrainingDuplicateScheduledDrawCount: Int = 0,
+    val automaticTrainingMissingDatePreview: List<String> = emptyList(),
+    val automaticTrainingDuplicateDatePreview: List<String> = emptyList(),
+    val automaticTrainingUnscheduledDatePreview: List<String> = emptyList()
 )
 
 data class CanonicalHistoryCoverageUiState(

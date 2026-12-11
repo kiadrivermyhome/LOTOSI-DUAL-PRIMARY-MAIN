@@ -315,7 +315,10 @@ class DashboardUiStateReducer(
                     automaticTrainingExpectedScheduledDrawCount = slot.automaticTrainingExpectedScheduledDrawCount,
                     automaticTrainingCoveredScheduledDrawCount = slot.automaticTrainingCoveredScheduledDrawCount,
                     automaticTrainingMissingScheduledDrawCount = slot.automaticTrainingMissingScheduledDrawCount,
-                    automaticTrainingDuplicateScheduledDrawCount = slot.automaticTrainingDuplicateScheduledDrawCount
+                    automaticTrainingDuplicateScheduledDrawCount = slot.automaticTrainingDuplicateScheduledDrawCount,
+                    automaticTrainingMissingDatePreview = slot.automaticTrainingMissingDatePreview.map(LocalDate::toString),
+                    automaticTrainingDuplicateDatePreview = slot.automaticTrainingDuplicateDatePreview.map(LocalDate::toString),
+                    automaticTrainingUnscheduledDatePreview = slot.automaticTrainingUnscheduledDatePreview.map(LocalDate::toString)
                 )
             }
         )

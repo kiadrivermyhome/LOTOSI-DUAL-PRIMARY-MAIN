@@ -194,6 +194,10 @@ class TrainingHistoryWindowPolicyTest {
         assertFalse(decision.eligible)
         assertTrue(decision.reason.contains(missingDate.toString()))
         assertEquals(1, decision.missingScheduledDrawCountBySlot.getValue("EVENING"))
+        assertEquals(
+            listOf(missingDate),
+            decision.missingScheduledDrawDatePreviewBySlot.getValue("EVENING")
+        )
     }
 
     @Test
@@ -212,12 +216,20 @@ class TrainingHistoryWindowPolicyTest {
         )
         assertFalse(duplicate.eligible)
         assertEquals(1, duplicate.duplicateScheduledDrawCountBySlot.getValue("EVENING"))
+        assertEquals(
+            listOf(scheduledDate),
+            duplicate.duplicateScheduledDrawDatePreviewBySlot.getValue("EVENING")
+        )
 
         val unscheduled = TrainingHistoryWindowPolicy.evaluate(
             nonLottoSnapshot(unscheduledDate = unscheduledDate)
         )
         assertFalse(unscheduled.eligible)
         assertEquals(1, unscheduled.unscheduledDrawDateCountBySlot.getValue("EVENING"))
+        assertEquals(
+            listOf(unscheduledDate),
+            unscheduled.unscheduledDrawDatePreviewBySlot.getValue("EVENING")
+        )
     }
 
     @Test

@@ -43,7 +43,10 @@ data class CanonicalHistorySlotCoverage(
     val automaticTrainingExpectedScheduledDrawCount: Int = 0,
     val automaticTrainingCoveredScheduledDrawCount: Int = 0,
     val automaticTrainingMissingScheduledDrawCount: Int = 0,
-    val automaticTrainingDuplicateScheduledDrawCount: Int = 0
+    val automaticTrainingDuplicateScheduledDrawCount: Int = 0,
+    val automaticTrainingMissingDatePreview: List<LocalDate> = emptyList(),
+    val automaticTrainingDuplicateDatePreview: List<LocalDate> = emptyList(),
+    val automaticTrainingUnscheduledDatePreview: List<LocalDate> = emptyList()
 )
 
 data class CanonicalHistoryCoverageReport(
@@ -261,7 +264,13 @@ class AuditCanonicalHistoryCoverageUseCase(
                     automaticTrainingExpectedScheduledDrawCount = trainingExpected,
                     automaticTrainingCoveredScheduledDrawCount = trainingCovered,
                     automaticTrainingMissingScheduledDrawCount = trainingMissing,
-                    automaticTrainingDuplicateScheduledDrawCount = trainingDuplicate
+                    automaticTrainingDuplicateScheduledDrawCount = trainingDuplicate,
+                    automaticTrainingMissingDatePreview = trainingDecision
+                        ?.missingScheduledDrawDatePreviewBySlot?.get(slot.slotId).orEmpty(),
+                    automaticTrainingDuplicateDatePreview = trainingDecision
+                        ?.duplicateScheduledDrawDatePreviewBySlot?.get(slot.slotId).orEmpty(),
+                    automaticTrainingUnscheduledDatePreview = trainingDecision
+                        ?.unscheduledDrawDatePreviewBySlot?.get(slot.slotId).orEmpty()
                 )
             }
         }

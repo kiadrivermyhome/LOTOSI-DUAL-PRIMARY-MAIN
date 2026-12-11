@@ -22,7 +22,10 @@ data class TrainingHistoryWindowDecision(
     val coveredScheduledDrawCountBySlot: Map<String, Int> = emptyMap(),
     val missingScheduledDrawCountBySlot: Map<String, Int> = emptyMap(),
     val duplicateScheduledDrawCountBySlot: Map<String, Int> = emptyMap(),
-    val unscheduledDrawDateCountBySlot: Map<String, Int> = emptyMap()
+    val unscheduledDrawDateCountBySlot: Map<String, Int> = emptyMap(),
+    val missingScheduledDrawDatePreviewBySlot: Map<String, List<LocalDate>> = emptyMap(),
+    val duplicateScheduledDrawDatePreviewBySlot: Map<String, List<LocalDate>> = emptyMap(),
+    val unscheduledDrawDatePreviewBySlot: Map<String, List<LocalDate>> = emptyMap()
 )
 
 /**
@@ -38,6 +41,7 @@ data class TrainingHistoryWindowDecision(
 object TrainingHistoryWindowPolicy {
     const val MINIMUM_HISTORY_DAYS = 366L
     const val MINIMUM_LOTTO_HISTORY_DAYS = 366L
+    private const val MAX_DATE_PREVIEW = 12
     private val LOTOSI_ZONE = ZoneId.of("Asia/Ho_Chi_Minh")
 
     private data class SlotCoverage(
@@ -76,6 +80,15 @@ object TrainingHistoryWindowPolicy {
 
         val unscheduledCounts: Map<String, Int>
             get() = bySlot.mapValues { it.value.unscheduledDates.size }
+
+        val missingDatePreviews: Map<String, List<LocalDate>>
+            get() = bySlot.mapValues { it.value.missingDates.take(MAX_DATE_PREVIEW) }
+
+        val duplicateDatePreviews: Map<String, List<LocalDate>>
+            get() = bySlot.mapValues { it.value.duplicateDates.take(MAX_DATE_PREVIEW) }
+
+        val unscheduledDatePreviews: Map<String, List<LocalDate>>
+            get() = bySlot.mapValues { it.value.unscheduledDates.take(MAX_DATE_PREVIEW) }
 
         fun firstError(product: LotteryProduct): String? {
             unexpectedSlotIds.sorted().firstOrNull()?.let {
@@ -236,7 +249,10 @@ object TrainingHistoryWindowPolicy {
             coveredScheduledDrawCountBySlot = scheduleCoverage.coveredCounts,
             missingScheduledDrawCountBySlot = scheduleCoverage.missingCounts,
             duplicateScheduledDrawCountBySlot = scheduleCoverage.duplicateCounts,
-            unscheduledDrawDateCountBySlot = scheduleCoverage.unscheduledCounts
+            unscheduledDrawDateCountBySlot = scheduleCoverage.unscheduledCounts,
+            missingScheduledDrawDatePreviewBySlot = scheduleCoverage.missingDatePreviews,
+            duplicateScheduledDrawDatePreviewBySlot = scheduleCoverage.duplicateDatePreviews,
+            unscheduledDrawDatePreviewBySlot = scheduleCoverage.unscheduledDatePreviews
         )
     }
 

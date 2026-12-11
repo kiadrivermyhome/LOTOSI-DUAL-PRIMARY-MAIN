@@ -1182,7 +1182,10 @@ class DashboardUiStateReducerTest {
             automaticTrainingExpectedScheduledDrawCount = 157,
             automaticTrainingCoveredScheduledDrawCount = 157,
             automaticTrainingMissingScheduledDrawCount = 0,
-            automaticTrainingDuplicateScheduledDrawCount = 0
+            automaticTrainingDuplicateScheduledDrawCount = 0,
+            automaticTrainingMissingDatePreview = listOf(LocalDate.of(2026, 12, 4)),
+            automaticTrainingDuplicateDatePreview = listOf(LocalDate.of(2026, 12, 6)),
+            automaticTrainingUnscheduledDatePreview = listOf(LocalDate.of(2026, 12, 5))
         )
         val report = CanonicalHistoryCoverageReport(
             auditedAt = Instant.parse("2026-12-11T12:00:00Z"),
@@ -1208,6 +1211,9 @@ class DashboardUiStateReducerTest {
         assertEquals(157, mappedSlot.automaticTrainingCoveredScheduledDrawCount)
         assertEquals(0, mappedSlot.automaticTrainingMissingScheduledDrawCount)
         assertEquals(0, mappedSlot.automaticTrainingDuplicateScheduledDrawCount)
+        assertEquals(listOf("2026-12-04"), mappedSlot.automaticTrainingMissingDatePreview)
+        assertEquals(listOf("2026-12-06"), mappedSlot.automaticTrainingDuplicateDatePreview)
+        assertEquals(listOf("2026-12-05"), mappedSlot.automaticTrainingUnscheduledDatePreview)
         // These are D1 readiness diagnostics only; no production Training flag is changed here.
     }
 

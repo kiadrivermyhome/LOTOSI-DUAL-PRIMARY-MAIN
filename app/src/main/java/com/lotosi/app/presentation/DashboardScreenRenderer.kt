@@ -2593,6 +2593,36 @@ internal class DashboardScreenRenderer(
                             mutedTextColor
                         )
                     )
+                    if (slot.automaticTrainingMissingDatePreview.isNotEmpty()) {
+                        coverageCard.addView(
+                            styledText(
+                                "THIẾU TRONG CỬA SỔ 366 NGÀY: " +
+                                    slot.automaticTrainingMissingDatePreview.joinToString(", "),
+                                9f,
+                                warningColor
+                            )
+                        )
+                    }
+                    if (slot.automaticTrainingDuplicateDatePreview.isNotEmpty()) {
+                        coverageCard.addView(
+                            styledText(
+                                "TRÙNG TRONG CỬA SỔ 366 NGÀY: " +
+                                    slot.automaticTrainingDuplicateDatePreview.joinToString(", "),
+                                9f,
+                                warningColor
+                            )
+                        )
+                    }
+                    if (slot.automaticTrainingUnscheduledDatePreview.isNotEmpty()) {
+                        coverageCard.addView(
+                            styledText(
+                                "NGOÀI LỊCH TRONG CỬA SỔ 366 NGÀY: " +
+                                    slot.automaticTrainingUnscheduledDatePreview.joinToString(", "),
+                                9f,
+                                warningColor
+                            )
+                        )
+                    }
                     if (slot.rollingGapDatePreview.isNotEmpty()) {
                         coverageCard.addView(
                             styledText(
