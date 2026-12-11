@@ -49,14 +49,18 @@ class DatasetSnapshotUseCaseTest {
         missingDate: LocalDate? = null
     ): List<CanonicalDrawHistoryRecord> = buildList {
         val zone = ZoneId.of("Asia/Ho_Chi_Minh")
-        val firstRequiredDate = cutoffDate.minusDays(365L)
-        for (offset in 0 until 366) {
-            val date = firstRequiredDate.plusDays(offset.toLong())
+        val firstDate = cutoffDate.minusDays(38L)
+        var sequence = 0
+        repeat(20) { offset ->
+            // Irregular dates are provenance only. IDs advance by one per draw
+            // across DAY_13 and NIGHT_21 and remain the only sequence anchor.
+            val date = firstDate.plusDays((offset * 2L) + (offset % 3L))
             for (slotId in listOf("DAY_13", "NIGHT_21")) {
+                val drawId = (1041 + sequence++).toString().padStart(5, '0')
                 if (slotId == missingSlot && date == missingDate) continue
                 val slot = LotteryProduct.LOTTO_5_35.drawSlots.single { it.slotId == slotId }
                 val drawAt = date.atTime(slot.windowStart).atZone(zone).toInstant()
-                add(lottoRow("lotto-$slotId-$date", drawAt.toString(), slotId))
+                add(lottoRow(drawId, drawAt.toString(), slotId))
             }
         }
     }
@@ -82,21 +86,16 @@ class DatasetSnapshotUseCaseTest {
     }
 
     private fun completePowerHistory(cutoffAt: Instant = cutoff): List<CanonicalDrawHistoryRecord> {
-        val product = LotteryProduct.POWER_6_55
-        val slot = product.drawSlots.single()
-        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
-        val localCutoff = cutoffAt.atZone(zone)
-        val firstRequiredDate = localCutoff.toLocalDate().minusDays(371L)
-        return (0 until 372).map { firstRequiredDate.plusDays(it.toLong()) }
-            .filter { date ->
-                product.isScheduled(date.dayOfWeek, slot.slotId) &&
-                    !(date == localCutoff.toLocalDate() &&
-                        localCutoff.toLocalTime().isBefore(slot.resultAvailableAt))
-            }
-            .map { date ->
-                val drawAt = date.atTime(slot.windowStart).atZone(zone).toInstant()
-                powerRow("power-$date", drawAt.toString())
-            }
+        // Deliberately irregular source dates: draw IDs, not weekdays or elapsed
+        // time, define this history window.
+        val daysBeforeCutoff = listOf(40L, 37L, 34L, 30L, 25L, 22L, 17L, 13L, 9L, 7L, 5L, 3L, 2L, 1L)
+        return daysBeforeCutoff.mapIndexed { index, daysBefore ->
+            val drawAt = cutoffAt.minusSeconds(daysBefore * 24L * 60L * 60L)
+            powerRow(
+                id = (1430 + index).toString().padStart(5, '0'),
+                at = drawAt.toString()
+            )
+        }
     }
 
     private class FakeReader(
@@ -201,7 +200,7 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun createsOneProductSnapshotWithInclusiveCutoffAndEvidenceLineage() {
-        val rows = completePowerHistory() + powerRow("draw-future", "2026-12-05T11:00:00Z")
+        val rows = completePowerHistory() + powerRow("02000", "2026-12-05T11:00:00Z")
         val reader = FakeReader(rows)
         val store = MemoryStore()
         val result = useCase(rows, reader, store).execute(
@@ -321,7 +320,7 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun shortHistoryIsRejectedBeforeDatasetSnapshotPersistence() {
-        val rows = listOf(powerRow("recent-only", "2026-12-03T11:00:00Z"))
+        val rows = listOf(powerRow("01430", "2026-12-03T11:00:00Z"))
         val store = MemoryStore()
         val result = useCase(rows, FakeReader(rows), store).execute(
             CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
@@ -377,9 +376,9 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun lottoSnapshotRejectsAnyCanonicalSessionThatCannotBeRoutedByGlobalSupervisor() {
-        val validDay = lottoRow("lotto-day", "2026-12-01T06:00:00Z", "DAY_13")
-        val validNight = lottoRow("lotto-night", "2026-12-01T14:00:00Z", "NIGHT_21")
-        val invalidSlot = lottoRow("lotto-invalid-slot", "2026-12-02T06:00:00Z", "EVENING")
+        val validDay = lottoRow("01041", "2026-12-01T06:00:00Z", "DAY_13")
+        val validNight = lottoRow("01042", "2026-12-01T14:00:00Z", "NIGHT_21")
+        val invalidSlot = lottoRow("01043", "2026-12-02T06:00:00Z", "EVENING")
         val rows = listOf(validDay, validNight, invalidSlot)
         val store = MemoryStore()
         val result = useCase(
@@ -448,7 +447,7 @@ class DatasetSnapshotUseCaseTest {
         val otherProduct = row.copy(
             identity = DrawIdentity(
                 "MEGA_6_45",
-                "wrong-product",
+                "02000",
                 row.identity.drawAt,
                 "EVENING"
             ),
@@ -485,8 +484,8 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun snapshotCodecRejectsUnsortedDuplicateAndSubMillisecondCutoffs() {
-        val first = powerRow("draw-001", "2026-12-01T11:00:00Z")
-        val second = powerRow("draw-002", "2026-12-02T11:00:00Z")
+        val first = powerRow("01430", "2026-12-01T11:00:00Z")
+        val second = powerRow("01431", "2026-12-02T11:00:00Z")
         val toSnapshotDraw = { row: CanonicalDrawHistoryRecord ->
             DatasetSnapshotDraw(row.identity, row.payload, row.evidenceSha256BySource)
         }
