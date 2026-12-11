@@ -117,7 +117,7 @@ class CreateSnapshotAndBuildFeatureDatasetUseCaseTest {
             unit = "draws",
             sourcePolicy = FeatureSemanticSourcePolicy.VERIFIED_CANONICAL_SNAPSHOT_DRAWS,
             lookback = FeatureLookbackWindow.DrawCount(1),
-            cutoffPolicy = FeatureCutoffPolicy.SOURCE_DRAWS_NOT_AFTER_FEATURE_CUTOFF_AND_STRICTLY_BEFORE_TARGET,
+            cutoffPolicy = FeatureCutoffPolicy.SOURCE_DRAW_IDS_STRICTLY_BEFORE_TARGET,
             missingValuePolicy = FeatureMissingValuePolicy.REJECT_SAMPLE,
             minimumInclusive = 0.0,
             approvalStatus = status,
