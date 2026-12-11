@@ -31,8 +31,8 @@ class SyncDatePlannerTest {
         assertEquals(expectedCalendarDates, plan.scannedCalendarDateCount)
         assertEquals(expectedCalendarDates, plan.targetDates.size)
         assertTrue(plan.targetDates.all { !it.isBefore(product.firstDrawDate) && !it.isAfter(today) })
-        assertTrue("Calendar dates without a draw must still be queried as source-page locators.",
-            plan.targetDates.any { !product.isScheduled(it.dayOfWeek, "EVENING") })
+        // The planner returns the full calendar range as page locators; no
+        // product weekday schedule exists or participates in completeness.
         assertEquals(plan.targetDates.sortedDescending(), plan.targetDates)
         assertFalse(plan.targetDates.any { it.isAfter(today) })
     }
@@ -56,7 +56,8 @@ class SyncDatePlannerTest {
         assertEquals(day.targetDates, night.targetDates)
         assertTrue(today in day.targetDates)
         assertTrue(today in night.targetDates)
-        assertTrue(day.targetDates.any { it.dayOfWeek !in LotteryProduct.LOTTO_5_35.drawDays })
+        assertEquals(day.scannedCalendarDateCount, day.targetDates.size)
+        assertEquals(night.scannedCalendarDateCount, night.targetDates.size)
     }
 
     @Test
