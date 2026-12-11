@@ -21,7 +21,7 @@ data class TrainingHistoryWindowDecision(
 
 data class DrawIdInputWindowSelection(
     val ready: Boolean,
-    /** Compatibility name retained: now equals the fixed 160-ID input size, not a calendar-year count. */
+    /** Compatibility name retained: now equals the fixed 161-ID input size, not a calendar-year count. */
     val reference365DayDrawCount: Int,
     val requiredDrawCount: Int,
     val availableNaturalDrawCount: Int,
@@ -31,16 +31,16 @@ data class DrawIdInputWindowSelection(
 )
 
 /**
- * All five LOTOSI products use one fixed 160-draw input contract.
+ * All five LOTOSI products use one fixed 161-draw input contract.
  * The largest canonical natural Draw ID is the upper boundary; selection walks
- * backwards numerically and keeps exactly 160 consecutive product-wide IDs.
+ * backwards numerically and keeps exactly 161 consecutive product-wide IDs.
  * Timestamps remain provenance only and never select or order input draws.
  *
  * LOTTO 5/35 has one shared stream: DAY_13 and NIGHT_21 retain their row-level
- * slot identities while both sessions are included in the same 160-ID window.
+ * slot identities while both sessions are included in the same 161-ID window.
  */
 object TrainingHistoryWindowPolicy {
-    const val INPUT_WINDOW_DRAW_COUNT = 160
+    const val INPUT_WINDOW_DRAW_COUNT = 161
 
     /** Fixed source-data window for every supported product. */
     fun requiredDrawCount(productId: String): Int {
@@ -78,7 +78,7 @@ object TrainingHistoryWindowPolicy {
                 null,
                 "The registered feature Catalog for " + productId + " requires " +
                     featureRequiredCount + " draws including its target; " +
-                    "this exceeds the fixed 160-draw input contract."
+                    "this exceeds the fixed 161-draw input contract."
             )
         }
 
@@ -130,14 +130,14 @@ object TrainingHistoryWindowPolicy {
         val ready = countReady && sequence?.isContiguous == true
         val reason = when {
             sequence != null && !sequence.isContiguous ->
-                "The latest 160 natural Draw IDs are not one continuous sequence: " + sequence.reason
+                "The latest 161 natural Draw IDs are not one continuous sequence: " + sequence.reason
             !countReady ->
-                "Exactly 160 natural Draw IDs are required for " + productId + "; " +
+                "Exactly 161 natural Draw IDs are required for " + productId + "; " +
                     "only " + available + " distinct numeric IDs and " +
                     selected.size + " row(s) are available."
             sequence == null -> "No natural Draw ID input window could be selected."
             else ->
-                "Selected exactly 160 consecutive natural Draw IDs " +
+                "Selected exactly 161 consecutive natural Draw IDs " +
                     sequence.firstDrawId + " → " + sequence.lastDrawId + "."
         }
 
@@ -162,7 +162,7 @@ object TrainingHistoryWindowPolicy {
             return rejected(
                 snapshot,
                 "Training blocked: registered feature Catalog requires " + featureRequiredCount +
-                    " draws including target; fixed input permits only 160.",
+                    " draws including target; fixed input permits only 161.",
                 required
             )
         }
@@ -213,10 +213,10 @@ object TrainingHistoryWindowPolicy {
         val reason = when {
             !sequence.isContiguous -> "Training blocked: " + sequence.reason
             !countReady ->
-                "Training blocked: exactly 160 natural Draw IDs are required; " +
+                "Training blocked: exactly 161 natural Draw IDs are required; " +
                     "observed " + sequence.observedRecordCount + "."
             else ->
-                "Selected input passed: exactly 160 consecutive natural Draw IDs " +
+                "Selected input passed: exactly 161 consecutive natural Draw IDs " +
                     sequence.firstDrawId + " → " + sequence.lastDrawId + "."
         }
 
@@ -237,7 +237,7 @@ object TrainingHistoryWindowPolicy {
         )
     }
 
-    /** Current standard Catalogs must fit 159 prior draws plus one target. */
+    /** Current standard Catalogs must fit 160 prior draws plus one target. */
     private fun largestFeatureLookbackPlusTarget(productId: String): Int {
         val maxLookback = StandardFeatureModelCatalogRegistry.models
             .filter { it.productId == productId }
