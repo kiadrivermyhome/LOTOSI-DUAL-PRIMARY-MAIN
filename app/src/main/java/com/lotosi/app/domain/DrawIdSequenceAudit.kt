@@ -114,4 +114,10 @@ object DrawIdSequenceAuditor {
         require(isNaturalDrawId(second)) { "Second draw ID is not a positive natural number." }
         return BigInteger(first).compareTo(BigInteger(second))
     }
+
+    /** Return the next positive natural provider ID, preserving zero-padding width. */
+    fun nextNaturalDrawId(current: String): String {
+        require(isNaturalDrawId(current)) { "Current draw ID is not a positive natural number." }
+        return BigInteger(current).add(one).toString().padStart(maxOf(5, current.length), '0')
+    }
 }

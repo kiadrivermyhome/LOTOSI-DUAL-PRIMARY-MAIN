@@ -46,18 +46,32 @@ class FreezeForecastReceiptUseCase(
             return rejected("Forecast input cutoff must exactly equal the persisted snapshot cutoff.")
         }
 
-        // Recheck chronology at the storage boundary rather than relying only
-        // on the receipt codec: no source draw may be at/after the target draw.
+        // Source history is bounded only by natural Draw ID. The target must
+        // be the immediate next ID after the selected input window; timestamps
+        // remain provenance/scheduling metadata and never select source rows.
+        val inputSequence = DrawIdSequenceAuditor.audit(
+            request.productId,
+            snapshot.draws.map { it.identity.drawId }
+        )
+        if (!inputSequence.isContiguous) {
+            return rejected("Forecast input snapshot is not a continuous natural Draw ID sequence: ${inputSequence.reason}")
+        }
+        val latestInputId = snapshot.draws.lastOrNull()?.identity?.drawId
+            ?: return rejected("Forecast input snapshot contains no source Draw ID.")
+        val expectedTargetId = DrawIdSequenceAuditor.nextNaturalDrawId(latestInputId)
+        if (request.targetDrawId != null &&
+            (!DrawIdSequenceAuditor.isNaturalDrawId(request.targetDrawId) ||
+                DrawIdSequenceAuditor.compareNaturalDrawIds(request.targetDrawId, expectedTargetId) != 0)
+        ) return rejected("Forecast target Draw ID must be the immediate next natural ID: $expectedTargetId.")
         if (snapshot.draws.any { draw ->
                 draw.identity.productId != request.productId ||
                     !DatasetSnapshotScope.acceptsDrawSlot(
                         snapshot.productId, snapshot.drawSlot, draw.identity.drawSlot
                     ) ||
                     (!unifiedLottoStream && draw.identity.drawSlot != request.drawSlot) ||
-                    draw.identity.drawAt.isAfter(snapshot.cutoffAt) ||
-                    !draw.identity.drawAt.isBefore(request.targetDrawAt)
+                    DrawIdSequenceAuditor.compareNaturalDrawIds(draw.identity.drawId, expectedTargetId) >= 0
             }
-        ) return rejected("Snapshot contains a mismatched, out-of-scope, post-cutoff or target/future draw.")
+        ) return rejected("Forecast input contains an out-of-scope draw or a Draw ID at/after its target.")
 
         if ((request.featureArtifactId == null) != (request.featureSchemaId == null)) {
             return rejected("Feature artifact and schema lineage must be supplied together.")

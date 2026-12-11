@@ -118,15 +118,32 @@ class BuildForecastFeedbackAttributionUseCase(
             !forecast.forecastCreatedAt.isBefore(forecast.targetDrawAt)
         ) return "Frozen forecast timestamps violate the pre-draw cutoff boundary."
 
+        val inputSequence = DrawIdSequenceAuditor.audit(
+            forecast.productId,
+            snapshot.draws.map { it.identity.drawId }
+        )
+        if (!inputSequence.isContiguous) {
+            return "Feedback input snapshot is not a continuous natural Draw ID sequence: " + inputSequence.reason
+        }
+        val latestInputId = snapshot.draws.lastOrNull()?.identity?.drawId
+            ?: return "Feedback input snapshot contains no source Draw ID."
+        val expectedTargetId = DrawIdSequenceAuditor.nextNaturalDrawId(latestInputId)
+        if (!DrawIdSequenceAuditor.isNaturalDrawId(actual.identity.drawId) ||
+            DrawIdSequenceAuditor.compareNaturalDrawIds(actual.identity.drawId, expectedTargetId) != 0
+        ) return "Canonical actual Draw ID is not the immediate next ID after the frozen input window."
+        if (forecast.targetDrawId != null &&
+            (!DrawIdSequenceAuditor.isNaturalDrawId(forecast.targetDrawId) ||
+                DrawIdSequenceAuditor.compareNaturalDrawIds(actual.identity.drawId, forecast.targetDrawId) != 0)
+        ) return "Canonical actual Draw ID differs from the frozen forecast target ID."
+
         if (snapshot.draws.any { draw ->
                 draw.identity.productId != forecast.productId ||
                     !DatasetSnapshotScope.acceptsDrawSlot(
                         snapshot.productId, snapshot.drawSlot, draw.identity.drawSlot
                     ) ||
-                    draw.identity.drawAt.isAfter(snapshot.cutoffAt) ||
-                    !draw.identity.drawAt.isBefore(forecast.targetDrawAt)
+                    DrawIdSequenceAuditor.compareNaturalDrawIds(draw.identity.drawId, actual.identity.drawId) >= 0
             }
-        ) return "Feedback snapshot contains an out-of-scope or target/future draw."
+        ) return "Feedback snapshot contains an out-of-scope draw or a Draw ID at/after the target."
 
         if (evaluation.forecastRunId != forecast.forecastRunId ||
             evaluation.forecastReceiptSha256 != forecast.receiptSha256 ||
@@ -135,10 +152,8 @@ class BuildForecastFeedbackAttributionUseCase(
             evaluation.actualEvidenceSha256BySource != actual.evidenceSha256BySource ||
             actual.identity.productId != forecast.productId ||
             actual.identity.drawSlot != forecast.drawSlot ||
-            actual.identity.drawAt != forecast.targetDrawAt ||
-            (forecast.targetDrawId != null && actual.identity.drawId != forecast.targetDrawId) ||
             evaluation.evaluatedAt.isBefore(forecast.targetDrawAt)
-        ) return "Feedback evaluation and canonical actual do not match the exact frozen forecast target."
+        ) return "Feedback evaluation and canonical actual do not match the exact frozen forecast target ID."
 
         if (actual.verificationStatus != VerificationStatus.TRUE.name ||
             CanonicalDrawHistoryIntegrityValidator.validate(
