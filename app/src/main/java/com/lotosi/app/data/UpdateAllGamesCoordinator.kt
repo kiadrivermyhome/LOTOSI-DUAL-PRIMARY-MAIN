@@ -274,32 +274,35 @@ class UpdateAllGamesCoordinator(
         var lastReport: ManualRefreshReport? = null
         val candidate = discovery.refreshCandidate
         if (candidate != null) {
-            val candidateSlotValid = if (product == LotteryProduct.LOTTO_5_35) {
-                product.drawSlots.any { it.slotId == candidate.drawSlot }
-            } else {
-                candidate.drawSlot == task.drawSlot
-            }
+            val candidateSlotValid = product.drawSlots.any { it.slotId == candidate.drawSlot }
             if (candidate.productId != task.productId || !candidateSlotValid ||
                 !DrawIdSequenceAuditor.isNaturalDrawId(candidate.drawId)
             ) {
                 aggregate = aggregate.include(UpdateAllGamesDisposition.CONFLICT)
-            } else if (records.any {
-                    it.identity.productId == candidate.productId &&
-                        it.identity.drawSlot == candidate.drawSlot &&
-                        DrawIdSequenceAuditor.compareNaturalDrawIds(it.identity.drawId, candidate.drawId) == 0
-                }) {
-                aggregate = aggregate.include(UpdateAllGamesDisposition.ALREADY_CURRENT)
             } else {
-                onEvent(UpdateAllGamesEvent.VerificationStarted(task, discovery))
-                val report = try {
-                    manualRefresh.refresh(candidate, discovery.captures, discovery.sourceOutcomes)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
+                val sameNumericId = records.filter {
+                    it.identity.productId == candidate.productId &&
+                        DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) &&
+                        DrawIdSequenceAuditor.compareNaturalDrawIds(it.identity.drawId, candidate.drawId) == 0
                 }
-                lastReport = report
-                aggregate = aggregate.include(report.toDisposition())
+                when {
+                    sameNumericId.any { it.identity.drawSlot == candidate.drawSlot } ->
+                        aggregate = aggregate.include(UpdateAllGamesDisposition.ALREADY_CURRENT)
+                    sameNumericId.isNotEmpty() ->
+                        aggregate = aggregate.include(UpdateAllGamesDisposition.CONFLICT)
+                    else -> {
+                        onEvent(UpdateAllGamesEvent.VerificationStarted(task, discovery))
+                        val report = try {
+                            manualRefresh.refresh(candidate, discovery.captures, discovery.sourceOutcomes)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            null
+                        }
+                        lastReport = report
+                        aggregate = aggregate.include(report.toDisposition())
+                    }
+                }
             }
         } else {
             aggregate = aggregate.include(discovery.toDisposition())
@@ -313,60 +316,70 @@ class UpdateAllGamesCoordinator(
             return failed("Không đọc lại được Canonical History: ${error.message ?: error.javaClass.simpleName}")
         }
         var observedDrawIds = discovery.observedDrawIds
+            .filter(DrawIdSequenceAuditor::isNaturalDrawId)
+            .distinctBy { it.toBigInteger() }
+            .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
         var sequencePlan = syncDatePlanner.plan(query, records, clock.instant(), observedDrawIds)
         val targets = sequencePlan.missingDrawIds.take(maxBackfillDatesPerSession)
         var processed = 0
 
         for (targetId in targets) {
-            var foundCandidates = mutableListOf<LatestDrawDiscoveryRun>()
-            var uncertain = false
-            for (slot in product.drawSlots) {
-                val targetQuery = LatestDrawDiscoveryQuery(product.productId, slot.slotId)
-                val targeted = try {
-                    latestDrawDiscovery.discoverByDrawId(targetQuery, targetId, clock.instant())
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    uncertain = true
-                    continue
+            val targetQuery = LatestDrawDiscoveryQuery(
+                product.productId,
+                if (product == LotteryProduct.LOTTO_5_35) {
+                    DatasetSnapshotScope.ALL_SESSIONS
+                } else {
+                    product.drawSlots.single().slotId
                 }
-                lastDiscovery = targeted
-                observedDrawIds = (observedDrawIds + targeted.observedDrawIds)
-                    .distinctBy { it.toBigIntegerOrNull() ?: it }
-                val exact = targeted.refreshCandidate
-                if (exact != null &&
-                    exact.productId == product.productId &&
-                    exact.drawSlot == slot.slotId &&
-                    DrawIdSequenceAuditor.isNaturalDrawId(exact.drawId) &&
-                    DrawIdSequenceAuditor.compareNaturalDrawIds(exact.drawId, targetId) == 0
-                ) {
-                    foundCandidates += targeted
-                } else if (targeted.status == LatestDrawDiscoveryStatus.PENDING ||
-                    targeted.status == LatestDrawDiscoveryStatus.CONFLICT ||
-                    targeted.status == LatestDrawDiscoveryStatus.AMBIGUOUS
-                ) {
-                    uncertain = true
-                }
+            )
+            val targeted = try {
+                latestDrawDiscovery.discoverByDrawId(targetQuery, targetId, clock.instant())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                aggregate = aggregate.include(UpdateAllGamesDisposition.PENDING)
+                processed += 1
+                continue
             }
-
-            val exactIdentities = foundCandidates.mapNotNull { it.refreshCandidate }.distinct()
+            lastDiscovery = targeted
+            observedDrawIds = (observedDrawIds + targeted.observedDrawIds)
+                .filter(DrawIdSequenceAuditor::isNaturalDrawId)
+                .distinctBy { it.toBigInteger() }
+                .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
+            val exact = targeted.refreshCandidate
             val disposition = when {
-                exactIdentities.size > 1 -> UpdateAllGamesDisposition.CONFLICT
-                exactIdentities.size == 1 -> {
-                    val targeted = foundCandidates.single()
-                    val identity = exactIdentities.single()
-                    onEvent(UpdateAllGamesEvent.VerificationStarted(task, targeted))
-                    val report = try {
-                        manualRefresh.refresh(identity, targeted.captures, targeted.sourceOutcomes)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        null
+                exact != null &&
+                    exact.productId == product.productId &&
+                    product.drawSlots.any { it.slotId == exact.drawSlot } &&
+                    DrawIdSequenceAuditor.isNaturalDrawId(exact.drawId) &&
+                    DrawIdSequenceAuditor.compareNaturalDrawIds(exact.drawId, targetId) == 0 -> {
+                    val existingIds = records.filter {
+                        it.identity.productId == exact.productId &&
+                            DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) &&
+                            DrawIdSequenceAuditor.compareNaturalDrawIds(it.identity.drawId, exact.drawId) == 0
                     }
-                    if (report != null) lastReport = report
-                    report.toDisposition()
+                    when {
+                        existingIds.any { it.identity.drawSlot == exact.drawSlot } ->
+                            UpdateAllGamesDisposition.ALREADY_CURRENT
+                        existingIds.isNotEmpty() ->
+                            UpdateAllGamesDisposition.CONFLICT
+                        else -> {
+                            onEvent(UpdateAllGamesEvent.VerificationStarted(task, targeted))
+                            val report = try {
+                                manualRefresh.refresh(exact, targeted.captures, targeted.sourceOutcomes)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                null
+                            }
+                            if (report != null) lastReport = report
+                            report.toDisposition()
+                        }
+                    }
                 }
-                uncertain -> UpdateAllGamesDisposition.PENDING
+                targeted.status == LatestDrawDiscoveryStatus.CONFLICT ||
+                    targeted.status == LatestDrawDiscoveryStatus.AMBIGUOUS ->
+                    UpdateAllGamesDisposition.CONFLICT
                 else -> UpdateAllGamesDisposition.PENDING
             }
             aggregate = aggregate.include(disposition)
@@ -384,8 +397,8 @@ class UpdateAllGamesCoordinator(
             if (sequencePlan.missingDrawIds.isEmpty()) break
         }
 
-        // The sequence is re-audited after every exact-ID attempt. An unavailable
-        // ID lookup stays pending; dates are never substituted as a recovery key.
+        // The sequence is re-audited after every exact-ID attempt. A provider
+        // observation is not canonical until exact 2-of-3 admission persists it.
         if (sequencePlan.missingDrawIds.isNotEmpty() &&
             aggregate.pending == 0 && aggregate.conflicts == 0 && aggregate.failed == 0
         ) {
