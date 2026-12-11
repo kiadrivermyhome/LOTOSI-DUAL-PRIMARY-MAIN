@@ -34,9 +34,10 @@ object DrawIdSequenceAuditor {
 
     private data class ParsedId(val original: String, val numeric: BigInteger)
 
-    fun audit(productId: String, drawIds: Iterable<String>): DrawIdSequenceAudit {
+    fun audit(productId: String, chronologicalDrawIds: Iterable<String>): DrawIdSequenceAudit {
         require(productId.isNotBlank()) { "Product ID is required." }
-        val rawIds = drawIds.toList()
+        // Parameter name is retained for source compatibility; input order is ignored.
+        val rawIds = chronologicalDrawIds.toList()
         val parsed = rawIds.mapNotNull { raw ->
             if (!isNaturalDrawId(raw)) null else ParsedId(raw, BigInteger(raw))
         }
