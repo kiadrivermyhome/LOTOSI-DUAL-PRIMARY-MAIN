@@ -53,7 +53,7 @@ class PrepareAutomaticFeatureDatasetsUseCaseTest {
             poolId = LotteryDataPool.MEGA_POOL.poolId,
             drawSlot = slot.slotId,
             cutoffAt = cutoffAt,
-            draws = draws
+            draws = draws.takeLast(161)
         )
     }
 
