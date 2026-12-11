@@ -1,44 +1,46 @@
 package com.lotosi.app.data
 
 import com.lotosi.app.domain.LatestDrawDiscoveryQuery
+import com.lotosi.app.domain.LotteryProduct
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 class SyncDatePlannerTest {
     private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
 
     @Test
-    fun emptyHistoryPlansScheduledDatesAcrossPastWindowAndNeverFutureDates() {
+    fun emptyHistoryPlansEveryCalendarDateFromProductStartThroughToday() {
         val today = LocalDate.of(2026, 12, 5)
         val now = today.atTime(19, 0).atZone(zone).toInstant()
+        val product = LotteryProduct.POWER_6_55
         val plan = SyncDatePlanner(InMemoryDrawSyncCheckpointStore()).planBackfill(
-            LatestDrawDiscoveryQuery("POWER_6_55", "EVENING"),
+            LatestDrawDiscoveryQuery(product.productId, "EVENING"),
             emptyList(),
             now
         )
 
-        assertEquals(today.minusDays(372), plan.windowStart)
-        assertEquals(today.minusDays(365), plan.cutoffDate)
+        val expectedCalendarDates = ChronoUnit.DAYS.between(product.firstDrawDate, today).toInt() + 1
+        assertEquals(product.firstDrawDate, plan.windowStart)
+        assertEquals(product.firstDrawDate, plan.cutoffDate)
         assertEquals(today, plan.windowEnd)
-        assertTrue("Empty history must plan multiple historical draws, not only the newest one.",
-            plan.targetDates.size > 1)
-        assertTrue(plan.targetDates.all { !it.isBefore(plan.windowStart) && !it.isAfter(today) })
-        assertTrue(plan.targetDates.all {
-            it.dayOfWeek in setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SATURDAY)
-        })
+        assertEquals(expectedCalendarDates, plan.scannedCalendarDateCount)
+        assertEquals(expectedCalendarDates, plan.targetDates.size)
+        assertTrue(plan.targetDates.all { !it.isBefore(product.firstDrawDate) && !it.isAfter(today) })
+        assertTrue("Calendar dates without a draw must still be queried as source-page locators.",
+            plan.targetDates.any { !product.isScheduled(it.dayOfWeek, "EVENING") })
         assertEquals(plan.targetDates.sortedDescending(), plan.targetDates)
         assertFalse(plan.targetDates.any { it.isAfter(today) })
     }
 
     @Test
-    fun lottoDayAndNightSlotsRespectDifferentResultAvailabilityCutoffs() {
+    fun lottoDayAndNightScanTheSameCalendarDatesWithoutTimeOrWeekdayFiltering() {
         val today = LocalDate.of(2026, 12, 5)
-        val now = today.atTime(19, 0).atZone(zone).toInstant()
+        val now = today.atTime(7, 0).atZone(zone).toInstant()
         val planner = SyncDatePlanner(InMemoryDrawSyncCheckpointStore())
 
         val day = planner.planBackfill(
@@ -48,45 +50,30 @@ class SyncDatePlannerTest {
             LatestDrawDiscoveryQuery("LOTTO_5_35", "NIGHT_21"), emptyList(), now
         )
 
-        assertTrue("The 13h result is due by 19:00.", today in day.targetDates)
-        assertFalse("The 21h draw must not be queried before 21:10.", today in night.targetDates)
-        assertEquals(today.minusDays(1), night.windowEnd)
-    }
-
-    @Test
-    fun lottoDayAndNightBackfillUseTheSame365DayWindowButKeepTheirOwnSlotQueries() {
-        val today = LocalDate.of(2026, 12, 5)
-        val now = today.atTime(19, 0).atZone(zone).toInstant()
-        val planner = SyncDatePlanner(InMemoryDrawSyncCheckpointStore())
-
-        val day = planner.planBackfill(
-            LatestDrawDiscoveryQuery("LOTTO_5_35", "DAY_13"), emptyList(), now
-        )
-        val night = planner.planBackfill(
-            LatestDrawDiscoveryQuery("LOTTO_5_35", "NIGHT_21"), emptyList(), now
-        )
-
-        assertEquals(today.minusDays(365), day.cutoffDate)
-        assertEquals(today.minusDays(365), night.cutoffDate)
         assertEquals(day.windowStart, night.windowStart)
-        assertEquals(today.minusDays(372), day.windowStart)
-        assertEquals(today, day.windowEnd)
-        assertEquals(today.minusDays(1), night.windowEnd)
-        assertTrue(day.targetDates.isNotEmpty())
-        assertTrue(night.targetDates.isNotEmpty())
+        assertEquals(day.windowEnd, night.windowEnd)
+        assertEquals(day.scannedCalendarDateCount, night.scannedCalendarDateCount)
+        assertEquals(day.targetDates, night.targetDates)
+        assertTrue(today in day.targetDates)
+        assertTrue(today in night.targetDates)
+        assertTrue(day.targetDates.any { it.dayOfWeek !in LotteryProduct.LOTTO_5_35.drawDays })
     }
 
     @Test
-    fun cooldownForNewestDrawDoesNotBlockOlderHistoricalTargets() {
+    fun confirmedNotPublishedDatesAndStoredDatesAreNotRequeried() {
         val today = LocalDate.of(2026, 12, 5)
         val now = today.atTime(19, 0).atZone(zone).toInstant()
         val checkpoints = InMemoryDrawSyncCheckpointStore()
         val query = LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
+        val noDrawDate = today.minusDays(1)
+        checkpoints.markConfirmedNotPublished(query, noDrawDate)
         checkpoints.markAttempt(query, today, now.toEpochMilli())
 
         val plan = SyncDatePlanner(checkpoints).planBackfill(query, emptyList(), now)
 
+        assertTrue(noDrawDate !in plan.targetDates)
+        assertTrue(today !in plan.targetDates)
+        assertEquals(1, plan.confirmedNotPublishedCount)
         assertEquals(1, plan.skippedCooldownCount)
-        assertTrue(plan.targetDates.isNotEmpty() && today !in plan.targetDates)
     }
 }
