@@ -81,9 +81,7 @@ class PrimarySourceHtmlParser {
         document: Document
     ): SourceFetchResult? {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId } ?: return null
-        if (query.localDate.dayOfWeek !in product.drawDays ||
-            product.drawSlots.none { it.slotId == query.drawSlot }
-        ) return null
+        if (product.drawSlots.none { it.slotId == query.drawSlot }) return null
 
         return when (source) {
             PrimarySource.XSKT_COM_VN ->
@@ -191,14 +189,9 @@ class PrimarySourceHtmlParser {
             ) return null
         }
 
-        val observedLocalTime = retrievedAt.atZone(LOTOSI_ZONE).toLocalTime()
-        return if (observedLocalTime.isBefore(slot.resultAvailableAt)) {
-            SourceFetchResult.NotPublished
-        } else {
-            SourceFetchResult.Unavailable(
-                "XSKT returned the exact date page without the requested result at or after its configured publication window; publication is not confirmed."
-            )
-        }
+        // A structurally valid exact-date page without this product/slot is
+        // source-confirmed NOT_PUBLISHED. The date is not assumed to be a draw day.
+        SourceFetchResult.NotPublished
     }
 
     private fun hasXsktResultForQuery(
@@ -290,7 +283,7 @@ class PrimarySourceHtmlParser {
         val requestedDate = minhChinhDailyUrlDate(requestedUrl) ?: return false
         val finalDate = minhChinhDailyUrlDate(sourceUrl) ?: return false
         if (requestedDate != query.localDate ||
-            finalDate != query.localDate.minusDays(1) ||
+            !finalDate.isBefore(query.localDate) ||
             document.select("div.content_vl").isEmpty()
         ) return false
 
@@ -778,8 +771,9 @@ class PrimarySourceHtmlParser {
     }
 
     private fun normalizeDrawId(value: String): String {
-        val number = value.toIntOrNull() ?: reject("Provider draw ID is not numeric.")
-        requireData(number >= 0, "Provider draw ID is invalid.")
+        requireData(value.matches(Regex("[0-9]+")), "Provider draw ID must contain ASCII digits only.")
+        val number = value.toBigIntegerOrNull() ?: reject("Provider draw ID is not numeric.")
+        requireData(number.signum() > 0, "Provider draw ID must be a positive natural number.")
         return number.toString().padStart(5, '0')
     }
 
