@@ -229,13 +229,16 @@ class UpdateAllGamesCoordinator(
         withContext(ioDispatcher) {
             product.drawSlots.flatMap { slot ->
                 historyReader.readSessionHistory(product.productId, slot.slotId)
-            }.distinctBy { record ->
-                Triple(record.identity.productId, record.identity.drawId, record.identity.drawSlot)
             }.sortedWith { first, second ->
-                DrawIdSequenceAuditor.compareNaturalDrawIds(
-                    first.identity.drawId,
-                    second.identity.drawId
-                )
+                val firstValid = DrawIdSequenceAuditor.isNaturalDrawId(first.identity.drawId)
+                val secondValid = DrawIdSequenceAuditor.isNaturalDrawId(second.identity.drawId)
+                when {
+                    firstValid && secondValid ->
+                        DrawIdSequenceAuditor.compareNaturalDrawIds(first.identity.drawId, second.identity.drawId)
+                    firstValid -> -1
+                    secondValid -> 1
+                    else -> first.identity.drawId.compareTo(second.identity.drawId)
+                }
             }
         }
 
