@@ -270,11 +270,11 @@ class PrimarySourceHtmlParserTest {
             sources.forEach { (source, html) ->
                 val route = when (source) {
                     PrimarySource.XSKT_COM_VN -> when (item.productId) {
-                        "MEGA_6_45" -> "/xsmega645"
-                        "POWER_6_55" -> "/xspower"
-                        "LOTTO_5_35" -> "/xslotto-5-35"
-                        "MAX_3D" -> "/xsmax3d"
-                        else -> "/xsmax3dpro"
+                        "MEGA_6_45" -> "/xsmega645/200-ngay"
+                        "POWER_6_55" -> "/xspower/200-ngay"
+                        "LOTTO_5_35" -> "/xslotto-5-35/200-ngay"
+                        "MAX_3D" -> "/xsmax3d/200-ngay"
+                        else -> "/xsmax3dpro/200-ngay"
                     }
                     PrimarySource.MINH_CHINH -> "/tra-cuu-ket-qua-xo-so.html"
                     PrimarySource.MINH_NGOC_NET_VN -> when (item.productId) {
