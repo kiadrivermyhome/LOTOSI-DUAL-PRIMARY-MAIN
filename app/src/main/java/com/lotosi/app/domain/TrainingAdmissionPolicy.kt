@@ -37,6 +37,10 @@ class TrainingAdmissionPolicy {
         fun reject(reason: String, rejected: Set<PrimarySource> = emptySet()) =
             TrainingAdmissionDecision(false, emptySet(), rejected, reason)
 
+        if (!DrawIdSequenceAuditor.isNaturalDrawId(request.expectedIdentity.drawId)) {
+            return reject("Training blocked: draw ID must be a positive natural-number code.")
+        }
+
         if (request.verification.agreeingSources.any {
                 it !in PrimarySource.ACTIVE_PRIMARY_SOURCES
             }) {
