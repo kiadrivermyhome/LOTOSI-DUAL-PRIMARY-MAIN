@@ -481,10 +481,9 @@ class PrimarySourceHtmlParser {
         } else {
             val maximumId = candidates.maxOf { it.drawId.toBigInteger() }
             val maximumCandidates = candidates.filter { it.drawId.toBigInteger() == maximumId }
-                .distinctBy { Triple(it.drawId, it.drawDate, it.drawSlot) }
             requireData(
                 maximumCandidates.size == 1,
-                "Provider index exposes multiple records for the maximum draw ID."
+                "Provider index exposes duplicate or conflicting records for the maximum draw ID."
             )
             maximumCandidates.single()
         }
