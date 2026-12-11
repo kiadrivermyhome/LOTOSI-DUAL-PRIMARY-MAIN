@@ -1,17 +1,15 @@
 name: LOTOSI Raw Capture Audit
 
 on:
-  push:
+  workflow_run:
+    workflows: ["LOTOSI Approved Provider Raw Capture"]
+    types: [completed]
     branches: [main]
-    paths:
-      - 'tools/source-audit/**'
-      - '.github/workflows/source-audit-replay.yml'
   workflow_dispatch:
     inputs:
       capture_run_id:
-        description: 'GitHub Actions run ID that produced LOTOSI-Approved-Provider-Raw-Capture'
+        description: "Run ID of a successful LOTOSI Approved Provider Raw Capture workflow"
         required: true
-        default: '47258186563'
         type: string
 
 permissions:
@@ -24,6 +22,7 @@ concurrency:
 
 jobs:
   audit:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -40,13 +39,13 @@ jobs:
       - name: Install offline audit dependency
         run: python -m pip install -r tools/source-audit/requirements.txt
 
-      - name: Download immutable capture artifact
+      - name: Download immutable capture artifact from its producing run
         uses: actions/download-artifact@v4
         with:
           name: LOTOSI-Approved-Provider-Raw-Capture
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          repository: ${{ github.repository }}
-          run-id: ${{ github.event.inputs.capture_run_id || '47258186563' }}
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+          repository: \${{ github.repository }}
+          run-id: \${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.capture_run_id }}
           path: capture-files
 
       - name: Repack capture files without changing response bytes

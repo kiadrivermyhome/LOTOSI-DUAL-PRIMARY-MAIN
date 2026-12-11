@@ -164,3 +164,14 @@ These observations strengthen the normalization contract but do not prove stable
 - Local developer builds may use Android's local debug key when no shared debug-signing environment is configured. CI must always require the rotated shared debug-signing secrets.
 - Release signing is a separate security boundary. Do not reuse the debug keystore, passwords, alias or certificate for a release build.
 - Deleting the old keystore from the current tree does not erase it from earlier Git commits, clones, caches or downloaded artifacts. Treat it as permanently exposed; rotate the key rather than relying on file deletion or history cleanup.
+
+
+## Vietnam local-time contract — 2026-12-11
+
+- LOTOSI's only business timezone is Asia/Ho_Chi_Minh (ICT, UTC+07:00). Every user-entered date/time, lottery slot, source-page date, target-session date, local cutoff decision, dashboard timestamp and operational handoff timestamp must be interpreted or displayed in this timezone.
+- Production code must use the shared LOTOSITime domain contract for local clock/date conversion. Do not rely on the Android device's default timezone or the runner's timezone.
+- Persist absolute event instants as Instant / UTC epoch milliseconds. Do not add seven hours to stored epoch values. Convert local calendar date + local slot time to an instant exactly once through the shared timezone contract; convert instants back to local time only for business-date validation and display.
+- LOTTO 5/35 slots are local Vietnam time: DAY_13 at 13:00 ICT and NIGHT_21 at 21:00 ICT. The configured result-availability metadata (13:10 and 21:10) is also local ICT.
+- Other products' 18:00–18:30 values are publication/draw reference-window metadata in ICT. They are not proof of an exact provider broadcast timestamp and must not be used to synthesize a draw date, expected draw, or missing Draw ID.
+- Raw HTTP retrievedAtEpoch, SQLite epoch values and immutable evidence timestamps remain absolute UTC instants. Logs and user-facing reports must render them in ICT and include the timezone where ambiguity is possible.
+- Tests must cover 13:00, 21:00 and 18:00 ICT conversions plus a UTC-to-ICT date-boundary case. Any mismatch in product, local date or LOTTO slot fails closed.
