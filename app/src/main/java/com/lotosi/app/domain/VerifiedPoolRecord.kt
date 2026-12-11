@@ -38,6 +38,9 @@ data class VerifiedPoolRecord internal constructor(
             require(evidenceRecordIds.values.all { it.matches(Regex("[a-f0-9]{64}")) }) {
                 "Every source evidence reference must be a SHA-256 content ID."
             }
+            require(DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId)) {
+                "Provider draw ID must be a positive natural-number code."
+            }
             require(payload.productId == identity.productId) {
                 "Payload product does not match draw identity."
             }
