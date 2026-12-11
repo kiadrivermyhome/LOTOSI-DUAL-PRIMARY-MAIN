@@ -68,7 +68,7 @@ class AdmittedNeuralTrainingPipelineTest {
         }.toMap()
         require(DrawIdSequenceAuditor.isNaturalDrawId(drawIdentity.drawId))
         val targetNumber = drawIdentity.drawId.toBigInteger()
-        val priorIds = (117 downTo 1)
+        val priorIds = (160 downTo 1)
             .map { targetNumber.subtract(java.math.BigInteger.valueOf(it.toLong())) }
             .map { it.toString().padStart(5, '0') }
             .filterNot {
@@ -120,22 +120,27 @@ class AdmittedNeuralTrainingPipelineTest {
         fields = listOf(FeatureFieldDefinition("feature.test"))
     )
 
-    private fun featureArtifact(snapshot: DatasetSnapshot): Pair<FeatureArtifact, FeatureSchemaDefinition> {
+    private fun featureArtifact(
+        snapshot: DatasetSnapshot,
+        targetIdentity: DrawIdentity = snapshot.draws.last().identity
+    ): Pair<FeatureArtifact, FeatureSchemaDefinition> {
         val schema = featureSchema()
-        val source = snapshot.draws.first().identity
-        val target = snapshot.draws.last().identity
+        val targetIndex = snapshot.draws.indexOfFirst { it.identity == targetIdentity }
+        require(targetIndex > 0) { "Feature fixture target must have prior rows in the snapshot." }
+        val sourceDraws = snapshot.draws.take(targetIndex).map { it.identity }
+        val featureCutoffAt = sourceDraws.first().drawAt
         val catalogId = "e".repeat(64)
         val dataset = FeatureDatasetCodec.create(
             snapshot,
             schema,
             listOf(
                 FeatureSample(
-                    targetIdentity = target,
-                    featureCutoffAt = source.drawAt,
-                    sourceDraws = listOf(source),
+                    targetIdentity = targetIdentity,
+                    featureCutoffAt = featureCutoffAt,
+                    sourceDraws = sourceDraws,
                     values = listOf(1.0),
                     fieldLineage = listOf(
-                        FeatureFieldSourceLineage(listOf("feature.test"), listOf(source))
+                        FeatureFieldSourceLineage(listOf("feature.test"), sourceDraws)
                     )
                 )
             ),
@@ -177,9 +182,10 @@ class AdmittedNeuralTrainingPipelineTest {
         productId: String = "MEGA_6_45",
         runId: String = "run-001",
         snapshotId: String = snapshot.snapshotId,
-        featureSchemaId: String = featureArtifact(snapshot).second.schemaId
+        featureSchemaId: String = featureArtifact(snapshot).second.schemaId,
+        featureTargetIdentity: DrawIdentity = snapshot.draws.last().identity
     ): NeuralTrainingCommand {
-        val artifact = featureArtifact(snapshot).first
+        val artifact = featureArtifact(snapshot, featureTargetIdentity).first
         return NeuralTrainingCommand(
             runId,
             productId,
@@ -197,14 +203,15 @@ class AdmittedNeuralTrainingPipelineTest {
         executor: NeuralTrainingExecutor,
         receipts: TrainingReceiptStore,
         checkpoints: NeuralCheckpointStore = FileNeuralCheckpointRepository(temporaryFolder.newFolder()),
-        persistFeatureArtifact: Boolean = true
+        persistFeatureArtifact: Boolean = true,
+        featureTargetIdentity: DrawIdentity = snapshot.draws.last().identity
     ): AdmittedNeuralTrainingPipeline {
         val snapshotStore = object : DatasetSnapshotStore {
             override fun save(value: DatasetSnapshot) = DatasetSnapshotWriteResult.ALREADY_IDENTICAL
             override fun read(snapshotId: String) = snapshot.takeIf { it.snapshotId == snapshotId }
         }
         val featureStore = FileFeatureArtifactRepository(temporaryFolder.newFolder())
-        val artifact = featureArtifact(snapshot).first
+        val artifact = featureArtifact(snapshot, featureTargetIdentity).first
         if (persistFeatureArtifact) {
             assertEquals(FeatureArtifactWriteResult.INSERTED, featureStore.append(artifact))
         }
@@ -347,8 +354,11 @@ class AdmittedNeuralTrainingPipelineTest {
         val executor = RecordingExecutor()
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
 
-        val result = pipeline(evidence, snap, executor, receipts)
-            .run(command(snap), request)
+        val featureTarget = snap.draws[snap.draws.lastIndex - 1].identity
+        val result = pipeline(
+            evidence, snap, executor, receipts,
+            featureTargetIdentity = featureTarget
+        ).run(command(snap, featureTargetIdentity = featureTarget), request)
 
         assertTrue(result is NeuralTrainingPipelineResult.Blocked)
         assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("missing"))
