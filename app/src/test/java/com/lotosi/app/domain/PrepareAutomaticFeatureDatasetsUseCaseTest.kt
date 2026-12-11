@@ -120,9 +120,9 @@ class PrepareAutomaticFeatureDatasetsUseCaseTest {
         productId = productId,
         displayName = productId,
         drawSlot = drawSlot,
-        canonicalRecordCount = 200,
+        canonicalRecordCount = 120,
         firstDrawId = "01594",
-        lastDrawId = "01793",
+        lastDrawId = "01713",
         missingDrawIdCount = missingIds.size.toLong(),
         missingDrawIdPreview = missingIds,
         duplicateDrawIds = emptyList(),
@@ -135,7 +135,9 @@ class PrepareAutomaticFeatureDatasetsUseCaseTest {
         automaticTrainingHistoryFingerprint = fingerprint,
         automaticTrainingReadinessReason = if (ready) "Draw-ID sequence passed."
             else "Draw-ID sequence is incomplete.",
-        automaticTrainingObservedDrawCount = 200
+        automaticTrainingObservedDrawCount = 120,
+        automaticTrainingRequiredDrawCount = TrainingHistoryWindowPolicy.requiredDrawCount(productId),
+        automaticTrainingSequenceComplete = ready
     )
 
     private fun report(vararg slots: CanonicalHistorySlotCoverage) =
