@@ -68,19 +68,36 @@ class LatestDrawDiscoveryCoordinator(
         query: LatestDrawDiscoveryQuery,
         fromDate: LocalDate,
         now: Instant
-    ): LatestDrawDiscoveryRun = discoverInternal(query, fromDate, now, exactDateOnly = false)
+    ): LatestDrawDiscoveryRun = discoverInternal(
+        query, fromDate, now, exactDateOnly = false, targetDrawId = null
+    )
 
     override suspend fun discoverExact(
         query: LatestDrawDiscoveryQuery,
         drawDate: LocalDate,
         now: Instant
-    ): LatestDrawDiscoveryRun = discoverInternal(query, drawDate, now, exactDateOnly = true)
+    ): LatestDrawDiscoveryRun = discoverInternal(
+        query, drawDate, now, exactDateOnly = true, targetDrawId = null
+    )
+
+    override suspend fun discoverByDrawId(
+        query: LatestDrawDiscoveryQuery,
+        targetDrawId: String,
+        now: Instant
+    ): LatestDrawDiscoveryRun = discoverInternal(
+        query,
+        LocalDate.now(clock.withZone(zoneId)),
+        now,
+        exactDateOnly = false,
+        targetDrawId = targetDrawId
+    )
 
     private suspend fun discoverInternal(
         query: LatestDrawDiscoveryQuery,
         fromDate: LocalDate,
         now: Instant,
-        exactDateOnly: Boolean
+        exactDateOnly: Boolean,
+        targetDrawId: String?
     ): LatestDrawDiscoveryRun {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: return noData(query, null, "Unknown LOTOSI product.", LatestDrawDiscoveryStatus.INVALID_QUERY)
@@ -132,7 +149,8 @@ class LatestDrawDiscoveryCoordinator(
                                 PrimarySourceDiscoveryQuery(
                                     productId = product.productId,
                                     localDate = if (exactDateOnly) date else null,
-                                    drawSlot = slot.slotId
+                                    drawSlot = slot.slotId,
+                                    targetDrawId = targetDrawId
                                 )
                             )
                         }
@@ -163,7 +181,9 @@ class LatestDrawDiscoveryCoordinator(
                         val exactRequestedDraw = identity.productId == product.productId &&
                             identity.drawSlot == slot.slotId &&
                             (!exactDateOnly || drawLocal.toLocalDate() == date) &&
-                            DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId)
+                            DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId) &&
+                            (targetDrawId == null ||
+                                DrawIdSequenceAuditor.compareNaturalDrawIds(identity.drawId, targetDrawId) == 0)
                         if (!exactRequestedDraw) {
                             hasUncertainResponse = true
                             outcomes[source] =
