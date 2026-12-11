@@ -16,7 +16,7 @@ class BuildPersistFeatureDatasetUseCaseTest {
 
     private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
 
-    private fun snapshot(drawCount: Int = 130, omitIndex: Int? = null): DatasetSnapshot {
+    private fun snapshot(drawCount: Int = 161, omitIndex: Int? = null): DatasetSnapshot {
         val cutoffAt = Instant.parse("2026-12-04T11:00:00Z")
         val product = LotteryProduct.MEGA_6_45
         val slot = product.drawSlots.single()
@@ -170,7 +170,7 @@ class BuildPersistFeatureDatasetUseCaseTest {
 
     @Test
     fun missingNaturalDrawIDBlocksAutomaticFeatureBuildBeforeArtifactPersistence() {
-        val source = snapshot(drawCount = 130, omitIndex = 50)
+        val source = snapshot(drawCount = 161, omitIndex = 50)
         val repository = FileFeatureArtifactRepository(
             temporaryFolder.newFolder("missing-id-feature-workflow")
         )
