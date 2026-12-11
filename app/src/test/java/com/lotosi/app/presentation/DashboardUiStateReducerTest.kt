@@ -389,7 +389,6 @@ class DashboardUiStateReducerTest {
     private fun attributionSample(targetDate: LocalDate, runToken: String): FeedbackReplayDatasetSample {
         val product = LotteryProduct.MEGA_6_45
         val slot = product.drawSlots.single { it.slotId == "EVENING" }
-        require(product.isScheduled(targetDate.dayOfWeek, slot.slotId))
         val targetAt = targetDate.atTime(slot.windowStart).atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant()
         val createdAt = targetAt.minusSeconds(60)
         val cutoffAt = targetAt.minusSeconds(120)
@@ -754,10 +753,9 @@ class DashboardUiStateReducerTest {
 
     @Test
     fun g3OosInventoryCountsSessionTargetsAndMapsTheirLabels() {
-        val firstDate = generateSequence(java.time.LocalDate.of(2026, 12, 7)) { it.plusDays(1) }
-            .first { com.lotosi.app.domain.LotteryProduct.MAX_3D.isScheduled(it.dayOfWeek, "EVENING") }
-        val secondDate = generateSequence(firstDate.plusDays(1)) { it.plusDays(1) }
-            .first { com.lotosi.app.domain.LotteryProduct.MAX_3D.isScheduled(it.dayOfWeek, "EVENING") }
+        // Session targets follow their draw-ID chronology; no weekday filter.
+        val firstDate = java.time.LocalDate.of(2026, 12, 7)
+        val secondDate = firstDate.plusDays(1)
         val sessions = listOf(firstDate, secondDate).map {
             com.lotosi.app.domain.ThreeDigitTargetSessionKeyCodec.create(
                 "MAX_3D", it, "EVENING"
