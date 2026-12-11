@@ -93,9 +93,6 @@ class LatestDrawDiscoveryCoordinator(
         if (exactDateOnly && fromDate.isBefore(product.firstDrawDate)) {
             return noData(query, fromDate, "Requested date precedes the product's first draw.", LatestDrawDiscoveryStatus.INVALID_QUERY)
         }
-        if (exactDateOnly && fromDate.dayOfWeek !in product.drawDays) {
-            return noData(query, fromDate, "Requested date is not a configured draw date.", LatestDrawDiscoveryStatus.INVALID_QUERY)
-        }
         if (fromDate.isAfter(today)) {
             return noData(
                 query, fromDate,
@@ -103,20 +100,9 @@ class LatestDrawDiscoveryCoordinator(
                 LatestDrawDiscoveryStatus.INVALID_QUERY
             )
         }
-        val currentDateEligible = fromDate == today &&
-            !localNow.toLocalTime().isBefore(slot.resultAvailableAt)
-        if (exactDateOnly && fromDate == today && !currentDateEligible) {
-            return noData(
-                query, fromDate,
-                "The current draw has not reached its result-availability cutoff.",
-                LatestDrawDiscoveryStatus.PENDING
-            )
-        }
-        val scanFromDate = if (!exactDateOnly && fromDate == today && !currentDateEligible) {
-            today.minusDays(1)
-        } else {
-            fromDate
-        }
+        // Query the requested calendar date even when it is not a draw date.
+        // The provider result decides NOT_PUBLISHED versus a published draw ID.
+        val scanFromDate = fromDate
 
         val configuredSources = adapters.map { it.source }
         if (configuredSources.size < PrimarySource.MINIMUM_PRIMARY_QUORUM ||
@@ -136,7 +122,6 @@ class LatestDrawDiscoveryCoordinator(
         val scanLimit = if (exactDateOnly) 1 else maxLookbackDays
         for (offset in 0 until scanLimit) {
             val date = scanFromDate.minusDays(offset.toLong())
-            if (date.dayOfWeek !in product.drawDays) continue
 
             val results = coroutineScope {
                 adapters.map { adapter ->
@@ -176,13 +161,11 @@ class LatestDrawDiscoveryCoordinator(
                         val drawLocal = identity.drawAt.atZone(zoneId)
                         val exactRequestedDraw = identity.productId == product.productId &&
                             identity.drawSlot == slot.slotId &&
-                            drawLocal.toLocalDate() == date &&
-                            !drawLocal.toLocalTime().isBefore(slot.windowStart) &&
-                            !drawLocal.toLocalTime().isAfter(slot.windowEnd)
+                            drawLocal.toLocalDate() == date
                         if (!exactRequestedDraw) {
                             hasUncertainResponse = true
                             outcomes[source] =
-                                "INVALID: provider returned a different product, date, slot or scheduled draw time"
+                                "INVALID: provider returned a different product, draw date or slot"
                         } else if (HttpAgeHeaderValidator.inspect(fetch.capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
                             hasUncertainResponse = true
                             outcomes[source] = "INVALID: malformed Age response metadata; cache freshness is uncertain"
@@ -229,16 +212,6 @@ class LatestDrawDiscoveryCoordinator(
                     reason = "The newest scheduled date has an unavailable or invalid provider response. Older draws were not substituted."
                 )
             }
-            if (date == today && currentDateEligible) {
-                return LatestDrawDiscoveryRun(
-                    query = query,
-                    status = LatestDrawDiscoveryStatus.PENDING,
-                    inspectedDate = date,
-                    report = null,
-                    sourceOutcomes = outcomes,
-                    reason = "The current draw has passed its result-availability cutoff, but all providers still report NOT_PUBLISHED. Older draws were not substituted."
-                )
-            }
             // Only three explicit NOT_PUBLISHED responses permit looking back.
         }
 
@@ -251,7 +224,7 @@ class LatestDrawDiscoveryCoordinator(
             reason = if (exactDateOnly) {
                 "All configured sources report no published result for exact date $scanFromDate."
             } else {
-                "No published draw was found within the configured $maxLookbackDays-day discovery window."
+                "No published draw ID was found in the $maxLookbackDays-calendar-day source scan window."
             }
         )
     }
