@@ -66,9 +66,14 @@ class SyncDatePlanner(
         var scanned = 0
         while (!date.isAfter(windowEnd)) {
             scanned++
+            // A previous build may have permanently marked today's empty page.
+            // Today is always rechecked because a draw can appear later in the same day.
+            if (date == today && drawSyncCheckpoints.isConfirmedNotPublished(query, date, now.toEpochMilli())) {
+                drawSyncCheckpoints.clear(query, date)
+            }
             when {
                 date in storedDates -> alreadyStored++
-                drawSyncCheckpoints.isConfirmedNotPublished(query, date) ->
+                drawSyncCheckpoints.isConfirmedNotPublished(query, date, now.toEpochMilli()) ->
                     confirmedNotPublished++
                 !drawSyncCheckpoints.canAttempt(query, date, now.toEpochMilli()) ->
                     skippedCooldown++
@@ -105,7 +110,8 @@ class SyncDatePlanner(
         }
 
         val today = now.atZone(zoneId).toLocalDate()
-        if (drawSyncCheckpoints.isConfirmedNotPublished(query, today)) {
+        if (drawSyncCheckpoints.isConfirmedNotPublished(query, today, now.toEpochMilli())) {
+            drawSyncCheckpoints.clear(query, today)
             return SyncDatePlan(
                 today,
                 "INSPECT",
