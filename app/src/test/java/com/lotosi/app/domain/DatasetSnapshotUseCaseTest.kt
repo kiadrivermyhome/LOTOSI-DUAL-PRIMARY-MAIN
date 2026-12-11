@@ -86,10 +86,11 @@ class DatasetSnapshotUseCaseTest {
     }
 
     private fun completePowerHistory(@Suppress("UNUSED_PARAMETER") cutoffAt: Instant = cutoff): List<CanonicalDrawHistoryRecord> {
-        // A complete fixture must satisfy the largest registered draw-count
-        // window (117) plus one target. Calendar gaps are metadata only.
-        return (0 until 118).map { index ->
-            val date = LocalDate.of(2026, 1, 1).plusDays(index * 2L + (index % 4))
+        // Fixed input contract: exactly 160 consecutive natural Draw IDs.
+        // Calendar gaps are metadata only.
+        return (0 until 160).map { index ->
+            val offsetDays = if (index == 159) 0L else (159 - index) * 2L + (index % 4).toLong()
+            val date = LocalDate.of(2026, 12, 3).minusDays(offsetDays)
             powerRow(
                 id = (1430 + index).toString().padStart(5, '0'),
                 at = "${date}T11:00:00Z"
@@ -221,7 +222,7 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun throughDrawIdSelectsSnapshotBoundaryEvenWhenSourceTimestampsAreOutOfOrder() {
-        val rows = (0 until 118).map { index ->
+        val rows = (0 until 160).map { index ->
             val drawAt = when (index) {
                 0 -> "2026-12-03T10:00:00Z"
                 1 -> "2026-12-01T10:00:00Z"
@@ -236,14 +237,14 @@ class DatasetSnapshotUseCaseTest {
                 CreateDatasetSnapshotRequest(
                     productId = "POWER_6_55",
                     cutoffAt = cutoff,
-                    throughDrawId = "01547"
+                    throughDrawId = "01589"
                 )
             )
         )
 
-        assertEquals(118, snapshot.draws.size)
+        assertEquals(160, snapshot.draws.size)
         assertEquals("01430", snapshot.draws.first().identity.drawId)
-        assertEquals("01547", snapshot.draws.last().identity.drawId)
+        assertEquals("01589", snapshot.draws.last().identity.drawId)
         assertTrue(snapshot.draws.first().identity.drawAt.isAfter(snapshot.draws.last().identity.drawAt))
     }
 
@@ -308,7 +309,7 @@ class DatasetSnapshotUseCaseTest {
 
         assertEquals(null, reader.requestedDrawSlot)
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, combined.drawSlot)
-        assertEquals(182, combined.draws.size)
+        assertEquals(160, combined.draws.size)
         assertEquals(
             listOf("DAY_13", "NIGHT_21"),
             combined.draws.take(2).map { it.identity.drawSlot }
@@ -325,8 +326,8 @@ class DatasetSnapshotUseCaseTest {
 
         val decision = TrainingHistoryWindowPolicy.evaluate(combined)
         assertTrue(decision.reason, decision.eligible)
-        assertEquals(182, decision.observedDrawCount)
-        assertEquals("01041", decision.firstDrawId)
+        assertEquals(160, decision.observedDrawCount)
+        assertEquals("01063", decision.firstDrawId)
         assertEquals("01222", decision.lastDrawId)
         assertEquals(0L, decision.missingDrawIdCount)
 
@@ -370,12 +371,12 @@ class DatasetSnapshotUseCaseTest {
             result is DatasetSnapshotCreateResult.CREATED)
         val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, snapshot.drawSlot)
-        assertEquals(182, snapshot.draws.size)
+        assertEquals(160, snapshot.draws.size)
         val decision = TrainingHistoryWindowPolicy.evaluate(snapshot)
         assertTrue(decision.reason, decision.eligible)
-        assertEquals(182, decision.observedDrawCount)
+        assertEquals(160, decision.observedDrawCount)
         assertEquals(0L, decision.missingDrawIdCount)
-        assertEquals("01041", decision.firstDrawId)
+        assertEquals("01063", decision.firstDrawId)
         assertEquals("01222", decision.lastDrawId)
         assertEquals(1, store.allSnapshots().size)
 
@@ -435,7 +436,7 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun evidenceRetrievedAfterSnapshotAsOfIsRejectedForANaturalDrawId() {
-        val rows = listOf(powerRow("01444", "2026-12-05T11:00:00Z"))
+        val rows = completePowerHistory()
         val reader = FakeReader(rows, respectFilters = false)
         val result = useCase(rows, reader).execute(
             CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
