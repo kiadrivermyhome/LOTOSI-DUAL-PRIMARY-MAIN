@@ -113,4 +113,11 @@ object DrawIdSequenceAuditor {
         if (!asciiDigits.matches(value)) return false
         return value.toBigIntegerOrNull()?.signum() == 1
     }
+
+    /** Compare provider-issued draw IDs numerically; zero padding is display only. */
+    fun compareNaturalDrawIds(first: String, second: String): Int {
+        require(isNaturalDrawId(first)) { "First draw ID is not a positive natural number." }
+        require(isNaturalDrawId(second)) { "Second draw ID is not a positive natural number." }
+        return BigInteger(first).compareTo(BigInteger(second))
+    }
 }
