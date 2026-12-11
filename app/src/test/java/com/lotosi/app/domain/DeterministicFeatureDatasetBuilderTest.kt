@@ -407,7 +407,7 @@ class DeterministicFeatureDatasetBuilderTest {
             productId = productId,
             poolId = poolId,
             drawSlot = DatasetSnapshotScope.ALL_SESSIONS,
-            cutoffAt = Instant.parse("2026-12-02T15:00:00Z"),
+            cutoffAt = Instant.parse("2026-12-05T00:00:00Z"),
             draws = sourceDraws
         )
         val storageSchema = FeatureSchemaCodec.create(
