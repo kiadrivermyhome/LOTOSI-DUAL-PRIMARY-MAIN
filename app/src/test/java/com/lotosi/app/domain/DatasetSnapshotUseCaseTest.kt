@@ -311,7 +311,7 @@ class DatasetSnapshotUseCaseTest {
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, combined.drawSlot)
         assertEquals(161, combined.draws.size)
         assertEquals(
-            listOf("DAY_13", "NIGHT_21"),
+            listOf("NIGHT_21", "DAY_13"),
             combined.draws.take(2).map { it.identity.drawSlot }
         )
         assertEquals(
