@@ -15,7 +15,9 @@ data class PrimarySourceCapture(
     val payload: LotteryResultPayload,
     val requestedUrl: String = sourceUrl,
     val httpStatusCode: Int = 200,
-    val responseHeaders: Map<String, String> = emptyMap()
+    val responseHeaders: Map<String, String> = emptyMap(),
+    /** Natural IDs visible on the same product index page; metadata only for ID-first seeding. */
+    val visibleDrawIds: List<String> = emptyList()
 )
 
 sealed interface SourceFetchResult {
