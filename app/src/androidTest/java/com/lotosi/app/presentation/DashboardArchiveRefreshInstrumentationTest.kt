@@ -182,7 +182,7 @@ class DashboardArchiveRefreshInstrumentationTest {
             val identity = DrawIdentity(
                 productId = query.productId,
                 drawId = "00019",
-                drawAt = LocalDateTime.of(query.localDate, LocalTime.of(18, 15))
+                drawAt = LocalDateTime.of(LocalDate.of(2026, 12, 10), LocalTime.of(18, 15))
                     .atZone(ZoneId.of("Asia/Ho_Chi_Minh"))
                     .toInstant(),
                 drawSlot = query.drawSlot
