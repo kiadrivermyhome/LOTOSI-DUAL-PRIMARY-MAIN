@@ -57,11 +57,11 @@ object PrimarySourceEndpointResolver {
 
     private fun indexPath(source: PrimarySource, product: LotteryProduct): String? = when (source) {
         PrimarySource.XSKT_COM_VN -> when (product) {
-            LotteryProduct.MEGA_6_45 -> "/xsmega645"
-            LotteryProduct.POWER_6_55 -> "/xspower"
-            LotteryProduct.MAX_3D -> "/xsmax3d"
-            LotteryProduct.MAX_3D_PRO -> "/xsmax3dpro"
-            LotteryProduct.LOTTO_5_35 -> "/xslotto-5-35"
+            LotteryProduct.MEGA_6_45 -> "/xsmega645/200-ngay"
+            LotteryProduct.POWER_6_55 -> "/xspower/200-ngay"
+            LotteryProduct.MAX_3D -> "/xsmax3d/200-ngay"
+            LotteryProduct.MAX_3D_PRO -> "/xsmax3dpro/200-ngay"
+            LotteryProduct.LOTTO_5_35 -> "/xslotto-5-35/200-ngay"
         }
         PrimarySource.MINH_CHINH -> "/tra-cuu-ket-qua-xo-so.html"
         PrimarySource.MINH_NGOC_NET_VN -> when (product) {
