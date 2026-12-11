@@ -100,7 +100,7 @@ class SyncDatePlannerTest {
         assertEquals(0, plan.sequenceAudit?.observedRecordCount)
         assertEquals(1L, plan.sourceIndexAudit?.missingDrawIdCount)
         assertEquals(listOf("01430", "01431", "01432"), plan.missingDrawIds)
-        assertEquals(0, plan.sequenceAudit?.missingDrawIdCount)
+        assertEquals(0L, plan.sequenceAudit?.missingDrawIdCount)
     }
 
     @Test

@@ -131,7 +131,7 @@ class LatestDrawDiscoveryCoordinatorTest {
     }
 
     @Test
-    fun unavailableProviderBlocksDiscoveryAndDoesNotTriggerDateFallback() = runBlocking {
+    fun twoMatchingProvidersOutvoteOneUnavailableProviderWithoutDateFallback() = runBlocking {
         val latest = identity("01597", "2026-12-04T11:00:00Z")
         val calls = mutableListOf<LocalDate?>()
         val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
@@ -147,8 +147,9 @@ class LatestDrawDiscoveryCoordinatorTest {
         val result = LatestDrawDiscoveryCoordinator(adapters, maxLookbackDays = 14)
             .discover(query, latestDate)
 
-        assertEquals(LatestDrawDiscoveryStatus.PENDING, result.status)
-        assertNull(result.refreshCandidate)
+        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
+        assertEquals(latest, result.refreshCandidate)
+        assertEquals(2, result.captures.size)
         assertEquals(3, calls.size)
         assertTrue(calls.all { it == null })
     }

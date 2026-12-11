@@ -88,7 +88,7 @@ class ClassicalModelDataAdaptersTest {
         } else "EVENING"
 
         val draws = drawTimes(productId).mapIndexed { index, (at, slot) ->
-            val drawId = productId + "-" + featureScope + "-" + index
+            val drawId = (1594 + index).toString().padStart(5, '0')
             DatasetSnapshotDraw(
                 DrawIdentity(productId, drawId, Instant.parse(at), slot),
                 payload(productId, index),

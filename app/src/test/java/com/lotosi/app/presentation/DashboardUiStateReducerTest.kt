@@ -755,7 +755,7 @@ class DashboardUiStateReducerTest {
     fun g3OosInventoryCountsSessionTargetsAndMapsTheirLabels() {
         // Session targets follow their draw-ID chronology; no weekday filter.
         val firstDate = java.time.LocalDate.of(2026, 12, 7)
-        val secondDate = firstDate.plusDays(1)
+        val secondDate = firstDate.plusDays(2)
         val sessions = listOf(firstDate, secondDate).map {
             com.lotosi.app.domain.ThreeDigitTargetSessionKeyCodec.create(
                 "MAX_3D", it, "EVENING"

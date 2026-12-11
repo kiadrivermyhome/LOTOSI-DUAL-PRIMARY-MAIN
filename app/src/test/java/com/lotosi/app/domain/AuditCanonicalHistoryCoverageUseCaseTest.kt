@@ -103,7 +103,7 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
         assertEquals("01594", mega.firstDrawId)
         assertEquals("01596", mega.lastDrawId)
         assertTrue(mega.sequenceComplete)
-        assertTrue(mega.sequenceReason.contains("continuous natural-number sequence"))
+        assertTrue(mega.sequenceReason.contains("numerically consecutive"))
     }
 
     @Test

@@ -27,7 +27,7 @@ class LottoFiveThirtyFiveOnlineLogisticShadowEngineTest {
                     val main = listOf(0, 4, 11, 19, 28).map { offset ->
                         ((start + offset - 1) % 35) + 1
                     }.map(Int::toString)
-                    val drawId = "lotto-shadow-$index"
+                    val drawId = (1041 + index).toString().padStart(5, '0')
                     add(
                         DatasetSnapshotDraw(
                             identity = DrawIdentity(product.productId, drawId, drawAt, slot.slotId),

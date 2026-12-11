@@ -37,7 +37,7 @@ class FreezeSixNumberShadowForecastUseCaseTest {
             .takeLast(25)
 
         val draws = dateRows.mapIndexed { index, drawAt ->
-            val id = "g2-freeze-${product.productId}-$index"
+            val id = (1594 + index).toString().padStart(5, '0')
             val start = (index % (max - 7)) + 1
             val mainNumbers = (start..start + 5).map(Int::toString)
             DatasetSnapshotDraw(

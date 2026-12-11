@@ -30,7 +30,7 @@ class SixNumberOnlineLogisticShadowEngineTest {
             .toList()
         val draws = mainRows.mapIndexed { index, numbers ->
             DatasetSnapshotDraw(
-                identity = DrawIdentity(productId, "draw-$index", scheduledDates[index].atTime(slot.windowStart).atZone(zone).toInstant(), drawSlot),
+                identity = DrawIdentity(productId, (1594 + index).toString().padStart(5, '0'), scheduledDates[index].atTime(slot.windowStart).atZone(zone).toInstant(), drawSlot),
                 payload = LotteryResultPayload.NumberDraw(productId, numbers, specialNumbers[index]),
                 evidenceRecordIdsBySource = evidence
             )
@@ -136,7 +136,7 @@ class SixNumberOnlineLogisticShadowEngineTest {
         val future = DatasetSnapshotDraw(
             identity = DrawIdentity(
                 original.productId,
-                "future-draw",
+                (1594 + original.draws.size).toString().padStart(5, '0'),
                 original.cutoffAt.plusSeconds(60),
                 original.drawSlot
             ),

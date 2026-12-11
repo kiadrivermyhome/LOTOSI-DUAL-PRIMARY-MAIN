@@ -35,7 +35,7 @@ class ThreeDigitV32ShadowEngineTest {
             DatasetSnapshotDraw(
                 identity = DrawIdentity(
                     productId,
-                    "three-draw-$drawIndex",
+                    (1594 + drawIndex).toString().padStart(5, '0'),
                     scheduledDates[drawIndex].atTime(slot.windowStart).atZone(zone).toInstant(),
                     "EVENING"
                 ),
@@ -110,7 +110,7 @@ class ThreeDigitV32ShadowEngineTest {
             (0 until 52).mapIndexed { i, _ ->
                 val values = listOf("1", "2", "3", "4", "5", "6")
                 DatasetSnapshotDraw(
-                    DrawIdentity("MEGA_6_45", "mega-$i", Instant.parse("2026-01-01T00:00:00Z").plusSeconds(i * 86_400L), "EVENING"),
+                    DrawIdentity("MEGA_6_45", (1594 + i).toString().padStart(5, '0'), Instant.parse("2026-01-01T00:00:00Z").plusSeconds(i * 86_400L), "EVENING"),
                     LotteryResultPayload.NumberDraw("MEGA_6_45", values),
                     evidence
                 )
@@ -126,7 +126,7 @@ class ThreeDigitV32ShadowEngineTest {
         val future = DatasetSnapshotDraw(
             DrawIdentity(
                 original.productId,
-                "future-three-draw",
+                (1594 + original.draws.size).toString().padStart(5, '0'),
                 original.cutoffAt.plusSeconds(60),
                 original.drawSlot
             ),

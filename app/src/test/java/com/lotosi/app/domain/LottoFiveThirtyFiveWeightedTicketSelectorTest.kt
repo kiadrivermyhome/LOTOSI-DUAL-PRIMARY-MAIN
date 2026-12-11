@@ -21,7 +21,7 @@ class LottoFiveThirtyFiveWeightedTicketSelectorTest {
                     if (!at.isBefore(cutoff)) continue
                     val start = (index % 35) + 1
                     val main = listOf(0, 4, 11, 19, 28).map { ((start + it - 1) % 35) + 1 }
-                    val drawId = "lotto-selector-$index"
+                    val drawId = (1041 + index).toString().padStart(5, '0')
                     add(
                         DatasetSnapshotDraw(
                             DrawIdentity(product.productId, drawId, at, slot.slotId),

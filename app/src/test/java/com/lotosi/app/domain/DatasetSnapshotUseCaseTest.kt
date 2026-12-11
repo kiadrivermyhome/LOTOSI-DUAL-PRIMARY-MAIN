@@ -86,21 +86,13 @@ class DatasetSnapshotUseCaseTest {
     }
 
     private fun completePowerHistory(@Suppress("UNUSED_PARAMETER") cutoffAt: Instant = cutoff): List<CanonicalDrawHistoryRecord> {
-        // Fixed source timestamps preserve exact history fingerprint across
-        // different snapshot cutoffs. Irregular gaps are metadata only.
-        val sourceDrawInstants = listOf(
-            "2026-10-25T11:00:00Z", "2026-10-28T11:00:00Z",
-            "2026-10-31T11:00:00Z", "2026-11-04T11:00:00Z",
-            "2026-11-09T11:00:00Z", "2026-11-12T11:00:00Z",
-            "2026-11-17T11:00:00Z", "2026-11-21T11:00:00Z",
-            "2026-11-25T11:00:00Z", "2026-11-27T11:00:00Z",
-            "2026-11-29T11:00:00Z", "2026-12-01T11:00:00Z",
-            "2026-12-02T11:00:00Z", "2026-12-03T11:00:00Z"
-        )
-        return sourceDrawInstants.mapIndexed { index, at ->
+        // A complete fixture must satisfy the largest registered draw-count
+        // window (117) plus one target. Calendar gaps are metadata only.
+        return (0 until 118).map { index ->
+            val date = LocalDate.of(2026, 1, 1).plusDays(index * 2L + (index % 4))
             powerRow(
                 id = (1430 + index).toString().padStart(5, '0'),
-                at = at
+                at = "${date}T11:00:00Z"
             )
         }
     }
@@ -229,24 +221,29 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun throughDrawIdSelectsSnapshotBoundaryEvenWhenSourceTimestampsAreOutOfOrder() {
-        val rows = listOf(
-            powerRow("01430", "2026-12-03T10:00:00Z"),
-            powerRow("01431", "2026-12-01T10:00:00Z"),
-            powerRow("01432", "2026-12-02T10:00:00Z")
-        )
+        val rows = (0 until 118).map { index ->
+            val drawAt = when (index) {
+                0 -> "2026-12-03T10:00:00Z"
+                1 -> "2026-12-01T10:00:00Z"
+                else -> LocalDate.of(2026, 1, 1).plusDays(index.toLong())
+                    .toString() + "T10:00:00Z"
+            }
+            powerRow((1430 + index).toString().padStart(5, '0'), drawAt)
+        }
         val store = MemoryStore()
         val snapshot = created(
             useCase(rows, FakeReader(rows), store).execute(
                 CreateDatasetSnapshotRequest(
                     productId = "POWER_6_55",
                     cutoffAt = cutoff,
-                    throughDrawId = "01431"
+                    throughDrawId = "01547"
                 )
             )
         )
 
-        assertEquals(listOf("01430", "01431"), snapshot.draws.map { it.identity.drawId })
-        assertEquals("01431", snapshot.draws.last().identity.drawId)
+        assertEquals(118, snapshot.draws.size)
+        assertEquals("01430", snapshot.draws.first().identity.drawId)
+        assertEquals("01547", snapshot.draws.last().identity.drawId)
         assertTrue(snapshot.draws.first().identity.drawAt.isAfter(snapshot.draws.last().identity.drawAt))
     }
 

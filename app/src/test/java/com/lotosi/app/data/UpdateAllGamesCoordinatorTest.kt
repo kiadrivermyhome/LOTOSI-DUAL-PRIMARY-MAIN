@@ -59,7 +59,15 @@ class UpdateAllGamesCoordinatorTest {
             "LOTTO_5_35::NIGHT_21"
         )
         assertEquals(expected, summary.tasks.map { it.rowId })
-        assertEquals(expected, discoveries.map { "${it.productId}::${it.drawSlot}" })
+        val expectedDiscoveryQueries = listOf(
+            "POWER_6_55::EVENING",
+            "MAX_3D_PRO::EVENING",
+            "MEGA_6_45::EVENING",
+            "MAX_3D::EVENING",
+            "LOTTO_5_35::ALL_SESSIONS",
+            "LOTTO_5_35::ALL_SESSIONS"
+        )
+        assertEquals(expectedDiscoveryQueries, discoveries.map { "${it.productId}::${it.drawSlot}" })
         assertEquals(6, summary.completedTasks)
         assertEquals(6, summary.counts.pending)
         assertEquals(0, summary.counts.failed)

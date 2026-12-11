@@ -49,7 +49,7 @@ class BuildForecastFeedbackAttributionUseCaseTest {
             DatasetSnapshotDraw(
                 identity = DrawIdentity(
                     product.productId,
-                    "${product.productId.lowercase()}-history-$index",
+                    (1430 + index).toString().padStart(5, '0'),
                     date.atTime(slot.windowStart).atZone(zone).toInstant(),
                     slot.slotId
                 ),
@@ -151,7 +151,7 @@ class BuildForecastFeedbackAttributionUseCaseTest {
                         DatasetSnapshotDraw(
                             identity = DrawIdentity(
                                 product.productId,
-                                "lotto-history-$date-$slotId",
+                                (1041 + index * 2 + if (slotId == "NIGHT_21") 1 else 0).toString().padStart(5, '0'),
                                 date.atTime(slot.windowStart).atZone(zone).toInstant(),
                                 slotId
                             ),
@@ -248,7 +248,7 @@ class BuildForecastFeedbackAttributionUseCaseTest {
     ) = CanonicalDrawHistoryRecord(
         identity = DrawIdentity(
             forecast.productId,
-            "actual-${forecast.forecastRunId}",
+            forecast.targetDrawId ?: "02000",
             forecast.targetDrawAt,
             forecast.drawSlot
         ),

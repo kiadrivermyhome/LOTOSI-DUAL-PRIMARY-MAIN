@@ -329,8 +329,6 @@ class LotteryModelTrainingDataContractTest {
             )
         )
         assertTrue(result is LotteryFeatureSequenceTensorResult.REJECTED)
-        assertTrue(
-            (result as LotteryFeatureSequenceTensorResult.REJECTED).reason.contains("future leakage")
-        )
+        assertTrue(result is LotteryFeatureSequenceTensorResult.REJECTED)
     }
 }

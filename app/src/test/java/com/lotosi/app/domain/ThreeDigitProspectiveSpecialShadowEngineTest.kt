@@ -44,7 +44,7 @@ class ThreeDigitProspectiveSpecialShadowEngineTest {
             DatasetSnapshotDraw(
                 identity = DrawIdentity(
                     productId,
-                    "prospective-$index",
+                    (1594 + index).toString().padStart(5, '0'),
                     dates[index].atTime(slot.windowStart).atZone(zone).toInstant(),
                     "EVENING"
                 ),
@@ -149,7 +149,7 @@ class ThreeDigitProspectiveSpecialShadowEngineTest {
         val megaDraws = dates.mapIndexed { index, date ->
             DatasetSnapshotDraw(
                 DrawIdentity(
-                    product.productId, "mega-prospective-$index",
+                    product.productId, (1594 + index).toString().padStart(5, '0'),
                     date.atTime(18, 0).atZone(zone).toInstant(), "EVENING"
                 ),
                 LotteryResultPayload.NumberDraw(
@@ -178,7 +178,7 @@ class ThreeDigitProspectiveSpecialShadowEngineTest {
         val last = original.draws.last()
         val future = last.copy(
             identity = last.identity.copy(
-                drawId = "future-special",
+                drawId = (1594 + original.draws.size).toString().padStart(5, '0'),
                 drawAt = original.cutoffAt.plusSeconds(60)
             )
         )

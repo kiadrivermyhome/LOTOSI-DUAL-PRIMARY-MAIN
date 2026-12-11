@@ -35,7 +35,7 @@ class SixNumberHotColdWeightedTicketSelectorTest {
             DatasetSnapshotDraw(
                 identity = DrawIdentity(
                     product.productId,
-                    "weighted-selector-${product.productId}-$index",
+                    (1594 + index).toString().padStart(5, '0'),
                     dates[index].atTime(slot.windowStart).atZone(zone).toInstant(),
                     slot.slotId
                 ),
