@@ -31,12 +31,12 @@ class PrimarySourceEndpointResolverTest {
     @Test
     fun resolvesProviderProductIndexPagesWithoutAnyCalendarDate() {
         val expected = mapOf(
-            Triple(PrimarySource.XSKT_COM_VN, "MEGA_6_45", "EVENING") to "https://xskt.com.vn/xsmega645",
-            Triple(PrimarySource.XSKT_COM_VN, "POWER_6_55", "EVENING") to "https://xskt.com.vn/xspower",
-            Triple(PrimarySource.XSKT_COM_VN, "MAX_3D", "EVENING") to "https://xskt.com.vn/xsmax3d",
-            Triple(PrimarySource.XSKT_COM_VN, "MAX_3D_PRO", "EVENING") to "https://xskt.com.vn/xsmax3dpro",
-            Triple(PrimarySource.XSKT_COM_VN, "LOTTO_5_35", "DAY_13") to "https://xskt.com.vn/xslotto-5-35",
-            Triple(PrimarySource.XSKT_COM_VN, "LOTTO_5_35", "NIGHT_21") to "https://xskt.com.vn/xslotto-5-35",
+            Triple(PrimarySource.XSKT_COM_VN, "MEGA_6_45", "EVENING") to "https://xskt.com.vn/xsmega645/200-ngay",
+            Triple(PrimarySource.XSKT_COM_VN, "POWER_6_55", "EVENING") to "https://xskt.com.vn/xspower/200-ngay",
+            Triple(PrimarySource.XSKT_COM_VN, "MAX_3D", "EVENING") to "https://xskt.com.vn/xsmax3d/200-ngay",
+            Triple(PrimarySource.XSKT_COM_VN, "MAX_3D_PRO", "EVENING") to "https://xskt.com.vn/xsmax3dpro/200-ngay",
+            Triple(PrimarySource.XSKT_COM_VN, "LOTTO_5_35", "DAY_13") to "https://xskt.com.vn/xslotto-5-35/200-ngay",
+            Triple(PrimarySource.XSKT_COM_VN, "LOTTO_5_35", "NIGHT_21") to "https://xskt.com.vn/xslotto-5-35/200-ngay",
             Triple(PrimarySource.MINH_CHINH, "MEGA_6_45", "EVENING") to "https://www.minhchinh.com/tra-cuu-ket-qua-xo-so.html",
             Triple(PrimarySource.MINH_CHINH, "POWER_6_55", "EVENING") to "https://www.minhchinh.com/tra-cuu-ket-qua-xo-so.html",
             Triple(PrimarySource.MINH_CHINH, "MAX_3D", "EVENING") to "https://www.minhchinh.com/tra-cuu-ket-qua-xo-so.html",
