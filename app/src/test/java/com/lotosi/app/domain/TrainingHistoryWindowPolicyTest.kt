@@ -54,7 +54,12 @@ class TrainingHistoryWindowPolicyTest {
         poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId,
         drawSlot = scope,
         cutoffAt = Instant.parse("2026-12-11T23:59:00Z"),
-        draws = draws.sortedBy { it.identity.drawAt }
+        draws = draws.sortedWith { first, second ->
+            DrawIdSequenceAuditor.compareNaturalDrawIds(
+                first.identity.drawId,
+                second.identity.drawId
+            )
+        }
     )
 
     @Test
@@ -69,7 +74,9 @@ class TrainingHistoryWindowPolicyTest {
             snapshot(productId, "EVENING", draws)
         )
 
-        assertTrue(decision.reason, decision.eligible)
+        assertFalse(decision.eligible)
+        assertTrue(decision.sequenceComplete)
+        assertEquals(118, decision.requiredDrawCount)
         assertEquals(3, decision.observedDrawCount)
         assertEquals("01594", decision.firstDrawId)
         assertEquals("01596", decision.lastDrawId)
@@ -120,7 +127,9 @@ class TrainingHistoryWindowPolicyTest {
                 )
             )
         )
-        assertTrue(timestampOrderDiffersFromIdOrder.reason, timestampOrderDiffersFromIdOrder.eligible)
+        assertFalse(timestampOrderDiffersFromIdOrder.eligible)
+        assertTrue(timestampOrderDiffersFromIdOrder.sequenceComplete)
+        assertEquals(118, timestampOrderDiffersFromIdOrder.requiredDrawCount)
         assertEquals(0L, timestampOrderDiffersFromIdOrder.missingDrawIdCount)
         assertTrue(timestampOrderDiffersFromIdOrder.outOfOrderTransitions.isEmpty())
     }
@@ -138,11 +147,64 @@ class TrainingHistoryWindowPolicyTest {
             snapshot(productId, DatasetSnapshotScope.ALL_SESSIONS, draws)
         )
 
-        assertTrue(decision.reason, decision.eligible)
+        assertFalse(decision.eligible)
+        assertTrue(decision.sequenceComplete)
+        assertEquals(181, decision.requiredDrawCount)
         assertEquals(4, decision.observedDrawCount)
         assertEquals("01041", decision.firstDrawId)
         assertEquals("01044", decision.lastDrawId)
         assertEquals(0L, decision.missingDrawIdCount)
+    }
+
+    @Test
+    fun megaPowerReadinessRequiresOneTargetPlusTheLargestDrawCountWindow() {
+        val productId = "MEGA_6_45"
+        fun create(count: Int): DatasetSnapshot {
+            val draws = (0 until count).map { index ->
+                val id = (15000 + index).toString().padStart(5, '0')
+                val day = 1 + ((index * 7) % 27)
+                draw(
+                    productId,
+                    id,
+                    "2026-11-${day.toString().padStart(2, '0')}T11:00:00Z"
+                )
+            }
+            return snapshot(productId, "EVENING", draws)
+        }
+
+        val enough = TrainingHistoryWindowPolicy.evaluate(create(118))
+        assertTrue(enough.reason, enough.eligible)
+        assertTrue(enough.sequenceComplete)
+        assertEquals(118, enough.requiredDrawCount)
+        assertEquals(118, enough.observedDrawCount)
+
+        val oneShort = TrainingHistoryWindowPolicy.evaluate(create(117))
+        assertFalse(oneShort.eligible)
+        assertTrue(oneShort.sequenceComplete)
+        assertEquals(117, oneShort.observedDrawCount)
+        assertTrue(oneShort.reason.contains("118 natural IDs"))
+    }
+
+    @Test
+    fun lottoReadinessUsesOneContinuous181DrawSequenceAcrossBothSessions() {
+        val productId = "LOTTO_5_35"
+        val draws = (0 until 181).map { index ->
+            val id = (1041 + index).toString().padStart(5, '0')
+            val day = 1 + ((index * 7) % 27)
+            val slot = if (index % 2 == 0) "DAY_13" else "NIGHT_21"
+            val time = if (slot == "DAY_13") "06:00:00" else "14:00:00"
+            draw(productId, id, "2026-12-${day.toString().padStart(2, '0')}T${time}Z", slot)
+        }
+        val decision = TrainingHistoryWindowPolicy.evaluate(
+            snapshot(productId, DatasetSnapshotScope.ALL_SESSIONS, draws)
+        )
+
+        assertTrue(decision.reason, decision.eligible)
+        assertTrue(decision.sequenceComplete)
+        assertEquals(181, decision.requiredDrawCount)
+        assertEquals(181, decision.observedDrawCount)
+        assertEquals("01041", decision.firstDrawId)
+        assertEquals("01221", decision.lastDrawId)
     }
 
     @Test
@@ -161,7 +223,7 @@ class TrainingHistoryWindowPolicyTest {
     }
 
     @Test
-    fun oneNaturalDrawIDIsAValidSequenceButDoesNotClaimModelTrainingIsEnabled() {
+    fun oneNaturalDrawIDPassesSequenceIntegrityButFailsFeatureWindowDepth() {
         val productId = "MAX_3D"
         val decision = TrainingHistoryWindowPolicy.evaluate(
             snapshot(
@@ -170,7 +232,9 @@ class TrainingHistoryWindowPolicyTest {
                 listOf(draw(productId, "01166", "2026-12-02T11:00:00Z"))
             )
         )
-        assertTrue(decision.reason, decision.eligible)
+        assertFalse(decision.eligible)
+        assertTrue(decision.sequenceComplete)
+        assertEquals(2, decision.requiredDrawCount)
         assertEquals(1, decision.observedDrawCount)
         assertEquals(0L, decision.missingDrawIdCount)
     }
