@@ -33,12 +33,18 @@ class ThreeDigitTopTenForecastUseCaseTest {
         )
     }
 
+    private fun naturalTargetDrawId(target: Target): String =
+        (50_000L + target.date.toEpochDay()).toString()
+
+    private fun naturalSourceLatestDrawId(target: Target): String =
+        (naturalTargetDrawId(target).toLong() - 1L).toString()
+
     private fun context(target: Target, token: String = "run-001") =
         ThreeDigitTopTenForecastContext(
             runToken = token,
             forecastCreatedAt = target.drawAt.minusSeconds(60),
             targetDrawDate = target.date,
-            targetDrawId = "draw-" + target.date + "-g3",
+            targetDrawId = naturalTargetDrawId(target),
             targetDrawAt = target.drawAt
         )
 
@@ -129,7 +135,7 @@ class ThreeDigitTopTenForecastUseCaseTest {
             inputSnapshotId = sha("snapshot-" + target.product.productId),
             historyFingerprint = sha("history-" + target.product.productId),
             inputCutoffAt = target.drawAt.minusSeconds(120),
-            sourceLatestDrawId = "prior-" + target.date,
+            sourceLatestDrawId = naturalSourceLatestDrawId(target),
             sourceLatestDrawAt = latestAt,
             trainingDrawCount = 120,
             developmentTargetCount = 12,
@@ -184,7 +190,7 @@ class ThreeDigitTopTenForecastUseCaseTest {
         return CanonicalDrawHistoryRecord(
             identity = DrawIdentity(
                 productId,
-                "draw-" + target.date + "-g3",
+                naturalTargetDrawId(target),
                 target.drawAt,
                 "EVENING"
             ),
@@ -479,7 +485,7 @@ class ThreeDigitTopTenForecastUseCaseTest {
         val baseActual = actual(target)
         val canonicalActual = baseActual.copy(
             identity = baseActual.identity.copy(
-                drawId = "session-actual-${target.date}",
+                drawId = (70_001L + target.date.toEpochDay()).toString(),
                 drawAt = actualAt
             )
         )
@@ -494,7 +500,7 @@ class ThreeDigitTopTenForecastUseCaseTest {
 
         assertTrue(result is ThreeDigitTopTenEvaluationResult.SCORED)
         val scored = result as ThreeDigitTopTenEvaluationResult.SCORED
-        assertEquals("session-actual-${target.date}", scored.receipt.actualIdentity.drawId)
+        assertEquals((70_001L + target.date.toEpochDay()).toString(), scored.receipt.actualIdentity.drawId)
         assertEquals(actualAt, scored.receipt.actualIdentity.drawAt)
         assertEquals(frozen.receiptSha256, scored.receipt.forecastReceiptSha256)
     }
