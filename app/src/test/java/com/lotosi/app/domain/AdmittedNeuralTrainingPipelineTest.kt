@@ -68,24 +68,25 @@ class AdmittedNeuralTrainingPipelineTest {
         }.toMap()
         require(DrawIdSequenceAuditor.isNaturalDrawId(drawIdentity.drawId))
         val targetNumber = drawIdentity.drawId.toBigInteger()
-        val priorIds = listOf(targetNumber - java.math.BigInteger("3"),
-            targetNumber - java.math.BigInteger("2"), targetNumber - java.math.BigInteger.ONE)
+        val priorIds = (117 downTo 1)
+            .map { targetNumber.subtract(java.math.BigInteger.valueOf(it.toLong())) }
             .map { it.toString().padStart(5, '0') }
-            .filterNot { omitImmediatePriorId && it == (targetNumber - java.math.BigInteger.ONE).toString().padStart(5, '0') }
-        val priorTimes = listOf(
-            drawIdentity.drawAt.minusSeconds(7L * 24 * 60 * 60),
-            drawIdentity.drawAt.minusSeconds(24L * 60 * 60),
-            drawIdentity.drawAt.minusSeconds(3L * 24 * 60 * 60)
-        )
+            .filterNot {
+                omitImmediatePriorId &&
+                    it == targetNumber.subtract(java.math.BigInteger.ONE).toString().padStart(5, '0')
+            }
         val priorPayload = LotteryResultPayload.NumberDraw(
             "MEGA_6_45", listOf("7", "8", "9", "10", "11", "12")
         )
         val priorDraws = priorIds.mapIndexed { index, id ->
+            // Source timestamps are deliberately irregular metadata; ID is the
+            // only ordering and history-depth axis in this fixture.
+            val sourceAt = drawIdentity.drawAt.minusSeconds((index.toLong() * 7_919L) + 1L)
             DatasetSnapshotDraw(
                 DrawIdentity(
                     drawIdentity.productId,
                     id,
-                    priorTimes[index],
+                    sourceAt,
                     drawIdentity.drawSlot
                 ),
                 priorPayload,
