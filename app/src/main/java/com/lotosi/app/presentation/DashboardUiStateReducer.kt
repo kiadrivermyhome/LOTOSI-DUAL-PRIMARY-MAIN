@@ -289,7 +289,9 @@ class DashboardUiStateReducer(
                     invalidDrawIds = slot.invalidDrawIds,
                     outOfOrderTransitions = slot.outOfOrderTransitions,
                     sequenceComplete = slot.sequenceComplete,
-                    sequenceReason = slot.sequenceReason
+                    sequenceReason = slot.sequenceReason,
+                    automaticTrainingRequiredDrawCount = slot.automaticTrainingRequiredDrawCount,
+                    automaticTrainingSequenceComplete = slot.automaticTrainingSequenceComplete
                 )
             }
         )
