@@ -1,6 +1,7 @@
 package com.lotosi.app.data
 
 import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.LotteryProduct
 import java.time.LocalDate
 import java.time.ZoneId
@@ -13,41 +14,78 @@ sealed interface PrimarySourceEndpointResolution {
 }
 
 /**
- * Resolves date-scoped provider pages. Discovery does not require a draw ID;
- * the result parser must extract and validate it from the fetched raw page.
- * Lotto 13:00 and 21:00 remain separate XSKT endpoint routes.
+ * Resolves product history/index pages first. Provider-issued draw IDs are
+ * extracted from those pages and drive selection/backfill. Date-scoped URLs
+ * remain available only as a targeted evidence route when a date is already
+ * known from a provider-issued record; they are not the primary discovery key.
  */
 object PrimarySourceEndpointResolver {
     val LOTOSI_ZONE: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
     private val paddedDate = DateTimeFormatter.ofPattern("dd-MM-uuuu", Locale.ROOT)
 
-    /**
-     * Resolves an endpoint from the product/date/slot only. This is the entry
-     * point for discovery before a provider draw ID has been parsed.
-     */
     fun resolveDiscovery(
         source: PrimarySource,
         productId: String,
-        localDate: LocalDate,
-        drawSlot: String
+        localDate: LocalDate?,
+        drawSlot: String,
+        targetDrawId: String? = null
     ): PrimarySourceEndpointResolution {
         val product = LotteryProduct.entries.singleOrNull { it.productId == productId }
             ?: return PrimarySourceEndpointResolution.Rejected("Unknown LOTOSI product.")
-        // The local date selects a dated provider page only. Whether a draw
-        // exists is decided from the provider's published draw ID, not weekday.
         val slot = product.drawSlots.singleOrNull { it.slotId == drawSlot }
             ?: return PrimarySourceEndpointResolution.Rejected("Draw slot is not configured for this product.")
+        if (targetDrawId != null && !DrawIdSequenceAuditor.isNaturalDrawId(targetDrawId)) {
+            return PrimarySourceEndpointResolution.Rejected("Target draw ID must be a positive natural-number code.")
+        }
 
+        val path = if (localDate == null) {
+            indexPath(source, product)
+                ?: return PrimarySourceEndpointResolution.Rejected("Historical sources cannot be queried.")
+        } else {
+            datedPath(source, product, localDate, slot.slotId)
+                ?: return PrimarySourceEndpointResolution.Rejected("Historical sources cannot be queried.")
+        }
+        val host = approvedHost(source)
+            ?: return PrimarySourceEndpointResolution.Rejected("Historical sources cannot be queried.")
+        return PrimarySourceEndpointResolution.Resolved(host + path)
+    }
+
+    private fun indexPath(source: PrimarySource, product: LotteryProduct): String? = when (source) {
+        PrimarySource.XSKT_COM_VN -> when (product) {
+            LotteryProduct.MEGA_6_45 -> "/xsmega645"
+            LotteryProduct.POWER_6_55 -> "/xspower"
+            LotteryProduct.MAX_3D -> "/xsmax3d"
+            LotteryProduct.MAX_3D_PRO -> "/xsmax3dpro"
+            LotteryProduct.LOTTO_5_35 -> "/xslotto-5-35"
+        }
+        PrimarySource.MINH_CHINH -> "/tra-cuu-ket-qua-xo-so.html"
+        PrimarySource.MINH_NGOC_NET_VN -> when (product) {
+            LotteryProduct.MEGA_6_45 -> "/kqxs-mega-645"
+            LotteryProduct.POWER_6_55 -> "/kqxs-power-655"
+            LotteryProduct.MAX_3D -> "/kqxs-max3d"
+            LotteryProduct.MAX_3D_PRO -> "/kqxs-max3d-pro"
+            LotteryProduct.LOTTO_5_35 -> "/kqxs-lotto-535"
+        }
+        PrimarySource.XOSO_XYZ,
+        PrimarySource.XOSO_XYZ_ARCHIVED -> null
+    }
+
+    private fun datedPath(
+        source: PrimarySource,
+        product: LotteryProduct,
+        localDate: LocalDate,
+        drawSlot: String
+    ): String? {
         val sourceDate = localDate.dayOfMonth.toString() + "-" +
             localDate.monthValue + "-" + localDate.year
         val padded = localDate.format(paddedDate)
-        val path = when (source) {
+        return when (source) {
             PrimarySource.XSKT_COM_VN -> when (product) {
                 LotteryProduct.LOTTO_5_35 -> {
-                    val session = when (slot.slotId) {
+                    val session = when (drawSlot) {
                         "DAY_13" -> "13h"
                         "NIGHT_21" -> "21h"
-                        else -> return PrimarySourceEndpointResolution.Rejected("Unsupported Lotto slot.")
+                        else -> return null
                     }
                     "/xslotto-" + session + "/ngay-" + sourceDate
                 }
@@ -65,34 +103,31 @@ object PrimarySourceEndpointResolver {
                 "/" + route + "-ngay-" + padded
             }
             PrimarySource.XOSO_XYZ,
-            PrimarySource.XOSO_XYZ_ARCHIVED ->
-                return PrimarySourceEndpointResolution.Rejected("Historical sources cannot be queried.")
+            PrimarySource.XOSO_XYZ_ARCHIVED -> null
         }
-        val host = when (source) {
-            PrimarySource.XSKT_COM_VN -> "https://xskt.com.vn"
-            PrimarySource.MINH_CHINH -> "https://www.minhchinh.com"
-            PrimarySource.MINH_NGOC_NET_VN -> "https://xosominhngoc.net.vn"
-            PrimarySource.XOSO_XYZ,
-            PrimarySource.XOSO_XYZ_ARCHIVED -> error("Historical source was already rejected.")
-        }
-        return PrimarySourceEndpointResolution.Resolved(host + path)
     }
 
-    /**
-     * Validates a complete known draw identity and product slot, then
-     * delegates URL construction to the ID-independent discovery resolver.
-     */
+    private fun approvedHost(source: PrimarySource): String? = when (source) {
+        PrimarySource.XSKT_COM_VN -> "https://xskt.com.vn"
+        PrimarySource.MINH_CHINH -> "https://www.minhchinh.com"
+        PrimarySource.MINH_NGOC_NET_VN -> "https://xosominhngoc.net.vn"
+        PrimarySource.XOSO_XYZ,
+        PrimarySource.XOSO_XYZ_ARCHIVED -> null
+    }
+
+    /** A full canonical identity still resolves through its provider date archive. */
     fun resolve(
         source: PrimarySource,
         identity: DrawIdentity
     ): PrimarySourceEndpointResolution {
         val product = LotteryProduct.entries.singleOrNull { it.productId == identity.productId }
             ?: return PrimarySourceEndpointResolution.Rejected("Unknown LOTOSI product.")
-        val local = identity.drawAt.atZone(LOTOSI_ZONE)
         val slot = product.drawSlots.singleOrNull { it.slotId == identity.drawSlot }
             ?: return PrimarySourceEndpointResolution.Rejected("Draw slot is not configured for this product.")
-        // drawAt supplies the source-result date and canonical slot anchor.
-        // It is not a calendar schedule check or an exact broadcast-time claim.
-        return resolveDiscovery(source, product.productId, local.toLocalDate(), slot.slotId)
+        if (!DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId)) {
+            return PrimarySourceEndpointResolution.Rejected("Provider draw ID must be a positive natural-number code.")
+        }
+        val localDate = identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
+        return resolveDiscovery(source, product.productId, localDate, slot.slotId, identity.drawId)
     }
 }
