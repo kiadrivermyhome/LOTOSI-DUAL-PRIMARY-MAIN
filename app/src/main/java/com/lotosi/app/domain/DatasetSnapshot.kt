@@ -90,7 +90,8 @@ object DatasetSnapshotScope {
 /**
  * Single canonical encoding for reproducible content fingerprints and durable
  * storage. All maps are sorted before encoding; draw order is canonical
- * chronological order and is validated rather than silently normalized on read.
+ * ascending natural draw-ID order. Date/time values remain provenance metadata
+ * and are never used to establish the history sequence.
  */
 object DatasetSnapshotCodec {
     private const val SNAPSHOT_MAGIC = 0x4C4F5453
@@ -228,9 +229,12 @@ object DatasetSnapshotCodec {
         if (draws.isEmpty() || draws.size > MAX_DRAW_COUNT) {
             return "Dataset snapshot must contain between 1 and $MAX_DRAW_COUNT draws."
         }
+        if (draws.any { !DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) }) {
+            return "Dataset snapshot contains a non-natural provider draw ID."
+        }
         val comparator = drawComparator()
         if (draws != draws.sortedWith(comparator)) {
-            return "Dataset snapshot draws are not in canonical chronological order."
+            return "Dataset snapshot draws are not in canonical ascending draw-ID order."
         }
         if (draws.map { it.identity }.distinct().size != draws.size) {
             return "Dataset snapshot contains duplicate draw identities."
@@ -261,10 +265,23 @@ object DatasetSnapshotCodec {
     }
 
     private fun drawComparator(): Comparator<DatasetSnapshotDraw> =
-        compareBy<DatasetSnapshotDraw> { it.identity.drawAt }
-            .thenBy { it.identity.productId }
-            .thenBy { it.identity.drawId }
-            .thenBy { it.identity.drawSlot }
+        Comparator { first, second ->
+            val idOrder = DrawIdSequenceAuditor.compareNaturalDrawIds(
+                first.identity.drawId,
+                second.identity.drawId
+            )
+            if (idOrder != 0) {
+                idOrder
+            } else {
+                compareValuesBy(
+                    first,
+                    second,
+                    { it.identity.productId },
+                    { it.identity.drawSlot },
+                    { it.identity.drawAt }
+                )
+            }
+        }
 
     private fun encodeHistory(
         productId: String,
@@ -427,16 +444,12 @@ class CreateDatasetSnapshotUseCase(
             DatasetSnapshotScope.isUnifiedLotto(product.productId, drawSlot)
         ) null else drawSlot
 
-        val archiveStartAt = product.firstDrawDate
-            .atStartOfDay(ZoneId.of("Asia/Ho_Chi_Minh"))
-            .toInstant()
-        if (request.cutoffAt.isBefore(archiveStartAt)) {
-            return rejected("Snapshot cutoff predates the product's first official draw date.")
-        }
+        // Read the complete canonical sequence for this product up to the
+        // explicit point-in-time safety cutoff. There is no calendar-based
+        // lower history boundary; draw IDs define sequence continuity.
         val queryResult = poolHistoryReader.execute(
             CanonicalPoolHistoryQuery(
                 poolId = pool.poolId,
-                fromEpochMs = archiveStartAt.toEpochMilli(),
                 toEpochMs = request.cutoffAt.toEpochMilli(),
                 drawSlot = historyQueryDrawSlot
             )
@@ -448,6 +461,9 @@ class CreateDatasetSnapshotUseCase(
         val productRows = poolRows.filter { it.identity.productId == product.productId }
         if (productRows.isEmpty()) {
             return rejected("No verified canonical history exists for this product at the requested cutoff.")
+        }
+        if (productRows.any { !DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) }) {
+            return rejected("Canonical history contains a non-natural provider draw ID.")
         }
         if (productRows.any { it.identity.drawAt.isAfter(request.cutoffAt) }) {
             return rejected("History reader returned a future draw; snapshot creation blocked.")
@@ -509,7 +525,12 @@ class CreateDatasetSnapshotUseCase(
             }
         }
 
-        val draws = productRows.map { row ->
+        val draws = productRows.sortedWith { first, second ->
+            DrawIdSequenceAuditor.compareNaturalDrawIds(
+                first.identity.drawId,
+                second.identity.drawId
+            )
+        }.map { row ->
             DatasetSnapshotDraw(
                 identity = row.identity,
                 payload = row.payload,
