@@ -51,10 +51,10 @@ class DatasetSnapshotUseCaseTest {
         val zone = ZoneId.of("Asia/Ho_Chi_Minh")
         val firstDate = cutoffDate.minusDays(60L)
         var sequence = 0
-        repeat(20) { offset ->
+        repeat(91) { offset ->
             // Irregular dates are provenance only. IDs advance by one per draw
             // across DAY_13 and NIGHT_21 and remain the only sequence anchor.
-            val date = firstDate.plusDays((offset * 2L) + (offset % 3L))
+            val date = cutoffDate.minusDays((((offset * 7) % 60) + 1).toLong())
             for (slotId in listOf("DAY_13", "NIGHT_21")) {
                 val drawId = (1041 + sequence++).toString().padStart(5, '0')
                 if (slotId == missingSlot && date == missingDate) continue
@@ -287,7 +287,7 @@ class DatasetSnapshotUseCaseTest {
         val lottoCutoff = Instant.parse("2026-12-04T15:00:00Z")
         val cutoffDate = lottoCutoff.atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate()
         val rows = completeLottoHistory(cutoffDate)
-        assertEquals(40, rows.size)
+        assertEquals(182, rows.size)
 
         val reader = FakeReader(rows)
         val store = MemoryStore()
@@ -311,7 +311,7 @@ class DatasetSnapshotUseCaseTest {
 
         assertEquals(null, reader.requestedDrawSlot)
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, combined.drawSlot)
-        assertEquals(40, combined.draws.size)
+        assertEquals(182, combined.draws.size)
         assertEquals(
             listOf("DAY_13", "NIGHT_21"),
             combined.draws.take(2).map { it.identity.drawSlot }
@@ -328,9 +328,9 @@ class DatasetSnapshotUseCaseTest {
 
         val decision = TrainingHistoryWindowPolicy.evaluate(combined)
         assertTrue(decision.reason, decision.eligible)
-        assertEquals(40, decision.observedDrawCount)
+        assertEquals(182, decision.observedDrawCount)
         assertEquals("01041", decision.firstDrawId)
-        assertEquals("01080", decision.lastDrawId)
+        assertEquals("01222", decision.lastDrawId)
         assertEquals(0L, decision.missingDrawIdCount)
 
         val explicitDayOnly = useCase.execute(
@@ -373,13 +373,13 @@ class DatasetSnapshotUseCaseTest {
             result is DatasetSnapshotCreateResult.CREATED)
         val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, snapshot.drawSlot)
-        assertEquals(40, snapshot.draws.size)
+        assertEquals(182, snapshot.draws.size)
         val decision = TrainingHistoryWindowPolicy.evaluate(snapshot)
         assertTrue(decision.reason, decision.eligible)
-        assertEquals(40, decision.observedDrawCount)
+        assertEquals(182, decision.observedDrawCount)
         assertEquals(0L, decision.missingDrawIdCount)
         assertEquals("01041", decision.firstDrawId)
-        assertEquals("01080", decision.lastDrawId)
+        assertEquals("01222", decision.lastDrawId)
         assertEquals(1, store.allSnapshots().size)
 
         val missingNightDate = cutoffDate.minusDays(30L)
