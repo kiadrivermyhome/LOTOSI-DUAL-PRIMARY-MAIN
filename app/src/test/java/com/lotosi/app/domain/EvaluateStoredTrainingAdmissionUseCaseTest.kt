@@ -13,7 +13,7 @@ class EvaluateStoredTrainingAdmissionUseCaseTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
 
     private val identity = DrawIdentity(
-        "MEGA_6_45", "mega-2026-12-02",
+        "MEGA_6_45", "01596",
         Instant.parse("2026-12-02T11:00:00Z"), "EVENING"
     )
     private val evaluatedAt = Instant.parse("2026-12-02T12:00:00Z")

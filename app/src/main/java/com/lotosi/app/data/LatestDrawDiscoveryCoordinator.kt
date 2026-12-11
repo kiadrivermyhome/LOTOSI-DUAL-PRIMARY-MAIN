@@ -6,6 +6,7 @@ import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LatestDrawDiscoveryReport
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
 import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.DrawIdSequenceAuditor
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -23,7 +24,9 @@ data class LatestDrawDiscoveryRun(
     val sourceOutcomes: Map<PrimarySource, String>,
     val reason: String,
     /** Raw captures are passed into admission so discovery is not downloaded twice. */
-    val captures: List<PrimarySourceCapture> = emptyList()
+    val captures: List<PrimarySourceCapture> = emptyList(),
+    /** Union of natural IDs visible on the queried product index pages. */
+    val observedDrawIds: List<String> = emptyList()
 ) {
     /** A candidate can be refreshed only after exact 2-of-3 on the newest observed draw. */
     val refreshCandidate: DrawIdentity?
@@ -35,20 +38,20 @@ data class LatestDrawDiscoveryRun(
 }
 
 /**
- * Scans scheduled dates newest-first, querying at least two unique configured
- * adapters from the active three-provider set for the same product/date/slot.
- * It moves to an older date only when all three providers are configured and
- * explicitly say that date is not published (HTTP 404/410).
+ * Latest discovery reads one product history/index page per active provider.
+ * The provider-issued natural draw ID selects the frontier. Timestamps and
+ * weekdays never determine which observation is newest.
  *
- * Any capture, invalid response or transport failure closes the date frontier:
- * the coordinator never substitutes an older quorum for a newer uncertain draw.
- * This coordinator only discovers; it never writes history or starts training.
+ * Exact-date lookup remains a separate compatibility path for retrieving a
+ * known historical record, but it is not used to discover the latest draw.
+ * Any invalid response or transport failure fails closed. This coordinator
+ * only discovers; it never writes history or starts training.
  */
 class LatestDrawDiscoveryCoordinator(
     private val adapters: List<PrimarySourceDiscoveryAdapter>,
     private val discovery: DiscoverLatestDrawUseCase = DiscoverLatestDrawUseCase(),
     private val zoneId: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh"),
-    private val maxLookbackDays: Int = 14,
+    private val maxLookbackDays: Int = 31,
     private val clock: Clock = Clock.system(zoneId)
 ) : LatestDrawDiscoveryRunner {
     init {
@@ -67,24 +70,44 @@ class LatestDrawDiscoveryCoordinator(
         query: LatestDrawDiscoveryQuery,
         fromDate: LocalDate,
         now: Instant
-    ): LatestDrawDiscoveryRun = discoverInternal(query, fromDate, now, exactDateOnly = false)
+    ): LatestDrawDiscoveryRun = discoverInternal(
+        query, fromDate, now, exactDateOnly = false, targetDrawId = null
+    )
 
     override suspend fun discoverExact(
         query: LatestDrawDiscoveryQuery,
         drawDate: LocalDate,
         now: Instant
-    ): LatestDrawDiscoveryRun = discoverInternal(query, drawDate, now, exactDateOnly = true)
+    ): LatestDrawDiscoveryRun = discoverInternal(
+        query, drawDate, now, exactDateOnly = true, targetDrawId = null
+    )
+
+    override suspend fun discoverByDrawId(
+        query: LatestDrawDiscoveryQuery,
+        targetDrawId: String,
+        now: Instant
+    ): LatestDrawDiscoveryRun = discoverInternal(
+        query,
+        LocalDate.now(clock.withZone(zoneId)),
+        now,
+        exactDateOnly = false,
+        targetDrawId = targetDrawId
+    )
 
     private suspend fun discoverInternal(
         query: LatestDrawDiscoveryQuery,
         fromDate: LocalDate,
         now: Instant,
-        exactDateOnly: Boolean
+        exactDateOnly: Boolean,
+        targetDrawId: String?
     ): LatestDrawDiscoveryRun {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: return noData(query, null, "Unknown LOTOSI product.", LatestDrawDiscoveryStatus.INVALID_QUERY)
-        val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot }
-            ?: return noData(query, null, "Draw slot is not configured for this product.", LatestDrawDiscoveryStatus.INVALID_QUERY)
+        val lottoAllSessions = product.productId == LotteryProduct.LOTTO_5_35.productId &&
+            query.drawSlot == com.lotosi.app.domain.DatasetSnapshotScope.ALL_SESSIONS
+        val slot = if (lottoAllSessions) null else product.drawSlots.singleOrNull {
+            it.slotId == query.drawSlot
+        } ?: return noData(query, null, "Draw slot is not configured for this product.", LatestDrawDiscoveryStatus.INVALID_QUERY)
 
         // The caller may pass the exact instant already used for planning/checkpointing.
         // Do not re-read wall time between selecting and discovering the same draw.
@@ -93,30 +116,16 @@ class LatestDrawDiscoveryCoordinator(
         if (exactDateOnly && fromDate.isBefore(product.firstDrawDate)) {
             return noData(query, fromDate, "Requested date precedes the product's first draw.", LatestDrawDiscoveryStatus.INVALID_QUERY)
         }
-        if (exactDateOnly && fromDate.dayOfWeek !in product.drawDays) {
-            return noData(query, fromDate, "Requested date is not a configured draw date.", LatestDrawDiscoveryStatus.INVALID_QUERY)
-        }
         if (fromDate.isAfter(today)) {
             return noData(
                 query, fromDate,
-                "Future draw dates cannot be queried before their scheduled result cutoff.",
+                "Future calendar dates cannot be queried.",
                 LatestDrawDiscoveryStatus.INVALID_QUERY
             )
         }
-        val currentDateEligible = fromDate == today &&
-            !localNow.toLocalTime().isBefore(slot.resultAvailableAt)
-        if (exactDateOnly && fromDate == today && !currentDateEligible) {
-            return noData(
-                query, fromDate,
-                "The current draw has not reached its result-availability cutoff.",
-                LatestDrawDiscoveryStatus.PENDING
-            )
-        }
-        val scanFromDate = if (!exactDateOnly && fromDate == today && !currentDateEligible) {
-            today.minusDays(1)
-        } else {
-            fromDate
-        }
+        // Query the requested calendar date even when it is not a draw date.
+        // The provider result decides NOT_PUBLISHED versus a published draw ID.
+        val scanFromDate = fromDate
 
         val configuredSources = adapters.map { it.source }
         if (configuredSources.size < PrimarySource.MINIMUM_PRIMARY_QUORUM ||
@@ -133,10 +142,9 @@ class LatestDrawDiscoveryCoordinator(
         val missingSources = PrimarySource.ACTIVE_PRIMARY_SOURCES - configuredSources.toSet()
 
         var lastOutcomes: Map<PrimarySource, String> = emptyMap()
-        val scanLimit = if (exactDateOnly) 1 else maxLookbackDays
+        val scanLimit = 1
         for (offset in 0 until scanLimit) {
             val date = scanFromDate.minusDays(offset.toLong())
-            if (date.dayOfWeek !in product.drawDays) continue
 
             val results = coroutineScope {
                 adapters.map { adapter ->
@@ -145,8 +153,9 @@ class LatestDrawDiscoveryCoordinator(
                             adapter.discover(
                                 PrimarySourceDiscoveryQuery(
                                     productId = product.productId,
-                                    localDate = date,
-                                    drawSlot = slot.slotId
+                                    localDate = if (exactDateOnly) date else null,
+                                    drawSlot = query.drawSlot,
+                                    targetDrawId = targetDrawId
                                 )
                             )
                         }
@@ -175,14 +184,19 @@ class LatestDrawDiscoveryCoordinator(
                         val identity = fetch.capture.observation.identity
                         val drawLocal = identity.drawAt.atZone(zoneId)
                         val exactRequestedDraw = identity.productId == product.productId &&
-                            identity.drawSlot == slot.slotId &&
-                            drawLocal.toLocalDate() == date &&
-                            !drawLocal.toLocalTime().isBefore(slot.windowStart) &&
-                            !drawLocal.toLocalTime().isAfter(slot.windowEnd)
+                            (if (lottoAllSessions) {
+                                product.drawSlots.any { it.slotId == identity.drawSlot }
+                            } else {
+                                identity.drawSlot == slot?.slotId
+                            }) &&
+                            (!exactDateOnly || drawLocal.toLocalDate() == date) &&
+                            DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId) &&
+                            (targetDrawId == null ||
+                                DrawIdSequenceAuditor.compareNaturalDrawIds(identity.drawId, targetDrawId) == 0)
                         if (!exactRequestedDraw) {
                             hasUncertainResponse = true
                             outcomes[source] =
-                                "INVALID: provider returned a different product, date, slot or scheduled draw time"
+                                "INVALID: provider returned a different product, draw ID, date or slot"
                         } else if (HttpAgeHeaderValidator.inspect(fetch.capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
                             hasUncertainResponse = true
                             outcomes[source] = "INVALID: malformed Age response metadata; cache freshness is uncertain"
@@ -211,11 +225,17 @@ class LatestDrawDiscoveryCoordinator(
                 return LatestDrawDiscoveryRun(
                     query = query,
                     status = report.status,
-                    inspectedDate = date,
+                    inspectedDate = if (exactDateOnly) date else
+                        report.candidateIdentities.singleOrNull()?.drawAt?.atZone(zoneId)?.toLocalDate(),
                     report = report,
                     sourceOutcomes = outcomes,
                     reason = report.reason,
-                    captures = captures.toList()
+                    captures = captures.toList(),
+                    observedDrawIds = captures.flatMap { capture ->
+                        capture.visibleDrawIds.ifEmpty { listOf(capture.observation.identity.drawId) }
+                    }.filter(DrawIdSequenceAuditor::isNaturalDrawId)
+                        .distinct()
+                        .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
                 )
             }
 
@@ -226,20 +246,16 @@ class LatestDrawDiscoveryCoordinator(
                     inspectedDate = date,
                     report = null,
                     sourceOutcomes = outcomes,
-                    reason = "The newest scheduled date has an unavailable or invalid provider response. Older draws were not substituted."
+                    reason = if (exactDateOnly) {
+                        "The requested historical record has an unavailable or invalid response."
+                    } else {
+                        "The product index has an unavailable or invalid response. No timestamp-based fallback was attempted."
+                    }
                 )
             }
-            if (date == today && currentDateEligible) {
-                return LatestDrawDiscoveryRun(
-                    query = query,
-                    status = LatestDrawDiscoveryStatus.PENDING,
-                    inspectedDate = date,
-                    report = null,
-                    sourceOutcomes = outcomes,
-                    reason = "The current draw has passed its result-availability cutoff, but all providers still report NOT_PUBLISHED. Older draws were not substituted."
-                )
-            }
-            // Only three explicit NOT_PUBLISHED responses permit looking back.
+            // Only three exact-source NOT_PUBLISHED responses permit looking back.
+            // A same-day negative is not a permanent no-draw decision; the caller
+            // keeps it retryable until a later source ID is published.
         }
 
         return LatestDrawDiscoveryRun(
@@ -251,7 +267,7 @@ class LatestDrawDiscoveryCoordinator(
             reason = if (exactDateOnly) {
                 "All configured sources report no published result for exact date $scanFromDate."
             } else {
-                "No published draw was found within the configured $maxLookbackDays-day discovery window."
+                "No valid published draw ID was found on the provider product index page."
             }
         )
     }

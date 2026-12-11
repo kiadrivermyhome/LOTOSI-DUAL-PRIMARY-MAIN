@@ -21,7 +21,9 @@ class FeatureArtifact internal constructor(
     val drawSlot: String,
     val featureSchemaVersion: String,
     val cutoffAt: Instant,
-    payload: ByteArray
+    payload: ByteArray,
+    val semanticCatalogId: String? = null,
+    internal val formatVersion: Int = 2
 ) {
     private val content = payload.copyOf()
 
@@ -37,6 +39,8 @@ class FeatureArtifact internal constructor(
             drawSlot == other.drawSlot &&
             featureSchemaVersion == other.featureSchemaVersion &&
             cutoffAt == other.cutoffAt &&
+            semanticCatalogId == other.semanticCatalogId &&
+            formatVersion == other.formatVersion &&
             content.contentEquals(other.content)
 
     override fun hashCode(): Int =
@@ -72,7 +76,8 @@ sealed interface FeatureArtifactCreateResult {
  */
 object FeatureArtifactCodec {
     private const val MAGIC = 0x4C544653
-    private const val FORMAT_VERSION = 1
+    private const val LEGACY_FORMAT_VERSION = 1
+    private const val FORMAT_VERSION = 2
     const val MAX_FEATURE_PAYLOAD_BYTES = 64 * 1024 * 1024
     private val SHA256 = Regex("[a-f0-9]{64}")
     private val SCHEMA_VERSION = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -80,7 +85,8 @@ object FeatureArtifactCodec {
     fun create(
         snapshot: DatasetSnapshot,
         featureSchemaVersion: String,
-        payload: ByteArray
+        payload: ByteArray,
+        semanticCatalogId: String? = null
     ): FeatureArtifact {
         DatasetSnapshotCodec.validate(snapshot)?.let { error("Source dataset snapshot is invalid: $it") }
         require(featureSchemaVersion.matches(SCHEMA_VERSION)) {
@@ -88,6 +94,9 @@ object FeatureArtifactCodec {
         }
         require(payload.isNotEmpty() && payload.size <= MAX_FEATURE_PAYLOAD_BYTES) {
             "Feature payload size is invalid."
+        }
+        require(semanticCatalogId == null || semanticCatalogId.matches(SHA256)) {
+            "Feature artifact semantic Catalog ID is malformed."
         }
         val bytes = encodeContent(
             sourceSnapshotId = snapshot.snapshotId,
@@ -97,7 +106,9 @@ object FeatureArtifactCodec {
             drawSlot = snapshot.drawSlot,
             featureSchemaVersion = featureSchemaVersion,
             cutoffAt = snapshot.cutoffAt,
-            payload = payload
+            payload = payload,
+            semanticCatalogId = semanticCatalogId,
+            formatVersion = FORMAT_VERSION
         )
         return FeatureArtifact(
             artifactId = sha256(bytes),
@@ -108,7 +119,9 @@ object FeatureArtifactCodec {
             drawSlot = snapshot.drawSlot,
             featureSchemaVersion = featureSchemaVersion,
             cutoffAt = snapshot.cutoffAt,
-            payload = payload
+            payload = payload,
+            semanticCatalogId = semanticCatalogId,
+            formatVersion = FORMAT_VERSION
         )
     }
 
@@ -124,6 +137,15 @@ object FeatureArtifactCodec {
         if (artifact.productId.isBlank() || artifact.poolId.isBlank() || artifact.drawSlot.isBlank()) {
             return "Feature product, pool or draw slot metadata is missing."
         }
+        if (artifact.formatVersion !in LEGACY_FORMAT_VERSION..FORMAT_VERSION) {
+            return "Feature artifact format version is unsupported."
+        }
+        if (artifact.semanticCatalogId != null && !artifact.semanticCatalogId.matches(SHA256)) {
+            return "Feature artifact semantic Catalog ID is malformed."
+        }
+        if (artifact.formatVersion == LEGACY_FORMAT_VERSION && artifact.semanticCatalogId != null) {
+            return "Legacy FeatureArtifact format cannot encode semantic Catalog lineage."
+        }
         val payload = artifact.payloadBytes()
         if (payload.isEmpty() || payload.size > MAX_FEATURE_PAYLOAD_BYTES) {
             return "Feature payload size is invalid."
@@ -137,7 +159,9 @@ object FeatureArtifactCodec {
                 artifact.drawSlot,
                 artifact.featureSchemaVersion,
                 artifact.cutoffAt,
-                payload
+                payload,
+                artifact.semanticCatalogId,
+                artifact.formatVersion
             )
         )
         if (artifact.artifactId != expected) return "Feature artifact digest does not match its content."
@@ -154,7 +178,9 @@ object FeatureArtifactCodec {
             artifact.drawSlot,
             artifact.featureSchemaVersion,
             artifact.cutoffAt,
-            artifact.payloadBytes()
+            artifact.payloadBytes(),
+            artifact.semanticCatalogId,
+            artifact.formatVersion
         )
     }
 
@@ -164,7 +190,10 @@ object FeatureArtifactCodec {
         }
         val artifact = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
             require(input.readInt() == MAGIC) { "Feature artifact magic is invalid." }
-            require(input.readInt() == FORMAT_VERSION) { "Feature artifact format is unsupported." }
+            val formatVersion = input.readInt()
+            require(formatVersion in LEGACY_FORMAT_VERSION..FORMAT_VERSION) {
+                "Feature artifact format is unsupported."
+            }
             val sourceSnapshotId = input.readUTF()
             val sourceHistoryFingerprint = input.readUTF()
             val productId = input.readUTF()
@@ -172,6 +201,9 @@ object FeatureArtifactCodec {
             val drawSlot = input.readUTF()
             val schemaVersion = input.readUTF()
             val cutoffAt = Instant.ofEpochMilli(input.readLong())
+            val semanticCatalogId = if (formatVersion >= FORMAT_VERSION && input.readBoolean()) {
+                input.readUTF()
+            } else null
             val payloadSize = input.readInt()
             require(payloadSize in 1..MAX_FEATURE_PAYLOAD_BYTES) {
                 "Feature payload size is invalid."
@@ -187,7 +219,9 @@ object FeatureArtifactCodec {
                 drawSlot,
                 schemaVersion,
                 cutoffAt,
-                payload
+                payload,
+                semanticCatalogId,
+                formatVersion
             )
         }
         require(encode(artifact).contentEquals(bytes)) {
@@ -204,20 +238,24 @@ object FeatureArtifactCodec {
         drawSlot: String,
         schemaVersion: String,
         cutoffAt: Instant,
-        payload: ByteArray
+        payload: ByteArray,
+        semanticCatalogId: String?,
+        formatVersion: Int
     ): FeatureArtifact {
         require(sourceSnapshotId.matches(SHA256))
         require(sourceHistoryFingerprint.matches(SHA256))
         require(productId.isNotBlank() && poolId.isNotBlank() && drawSlot.isNotBlank())
         require(schemaVersion.matches(SCHEMA_VERSION))
         require(payload.isNotEmpty() && payload.size <= MAX_FEATURE_PAYLOAD_BYTES)
+        require(semanticCatalogId == null || semanticCatalogId.matches(SHA256))
         val bytes = encodeContent(
             sourceSnapshotId, sourceHistoryFingerprint, productId, poolId,
-            drawSlot, schemaVersion, cutoffAt, payload
+            drawSlot, schemaVersion, cutoffAt, payload, semanticCatalogId, formatVersion
         )
         return FeatureArtifact(
             sha256(bytes), sourceSnapshotId, sourceHistoryFingerprint,
-            productId, poolId, drawSlot, schemaVersion, cutoffAt, payload
+            productId, poolId, drawSlot, schemaVersion, cutoffAt, payload,
+            semanticCatalogId, formatVersion
         )
     }
 
@@ -229,11 +267,13 @@ object FeatureArtifactCodec {
         drawSlot: String,
         featureSchemaVersion: String,
         cutoffAt: Instant,
-        payload: ByteArray
+        payload: ByteArray,
+        semanticCatalogId: String?,
+        formatVersion: Int
     ): ByteArray = ByteArrayOutputStream().also { bytes ->
         DataOutputStream(bytes).use { output ->
             output.writeInt(MAGIC)
-            output.writeInt(FORMAT_VERSION)
+            output.writeInt(formatVersion)
             output.writeUTF(sourceSnapshotId)
             output.writeUTF(sourceHistoryFingerprint)
             output.writeUTF(productId)
@@ -241,6 +281,10 @@ object FeatureArtifactCodec {
             output.writeUTF(drawSlot)
             output.writeUTF(featureSchemaVersion)
             output.writeLong(cutoffAt.toEpochMilli())
+            if (formatVersion >= FORMAT_VERSION) {
+                output.writeBoolean(semanticCatalogId != null)
+                semanticCatalogId?.let(output::writeUTF)
+            }
             output.writeInt(payload.size)
             output.write(payload)
         }

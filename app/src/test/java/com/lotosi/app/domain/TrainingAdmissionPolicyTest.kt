@@ -10,7 +10,7 @@ class TrainingAdmissionPolicyTest {
     private val policy = TrainingAdmissionPolicy()
     private val identity = DrawIdentity(
         productId = "MEGA_6_45",
-        drawId = "mega-2026-12-02",
+        drawId = "01596",
         drawAt = Instant.parse("2026-12-02T11:00:00Z"),
         drawSlot = "EVENING"
     )

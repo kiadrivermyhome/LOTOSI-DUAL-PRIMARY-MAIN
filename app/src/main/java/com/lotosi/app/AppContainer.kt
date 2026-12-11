@@ -41,6 +41,8 @@ import com.lotosi.app.domain.RequestG3SessionForecastUseCase
 import com.lotosi.app.domain.EvaluateG3CandidateBankSessionForecastsUseCase
 import com.lotosi.app.domain.CompareAndPersistThreeDigitCandidateBankOosUseCase
 import com.lotosi.app.domain.RunStoredThreeDigitCandidateBankOosUseCase
+import com.lotosi.app.domain.RunReadyG3CandidateBankOosUseCase
+import com.lotosi.app.domain.G3CandidateBankOosRunner
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosInventoryUseCase
 import com.lotosi.app.domain.ReadThreeDigitCandidateBankOosReportInventoryUseCase
 import com.lotosi.app.domain.P6PairedChampionChallengerComparisonUseCase
@@ -48,6 +50,7 @@ import com.lotosi.app.domain.CompareAndPersistP6PairedChampionChallengerUseCase
 import com.lotosi.app.domain.ReadP6PairedReportInventoryUseCase
 import com.lotosi.app.domain.InspectP6PairedTrackInventoryUseCase
 import com.lotosi.app.domain.RunStoredP6PairedOosComparisonUseCase
+import com.lotosi.app.domain.PlanP6ShadowChallengerRotationUseCase
 import com.lotosi.app.domain.FreezeThreeDigitTopTenForecastUseCase
 import com.lotosi.app.domain.ThreeDigitTopTenForecastStore
 import com.lotosi.app.domain.RollingForecastOosEvaluationUseCase
@@ -71,6 +74,8 @@ import com.lotosi.app.domain.RunSixNumberShadowDiagnosticUseCase
 import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
 import com.lotosi.app.domain.SeedStandardFeatureCatalogsUseCase
 import com.lotosi.app.domain.InspectFeedbackReplayDatasetUseCase
+import com.lotosi.app.domain.BuildForecastFeedbackAttributionUseCase
+import com.lotosi.app.domain.PrepareAutomaticFeatureDatasetsUseCase
 import com.lotosi.app.domain.FeatureValueCalculator
 import com.lotosi.app.domain.StandardFeatureModelCatalogRegistry
 import java.time.Clock
@@ -145,6 +150,12 @@ class AppContainer(context: Context) {
         g3TopTenForecastRepository,
         forecastEvaluationRepository
     )
+    // Post-result OOS dispatch; only complete, unambiguous v2 session banks can run.
+    val runReadyG3CandidateBankOos = RunReadyG3CandidateBankOosUseCase(
+        g3CandidateBankRepository,
+        { readG3OosInventory.execute() },
+        G3CandidateBankOosRunner { request -> runStoredG3CandidateBankOos.execute(request) }
+    )
     // P6 aggregate Champion–Challenger reports are stored separately from per-target
     // Evaluation receipts; this journal is passive until a validated comparison is supplied.
     val p6PairedReportRepository = FileP6PairedChampionChallengerReportRepository(
@@ -168,6 +179,8 @@ class AppContainer(context: Context) {
         inspectP6PairedTrackInventory,
         compareAndPersistP6PairedChampionChallenger
     )
+    // Read-only, predeclared-evidence rotation recommendation; never starts training or promotion.
+    val planP6ShadowChallengerRotation = PlanP6ShadowChallengerRotationUseCase()
     val evaluateForecastAgainstCanonicalDraw = EvaluateForecastAgainstCanonicalDrawUseCase()
     val rollingForecastOosEvaluation = RollingForecastOosEvaluationUseCase(
         evaluateForecastAgainstCanonicalDraw,
@@ -283,6 +296,15 @@ class AppContainer(context: Context) {
         createValidatedFeatureArtifact,
         readValidatedFeatureDataset
     )
+    // Automatic Feature Dataset preparation is driven only by the 366-day canonical
+    // history gate. It preserves DRAFT metadata, registered semantic definitions,
+    // and immutable artifact lineage; duplicate builds are idempotently skipped.
+    val prepareAutomaticFeatureDatasets = PrepareAutomaticFeatureDatasetsUseCase(
+        snapshotCreator = createDatasetSnapshot,
+        buildPersistFeatureDataset = buildPersistFeatureDataset,
+        artifactStore = featureArtifactRepository,
+        featureDatasetReader = readValidatedFeatureDataset
+    )
     val createSnapshotAndBuildFeatureDataset = CreateSnapshotAndBuildFeatureDatasetUseCase(
         createDatasetSnapshot,
         buildPersistFeatureDataset
@@ -300,11 +322,14 @@ class AppContainer(context: Context) {
         knownSchemasProvider = { StandardFeatureModelCatalogRegistry.models.map { it.schema } }
     )
     // Read-only feedback projection over existing Forecast/Evaluation journals and canonical TRUE history.
+    // Deterministic, read-only attribution replays only the exact frozen Snapshot and registered SHADOW engine.
+    val buildForecastFeedbackAttribution = BuildForecastFeedbackAttributionUseCase(datasetSnapshotRepository)
     val inspectFeedbackReplayDataset = InspectFeedbackReplayDatasetUseCase(
         forecastStore = forecastReceiptRepository,
         g3ForecastStore = g3TopTenForecastRepository,
         evaluationStore = forecastEvaluationRepository,
-        canonicalHistory = canonicalDrawHistoryRepository
+        canonicalHistory = canonicalDrawHistoryRepository,
+        feedbackAttributionBuilder = buildForecastFeedbackAttribution
     )
     val neuralCheckpointRepository = FileNeuralCheckpointRepository(
         java.io.File(context.filesDir, "neural-checkpoints")
@@ -319,9 +344,14 @@ class AppContainer(context: Context) {
         snapshotStore = datasetSnapshotRepository,
         featureDatasetReader = readValidatedFeatureDataset
     )
+    // One app-scoped admission service is shared by canonical-pool admission and neural training.
+    // Both consumers use the same immutable evidence store and policy; do not instantiate a second gate.
+    val evaluateStoredTrainingAdmission = EvaluateStoredTrainingAdmissionUseCase(
+        immutableEvidenceRepository
+    )
     // Deliberately disabled until a separately audited production trainer is connected.
     val admittedNeuralTrainingPipeline = AdmittedNeuralTrainingPipeline(
-        admission = EvaluateStoredTrainingAdmissionUseCase(immutableEvidenceRepository),
+        admission = evaluateStoredTrainingAdmission,
         snapshotStore = datasetSnapshotRepository,
         checkpointStore = neuralCheckpointRepository,
         receiptStore = trainingReceiptRepository,
@@ -334,9 +364,6 @@ class AppContainer(context: Context) {
             )
         },
         featureDatasetReader = readValidatedFeatureDataset
-    )
-    val evaluateStoredTrainingAdmission = EvaluateStoredTrainingAdmissionUseCase(
-        immutableEvidenceRepository
     )
     val createVerifiedPoolRecord = CreateVerifiedPoolRecordUseCase(
         evaluateStoredTrainingAdmission

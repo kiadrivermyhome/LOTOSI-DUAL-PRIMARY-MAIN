@@ -76,7 +76,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     @Test
     fun canonicalHistorySurvivesRepositoryCloseAndReopen() {
         val record = numberRecord(
-            "restart-persistence-001",
+            "00001",
             listOf("1", "7", "13", "19", "25", "31")
         )
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
@@ -100,7 +100,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun reconciliationAuditPersistsDissentingProviderEvidenceWithExactDrawLink() {
-        val identity = identity("MEGA_6_45", "mega-audit-dissent", "EVENING", "2026-12-02T11:00:00Z")
+        val identity = identity("MEGA_6_45", "00002", "EVENING", "2026-12-02T11:00:00Z")
         val results = mapOf(
             PrimarySource.XSKT_COM_VN to "1,2,3,4,5,6",
             PrimarySource.MINH_CHINH to "1,2,3,4,5,6",
@@ -159,7 +159,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun reconciliationAuditPersistsUnavailableProviderWithoutInventingEvidence() {
-        val identity = identity("MEGA_6_45", "mega-audit-unavailable", "EVENING", "2026-12-03T11:00:00Z")
+        val identity = identity("MEGA_6_45", "00003", "EVENING", "2026-12-03T11:00:00Z")
         val results = mapOf(
             PrimarySource.XSKT_COM_VN to "1,2,3,4,5,6",
             PrimarySource.MINH_CHINH to "1,2,3,4,5,6"
@@ -210,7 +210,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun saveReadAndIdempotentReplayPreserveCanonicalIdentityAndEvidence() {
-        val identity = identity("MEGA_6_45", "mega-round-001", "EVENING", "2026-12-02T11:00:00Z")
+        val identity = identity("MEGA_6_45", "00004", "EVENING", "2026-12-02T11:00:00Z")
         val payload = LotteryResultPayload.NumberDraw(
             "MEGA_6_45",
             listOf("4", "15", "29", "36", "39", "40")
@@ -247,7 +247,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun sameCanonicalResultWithFreshEvidenceIsIdempotentAndPreservesOriginalEvidenceLinks() {
-        val identity = identity("MEGA_6_45", "mega-round-refresh-001", "EVENING", "2026-12-03T11:00:00Z")
+        val identity = identity("MEGA_6_45", "00005", "EVENING", "2026-12-03T11:00:00Z")
         val payload = LotteryResultPayload.NumberDraw(
             "MEGA_6_45",
             listOf("4", "15", "29", "36", "39", "40")
@@ -278,7 +278,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun conflictingReplayIsRejectedWithoutOverwritingOriginalRow() {
-        val identity = identity("MEGA_6_45", "mega-round-002", "EVENING", "2026-12-03T11:00:00Z")
+        val identity = identity("MEGA_6_45", "00006", "EVENING", "2026-12-03T11:00:00Z")
         val original = LotteryResultPayload.NumberDraw(
             "MEGA_6_45",
             listOf("1", "2", "3", "4", "5", "6")
@@ -296,11 +296,11 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     @Test
     fun lottoDayAndNightSlotsRemainSeparateInCanonicalAndPoolReads() {
         val day = verifiedRecord(
-            identity("LOTTO_5_35", "lotto-day-001", "DAY_13", "2026-12-01T06:00:00Z"),
+            identity("LOTTO_5_35", "00007", "DAY_13", "2026-12-01T06:00:00Z"),
             LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("1", "8", "15", "22", "29"), "4")
         )
         val night = verifiedRecord(
-            identity("LOTTO_5_35", "lotto-night-001", "NIGHT_21", "2026-12-01T14:00:00Z"),
+            identity("LOTTO_5_35", "00008", "NIGHT_21", "2026-12-01T14:00:00Z"),
             LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("2", "9", "16", "23", "30"), "5")
         )
 
@@ -317,19 +317,19 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
         val dayPoolRows = repository.readPoolHistory(LotteryDataPool.LOTTO_POOL.poolId, drawSlot = "DAY_13")
         val nightPoolRows = repository.readPoolHistory(LotteryDataPool.LOTTO_POOL.poolId, drawSlot = "NIGHT_21")
-        assertEquals(listOf("lotto-day-001"), dayPoolRows.map { it.identity.drawId })
-        assertEquals(listOf("lotto-night-001"), nightPoolRows.map { it.identity.drawId })
+        assertEquals(listOf("00007"), dayPoolRows.map { it.identity.drawId })
+        assertEquals(listOf("00008"), nightPoolRows.map { it.identity.drawId })
     }
 
     @Test
     fun sqlitePoolReadAndAbcQueriesUseSameCanonicalRows() {
         val reference = listOf("1", "2", "3", "4", "5", "6")
         val rows: List<VerifiedPoolRecord> = listOf(
-            numberRecord("power-three", listOf("1", "2", "3", "40", "41", "42")),
-            numberRecord("power-four", listOf("1", "2", "3", "4", "40", "41")),
-            numberRecord("power-five", listOf("1", "2", "3", "4", "5", "40")),
-            numberRecord("power-six", reference),
-            numberRecord("power-bonus-only", listOf("7", "8", "9", "10", "11", "12"), special = "1")
+            numberRecord("00009", listOf("1", "2", "3", "40", "41", "42")),
+            numberRecord("00010", listOf("1", "2", "3", "4", "40", "41")),
+            numberRecord("00011", listOf("1", "2", "3", "4", "5", "40")),
+            numberRecord("00012", reference),
+            numberRecord("00013", listOf("7", "8", "9", "10", "11", "12"), special = "1")
         )
         rows.forEach { assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(it)) }
 
@@ -344,9 +344,9 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
             ) as CanonicalPoolHistoryQueryResult.Success)
                 .records.map { it.identity.drawId }.toSet()
 
-        assertEquals(setOf("power-three"), ids(AbcOverlapGroup.A))
-        assertEquals(setOf("power-four"), ids(AbcOverlapGroup.B))
-        assertEquals(setOf("power-five"), ids(AbcOverlapGroup.C))
+        assertEquals(setOf("00009"), ids(AbcOverlapGroup.A))
+        assertEquals(setOf("00010"), ids(AbcOverlapGroup.B))
+        assertEquals(setOf("00011"), ids(AbcOverlapGroup.C))
         assertEquals(5, repository.readPoolHistory(LotteryDataPool.POWER_POOL.poolId).size)
         assertTrue(repository.readPoolHistory(LotteryDataPool.MEGA_POOL.poolId).isEmpty())
     }
@@ -354,49 +354,38 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun sqliteHistoryAndImmutableEvidenceProducePersistentDatasetSnapshot() {
+        val cutoffAt = Instant.parse("2026-12-04T12:00:00Z")
+        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+        val product = LotteryProduct.POWER_6_55
+        val slot = product.drawSlots.single()
+
+        // Build one exact 161-ID provider sequence. These timestamps are
+        // provenance only; snapshot selection is by natural Draw ID.
         val historyRecord = verifiedRecord(
-            identity("POWER_6_55", "snapshot-power-history-001", "EVENING", "2025-12-04T11:00:00Z"),
-            LotteryResultPayload.NumberDraw("POWER_6_55", listOf("2", "8", "13", "21", "34", "55"), "30")
+            identity("POWER_6_55", "01596", slot.slotId, "2026-11-30T11:00:00Z"),
+            LotteryResultPayload.NumberDraw(
+                "POWER_6_55", listOf("2", "8", "13", "21", "34", "55"), "30"
+            )
         )
         val record = numberRecord(
-            "snapshot-power-001",
+            "01597",
             listOf("1", "2", "3", "4", "5", "6")
         )
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(historyRecord))
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
 
-        val cutoffAt = Instant.parse("2026-12-04T12:00:00Z")
-        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
-        val cutoffLocal = cutoffAt.atZone(zone)
-        val cutoffDate = cutoffLocal.toLocalDate()
-        val firstRequiredDate = cutoffDate.minusDays(TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS - 1L)
-        val product = LotteryProduct.POWER_6_55
-        val slot = product.drawSlots.single()
-        val scheduledDates = (0 until TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS.toInt())
-            .map { firstRequiredDate.plusDays(it.toLong()) }
-            .filter { date ->
-                product.isScheduled(date.dayOfWeek, slot.slotId) &&
-                    !(date == cutoffDate && cutoffLocal.toLocalTime().isBefore(slot.resultAvailableAt))
-            }
-
-        // The production admission gate requires every scheduled date in the
-        // rolling 365-day window, not just two rows whose dates span one year.
-        scheduledDates.filter { it != LocalDate.of(2026, 12, 1) }.forEach { date ->
-            val drawAt = date.atTime(slot.windowStart).atZone(zone).toInstant()
-            val scheduledRecord = verifiedRecord(
-                identity(
-                    "POWER_6_55",
-                    "snapshot-power-scheduled-$date",
-                    slot.slotId,
-                    drawAt.toString()
-                ),
+        val firstGeneratedDate = LocalDate.of(2026, 6, 24)
+        (0..158).forEach { offset ->
+            val drawId = (1_437 + offset).toString().padStart(5, '0')
+            val drawDate = firstGeneratedDate.plusDays(offset.toLong())
+            val drawAt = drawDate.atTime(slot.windowStart).atZone(zone).toInstant()
+            val generated = verifiedRecord(
+                identity("POWER_6_55", drawId, slot.slotId, drawAt.toString()),
                 LotteryResultPayload.NumberDraw(
-                    "POWER_6_55",
-                    listOf("1", "2", "3", "4", "5", "6"),
-                    "30"
+                    "POWER_6_55", listOf("1", "2", "3", "4", "5", "6"), "30"
                 )
             )
-            assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(scheduledRecord))
+            assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(generated))
         }
 
         val snapshotDirectory = File(context.cacheDir, "snapshot-integration-${System.nanoTime()}")
@@ -413,15 +402,17 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
                     cutoffAt = cutoffAt
                 )
             )
-            assertTrue("Complete scheduled history should create a snapshot: $result",
+            assertTrue("An exact 161-draw natural-ID history should create a snapshot: $result",
                 result is DatasetSnapshotCreateResult.CREATED)
             val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
             assertEquals("POWER_POOL", snapshot.poolId)
             assertEquals("EVENING", snapshot.drawSlot)
+            assertEquals(161, snapshot.draws.size)
+            assertEquals("01437", snapshot.draws.first().identity.drawId)
+            assertEquals("01597", snapshot.draws.last().identity.drawId)
             val snapshotDrawIds = snapshot.draws.map { it.identity.drawId }.toSet()
-            assertTrue(snapshotDrawIds.contains("snapshot-power-history-001"))
-            assertTrue(snapshotDrawIds.contains("snapshot-power-001"))
-            assertEquals(scheduledDates.size + 1, snapshot.draws.size)
+            assertTrue(snapshotDrawIds.contains("01596"))
+            assertTrue(snapshotDrawIds.contains("01597"))
             assertEquals(snapshot, snapshotStore.read(snapshot.snapshotId))
         } finally {
             snapshotDirectory.deleteRecursively()
@@ -432,37 +423,37 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     fun lottoSnapshotUsesOneSharedTrainingStreamAndPreservesBothDrawSlots() {
         val cutoff = Instant.parse("2026-12-04T15:00:00Z")
         val zone = ZoneId.of("Asia/Ho_Chi_Minh")
-        val cutoffDate = cutoff.atZone(zone).toLocalDate()
-        val firstRequiredDate = cutoffDate.minusDays(364L)
+        val baseDate = LocalDate.of(2026, 9, 15)
         val slots = LotteryProduct.LOTTO_5_35.drawSlots
+        val daySlot = slots.single { it.slotId == "DAY_13" }
+        val nightSlot = slots.single { it.slotId == "NIGHT_21" }
 
-        // The production admission gate requires every calendar date to contain
-        // exactly one verified draw for each configured Lotto session.
+        // One product-wide sequence of 161 IDs alternates actual session
+        // identities. It must not become 161 draws per session (322 total).
         val verifiedRows = buildList {
-            for (offset in 0 until 365) {
-                val date = firstRequiredDate.plusDays(offset.toLong())
-                for (slot in slots) {
-                    val drawAt = date.atTime(slot.windowStart).atZone(zone).toInstant()
-                    val slotNumbers = if (slot.slotId == "DAY_13") {
-                        listOf("1", "8", "15", "22", "29") to "4"
-                    } else {
-                        listOf("2", "9", "16", "23", "30") to "5"
-                    }
-                    val drawId = "snapshot-lotto-${slot.slotId}-$date"
-                    add(
-                        verifiedRecord(
-                            identity("LOTTO_5_35", drawId, slot.slotId, drawAt.toString()),
-                            LotteryResultPayload.NumberDraw(
-                                "LOTTO_5_35",
-                                slotNumbers.first,
-                                slotNumbers.second
-                            )
+            for (index in 0 until TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT) {
+                val slot = if (index % 2 == 0) daySlot else nightSlot
+                val date = baseDate.plusDays((index / 2).toLong())
+                val drawAt = date.atTime(slot.windowStart).atZone(zone).toInstant()
+                val drawId = (index + 1).toString().padStart(5, '0')
+                val numbers = if (slot.slotId == "DAY_13") {
+                    listOf("1", "8", "15", "22", "29") to "4"
+                } else {
+                    listOf("2", "9", "16", "23", "30") to "5"
+                }
+                add(
+                    verifiedRecord(
+                        identity("LOTTO_5_35", drawId, slot.slotId, drawAt.toString()),
+                        LotteryResultPayload.NumberDraw(
+                            "LOTTO_5_35",
+                            numbers.first,
+                            numbers.second
                         )
                     )
-                }
+                )
             }
         }
-        assertEquals(730, verifiedRows.size)
+        assertEquals(161, verifiedRows.size)
         verifiedRows.forEach { record ->
             assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
         }
@@ -472,31 +463,30 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
         try {
             val useCase = CreateDatasetSnapshotUseCase(repository, evidenceStore, snapshotStore)
             val result = useCase.execute(CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff))
-            assertTrue("Complete 365-day / 730-draw SQLite history must be admitted: $result",
+            assertTrue("An exact 161-ID shared Lotto history should be admitted: $result",
                 result is DatasetSnapshotCreateResult.CREATED)
             val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
 
             assertEquals(DatasetSnapshotScope.ALL_SESSIONS, snapshot.drawSlot)
-            assertEquals(730, snapshot.draws.size)
-            assertEquals(365, snapshot.draws.count { it.identity.drawSlot == "DAY_13" })
-            assertEquals(365, snapshot.draws.count { it.identity.drawSlot == "NIGHT_21" })
+            assertEquals(161, snapshot.draws.size)
+            assertEquals(81, snapshot.draws.count { it.identity.drawSlot == "DAY_13" })
+            assertEquals(80, snapshot.draws.count { it.identity.drawSlot == "NIGHT_21" })
             assertEquals(
                 listOf("DAY_13", "NIGHT_21"),
                 snapshot.draws.take(2).map { it.identity.drawSlot }
             )
             assertEquals(
-                listOf("DAY_13", "NIGHT_21"),
+                listOf("NIGHT_21", "DAY_13"),
                 snapshot.draws.takeLast(2).map { it.identity.drawSlot }
             )
 
             val decision = TrainingHistoryWindowPolicy.evaluate(snapshot)
             assertTrue(decision.reason, decision.eligible)
-            assertEquals(365L, decision.minimumHistoryDays)
-            assertEquals(365L, decision.observedHistoryDays)
-            assertEquals(
-                mapOf("DAY_13" to 365L, "NIGHT_21" to 365L),
-                decision.historyDaysBySessionSlot
-            )
+            assertEquals(161, decision.requiredDrawCount)
+            assertEquals(161, decision.observedDrawCount)
+            assertTrue(decision.sequenceComplete)
+            assertEquals("00001", decision.firstDrawId)
+            assertEquals("00161", decision.lastDrawId)
 
             assertTrue(
                 useCase.execute(CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff, "DAY_13")) is
@@ -514,7 +504,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun threeDigitReadPreservesLeadingZeroTokens() {
-        val identity = identity("MAX_3D", "max3d-round-001", "EVENING", "2026-12-01T11:00:00Z")
+        val identity = identity("MAX_3D", "00014", "EVENING", "2026-12-01T11:00:00Z")
         val payload = LotteryResultPayload.ThreeDigitDraw(
             "MAX_3D",
             mapOf(
@@ -537,7 +527,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     @Test
     fun sqliteBackupSnapshotContainsCommittedCanonicalRowsEvidenceLinksAndPassesIntegrityCheck() {
         val record = numberRecord(
-            "backup-snapshot-power-001",
+            "00015",
             listOf("2", "8", "13", "21", "34", "55")
         )
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
@@ -574,9 +564,9 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
     @Test
     fun poolQueriesRejectUnknownPoolAndNeverReturnOtherProductRows() {
-        val power = numberRecord("power-isolated", listOf("1", "2", "3", "4", "5", "6"))
+        val power = numberRecord("00016", listOf("1", "2", "3", "4", "5", "6"))
         val mega = verifiedRecord(
-            identity("MEGA_6_45", "mega-isolated", "EVENING", "2026-12-04T11:00:00Z"),
+            identity("MEGA_6_45", "00017", "EVENING", "2026-12-04T11:00:00Z"),
             LotteryResultPayload.NumberDraw("MEGA_6_45", listOf("7", "8", "9", "10", "11", "12"))
         )
         repository.save(power)

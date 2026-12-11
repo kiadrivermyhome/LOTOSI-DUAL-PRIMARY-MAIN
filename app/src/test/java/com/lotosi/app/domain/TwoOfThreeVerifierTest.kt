@@ -9,7 +9,7 @@ class TwoOfThreeVerifierTest {
     private val verifier = TwoOfThreeVerifier()
     private val identity = DrawIdentity(
         productId = "sample-product",
-        drawId = "draw-2026-12-03",
+        drawId = "01597",
         drawAt = Instant.parse("2026-12-03T12:00:00Z"),
         drawSlot = "main"
     )
@@ -68,7 +68,7 @@ class TwoOfThreeVerifierTest {
     }
 
     @Test fun wrongDrawIdentityCannotCreateQuorum() {
-        val otherDraw = identity.copy(drawId = "different-draw")
+        val otherDraw = identity.copy(drawId = "01598")
         val decision = verifier.verify(identity, listOf(
             observation(PrimarySource.XSKT_COM_VN, "01,02,03"),
             observation(PrimarySource.MINH_CHINH, "01,02,03", otherDraw)

@@ -44,7 +44,10 @@ enum class FeatureSemanticSourcePolicy {
 }
 
 enum class FeatureCutoffPolicy {
-    SOURCE_DRAWS_NOT_AFTER_FEATURE_CUTOFF_AND_STRICTLY_BEFORE_TARGET
+    /** Legacy metadata retained for decoding; new builders must not use timestamp ordering. */
+    SOURCE_DRAWS_NOT_AFTER_FEATURE_CUTOFF_AND_STRICTLY_BEFORE_TARGET,
+    /** Current policy: every source draw has a natural ID strictly below its target ID. */
+    SOURCE_DRAW_IDS_STRICTLY_BEFORE_TARGET
 }
 
 enum class FeatureMissingValuePolicy {

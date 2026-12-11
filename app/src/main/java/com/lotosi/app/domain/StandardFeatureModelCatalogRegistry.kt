@@ -17,8 +17,8 @@ data class StandardFeatureModelCatalog(
 )
 
 object StandardFeatureModelCatalogRegistry {
-    const val CATALOG_VERSION = "p3-semantic-draft-v1"
-    const val SCHEMA_VERSION = "p3-candidate-features-v1"
+    const val CATALOG_VERSION = "p3-semantic-draw-id-v4-161-input"
+    const val SCHEMA_VERSION = "p3-candidate-features-draw-id-v4-161-input"
     const val FORMULA_VERSION = "1.0.0"
 
     private enum class Metric(
@@ -70,8 +70,8 @@ object StandardFeatureModelCatalogRegistry {
         val minimum: Double?
     ) {
         FREQUENCY(
-            "FREQUENCY", "All-prize token frequency", "tokenOccurrences",
-            "lotosi.threed.frequency.all-prize-token-count",
+            "FREQUENCY", "Token frequency", "tokenOccurrences",
+            "lotosi.threed.frequency.token-count",
             "count of exact three-character token appearances across all 20 validated SPECIAL/FIRST/SECOND/THIRD prize values in every prior draw in the snapshot",
             "Exact zero-padded token occurrence count within the explicitly selected prize scope.",
             0.0
@@ -91,8 +91,8 @@ object StandardFeatureModelCatalogRegistry {
             null
         ),
         GAP(
-            "GAP", "All-prize gap in draws", "draws",
-            "lotosi.threed.gap.all-prize-draw-count",
+            "GAP", "Token gap in draws", "draws",
+            "lotosi.threed.gap.draw-count",
             "number of prior draws from the token's latest appearance in any prize group through the immediately preceding draw; 1 means it appeared in the immediately preceding draw; no hit maps to windowDrawCount+1",
             "Draw-count recency for the exact token within the explicitly selected prize scope.",
             0.0
@@ -214,19 +214,76 @@ object StandardFeatureModelCatalogRegistry {
         )
     }
 
+    /**
+     * Enforces the canonical P3 semantic crosswalk for standard catalogs.
+     * Approval metadata may differ, but every operational definition must
+     * exactly match the registered field/formula/version/expression/source/
+     * lookback/cutoff/unit/range contract. This prevents a field metric from
+     * being rebound to a different calculator while still passing shape checks.
+     */
+    fun validateStandardCatalogSemantics(
+        schema: FeatureSchemaDefinition,
+        catalog: FeatureSemanticCatalog
+    ): String? {
+        val legacySchema = schema.schemaVersion.startsWith("p3-candidate-features-draw-id-v2") ||
+            schema.schemaVersion.startsWith("p3-candidate-features-draw-id-v3-160-input")
+        val legacyCatalog = catalog.catalogVersion.startsWith("p3-semantic-draw-id-v2") ||
+            catalog.catalogVersion.startsWith("p3-semantic-draw-id-v3-160-input")
+        if (legacySchema || legacyCatalog) {
+            return "Legacy standard feature Catalog is incompatible with the fixed 161-draw input contract; regenerate as DRAFT v4."
+        }
+        val standardSchema = schema.schemaVersion.startsWith(SCHEMA_VERSION)
+        val standardCatalog = catalog.catalogVersion.startsWith(CATALOG_VERSION)
+        if (!standardSchema && !standardCatalog) return null
+        if (standardSchema != standardCatalog) {
+            return "Standard feature schema and semantic Catalog versions must be registered together."
+        }
+        val expected = models.singleOrNull {
+            it.productId == schema.productId &&
+                it.poolId == schema.poolId &&
+                it.trainingScope == schema.drawSlot &&
+                it.schema.schemaVersion == schema.schemaVersion &&
+                it.catalog.catalogVersion == catalog.catalogVersion
+        } ?: return "Standard feature catalog identity is not registered for this product/scope/version."
+
+        if (schema.schemaId != expected.schema.schemaId ||
+            schema.fields != expected.schema.fields ||
+            catalog.schemaId != schema.schemaId
+        ) return "Standard feature catalog schema differs from its registered ordered field contract."
+        if (catalog.definitions.size != expected.catalog.definitions.size) {
+            return "Standard feature catalog definition count differs from its registered contract."
+        }
+
+        expected.catalog.definitions.zip(catalog.definitions).forEachIndexed { index, (registered, actual) ->
+            if (registered.fieldId != actual.fieldId) {
+                return "Standard feature catalog field order/identity differs at index $index."
+            }
+            val expectedWithApproval = registered.copy(
+                approvalStatus = actual.approvalStatus,
+                approvalReference = actual.approvalReference,
+                approvedBy = actual.approvedBy,
+                approvedAt = actual.approvedAt
+            )
+            if (actual != expectedWithApproval) {
+                return "Standard feature semantic definition differs from its registered formula/metric contract: ${actual.fieldId}."
+            }
+        }
+        return null
+    }
+
     private fun buildNumberDefinitions(product: LotteryProduct): List<FeatureSemanticDefinition> {
         val windows = when (product) {
             LotteryProduct.MEGA_6_45,
             LotteryProduct.POWER_6_55 -> listOf(
-                FeatureLookbackWindow.CalendarDuration(3, FeatureLookbackDurationUnit.MONTHS),
-                FeatureLookbackWindow.CalendarDuration(6, FeatureLookbackDurationUnit.MONTHS),
-                FeatureLookbackWindow.CalendarDuration(9, FeatureLookbackDurationUnit.MONTHS)
+                FeatureLookbackWindow.DrawCount(39),
+                FeatureLookbackWindow.DrawCount(78),
+                FeatureLookbackWindow.DrawCount(117)
             )
             LotteryProduct.LOTTO_5_35 -> listOf(
-                FeatureLookbackWindow.CalendarDuration(15, FeatureLookbackDurationUnit.DAYS),
-                FeatureLookbackWindow.CalendarDuration(30, FeatureLookbackDurationUnit.DAYS),
-                FeatureLookbackWindow.CalendarDuration(60, FeatureLookbackDurationUnit.DAYS),
-                FeatureLookbackWindow.CalendarDuration(90, FeatureLookbackDurationUnit.DAYS)
+                FeatureLookbackWindow.DrawCount(30),
+                FeatureLookbackWindow.DrawCount(60),
+                FeatureLookbackWindow.DrawCount(120),
+                FeatureLookbackWindow.DrawCount(160)
             )
             else -> error("Number feature windows are not configured for " + product.productId)
         }
@@ -270,7 +327,7 @@ object StandardFeatureModelCatalogRegistry {
                                     unit = metric.unit,
                                     sourcePolicy = FeatureSemanticSourcePolicy.VERIFIED_CANONICAL_SNAPSHOT_DRAWS,
                                     lookback = window,
-                                    cutoffPolicy = FeatureCutoffPolicy.SOURCE_DRAWS_NOT_AFTER_FEATURE_CUTOFF_AND_STRICTLY_BEFORE_TARGET,
+                                    cutoffPolicy = FeatureCutoffPolicy.SOURCE_DRAW_IDS_STRICTLY_BEFORE_TARGET,
                                     missingValuePolicy = FeatureMissingValuePolicy.REJECT_SAMPLE,
                                     minimumInclusive = metric.minimum
                                 )

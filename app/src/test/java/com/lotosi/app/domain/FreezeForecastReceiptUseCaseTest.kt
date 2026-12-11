@@ -20,7 +20,7 @@ class FreezeForecastReceiptUseCaseTest {
         .joinToString("") { "%02x".format(it) }
 
     private fun draw(
-        id: String = "mega-freeze-source-001",
+        id: String = "01594",
         at: Instant = Instant.parse("2026-12-03T11:00:00Z")
     ) = DatasetSnapshotDraw(
         identity = DrawIdentity("MEGA_6_45", id, at, "EVENING"),

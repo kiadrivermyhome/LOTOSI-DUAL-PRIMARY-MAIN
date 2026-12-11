@@ -195,8 +195,8 @@ object ForecastReceiptCodec {
             !request.scorePolicyVersion.matches(VERSION)
         ) return "Forecast predictor, model or scoring policy identity is malformed."
         if (request.targetDrawId != null &&
-            (request.targetDrawId.isBlank() || request.targetDrawId.length > 128)
-        ) return "Forecast target draw ID is malformed."
+            !DrawIdSequenceAuditor.isNaturalDrawId(request.targetDrawId)
+        ) return "Forecast target draw ID must be a positive natural number."
         if (request.ticketBudget !in 1..MAX_TICKETS ||
             request.candidates.isEmpty() ||
             request.candidates.size > request.ticketBudget

@@ -41,7 +41,7 @@ class FileFeatureArtifactRepositoryTest {
             DatasetSnapshotDraw(
                 identity = DrawIdentity(
                     "MEGA_6_45",
-                    "mega-feature-001",
+                    "01594",
                     Instant.parse("2026-12-02T11:00:00Z"),
                     "EVENING"
                 ),
@@ -57,7 +57,7 @@ class FileFeatureArtifactRepositoryTest {
             DatasetSnapshotDraw(
                 identity = DrawIdentity(
                     "MEGA_6_45",
-                    "mega-feature-002",
+                    "01595",
                     Instant.parse("2026-12-03T11:00:00Z"),
                     "EVENING"
                 ),
@@ -168,6 +168,8 @@ class FileFeatureArtifactRepositoryTest {
         assertNull(repository.read("z".repeat(64)))
     }
 
+    // This test intentionally exercises the deprecated, fail-closed compatibility API.
+    @Suppress("DEPRECATION")
     @Test
     fun legacyOpaquePayloadWriterIsDisabledAndCannotCreateAnUnvalidatedArtifact() {
         val source = sourceSnapshot()

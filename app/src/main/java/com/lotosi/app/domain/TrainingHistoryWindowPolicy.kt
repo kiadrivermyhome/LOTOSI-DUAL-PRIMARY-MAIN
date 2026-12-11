@@ -1,304 +1,288 @@
 package com.lotosi.app.domain
 
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneId
-import java.time.temporal.ChronoUnit
+import java.math.BigInteger
+import java.time.Instant
 
 data class TrainingHistoryWindowDecision(
     val eligible: Boolean,
-    val minimumHistoryDays: Long,
-    val observedHistoryDays: Long,
-    val oldestDrawDate: LocalDate?,
-    val cutoffDate: LocalDate,
-    val historyDaysBySlot: Map<String, Long>,
-    /** Verified draw volume per actual Lotto session; model scope remains ALL_SESSIONS. */
-    val drawCountBySessionSlot: Map<String, Int>,
-    /** Calendar coverage for each actual Lotto session, distinct from aggregate model scope. */
-    val historyDaysBySessionSlot: Map<String, Long>,
-    val missingSessionSlots: List<String>,
-    val reason: String,
-    val expectedScheduledDrawCountBySlot: Map<String, Int> = emptyMap(),
-    val coveredScheduledDrawCountBySlot: Map<String, Int> = emptyMap(),
-    val missingScheduledDrawCountBySlot: Map<String, Int> = emptyMap(),
-    val duplicateScheduledDrawCountBySlot: Map<String, Int> = emptyMap(),
-    val unscheduledDrawDateCountBySlot: Map<String, Int> = emptyMap()
+    val productId: String,
+    val observedDrawCount: Int,
+    val requiredDrawCount: Int,
+    val sequenceComplete: Boolean,
+    val firstDrawId: String?,
+    val lastDrawId: String?,
+    val missingDrawIdCount: Long,
+    val missingDrawIdPreview: List<String>,
+    val duplicateDrawIds: List<String>,
+    val invalidDrawIds: List<String>,
+    val outOfOrderTransitions: List<String>,
+    val reason: String
+)
+
+data class DrawIdInputWindowSelection(
+    val ready: Boolean,
+    /** Compatibility name retained: now equals the fixed 161-ID input size, not a calendar-year count. */
+    val inputWindowDrawCount: Int,
+    val requiredDrawCount: Int,
+    val availableNaturalDrawCount: Int,
+    val selectedDraws: List<DatasetSnapshotDraw>,
+    val sequence: DrawIdSequenceAudit?,
+    val reason: String
 )
 
 /**
- * Dataset history scope follows the product model stream.
+ * All five LOTOSI products use one fixed 161-draw input contract.
+ * The largest canonical natural Draw ID is the upper boundary; selection walks
+ * backwards numerically and keeps exactly 161 consecutive product-wide IDs.
+ * Timestamps remain provenance only and never select or order input draws.
  *
- * Every product must cover the full rolling 365-calendar-day window. Each due
- * date in its configured draw schedule must have exactly one verified
- * canonical result for every configured slot. Lotto 5/35 remains one
- * ALL_SESSIONS model stream, with DAY_13 and NIGHT_21 independently verified
- * on each date. A scheduled date with no result is a fail-closed gap until it
- * is reconciled; a date is never silently treated as a cancelled draw.
+ * LOTTO 5/35 has one shared stream: DAY_13 and NIGHT_21 retain their row-level
+ * slot identities while both sessions are included in the same 161-ID window.
  */
 object TrainingHistoryWindowPolicy {
-    const val MINIMUM_HISTORY_DAYS = 365L
-    const val MINIMUM_LOTTO_HISTORY_DAYS = 365L
-    private val LOTOSI_ZONE = ZoneId.of("Asia/Ho_Chi_Minh")
+    const val INPUT_WINDOW_DRAW_COUNT = 161
 
-    private data class SlotCoverage(
-        val expectedDrawCount: Int,
-        val coveredDrawCount: Int,
-        val actualDrawCount: Int,
-        val missingDates: List<LocalDate>,
-        val duplicateDates: List<LocalDate>,
-        val unscheduledDates: List<LocalDate>
-    ) {
-        val complete: Boolean
-            get() = missingDates.isEmpty() &&
-                duplicateDates.isEmpty() &&
-                unscheduledDates.isEmpty() &&
-                actualDrawCount == expectedDrawCount
-    }
-
-    private data class ScheduleCoverage(
-        val bySlot: Map<String, SlotCoverage>,
-        val unexpectedSlotIds: Set<String>
-    ) {
-        val complete: Boolean
-            get() = unexpectedSlotIds.isEmpty() && bySlot.values.all { it.complete }
-
-        val expectedCounts: Map<String, Int>
-            get() = bySlot.mapValues { it.value.expectedDrawCount }
-
-        val coveredCounts: Map<String, Int>
-            get() = bySlot.mapValues { it.value.coveredDrawCount }
-
-        val missingCounts: Map<String, Int>
-            get() = bySlot.mapValues { it.value.missingDates.size }
-
-        val duplicateCounts: Map<String, Int>
-            get() = bySlot.mapValues { it.value.duplicateDates.size }
-
-        val unscheduledCounts: Map<String, Int>
-            get() = bySlot.mapValues { it.value.unscheduledDates.size }
-
-        fun firstError(product: LotteryProduct): String? {
-            unexpectedSlotIds.sorted().firstOrNull()?.let {
-                return "${product.productId} contains an unconfigured draw slot: $it."
-            }
-            for ((slotId, slotCoverage) in bySlot.toSortedMap()) {
-                slotCoverage.missingDates.firstOrNull()?.let { date ->
-                    return "${product.productId}/$slotId schedule gap: $date has $slotId=0; " +
-                        "${slotCoverage.missingDates.size} of ${slotCoverage.expectedDrawCount} " +
-                        "scheduled dates are missing in the rolling 365-day window."
-                }
-                slotCoverage.duplicateDates.firstOrNull()?.let { date ->
-                    return "${product.productId}/$slotId has duplicate canonical draws on $date " +
-                        "($slotId=2 or more); exactly one result is permitted per scheduled date."
-                }
-                slotCoverage.unscheduledDates.firstOrNull()?.let { date ->
-                    return "${product.productId}/$slotId contains a draw on unscheduled date $date; " +
-                        "reconcile the configured draw calendar before training."
-                }
-                if (!slotCoverage.complete) {
-                    return "${product.productId}/$slotId scheduled draw coverage is incomplete: " +
-                        "${slotCoverage.coveredDrawCount}/${slotCoverage.expectedDrawCount} due dates covered."
-                }
-            }
-            return null
+    /** Fixed source-data window for every supported product. */
+    fun requiredDrawCount(productId: String): Int {
+        require(LotteryProduct.entries.any { it.productId == productId }) {
+            "Unknown LOTOSI product: " + productId
         }
+        return INPUT_WINDOW_DRAW_COUNT
     }
 
-    fun minimumHistoryDays(productId: String): Long =
-        if (productId == "LOTTO_5_35") MINIMUM_LOTTO_HISTORY_DAYS
-        else MINIMUM_HISTORY_DAYS
+    /**
+     * [asOf] is deliberately not used for row selection. Evidence chronology is
+     * independently checked against the immutable snapshot cutoff; this method
+     * selects only by provider-issued natural Draw IDs.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun selectInputWindow(
+        productId: String,
+        draws: List<DatasetSnapshotDraw>,
+        asOf: Instant
+    ): DrawIdInputWindowSelection {
+        if (LotteryProduct.entries.none { it.productId == productId }) {
+            return selectionRejected(
+                0, INPUT_WINDOW_DRAW_COUNT, 0, emptyList(), null,
+                "Unknown LOTOSI product; no input window can be selected."
+            )
+        }
+
+        val featureRequiredCount = largestFeatureLookbackPlusTarget(productId)
+        if (featureRequiredCount > INPUT_WINDOW_DRAW_COUNT) {
+            return selectionRejected(
+                INPUT_WINDOW_DRAW_COUNT,
+                INPUT_WINDOW_DRAW_COUNT,
+                0,
+                emptyList(),
+                null,
+                "The registered feature Catalog for " + productId + " requires " +
+                    featureRequiredCount + " draws including its target; " +
+                    "this exceeds the fixed 161-draw input contract."
+            )
+        }
+
+        val invalidIds = draws.asSequence()
+            .filterNot { DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) }
+            .map { it.identity.drawId }
+            .distinct()
+            .sorted()
+            .toList()
+        if (invalidIds.isNotEmpty()) {
+            return selectionRejected(
+                INPUT_WINDOW_DRAW_COUNT,
+                INPUT_WINDOW_DRAW_COUNT,
+                0,
+                emptyList(),
+                null,
+                "Canonical history contains non-natural Draw ID(s): " +
+                    invalidIds.take(20).joinToString(", ") + "."
+            )
+        }
+
+        val groupedByNumericId = draws
+            .groupBy { BigInteger(it.identity.drawId) }
+            .toSortedMap()
+        val latestGroups = groupedByNumericId.entries.toList().takeLast(INPUT_WINDOW_DRAW_COUNT)
+        val selected = latestGroups.flatMap { it.value }.sortedWith { first, second ->
+            val idOrder = DrawIdSequenceAuditor.compareNaturalDrawIds(
+                first.identity.drawId,
+                second.identity.drawId
+            )
+            if (idOrder != 0) idOrder
+            else compareValuesBy(
+                first,
+                second,
+                { it.identity.productId },
+                { it.identity.drawSlot },
+                { it.identity.drawAt }
+            )
+        }
+
+        val sequence = if (selected.isEmpty()) null else DrawIdSequenceAuditor.audit(
+            productId,
+            selected.map { it.identity.drawId }
+        )
+        val available = groupedByNumericId.size
+        val countReady = latestGroups.size == INPUT_WINDOW_DRAW_COUNT &&
+            available >= INPUT_WINDOW_DRAW_COUNT &&
+            selected.size == INPUT_WINDOW_DRAW_COUNT
+        val ready = countReady && sequence?.isContiguous == true
+        val reason = when {
+            sequence != null && !sequence.isContiguous ->
+                "The latest 161 natural Draw IDs are not one continuous sequence: " + sequence.reason
+            !countReady ->
+                "Exactly 161 natural Draw IDs are required for " + productId + "; " +
+                    "only " + available + " distinct numeric IDs and " +
+                    selected.size + " row(s) are available."
+            sequence == null -> "No natural Draw ID input window could be selected."
+            else ->
+                "Selected exactly 161 consecutive natural Draw IDs " +
+                    sequence.firstDrawId + " → " + sequence.lastDrawId + "."
+        }
+
+        return DrawIdInputWindowSelection(
+            ready = ready,
+            inputWindowDrawCount = INPUT_WINDOW_DRAW_COUNT,
+            requiredDrawCount = INPUT_WINDOW_DRAW_COUNT,
+            availableNaturalDrawCount = available,
+            selectedDraws = selected,
+            sequence = sequence,
+            reason = reason
+        )
+    }
 
     fun evaluate(snapshot: DatasetSnapshot): TrainingHistoryWindowDecision {
-        val cutoffAt = snapshot.cutoffAt.atZone(LOTOSI_ZONE)
-        val cutoffDate = cutoffAt.toLocalDate()
-        val cutoffTime = cutoffAt.toLocalTime()
         val product = LotteryProduct.entries.singleOrNull { it.productId == snapshot.productId }
-        val isLotto = snapshot.productId == LotteryProduct.LOTTO_5_35.productId
-        val unifiedLotto = DatasetSnapshotScope.isUnifiedLotto(snapshot.productId, snapshot.drawSlot)
-        val validScope = when {
-            product == null -> false
-            isLotto -> unifiedLotto
-            else -> product.drawSlots.any { it.slotId == snapshot.drawSlot }
-        }
-        val requiredScope = when {
-            product == null || !validScope -> emptyList()
-            isLotto -> listOf(DatasetSnapshotScope.ALL_SESSIONS)
-            else -> listOf(snapshot.drawSlot)
-        }
-        val minimumDays = minimumHistoryDays(snapshot.productId)
+            ?: return rejected(snapshot, "Training blocked: unknown LOTOSI product.")
 
-        val scheduleCoverage = if (product != null && validScope) {
-            auditScheduleCoverage(product, snapshot.draws, cutoffDate, cutoffTime)
-        } else {
-            ScheduleCoverage(emptyMap(), emptySet())
+        val required = INPUT_WINDOW_DRAW_COUNT
+        val featureRequiredCount = largestFeatureLookbackPlusTarget(product.productId)
+        if (featureRequiredCount > required) {
+            return rejected(
+                snapshot,
+                "Training blocked: registered feature Catalog requires " + featureRequiredCount +
+                    " draws including target; fixed input permits only 161.",
+                required
+            )
         }
 
-        val drawCountBySessionSlot = if (isLotto && unifiedLotto && product != null) {
-            product.drawSlots.associate { slot ->
-                slot.slotId to (scheduleCoverage.bySlot[slot.slotId]?.actualDrawCount ?: 0)
-            }
+        val isLotto = product == LotteryProduct.LOTTO_5_35
+        val validScope = if (isLotto) {
+            DatasetSnapshotScope.isUnifiedLotto(snapshot.productId, snapshot.drawSlot)
         } else {
-            emptyMap()
+            product.drawSlots.any { it.slotId == snapshot.drawSlot }
         }
-        val historyDaysBySessionSlot = if (isLotto && unifiedLotto && product != null) {
-            product.drawSlots.associate { slot ->
-                val oldestForSlot = snapshot.draws
-                    .filter { it.identity.drawSlot == slot.slotId }
-                    .minOfOrNull { it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate() }
-                val coverage = scheduleCoverage.bySlot[slot.slotId]
-                slot.slotId to if (coverage?.complete == true) minimumDays
-                else calendarCoverageDays(cutoffDate, oldestForSlot)
-            }
-        } else {
-            emptyMap()
+        if (!validScope) {
+            return rejected(
+                snapshot,
+                "Training blocked: snapshot scope does not match the product training stream.",
+                required
+            )
         }
-        val missingSessionSlots = drawCountBySessionSlot
-            .filterValues { it == 0 }
-            .keys
+
+        val invalidSlots = snapshot.draws
+            .map { it.identity.drawSlot }
+            .filterNot { slotId -> product.drawSlots.any { it.slotId == slotId } }
+            .distinct()
             .sorted()
-
-        val historyDaysBySlot = when {
-            isLotto && unifiedLotto -> {
-                val oldestAcrossSessions = snapshot.draws.minOfOrNull {
-                    it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
-                }
-                mapOf(
-                    DatasetSnapshotScope.ALL_SESSIONS to
-                        if (scheduleCoverage.complete) minimumDays
-                        else calendarCoverageDays(cutoffDate, oldestAcrossSessions)
-                )
-            }
-            product != null && validScope -> requiredScope.associateWith { slotId ->
-                val oldestForSlot = snapshot.draws
-                    .filter { it.identity.drawSlot == slotId }
-                    .minOfOrNull { it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate() }
-                if (scheduleCoverage.bySlot[slotId]?.complete == true) minimumDays
-                else calendarCoverageDays(cutoffDate, oldestForSlot)
-            }
-            else -> emptyMap()
+        if (invalidSlots.isNotEmpty()) {
+            return rejected(
+                snapshot,
+                product.productId + " contains unconfigured draw slot(s): " +
+                    invalidSlots.joinToString(", ") + ".",
+                required
+            )
+        }
+        if (!isLotto && snapshot.draws.any { it.identity.drawSlot != snapshot.drawSlot }) {
+            return rejected(snapshot, product.productId + " snapshot contains a draw from another slot.", required)
         }
 
-        val observedDays = historyDaysBySlot.values.minOrNull() ?: 0L
-        val oldestDrawDate = snapshot.draws.minOfOrNull {
-            it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
+        val snapshotError = DatasetSnapshotCodec.validate(snapshot)
+        if (snapshotError != null) {
+            return rejected(snapshot, "Training blocked: invalid immutable snapshot: " + snapshotError, required)
         }
-        val insufficientScopes = historyDaysBySlot.filterValues { it < minimumDays }
-        val scheduleError = if (product != null && validScope) {
-            scheduleCoverage.firstError(product)
-        } else null
-        val eligible = validScope &&
-            insufficientScopes.isEmpty() &&
-            scheduleCoverage.complete &&
-            missingSessionSlots.isEmpty()
 
+        val sequence = DrawIdSequenceAuditor.audit(
+            productId = product.productId,
+            chronologicalDrawIds = snapshot.draws.map { it.identity.drawId }
+        )
+        val countReady = sequence.observedRecordCount == INPUT_WINDOW_DRAW_COUNT &&
+            snapshot.draws.size == INPUT_WINDOW_DRAW_COUNT
+        val eligible = validScope && sequence.isContiguous && countReady
         val reason = when {
-            product == null ->
-                "Training blocked: unknown LOTOSI product."
-            isLotto && !unifiedLotto ->
-                "Lotto 5/35 must use one ALL_SESSIONS snapshot combining DAY_13 and NIGHT_21."
-            !validScope ->
-                "Training blocked: snapshot draw slot does not match the configured product schedule."
-            scheduleError != null -> scheduleError
-            missingSessionSlots.isNotEmpty() ->
-                "Lotto history is missing required draw sessions: ${missingSessionSlots.joinToString(", ")}."
-            eligible ->
-                "History window passed: all due scheduled draws in the rolling $minimumDays-calendar-day " +
-                    (if (isLotto) "ALL_SESSIONS stream" else "product stream") +
-                    " have exactly one verified canonical result through $cutoffDate."
-            else -> {
-                val detail = insufficientScopes.entries.joinToString(", ") { (scope, days) ->
-                    "$scope=$days calendar days"
-                }
-                "History window is insufficient: $minimumDays calendar days are required; observed: $detail."
-            }
+            !sequence.isContiguous -> "Training blocked: " + sequence.reason
+            !countReady ->
+                "Training blocked: exactly 161 natural Draw IDs are required; " +
+                    "observed " + sequence.observedRecordCount + "."
+            else ->
+                "Selected input passed: exactly 161 consecutive natural Draw IDs " +
+                    sequence.firstDrawId + " → " + sequence.lastDrawId + "."
         }
 
         return TrainingHistoryWindowDecision(
             eligible = eligible,
-            minimumHistoryDays = minimumDays,
-            observedHistoryDays = observedDays,
-            oldestDrawDate = oldestDrawDate,
-            cutoffDate = cutoffDate,
-            historyDaysBySlot = historyDaysBySlot,
-            drawCountBySessionSlot = drawCountBySessionSlot,
-            historyDaysBySessionSlot = historyDaysBySessionSlot,
-            missingSessionSlots = missingSessionSlots,
-            reason = reason,
-            expectedScheduledDrawCountBySlot = scheduleCoverage.expectedCounts,
-            coveredScheduledDrawCountBySlot = scheduleCoverage.coveredCounts,
-            missingScheduledDrawCountBySlot = scheduleCoverage.missingCounts,
-            duplicateScheduledDrawCountBySlot = scheduleCoverage.duplicateCounts,
-            unscheduledDrawDateCountBySlot = scheduleCoverage.unscheduledCounts
+            productId = product.productId,
+            observedDrawCount = sequence.observedRecordCount,
+            requiredDrawCount = required,
+            sequenceComplete = sequence.isContiguous,
+            firstDrawId = sequence.firstDrawId,
+            lastDrawId = sequence.lastDrawId,
+            missingDrawIdCount = sequence.missingDrawIdCount,
+            missingDrawIdPreview = sequence.missingDrawIdPreview,
+            duplicateDrawIds = sequence.duplicateDrawIds,
+            invalidDrawIds = sequence.invalidDrawIds,
+            outOfOrderTransitions = sequence.outOfOrderTransitions,
+            reason = reason
         )
     }
 
-    private fun auditScheduleCoverage(
-        product: LotteryProduct,
-        draws: List<DatasetSnapshotDraw>,
-        cutoffDate: LocalDate,
-        cutoffTime: LocalTime
-    ): ScheduleCoverage {
-        val firstRequiredDate = cutoffDate.minusDays(MINIMUM_HISTORY_DAYS - 1L)
-        val windowDates = (0 until MINIMUM_HISTORY_DAYS.toInt()).map { offset ->
-            firstRequiredDate.plusDays(offset.toLong())
-        }
-        val windowDraws = draws.filter { draw ->
-            val date = draw.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
-            !date.isBefore(firstRequiredDate) && !date.isAfter(cutoffDate)
-        }
-        val recordsBySlotAndDate = windowDraws.groupBy { draw ->
-            draw.identity.drawSlot to draw.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
-        }
-        val configuredSlots = product.drawSlots.map { it.slotId }.toSet()
-        val unexpectedSlots = windowDraws.map { it.identity.drawSlot }
-            .filter { it !in configuredSlots }
-            .toSet()
-
-        val bySlot = product.drawSlots.associate { slot ->
-            val expectedDates = windowDates.filter { date ->
-                product.isScheduled(date.dayOfWeek, slot.slotId) &&
-                    !(date == cutoffDate && cutoffTime.isBefore(slot.resultAvailableAt))
+    /** Current standard Catalogs must fit 160 prior draws plus one target. */
+    private fun largestFeatureLookbackPlusTarget(productId: String): Int {
+        val maxLookback = StandardFeatureModelCatalogRegistry.models
+            .filter { it.productId == productId }
+            .flatMap { it.catalog.definitions }
+            .mapNotNull { definition ->
+                (definition.lookback as? FeatureLookbackWindow.DrawCount)?.count
             }
-            val missing = expectedDates.filter { date ->
-                recordsBySlotAndDate[slot.slotId to date].orEmpty().isEmpty()
-            }
-            val duplicate = expectedDates.filter { date ->
-                recordsBySlotAndDate[slot.slotId to date].orEmpty().size > 1
-            }
-            val covered = expectedDates.count { date ->
-                recordsBySlotAndDate[slot.slotId to date].orEmpty().size == 1
-            }
-            val unscheduled = windowDraws.asSequence()
-                .filter { it.identity.drawSlot == slot.slotId }
-                .map { it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate() }
-                .filter { date ->
-                    !product.isScheduled(date.dayOfWeek, slot.slotId) ||
-                        (date == cutoffDate && cutoffTime.isBefore(slot.resultAvailableAt))
-                }
-                .distinct()
-                .sorted()
-                .toList()
-            val actual = windowDraws.count { it.identity.drawSlot == slot.slotId }
-            slot.slotId to SlotCoverage(
-                expectedDrawCount = expectedDates.size,
-                coveredDrawCount = covered,
-                actualDrawCount = actual,
-                missingDates = missing,
-                duplicateDates = duplicate,
-                unscheduledDates = unscheduled
-            )
-        }
-        return ScheduleCoverage(bySlot, unexpectedSlots)
+            .maxOrNull()
+        return (maxLookback ?: 1) + 1
     }
 
-    fun historySpanDays(cutoffDate: LocalDate, oldestDrawDate: LocalDate?): Long {
-        if (oldestDrawDate == null || oldestDrawDate.isAfter(cutoffDate)) return 0L
-        return ChronoUnit.DAYS.between(oldestDrawDate, cutoffDate).coerceAtLeast(0L)
-    }
+    private fun selectionRejected(
+        selectedInputDrawCount: Int,
+        required: Int,
+        available: Int,
+        selected: List<DatasetSnapshotDraw>,
+        sequence: DrawIdSequenceAudit?,
+        reason: String
+    ) = DrawIdInputWindowSelection(
+        ready = false,
+        inputWindowDrawCount = selectedInputDrawCount,
+        requiredDrawCount = required,
+        availableNaturalDrawCount = available,
+        selectedDraws = selected,
+        sequence = sequence,
+        reason = reason
+    )
 
-    /** Inclusive count of calendar dates represented by the oldest draw through cutoff. */
-    private fun calendarCoverageDays(cutoffDate: LocalDate, oldestDrawDate: LocalDate?): Long {
-        if (oldestDrawDate == null || oldestDrawDate.isAfter(cutoffDate)) return 0L
-        return ChronoUnit.DAYS.between(oldestDrawDate, cutoffDate).coerceAtLeast(0L) + 1L
-    }
+    private fun rejected(
+        snapshot: DatasetSnapshot,
+        reason: String,
+        requiredDrawCount: Int = INPUT_WINDOW_DRAW_COUNT
+    ) = TrainingHistoryWindowDecision(
+        eligible = false,
+        productId = snapshot.productId,
+        observedDrawCount = snapshot.draws.size,
+        requiredDrawCount = requiredDrawCount,
+        sequenceComplete = false,
+        firstDrawId = snapshot.draws.firstOrNull()?.identity?.drawId,
+        lastDrawId = snapshot.draws.lastOrNull()?.identity?.drawId,
+        missingDrawIdCount = 0L,
+        missingDrawIdPreview = emptyList(),
+        duplicateDrawIds = emptyList(),
+        invalidDrawIds = emptyList(),
+        outOfOrderTransitions = emptyList(),
+        reason = reason
+    )
 }

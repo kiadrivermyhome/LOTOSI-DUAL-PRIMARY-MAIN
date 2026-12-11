@@ -1,11 +1,13 @@
 package com.lotosi.app.domain
 
 import com.lotosi.app.data.PrimarySource
+import kotlin.ConsistentCopyVisibility
 
 /**
  * A pool record is a validated routing envelope referencing immutable evidence.
  * It is not a replacement for the source evidence store.
  */
+@ConsistentCopyVisibility
 data class VerifiedPoolRecord internal constructor(
     val pool: LotteryDataPool,
     val identity: DrawIdentity,
@@ -35,6 +37,9 @@ data class VerifiedPoolRecord internal constructor(
             }
             require(evidenceRecordIds.values.all { it.matches(Regex("[a-f0-9]{64}")) }) {
                 "Every source evidence reference must be a SHA-256 content ID."
+            }
+            require(DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId)) {
+                "Provider draw ID must be a positive natural-number code."
             }
             require(payload.productId == identity.productId) {
                 "Payload product does not match draw identity."

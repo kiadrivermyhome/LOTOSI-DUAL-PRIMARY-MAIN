@@ -15,7 +15,9 @@ data class PrimarySourceCapture(
     val payload: LotteryResultPayload,
     val requestedUrl: String = sourceUrl,
     val httpStatusCode: Int = 200,
-    val responseHeaders: Map<String, String> = emptyMap()
+    val responseHeaders: Map<String, String> = emptyMap(),
+    /** Natural IDs visible on the same product index page; metadata only for ID-first seeding. */
+    val visibleDrawIds: List<String> = emptyList()
 )
 
 sealed interface SourceFetchResult {
@@ -27,8 +29,10 @@ sealed interface SourceFetchResult {
 
 data class PrimarySourceDiscoveryQuery(
     val productId: String,
-    val localDate: java.time.LocalDate,
-    val drawSlot: String
+    val localDate: java.time.LocalDate? = null,
+    val drawSlot: String,
+    /** When present, resolve exactly this provider-issued ID from the product index page. */
+    val targetDrawId: String? = null
 )
 
 interface PrimarySourceDiscoveryAdapter {

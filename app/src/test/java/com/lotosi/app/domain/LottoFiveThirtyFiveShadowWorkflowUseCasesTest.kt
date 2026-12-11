@@ -28,7 +28,7 @@ class LottoFiveThirtyFiveShadowWorkflowUseCasesTest {
                     if (!drawAt.isBefore(cutoff)) continue
                     val start = (index % 35) + 1
                     val main = listOf(0, 5, 12, 20, 29).map { ((start + it - 1) % 35) + 1 }
-                    val id = "lotto-workflow-$index"
+                    val id = (1041 + index).toString().padStart(5, '0')
                     add(
                         DatasetSnapshotDraw(
                             DrawIdentity(product.productId, id, drawAt, slot.slotId),

@@ -16,7 +16,7 @@ class EvaluateMaturedForecastReceiptsUseCaseTest {
     val temporaryFolder = TemporaryFolder()
 
     private val targetAt = Instant.parse("2026-12-06T11:00:00Z")
-    private val targetId = "mega-20261206-001"
+    private val targetId = "01597"
 
     private fun sha(value: String): String =
         MessageDigest.getInstance("SHA-256").digest(value.toByteArray())

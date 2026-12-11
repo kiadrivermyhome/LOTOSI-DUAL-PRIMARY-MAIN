@@ -106,7 +106,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
         assertEquals(2, repository.storageStats().evidenceReferenceCount)
         val restored = repository.readHistory(productId = LotteryProduct.POWER_6_55.productId)
         assertEquals(1, restored.size)
-        assertEquals("backup-roundtrip-power-0001", restored.single().identity.drawId)
+        assertEquals("00018", restored.single().identity.drawId)
         assertEquals(
             listOf("5", "12", "18", "27", "41", "53"),
             (restored.single().payload as LotteryResultPayload.NumberDraw).mainNumbers
@@ -215,6 +215,46 @@ class LOTOSIBackupRestoreCoordinatorTest {
         assertFalse(fixtureDirectory.exists() && File(fixtureDirectory, "marker.txt").exists())
     }
 
+
+    @Test
+    fun tamperedBackupIsRejectedBeforeAnyDatabaseOrPersistentFileIsRestored() {
+        val original = createEmptyStoreBackup()
+        val tampered = File(original.parentFile, "tampered-backup.lotosi")
+        val bytes = original.readBytes()
+        check(bytes.size > 64)
+        bytes[bytes.lastIndex - 8] = (bytes[bytes.lastIndex - 8].toInt() xor 0x01).toByte()
+        tampered.writeBytes(bytes)
+
+        val result = runCatching {
+            LOTOSIBackupRestoreCoordinator(context, repository)
+                .restoreFrom(FileInputStream(tampered), TEST_PASSWORD.toCharArray())
+        }
+
+        assertTrue(result.isFailure)
+        assertEquals(0, repository.storageStats().recordCount)
+        assertEquals(0, repository.storageStats().evidenceReferenceCount)
+        assertFalse(fixtureDirectory.exists() && File(fixtureDirectory, "marker.txt").exists())
+    }
+
+    @Test
+    fun truncatedBackupIsRejectedBeforeAnyDatabaseOrPersistentFileIsRestored() {
+        val original = createEmptyStoreBackup()
+        val truncated = File(original.parentFile, "truncated-backup.lotosi")
+        val bytes = original.readBytes()
+        check(bytes.size > 64)
+        truncated.writeBytes(bytes.copyOf(bytes.size - 8))
+
+        val result = runCatching {
+            LOTOSIBackupRestoreCoordinator(context, repository)
+                .restoreFrom(FileInputStream(truncated), TEST_PASSWORD.toCharArray())
+        }
+
+        assertTrue(result.isFailure)
+        assertEquals(0, repository.storageStats().recordCount)
+        assertEquals(0, repository.storageStats().evidenceReferenceCount)
+        assertFalse(fixtureDirectory.exists() && File(fixtureDirectory, "marker.txt").exists())
+    }
+
     /**
      * Application startup schedules a real periodic worker. It shares the exact
      * checkpoint preferences exercised by this restore test, so cancel and await
@@ -245,7 +285,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
     private fun seedCanonicalDraw() {
         val identity = DrawIdentity(
             productId = LotteryProduct.POWER_6_55.productId,
-            drawId = "backup-roundtrip-power-0001",
+            drawId = "00018",
             drawAt = Instant.parse("2026-11-28T11:00:00Z"),
             drawSlot = "EVENING"
         )

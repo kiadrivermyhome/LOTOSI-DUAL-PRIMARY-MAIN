@@ -60,7 +60,7 @@ class StandardFeatureModelCatalogRegistryTest {
     }
 
     @Test
-    fun lottoUsesOneAllSessionsStreamAndConfiguredDayAndNightWindows() {
+    fun numberProductsUseNaturalDrawCountWindowsAndLottoUsesOneAllSessionsStream() {
         val lotto = StandardFeatureModelCatalogRegistry.models.single {
             it.productId == LotteryProduct.LOTTO_5_35.productId
         }
@@ -68,12 +68,32 @@ class StandardFeatureModelCatalogRegistryTest {
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, lotto.trainingScope)
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, lotto.schema.drawSlot)
         assertEquals(
-            setOf("15D", "30D", "60D", "90D"),
+            setOf(30, 60, 120, 160),
             lotto.catalog.definitions
-                .mapNotNull { (it.lookback as? FeatureLookbackWindow.CalendarDuration)?.let { w ->
-                    w.amount.toString() + "D"
-                } }.toSet()
+                .mapNotNull { (it.lookback as? FeatureLookbackWindow.DrawCount)?.count }
+                .toSet()
         )
+        assertTrue(lotto.catalog.definitions.all {
+            it.cutoffPolicy == FeatureCutoffPolicy.SOURCE_DRAW_IDS_STRICTLY_BEFORE_TARGET
+        })
+        val mega = StandardFeatureModelCatalogRegistry.models.single {
+            it.productId == LotteryProduct.MEGA_6_45.productId
+        }
+        val power = StandardFeatureModelCatalogRegistry.models.single {
+            it.productId == LotteryProduct.POWER_6_55.productId
+        }
+        val expectedSixNumberWindows = setOf(39, 78, 117)
+        listOf(mega, power).forEach { model ->
+            assertEquals(
+                expectedSixNumberWindows,
+                model.catalog.definitions
+                    .mapNotNull { (it.lookback as? FeatureLookbackWindow.DrawCount)?.count }
+                    .toSet()
+            )
+            assertTrue(model.catalog.definitions.all {
+                it.cutoffPolicy == FeatureCutoffPolicy.SOURCE_DRAW_IDS_STRICTLY_BEFORE_TARGET
+            })
+        }
         assertTrue(lotto.catalog.definitions.any { it.fieldId.startsWith("MAIN.") })
         assertTrue(lotto.catalog.definitions.any { it.fieldId.startsWith("BONUS.") })
     }
@@ -104,4 +124,62 @@ class StandardFeatureModelCatalogRegistryTest {
             })
         }
     }
+
+    @Test
+    fun standardCatalogSemanticCrosswalkRejectsMetricFormulaMismatches() {
+        val models = StandardFeatureModelCatalogRegistry.models
+        models.forEach { model ->
+            assertNull(
+                StandardFeatureModelCatalogRegistry.validateStandardCatalogSemantics(
+                    model.schema, model.catalog
+                )
+            )
+        }
+
+        val mega = models.single { it.productId == LotteryProduct.MEGA_6_45.productId }
+        val mismatchedDefinitions = mega.catalog.definitions.map { definition ->
+            if (definition.fieldId.contains(".FREQUENCY.")) {
+                definition.copy(formulaId = "lotosi.number.gap.draw-count")
+            } else {
+                definition
+            }
+        }
+        val mismatched = FeatureSemanticCatalogCodec.create(
+            mega.schema, mega.catalog.catalogVersion, mismatchedDefinitions
+        )
+        assertTrue(
+            StandardFeatureModelCatalogRegistry.validateStandardCatalogSemantics(
+                mega.schema, mismatched
+            )?.contains("formula/metric contract") == true
+        )
+
+        val unregisteredVersion = FeatureSemanticCatalogCodec.create(
+            mega.schema,
+            "custom-unregistered-catalog-v1",
+            mega.catalog.definitions
+        )
+        assertTrue(
+            StandardFeatureModelCatalogRegistry.validateStandardCatalogSemantics(
+                mega.schema, unregisteredVersion
+            )?.contains("versions must be registered together") == true
+        )
+    }
+
+    @Test
+    fun threeDigitFrequencyAndGapFormulaIdsAreScopeNeutral() {
+        val models = StandardFeatureModelCatalogRegistry.models.filter {
+            it.productId == LotteryProduct.MAX_3D.productId ||
+                it.productId == LotteryProduct.MAX_3D_PRO.productId
+        }
+        val ids = models.flatMap { model ->
+            model.catalog.definitions.map { it.formulaId }
+        }.toSet()
+
+        assertTrue("Neutral three-digit frequency formula ID is missing.", 
+            "lotosi.threed.frequency.token-count" in ids)
+        assertTrue("Neutral three-digit gap formula ID is missing.",
+            "lotosi.threed.gap.draw-count" in ids)
+        assertTrue(ids.none { it.contains("all-prize-token-count") || it.contains("all-prize-draw-count") })
+    }
+
 }

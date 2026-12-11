@@ -21,7 +21,7 @@ class ForecastEvaluationUseCaseTest {
     private val targetAt = Instant.parse("2026-12-06T11:00:00Z")
     private val identity = DrawIdentity(
         "MEGA_6_45",
-        "mega-20261206-001",
+        "01597",
         targetAt,
         "EVENING"
     )
@@ -103,7 +103,7 @@ class ForecastEvaluationUseCaseTest {
     @Test
     fun powerMainOnlyForecastEvaluatesMainHitsAndLeavesJackpotTwoUnpredicted() {
         val targetAt = Instant.parse("2026-12-08T11:00:00Z")
-        val targetId = "power-20261208-001"
+        val targetId = "01435"
         val forecast = ForecastReceiptCodec.create(
             ForecastReceiptRequest(
                 forecastRunId = "power-main-only-eval-20261208-001",
@@ -216,7 +216,7 @@ class ForecastEvaluationUseCaseTest {
     fun lottoFiveMainNumbersAndBonusAreScoredSeparatelyAgainstMainHypergeometricBaseline() {
         val targetAt = Instant.parse("2026-12-08T06:00:00Z") // 13:00 Asia/Ho_Chi_Minh
         val targetDate = LocalDate.of(2026, 12, 8)
-        val targetId = "lotto-20261208-day-001"
+        val targetId = "01055"
         val lottoForecast = ForecastReceiptCodec.create(
             ForecastReceiptRequest(
                 forecastRunId = "lotto-day-forecast-20261208-001",
@@ -298,7 +298,7 @@ class ForecastEvaluationUseCaseTest {
     fun lottoForecastEvaluationRejectsActualFromTheOtherSession() {
         val targetAt = Instant.parse("2026-12-08T06:00:00Z")
         val targetDate = LocalDate.of(2026, 12, 8)
-        val targetId = "lotto-20261208-day-002"
+        val targetId = "01056"
         val lottoForecast = ForecastReceiptCodec.create(
             ForecastReceiptRequest(
                 forecastRunId = "lotto-day-forecast-20261208-002",

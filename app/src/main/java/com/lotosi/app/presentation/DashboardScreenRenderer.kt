@@ -14,6 +14,7 @@ import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.util.TypedValue
 import android.widget.Button
 import android.widget.ArrayAdapter
 import android.widget.EditText
@@ -30,6 +31,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.ThreeDigitTopTenForecastScope
+import com.lotosi.app.domain.TrainingHistoryWindowPolicy
 
 /**
  * Quotes CSV cells and neutralizes spreadsheet formula prefixes from externally
@@ -1981,7 +1983,11 @@ internal class DashboardScreenRenderer(
             }
             private val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = secondaryTextColor
-                textSize = context.resources.displayMetrics.scaledDensity * 9f
+                textSize = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    9f,
+                    context.resources.displayMetrics
+                )
                 textAlign = Paint.Align.RIGHT
             }
             private val series = listOf(
@@ -2479,13 +2485,13 @@ internal class DashboardScreenRenderer(
 
         val coverage = canonicalHistoryCoverage
         addSectionHeading(
-            "ĐỘ PHỦ LỊCH SỬ CHUẨN · READ-ONLY",
-            "Đối chiếu các ngày/slot theo lịch đang khai báo với bản ghi canonical TRUE đã lưu. Gap chỉ là ứng viên cần xác minh, không mặc định là kỳ bị thiếu."
+            "KIỂM ĐỊNH CHUỖI MÃ KỲ · READ-ONLY",
+            "Chỉ dùng mã kỳ tự nhiên tăng dần theo từng sản phẩm. Ngày nghỉ hoặc khoảng cách ngày không tạo kỳ thiếu. Lotto 5/35 được đối chiếu chung hai phiên theo một chuỗi mã kỳ."
         )
         val coverageCard = card()
         when {
             coverage.isLoading -> coverageCard.addView(
-                styledText("ĐANG KIỂM TRA ĐỘ PHỦ LỊCH SỬ...", 11f, warningColor, true)
+                styledText("ĐANG KIỂM ĐỊNH CHUỖI MÃ KỲ...", 11f, warningColor, true)
             )
             coverage.error != null -> coverageCard.addView(
                 styledText(coverage.error, 11f, errorColor, true)
@@ -2493,25 +2499,10 @@ internal class DashboardScreenRenderer(
             coverage.hasRun -> {
                 coverageCard.addView(
                     styledText(
-                        "CANONICAL TRUE ${coverage.totalCanonicalRecordCount} · PHIÊN LỊCH ĐÃ ĐẾN HẠN ${coverage.totalScheduledDateCandidateCount}",
+                        "CANONICAL TRUE ${coverage.totalCanonicalRecordCount} · THIẾU MÃ ${coverage.totalMissingDrawIdCount} · TRÙNG ${coverage.totalDuplicateDrawIdCount} · MÃ SAI ${coverage.totalInvalidDrawIdCount}",
                         11f,
                         primaryTextColor,
                         true
-                    )
-                )
-                coverageCard.addView(
-                    styledText(
-                        "CÓ 1 BẢN GHI ${coverage.totalCoveredDateCount} · GAP ỨNG VIÊN ${coverage.totalGapCandidateCount} · MƠ HỒ ${coverage.totalAmbiguousDateCount}",
-                        10f,
-                        if (coverage.totalGapCandidateCount + coverage.totalAmbiguousDateCount > 0) warningColor else secondaryTextColor,
-                        true
-                    )
-                )
-                coverageCard.addView(
-                    styledText(
-                        "BẢN GHI NGOÀI LỊCH HIỆN HÀNH ${coverage.totalRecordsOutsideCurrentScheduleCount} · MỐC KIỂM TRA ${coverage.cutoffDate}",
-                        10f,
-                        secondaryTextColor
                     )
                 )
                 coverage.slots.forEach { slot ->
@@ -2525,52 +2516,66 @@ internal class DashboardScreenRenderer(
                     )
                     coverageCard.addView(
                         styledText(
-                            "Đã lưu ${slot.canonicalRecordCount} · lịch đến hạn ${slot.scheduledDateCandidateCount} · phủ duy nhất ${slot.coveredDateCount} · gap ${slot.gapCandidateCount} · mơ hồ ${slot.ambiguousDateCount}",
+                            "Đã xác minh ${slot.canonicalRecordCount} kỳ · mã đầu ${slot.firstDrawId ?: "—"} · mã cuối ${slot.lastDrawId ?: "—"}",
                             10f,
                             secondaryTextColor
                         )
                     )
                     coverageCard.addView(
                         styledText(
-                            "Dữ liệu: " + (slot.oldestCanonicalDrawDate ?: "—") +
-                                " → " + (slot.newestCanonicalDrawDate ?: "—") +
-                                if (slot.todaySessionNotYetDue) " · phiên hôm nay chưa đến hạn" else "",
+                            if (slot.sequenceComplete) "CHUỖI MÃ KỲ LIÊN TỤC · PASS" else "CHUỖI MÃ KỲ CẦN XỬ LÝ",
                             10f,
-                            mutedTextColor
+                            if (slot.sequenceComplete) secondaryTextColor else warningColor,
+                            true
                         )
                     )
                     coverageCard.addView(
                         styledText(
-                            "LỊCH SỬ ${slot.historySpanDays}/${slot.minimumHistoryDays} NGÀY · " +
-                                if (slot.meetsMinimumTrainingHistorySpan) "ĐẠT MỐC TỐI THIỂU" else "CHƯA ĐỦ ${slot.minimumHistoryDays} NGÀY",
+                            if (slot.automaticTrainingEligible) {
+                                "FEATURE WINDOW · PASS"
+                            } else if (slot.automaticTrainingSequenceComplete) {
+                                "ID LIÊN TỤC · CHƯA ĐỦ ĐỘ SÂU"
+                            } else {
+                                "ID CHƯA LIÊN TỤC · KHÓA HUẤN LUYỆN"
+                            },
                             10f,
-                            if (slot.meetsMinimumTrainingHistorySpan) secondaryTextColor else warningColor,
+                            if (slot.automaticTrainingEligible) secondaryTextColor else warningColor,
                             true
                         )
                     )
-                    if (slot.gapDatePreview.isNotEmpty()) {
+                    coverageCard.addView(
+                        styledText(
+                            "Độ sâu theo số kỳ: ${slot.automaticTrainingObservedDrawCount}/${slot.automaticTrainingRequiredDrawCount} · không dùng ngày/tháng",
+                            9f,
+                            mutedTextColor
+                        )
+                    )
+                    coverageCard.addView(styledText(slot.sequenceReason, 9f, mutedTextColor))
+                    if (slot.missingDrawIdPreview.isNotEmpty()) {
                         coverageCard.addView(
-                            styledText(
-                                "Ngày gap ứng viên: " + slot.gapDatePreview.joinToString(", "),
-                                9f,
-                                warningColor
-                            )
+                            styledText("MÃ KỲ THIẾU: " + slot.missingDrawIdPreview.joinToString(", "), 9f, warningColor)
                         )
                     }
-                    if (slot.ambiguousDatePreview.isNotEmpty()) {
+                    if (slot.duplicateDrawIds.isNotEmpty()) {
                         coverageCard.addView(
-                            styledText(
-                                "Ngày có nhiều bản ghi: " + slot.ambiguousDatePreview.joinToString(", "),
-                                9f,
-                                errorColor
-                            )
+                            styledText("MÃ KỲ TRÙNG: " + slot.duplicateDrawIds.joinToString(", "), 9f, errorColor)
+                        )
+                    }
+                    if (slot.invalidDrawIds.isNotEmpty()) {
+                        coverageCard.addView(
+                            styledText("MÃ KỲ KHÔNG HỢP LỆ: " + slot.invalidDrawIds.joinToString(", "), 9f, errorColor)
+                        )
+                    }
+                    if (slot.outOfOrderTransitions.isNotEmpty()) {
+                        coverageCard.addView(
+                            styledText("MÃ KỲ ĐẢO THỨ TỰ: " + slot.outOfOrderTransitions.joinToString(", "), 9f, errorColor)
                         )
                     }
                 }
             }
             else -> coverageCard.addView(
                 styledText(
-                    "Chưa chạy kiểm tra. Báo cáo chỉ đọc, không tự nạp bổ sung lịch sử.",
+                    "Chưa chạy kiểm định. Báo cáo chỉ đọc, không tự nạp bổ sung lịch sử.",
                     10f,
                     secondaryTextColor
                 )
@@ -2580,7 +2585,7 @@ internal class DashboardScreenRenderer(
             coverageCard.addView(styledText("Audit: $it", 9f, mutedTextColor))
         }
         val coverageButton = Button(context).apply {
-            text = if (coverage.isLoading) "ĐANG KIỂM TRA..." else "KIỂM TRA ĐỘ PHỦ LỊCH SỬ"
+            text = if (coverage.isLoading) "ĐANG KIỂM ĐỊNH..." else "KIỂM ĐỊNH CHUỖI MÃ KỲ"
             isEnabled = !coverage.isLoading
             isAllCaps = false
             textSize = 12f
@@ -2596,15 +2601,7 @@ internal class DashboardScreenRenderer(
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(9) }
         )
-        coverageCard.addView(
-            styledText(
-                "Lotto 5/35 dùng một stream ALL_SESSIONS gộp DAY_13 + NIGHT_21, yêu cầu tối thiểu 180 ngày. Các sản phẩm còn lại yêu cầu 365 ngày. Hai slot Lotto vẫn giữ danh tính riêng khi lưu và xác minh. Gap chỉ là ứng viên, cần đối chiếu nguồn trước khi backfill.",
-                9f,
-                secondaryTextColor
-            )
-        )
         addCard(coverageCard)
-
         addSectionHeading(
             "THỐNG KÊ CẶP KẾT QUẢ A/B/C",
             "Đối chiếu toàn bộ các cặp kỳ đã xác minh trong từng bể dữ liệu."
@@ -3051,6 +3048,156 @@ internal class DashboardScreenRenderer(
                         secondaryTextColor
                     )
                 )
+                feedbackReplayCard.addView(
+                    styledText(
+                        "NUMERIC ATTRIBUTION · READY ${feedbackReplayDataset.attributedNumericSampleCount} · UNSUPPORTED ${feedbackReplayDataset.unsupportedNumericAttributionCount} · REJECTED ${feedbackReplayDataset.rejectedNumericAttributionCount}",
+                        9f,
+                        if (feedbackReplayDataset.unsupportedNumericAttributionCount + feedbackReplayDataset.rejectedNumericAttributionCount > 0) warningColor else secondaryTextColor,
+                        true
+                    )
+                )
+                feedbackReplayDataset.recentAttributionSamples.forEach { sample ->
+                    feedbackReplayCard.addView(divider())
+                    feedbackReplayCard.addView(
+                        styledText(
+                            "${sample.productId} · ${sample.targetDrawDate} · ${sample.drawSlot}",
+                            10f,
+                            primaryTextColor,
+                            true
+                        )
+                    )
+                    feedbackReplayCard.addView(
+                        styledText(
+                            "RUN ${sample.forecastRunId} · ${sample.predictorId}/${sample.predictorVersion}",
+                            9f,
+                            secondaryTextColor
+                        )
+                    )
+                    if (sample.status != "READY") {
+                        feedbackReplayCard.addView(
+                            styledText(
+                                "ATTRIBUTION: ${sample.status}",
+                                9f,
+                                warningColor,
+                                true
+                            )
+                        )
+                    } else {
+                        sample.channels.forEach { channel ->
+                            feedbackReplayCard.addView(
+                                styledText(
+                                    "${channel.channelId}: TRÚNG ${channel.hitCount} · DỰ BÁO SAI ${channel.falsePositiveCount} · BỎ SÓT ${channel.missedActualCount}",
+                                    9f,
+                                    primaryTextColor,
+                                    true
+                                )
+                            )
+                            val details = channel.entries.take(10).joinToString(" · ") { entry ->
+                                val outcomeLabel = when (entry.outcome) {
+                                    "HIT" -> "TRÚNG"
+                                    "FALSE_POSITIVE" -> "SAI"
+                                    "MISSED_ACTUAL" -> "BỎ SÓT"
+                                    else -> entry.outcome
+                                }
+                                val heat = entry.heatBand?.let { " $it" }.orEmpty()
+                                "${entry.number} $outcomeLabel #${entry.modelRank} score=${entry.modelScore} freq=${entry.historicalFrequency} recent20=${entry.recent20Frequency} gap=${entry.gapDraws}$heat"
+                            }
+                            if (details.isNotBlank()) {
+                                feedbackReplayCard.addView(styledText(details, 8f, secondaryTextColor))
+                            }
+                        }
+                    }
+                }
+                feedbackReplayDataset.recentG3AttributionSamples.forEach { sample ->
+                    feedbackReplayCard.addView(divider())
+                    feedbackReplayCard.addView(
+                        styledText(
+                            "${sample.productId} · ${sample.targetDrawDate} · ${sample.drawSlot} · ${sample.scope}",
+                            10f,
+                            primaryTextColor,
+                            true
+                        )
+                    )
+                    feedbackReplayCard.addView(
+                        styledText(
+                            "G3 RUN ${sample.forecastRunId} · ${sample.status} · ${sample.certificationStatus ?: "NO_CERTIFICATION"}",
+                            9f,
+                            if (sample.status == "READY") secondaryTextColor else warningColor
+                        )
+                    )
+                    sample.methods.forEach { method ->
+                        feedbackReplayCard.addView(
+                            styledText(
+                                "${method.methodId}: TRÚNG ${method.matchedCodes.size} · DỰ BÁO SAI ${method.falsePositiveCodes.size} · BỎ SÓT ${method.missedActuals.size}",
+                                9f,
+                                primaryTextColor,
+                                true
+                            )
+                        )
+                        feedbackReplayCard.addView(
+                            styledText(
+                                "TOP-10: ${method.topTen.joinToString(", ")}",
+                                8f,
+                                secondaryTextColor
+                            )
+                        )
+                        if (method.falsePositiveCodes.isNotEmpty() || method.missedActuals.isNotEmpty()) {
+                            val misses = method.missedActuals.take(10).joinToString(", ") {
+                                "${it.code}#${it.preDrawRank}"
+                            }
+                            feedbackReplayCard.addView(
+                                styledText(
+                                    "SAI: ${method.falsePositiveCodes.take(10).joinToString(", ")} · BỎ SÓT: $misses",
+                                    8f,
+                                    secondaryTextColor
+                                )
+                            )
+                        }
+                        val explanations = method.codeExplanations.take(12).joinToString(" · ") { entry ->
+                            val label = when (entry.outcome) {
+                                "TRUE_POSITIVE" -> "TRÚNG"
+                                "FALSE_POSITIVE" -> "SAI"
+                                "MISSED_ACTUAL" -> "BỎ SÓT"
+                                else -> entry.outcome
+                            }
+                            val rates = listOfNotNull(
+                                entry.overallRate?.let { "all=$it" },
+                                entry.recent30Rate?.let { "r30=$it" },
+                                entry.recent100Rate?.let { "r100=$it" },
+                                entry.recent300Rate?.let { "r300=$it" },
+                                entry.decayedRate?.let { "decay=$it" }
+                            ).joinToString("/")
+                            val contributions = listOfNotNull(
+                                entry.overallContribution?.let { "cAll=$it" },
+                                entry.recent30Contribution?.let { "c30=$it" },
+                                entry.recent100Contribution?.let { "c100=$it" },
+                                entry.recent300Contribution?.let { "c300=$it" },
+                                entry.decayedContribution?.let { "cDecay=$it" }
+                            ).joinToString("/")
+                            "${entry.code} $label #${entry.preDrawRank} score=${entry.preDrawScore} $rates $contributions"
+                        }
+                        if (explanations.isNotBlank()) {
+                            feedbackReplayCard.addView(styledText(explanations, 8f, secondaryTextColor))
+                        }
+                    }
+                    if (sample.ablations.isNotEmpty()) {
+                        val ablationText = sample.ablations.joinToString(" · ") { item ->
+                            "${item.variantId}: ${item.baselineHitCount}→${item.ablatedHitCount} (Δ${item.hitDelta})"
+                        }
+                        feedbackReplayCard.addView(
+                            styledText("ABLATION DESCRIPTIVE: $ablationText", 8f, secondaryTextColor)
+                        )
+                    }
+                }
+                if (feedbackReplayDataset.recentAttributionSamples.any { it.status == "READY" }) {
+                    feedbackReplayCard.addView(
+                        styledText(
+                            "Các chỉ số trên mô tả điểm và đặc trưng đã dùng trước kỳ quay; không chứng minh nguyên nhân của kết quả ngẫu nhiên và chưa kích hoạt huấn luyện.",
+                            9f,
+                            secondaryTextColor
+                        )
+                    )
+                }
                 feedbackReplayCard.addView(
                     styledText(
                         "Forecast không có Evaluation hợp lệ: ${feedbackReplayDataset.forecastWithoutValidEvaluationCount}. Dataset này chỉ là projection read-only; chưa phải lệnh huấn luyện.",
@@ -3980,7 +4127,7 @@ internal class DashboardScreenRenderer(
     }
 
     private fun styleNavigation(view: TextView, selected: Boolean) {
-        view.setTextColor(if (selected) cyanColor else secondaryTextColor)
+        view.setTextColor(if (selected) primaryTextColor else secondaryTextColor)
         view.background = if (selected) {
             roundedGradientDrawable(
                 intArrayOf(Color.rgb(0, 176, 255), sapphireColor),
@@ -4066,7 +4213,10 @@ internal class DashboardScreenRenderer(
         }
 
     private fun roundedGradientDrawable(colors: IntArray, stroke: Int, radiusDp: Int): GradientDrawable =
-        GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors).apply {
+        GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            colors.map(::darkenGradientForContrast).toIntArray()
+        ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
             setStroke(dp(1), stroke)
@@ -4078,6 +4228,15 @@ internal class DashboardScreenRenderer(
             cornerRadius = dp(radiusDp).toFloat()
             setStroke(dp(1), stroke)
         }
+
+    private fun darkenGradientForContrast(color: Int): Int {
+        val factor = 0.58f
+        return Color.rgb(
+            (Color.red(color) * factor).toInt(),
+            (Color.green(color) * factor).toInt(),
+            (Color.blue(color) * factor).toInt()
+        )
+    }
 
     private fun blend(foreground: Int, background: Int, ratio: Float): Int {
         val inverse = 1f - ratio

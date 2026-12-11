@@ -60,6 +60,16 @@ class TwoOfThreeVerifier {
         expectedIdentity: DrawIdentity,
         observations: List<SourceObservation>
     ): VerificationDecision {
+        if (!DrawIdSequenceAuditor.isNaturalDrawId(expectedIdentity.drawId)) {
+            return VerificationDecision(
+                status = VerificationStatus.PENDING,
+                trainingEligible = false,
+                agreeingSources = emptySet(),
+                dissentingSources = emptySet(),
+                unusableSources = emptySet(),
+                reason = "Source verification is blocked: draw ID must be a positive natural-number code."
+            )
+        }
         val activeObservations = observations.filter {
             it.source in PrimarySource.ACTIVE_PRIMARY_SOURCES
         }

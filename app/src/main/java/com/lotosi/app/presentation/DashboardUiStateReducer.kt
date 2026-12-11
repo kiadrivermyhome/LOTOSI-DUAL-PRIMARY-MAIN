@@ -2,6 +2,9 @@ package com.lotosi.app.presentation
 
 import com.lotosi.app.data.UpdateAllGamesEvent
 import com.lotosi.app.domain.DashboardArchiveOverview
+import com.lotosi.app.domain.ThreeDigitTopTenEvaluationDiagnostics
+import com.lotosi.app.domain.ThreeDigitTopTenMethodEvaluation
+import com.lotosi.app.domain.ThreeDigitTopTenAblationEvaluation
 import com.lotosi.app.domain.CanonicalHistoryCoverageReport
 import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
@@ -29,21 +32,79 @@ import java.time.format.DateTimeFormatter
  * Pure presentation-state mapping. It does not fetch data, perform I/O,
  * coordinate synchronization, or mutate domain/persistence state.
  */
-internal class DashboardUiStateReducer(
+internal object G3FeedbackAttributionUiMapper {
+    fun map(diagnostics: ThreeDigitTopTenEvaluationDiagnostics?): Pair<
+        String,
+        Pair<List<G3FeedbackMethodUiState>, List<G3FeedbackAblationUiState>>
+    > {
+        if (diagnostics == null) return "NO_TYPED_DIAGNOSTICS" to (emptyList<G3FeedbackMethodUiState>() to emptyList())
+
+        val methods = diagnostics.methodDetails.map { method ->
+            mapMethod(method)
+        }
+        val ablations = diagnostics.ablations.map { ablation ->
+            mapAblation(ablation)
+        }
+        return "READY" to (methods to ablations)
+    }
+
+    private fun mapMethod(method: ThreeDigitTopTenMethodEvaluation): G3FeedbackMethodUiState =
+        G3FeedbackMethodUiState(
+            methodId = method.methodId,
+            topTen = method.topTen.toList(),
+            matchedCodes = method.matchedCodes.toList(),
+            falsePositiveCodes = method.falsePositiveCodes.toList(),
+            missedActuals = method.missedActuals
+                .sortedBy { it.preDrawRank }
+                .take(20)
+                .map { G3FeedbackMissedCodeUiState(it.code, it.preDrawRank, it.preDrawScore) },
+            codeExplanations = method.codeExplanations
+                .sortedBy { it.preDrawRank }
+                .take(20)
+                .map { explanation ->
+                    G3FeedbackCodeUiState(
+                        code = explanation.code,
+                        outcome = explanation.outcome.name,
+                        preDrawRank = explanation.preDrawRank,
+                        preDrawScore = explanation.preDrawScore,
+                        totalOccurrenceCount = explanation.totalOccurrenceCount,
+                        overallRate = explanation.overallRate,
+                        recent30Rate = explanation.recent30Rate,
+                        recent100Rate = explanation.recent100Rate,
+                        recent300Rate = explanation.recent300Rate,
+                        decayedRate = explanation.decayedRate,
+                        overallContribution = explanation.components.overall,
+                        recent30Contribution = explanation.components.recent30,
+                        recent100Contribution = explanation.components.recent100,
+                        recent300Contribution = explanation.components.recent300,
+                        decayedContribution = explanation.components.decayed,
+                        reconstructedScore = explanation.components.reconstructedScore
+                    )
+                }
+        )
+
+    private fun mapAblation(ablation: ThreeDigitTopTenAblationEvaluation): G3FeedbackAblationUiState =
+        G3FeedbackAblationUiState(
+            variantId = ablation.variantId,
+            baselineHitCount = ablation.baselineHitCount,
+            ablatedHitCount = ablation.ablatedHitCount,
+            hitDelta = ablation.hitDelta,
+            ablatedTopTen = ablation.ablatedTopTen.toList()
+        )
+}
+
+class DashboardUiStateReducer(
     products: List<com.lotosi.app.domain.LotteryProduct>,
     private val clock: Clock = Clock.systemUTC()
 ) {
     private val zoneId = ZoneId.of("Asia/Ho_Chi_Minh")
     private val initialProducts = products.flatMap { product ->
-        val days = product.drawDays
-            .sortedBy { it.value }
-            .joinToString(", ") { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } }
         product.drawSlots.map { slot ->
             ProductRowUiState(
                 productId = product.productId,
                 name = product.displayName,
                 slotId = slot.slotId,
-                schedule = "$days · ${slot.slotId}"
+                schedule = "Đối chiếu mã kỳ · ${slot.slotId}"
             )
         }
     }
@@ -209,32 +270,28 @@ internal class DashboardUiStateReducer(
             isLoading = false,
             hasRun = true,
             auditedAt = report.auditedAt.toString(),
-            cutoffDate = report.cutoffDate.toString(),
             totalCanonicalRecordCount = report.totalCanonicalRecordCount,
-            totalScheduledDateCandidateCount = report.totalScheduledDateCandidateCount,
-            totalCoveredDateCount = report.totalCoveredDateCount,
-            totalGapCandidateCount = report.totalGapCandidateCount,
-            totalAmbiguousDateCount = report.totalAmbiguousDateCount,
-            totalRecordsOutsideCurrentScheduleCount = report.totalRecordsOutsideCurrentScheduleCount,
+            totalMissingDrawIdCount = report.totalMissingDrawIdCount,
+            totalDuplicateDrawIdCount = report.totalDuplicateDrawIdCount,
+            totalInvalidDrawIdCount = report.totalInvalidDrawIdCount,
+            totalOutOfOrderTransitionCount = report.totalOutOfOrderTransitionCount,
             slots = report.slots.map { slot ->
                 CanonicalHistoryCoverageSlotUiState(
                     productId = slot.productId,
                     displayName = slot.displayName,
                     drawSlot = slot.drawSlot,
                     canonicalRecordCount = slot.canonicalRecordCount,
-                    oldestCanonicalDrawDate = slot.oldestCanonicalDrawDate?.toString(),
-                    newestCanonicalDrawDate = slot.newestCanonicalDrawDate?.toString(),
-                    historySpanDays = slot.historySpanDays,
-                    minimumHistoryDays = slot.minimumHistoryDays,
-                    meetsMinimumTrainingHistorySpan = slot.meetsMinimumTrainingHistorySpan,
-                    scheduledDateCandidateCount = slot.scheduledDateCandidateCount,
-                    coveredDateCount = slot.coveredDateCount,
-                    gapCandidateCount = slot.gapCandidateCount,
-                    ambiguousDateCount = slot.ambiguousDateCount,
-                    recordsOutsideCurrentScheduleCount = slot.recordsOutsideCurrentScheduleCount,
-                    todaySessionNotYetDue = slot.todaySessionNotYetDue,
-                    gapDatePreview = slot.gapDatePreview.map(LocalDate::toString),
-                    ambiguousDatePreview = slot.ambiguousDatePreview.map(LocalDate::toString)
+                    firstDrawId = slot.firstDrawId,
+                    lastDrawId = slot.lastDrawId,
+                    missingDrawIdCount = slot.missingDrawIdCount,
+                    missingDrawIdPreview = slot.missingDrawIdPreview,
+                    duplicateDrawIds = slot.duplicateDrawIds,
+                    invalidDrawIds = slot.invalidDrawIds,
+                    outOfOrderTransitions = slot.outOfOrderTransitions,
+                    sequenceComplete = slot.sequenceComplete,
+                    sequenceReason = slot.sequenceReason,
+                    automaticTrainingRequiredDrawCount = slot.automaticTrainingRequiredDrawCount,
+                    automaticTrainingSequenceComplete = slot.automaticTrainingSequenceComplete
                 )
             }
         )
@@ -384,6 +441,59 @@ internal class DashboardUiStateReducer(
             lineageMismatchCount = report.lineageMismatchCount,
             duplicateForecastRunIdCount = report.duplicateForecastRunIdCount,
             duplicateEvaluationConflictCount = report.duplicateEvaluationConflictCount,
+            attributedNumericSampleCount = report.attributedNumericSampleCount,
+            unsupportedNumericAttributionCount = report.unsupportedNumericAttributionCount,
+            rejectedNumericAttributionCount = report.rejectedNumericAttributionCount,
+            recentAttributionSamples = report.samples.takeLast(3).asReversed().map { sample ->
+                val attribution = sample.attribution
+                FeedbackAttributionSampleUiState(
+                    forecastRunId = sample.forecast.forecastRunId,
+                    productId = sample.forecast.productId,
+                    drawSlot = sample.forecast.drawSlot,
+                    targetDrawDate = sample.forecast.targetDrawDate.toString(),
+                    predictorId = sample.forecast.predictorId,
+                    predictorVersion = sample.forecast.predictorVersion,
+                    status = sample.attributionStatus ?: if (attribution != null) "READY" else "NOT_AVAILABLE",
+                    channels = attribution?.channels?.map { channel ->
+                        FeedbackAttributionChannelUiState(
+                            channelId = channel.channelId,
+                            hitCount = channel.hitCount,
+                            falsePositiveCount = channel.falsePositiveCount,
+                            missedActualCount = channel.missedActualCount,
+                            entries = channel.entries.take(12).map { entry ->
+                                FeedbackAttributionEntryUiState(
+                                    number = entry.number,
+                                    outcome = entry.outcome.name,
+                                    predictedTicketCount = entry.predictedTicketCount,
+                                    modelRank = entry.modelRank,
+                                    modelScore = entry.modelScore,
+                                    heatScore = entry.heatScore,
+                                    heatBand = entry.heatBand,
+                                    historicalFrequency = entry.historicalFrequency,
+                                    recent20Frequency = entry.recent20Frequency,
+                                    gapDraws = entry.gapDraws
+                                )
+                            }
+                        )
+                    }.orEmpty()
+                )
+            },
+            recentG3AttributionSamples = report.g3Samples.takeLast(3).asReversed().map { sample ->
+                val analysis = G3FeedbackAttributionUiMapper.map(
+                    sample.evaluation.threeDigitTopTenDiagnostics
+                )
+                G3FeedbackSampleUiState(
+                    forecastRunId = sample.forecast.forecastRunId,
+                    productId = sample.forecast.productId,
+                    drawSlot = sample.forecast.drawSlot,
+                    targetDrawDate = sample.forecast.targetDrawDate.toString(),
+                    scope = sample.forecast.scope.name,
+                    status = analysis.first,
+                    certificationStatus = sample.evaluation.threeDigitTopTenDiagnostics?.certificationStatus,
+                    methods = analysis.second.first,
+                    ablations = analysis.second.second
+                )
+            },
             g3ForecastReceiptFileCount = report.g3ForecastReceiptFileCount,
             validG3ForecastReceiptCount = report.validG3ForecastReceiptCount,
             invalidG3ForecastReceiptCount = report.invalidG3ForecastReceiptCount,

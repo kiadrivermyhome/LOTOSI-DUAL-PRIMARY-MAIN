@@ -56,9 +56,12 @@ sealed interface DatasetSnapshotCreateResult {
 
 data class CreateDatasetSnapshotRequest(
     val productId: String,
+    /** Evidence/provenance as-of time only; never used to order or select draw history. */
     val cutoffAt: Instant,
     /** Null selects the product's single training stream. Lotto always resolves to ALL_SESSIONS. */
-    val drawSlot: String? = null
+    val drawSlot: String? = null,
+    /** Natural provider-issued upper ID boundary. Null selects the largest canonical ID. */
+    val throughDrawId: String? = null
 )
 
 /**
@@ -90,7 +93,8 @@ object DatasetSnapshotScope {
 /**
  * Single canonical encoding for reproducible content fingerprints and durable
  * storage. All maps are sorted before encoding; draw order is canonical
- * chronological order and is validated rather than silently normalized on read.
+ * ascending natural draw-ID order. Date/time values remain provenance metadata
+ * and are never used to establish the history sequence.
  */
 object DatasetSnapshotCodec {
     private const val SNAPSHOT_MAGIC = 0x4C4F5453
@@ -225,12 +229,21 @@ object DatasetSnapshotCodec {
         if (cutoffAt.nano % 1_000_000 != 0) {
             return "Dataset snapshot cutoff must use exact millisecond precision."
         }
+        if (draws.any { it.identity.drawAt.isAfter(cutoffAt) }) {
+            return "Dataset snapshot contains a draw after its immutable cutoff."
+        }
         if (draws.isEmpty() || draws.size > MAX_DRAW_COUNT) {
             return "Dataset snapshot must contain between 1 and $MAX_DRAW_COUNT draws."
         }
+        if (draws.any { !DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) }) {
+            return "Dataset snapshot contains a non-natural provider draw ID."
+        }
         val comparator = drawComparator()
         if (draws != draws.sortedWith(comparator)) {
-            return "Dataset snapshot draws are not in canonical chronological order."
+            return "Dataset snapshot draws are not in canonical ascending draw-ID order."
+        }
+        if (draws.map { it.identity.drawId.toBigInteger() }.distinct().size != draws.size) {
+            return "Dataset snapshot contains duplicate numeric natural Draw IDs."
         }
         if (draws.map { it.identity }.distinct().size != draws.size) {
             return "Dataset snapshot contains duplicate draw identities."
@@ -241,9 +254,6 @@ object DatasetSnapshotCodec {
             }
             if (!DatasetSnapshotScope.acceptsDrawSlot(product.productId, drawSlot, draw.identity.drawSlot)) {
                 return "Dataset snapshot contains a draw outside its declared product/training scope."
-            }
-            if (draw.identity.drawAt.isAfter(cutoffAt)) {
-                return "Dataset snapshot contains a draw after its cutoff; future-data leakage blocked."
             }
             when (val integrity = CanonicalDrawHistoryIntegrityValidator.validate(
                 identity = draw.identity,
@@ -261,10 +271,23 @@ object DatasetSnapshotCodec {
     }
 
     private fun drawComparator(): Comparator<DatasetSnapshotDraw> =
-        compareBy<DatasetSnapshotDraw> { it.identity.drawAt }
-            .thenBy { it.identity.productId }
-            .thenBy { it.identity.drawId }
-            .thenBy { it.identity.drawSlot }
+        Comparator { first, second ->
+            val idOrder = DrawIdSequenceAuditor.compareNaturalDrawIds(
+                first.identity.drawId,
+                second.identity.drawId
+            )
+            if (idOrder != 0) {
+                idOrder
+            } else {
+                compareValuesBy(
+                    first,
+                    second,
+                    { it.identity.productId },
+                    { it.identity.drawSlot },
+                    { it.identity.drawAt }
+                )
+            }
+        }
 
     private fun encodeHistory(
         productId: String,
@@ -388,8 +411,9 @@ object DatasetSnapshotCodec {
 
 /**
  * Builds one product-specific immutable input snapshot from verified canonical
- * pool history. The canonical pool reader enforces data provenance; this use
- * case fixes product identity and the inclusive historical cutoff.
+ * pool history. Every product contributes exactly 161 consecutive natural
+ * provider Draw IDs, selected backwards from the upper ID boundary.
+ * Dates and timestamps do not determine which draw rows enter the window.
  */
 interface DatasetSnapshotCreator {
     fun execute(request: CreateDatasetSnapshotRequest): DatasetSnapshotCreateResult
@@ -427,17 +451,13 @@ class CreateDatasetSnapshotUseCase(
             DatasetSnapshotScope.isUnifiedLotto(product.productId, drawSlot)
         ) null else drawSlot
 
-        val archiveStartAt = product.firstDrawDate
-            .atStartOfDay(ZoneId.of("Asia/Ho_Chi_Minh"))
-            .toInstant()
-        if (request.cutoffAt.isBefore(archiveStartAt)) {
-            return rejected("Snapshot cutoff predates the product's first official draw date.")
-        }
+        // Read the complete canonical product stream. Do not filter by drawAt,
+        // date or elapsed time: the provider-issued draw ID selects the window.
+        // cutoffAt is retained solely to validate the time provenance of the
+        // immutable raw evidence used to reproduce each source quorum.
         val queryResult = poolHistoryReader.execute(
             CanonicalPoolHistoryQuery(
                 poolId = pool.poolId,
-                fromEpochMs = archiveStartAt.toEpochMilli(),
-                toEpochMs = request.cutoffAt.toEpochMilli(),
                 drawSlot = historyQueryDrawSlot
             )
         )
@@ -449,16 +469,53 @@ class CreateDatasetSnapshotUseCase(
         if (productRows.isEmpty()) {
             return rejected("No verified canonical history exists for this product at the requested cutoff.")
         }
-        if (productRows.any { it.identity.drawAt.isAfter(request.cutoffAt) }) {
-            return rejected("History reader returned a future draw; snapshot creation blocked.")
+        if (productRows.any { !DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) }) {
+            return rejected("Canonical history contains a non-natural provider draw ID.")
         }
+
+
+        val throughDrawId = request.throughDrawId?.let { requestedId ->
+            if (!DrawIdSequenceAuditor.isNaturalDrawId(requestedId)) {
+                return rejected("Snapshot throughDrawId must be a positive natural number.")
+            }
+            val requestedNumericId = requestedId.toBigInteger()
+            val exists = productRows.any {
+                DrawIdSequenceAuditor.compareNaturalDrawIds(it.identity.drawId, requestedId) == 0
+            }
+            if (!exists) {
+                return rejected("Requested throughDrawId is not present in verified canonical history.")
+            }
+            requestedNumericId
+        } ?: productRows.maxOfOrNull { it.identity.drawId.toBigInteger() }
+            ?: return rejected("No natural draw IDs exist in canonical history.")
+        val boundedProductRows = productRows.filter {
+            it.identity.drawId.toBigInteger() <= throughDrawId
+        }
+        if (boundedProductRows.isEmpty()) {
+            return rejected("No verified canonical draws exist at or below the requested draw-ID boundary.")
+        }
+        val candidateDraws = boundedProductRows.map { row ->
+            DatasetSnapshotDraw(
+                identity = row.identity,
+                payload = row.payload,
+                evidenceRecordIdsBySource = row.evidenceSha256BySource.toSortedMap()
+            )
+        }
+        val inputWindow = TrainingHistoryWindowPolicy.selectInputWindow(
+            productId = product.productId,
+            draws = candidateDraws,
+            asOf = request.cutoffAt
+        )
+        if (!inputWindow.ready) return rejected(inputWindow.reason)
+        val selectedIdentities = inputWindow.selectedDraws.map { it.identity }.toSet()
+        val selectedRows = boundedProductRows.filter { it.identity in selectedIdentities }
 
         val expectedManagerId = globalSupervisor.managerIdFor(product.productId)
             ?: return rejected("Global supervisor has no manager for the requested snapshot product.")
         val expectedModelId = globalSupervisor.modelIdFor(product.productId)
             ?: return rejected("Global supervisor has no model route for the requested snapshot product.")
 
-        for (row in productRows) {
+        for (row in selectedRows) {
             val route = globalSupervisor.route(row.identity)
                 ?: return rejected(
                     "Global supervisor cannot route canonical draw " +
@@ -509,13 +566,7 @@ class CreateDatasetSnapshotUseCase(
             }
         }
 
-        val draws = productRows.map { row ->
-            DatasetSnapshotDraw(
-                identity = row.identity,
-                payload = row.payload,
-                evidenceRecordIdsBySource = row.evidenceSha256BySource.toSortedMap()
-            )
-        }
+        val draws = inputWindow.selectedDraws
         val snapshot = runCatching {
             DatasetSnapshotCodec.create(
                 productId = product.productId,

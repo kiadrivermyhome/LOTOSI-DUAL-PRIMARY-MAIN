@@ -2,183 +2,169 @@ package com.lotosi.app.domain
 
 import java.time.Clock
 import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
 
 data class CanonicalHistorySlotCoverage(
     val productId: String,
     val displayName: String,
+    /** ALL_SESSIONS for Lotto 5/35; otherwise the product's only slot. */
     val drawSlot: String,
-    val firstDrawDate: LocalDate,
-    val cutoffDate: LocalDate,
     val canonicalRecordCount: Int,
-    val oldestCanonicalDrawDate: LocalDate?,
-    val newestCanonicalDrawDate: LocalDate?,
-    val historySpanDays: Long,
-    val meetsMinimumTrainingHistorySpan: Boolean,
-    val scheduledDateCandidateCount: Int,
-    val coveredDateCount: Int,
-    val gapCandidateCount: Int,
-    val ambiguousDateCount: Int,
-    val recordsOutsideCurrentScheduleCount: Int,
-    val todaySessionNotYetDue: Boolean,
-    val gapDatePreview: List<LocalDate>,
-    val ambiguousDatePreview: List<LocalDate>,
-    val minimumHistoryDays: Long = TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS
+    val firstDrawId: String?,
+    val lastDrawId: String?,
+    val missingDrawIdCount: Long,
+    val missingDrawIdPreview: List<String>,
+    val duplicateDrawIds: List<String>,
+    val invalidDrawIds: List<String>,
+    val outOfOrderTransitions: List<String>,
+    val sequenceComplete: Boolean,
+    val sequenceReason: String,
+    /** Exact snapshot lineage for the same ID sequence used by feature preparation. */
+    val automaticTrainingHistoryFingerprint: String?,
+    /** Readiness is sequence/schema/evidence integrity only; it does not enable AI training. */
+    val automaticTrainingEligible: Boolean,
+    val automaticTrainingReadinessReason: String,
+    val automaticTrainingObservedDrawCount: Int,
+    val automaticTrainingRequiredDrawCount: Int,
+    val automaticTrainingSequenceComplete: Boolean
 )
 
 data class CanonicalHistoryCoverageReport(
     val auditedAt: Instant,
-    val cutoffDate: LocalDate,
     val totalCanonicalRecordCount: Int,
-    val totalScheduledDateCandidateCount: Int,
-    val totalCoveredDateCount: Int,
-    val totalGapCandidateCount: Int,
-    val totalAmbiguousDateCount: Int,
-    val totalRecordsOutsideCurrentScheduleCount: Int,
+    val totalMissingDrawIdCount: Long,
+    val totalDuplicateDrawIdCount: Int,
+    val totalInvalidDrawIdCount: Int,
+    val totalOutOfOrderTransitionCount: Int,
     val slots: List<CanonicalHistorySlotCoverage>
 )
 
 /**
- * Read-only schedule coverage diagnostic over verified canonical history.
+ * Read-only product-wide natural draw-ID audit over canonical TRUE history.
  *
- * A "gap candidate" means a date/slot exists in the current product catalog
- * schedule but no canonical TRUE row is stored for that date. It is NOT proof
- * that a draw was actually held or that a result is missing: historical
- * schedule exceptions and cancelled draws require source verification.
+ * No expected dates, weekday calendars or elapsed-time thresholds are created.
+ * A draw is missing only when its natural-number ID lies between observed IDs.
+ * Lotto DAY_13 and NIGHT_21 retain separate identities but form one product-wide
+ * sequence and one ALL_SESSIONS snapshot.
  *
- * This use case never queries providers, writes history, backfills results,
- * creates Forecast/Evaluation receipts or starts training.
+ * Snapshot fingerprint is retained for exact feature preparation lineage.
+ * This audit never writes history, fetches providers or starts neural training.
  */
 class AuditCanonicalHistoryCoverageUseCase(
     private val readCanonicalPoolHistory: ReadCanonicalPoolHistoryUseCase,
     private val clock: Clock = Clock.systemUTC()
 ) {
     fun execute(): CanonicalHistoryCoverageReport {
-        val auditedAt = clock.instant()
-        val localNow = auditedAt.atZone(LOTOSI_ZONE)
-        val today = localNow.toLocalDate()
-        val currentLocalTime = localNow.toLocalTime()
-        val slotReports = mutableListOf<CanonicalHistorySlotCoverage>()
-
-        LotteryProduct.entries.forEach { product ->
+        val auditedAt = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
+        val reports = LotteryProduct.entries.map { product ->
             val pool = LotteryDataPool.forProduct(product.productId)
                 ?: error("No canonical pool is configured for ${product.productId}.")
-            val combinedLottoRecords = if (product.productId == "LOTTO_5_35") {
-                val combinedFrom = product.firstDrawDate.atStartOfDay(LOTOSI_ZONE).toInstant()
-                val combinedTo = today.plusDays(1).atStartOfDay(LOTOSI_ZONE).toInstant().minusMillis(1)
-                when (val read = readCanonicalPoolHistory.execute(
-                    CanonicalPoolHistoryQuery(
-                        poolId = pool.poolId,
-                        fromEpochMs = combinedFrom.toEpochMilli(),
-                        toEpochMs = combinedTo.toEpochMilli(),
-                        drawSlot = null
-                    )
-                )) {
-                    is CanonicalPoolHistoryQueryResult.Success -> read.records
-                    is CanonicalPoolHistoryQueryResult.Rejected ->
-                        error("Combined Lotto history read rejected: ${read.reason}")
+            // Full product history is audited by provider draw ID. The audit
+            // timestamp is report metadata, not a lower/upper draw selection key.
+            val read = readCanonicalPoolHistory.execute(
+                CanonicalPoolHistoryQuery(
+                    poolId = pool.poolId,
+                    drawSlot = null
+                )
+            )
+            val records = when (read) {
+                is CanonicalPoolHistoryQueryResult.Success -> read.records
+                is CanonicalPoolHistoryQueryResult.Rejected ->
+                    error("Canonical history read rejected for ${product.productId}: ${read.reason}")
+            }.filter { record ->
+                record.identity.productId == product.productId &&
+                    record.verificationStatus == VerificationStatus.TRUE.name &&
+                    CanonicalDrawHistoryIntegrityValidator.validate(
+                        identity = record.identity,
+                        poolId = record.poolId,
+                        payload = record.payload,
+                        verificationStatus = record.verificationStatus,
+                        evidenceSha256BySource = record.evidenceSha256BySource
+                    ) == CanonicalDrawHistoryIntegrity.Valid
+            }.sortedWith { first, second ->
+                val firstValid = DrawIdSequenceAuditor.isNaturalDrawId(first.identity.drawId)
+                val secondValid = DrawIdSequenceAuditor.isNaturalDrawId(second.identity.drawId)
+                when {
+                    firstValid && secondValid ->
+                        DrawIdSequenceAuditor.compareNaturalDrawIds(first.identity.drawId, second.identity.drawId)
+                    firstValid -> -1
+                    secondValid -> 1
+                    else -> first.identity.drawId.compareTo(second.identity.drawId)
                 }
+            }
+
+            val drawSlot = if (product == LotteryProduct.LOTTO_5_35) {
+                DatasetSnapshotScope.ALL_SESSIONS
             } else {
-                emptyList()
+                product.drawSlots.single().slotId
             }
-            product.drawSlots.forEach { slot ->
-                val from = product.firstDrawDate.atStartOfDay(LOTOSI_ZONE).toInstant()
-                val to = today.plusDays(1).atStartOfDay(LOTOSI_ZONE).toInstant().minusMillis(1)
-                val read = readCanonicalPoolHistory.execute(
-                    CanonicalPoolHistoryQuery(
+            val audit = DrawIdSequenceAuditor.audit(
+                productId = product.productId,
+                chronologicalDrawIds = records.map { it.identity.drawId }
+            )
+
+            val allInputDraws = records.map { record ->
+                DatasetSnapshotDraw(
+                    identity = record.identity,
+                    payload = record.payload,
+                    evidenceRecordIdsBySource = record.evidenceSha256BySource
+                )
+            }
+            val inputWindow = TrainingHistoryWindowPolicy.selectInputWindow(
+                productId = product.productId,
+                draws = allInputDraws,
+                asOf = auditedAt
+            )
+            val snapshotResult = if (!inputWindow.ready) {
+                null
+            } else {
+                runCatching {
+                    DatasetSnapshotCodec.create(
+                        productId = product.productId,
                         poolId = pool.poolId,
-                        fromEpochMs = from.toEpochMilli(),
-                        toEpochMs = to.toEpochMilli(),
-                        drawSlot = slot.slotId
+                        drawSlot = drawSlot,
+                        cutoffAt = auditedAt,
+                        draws = inputWindow.selectedDraws
                     )
-                )
-                val records = when (read) {
-                    is CanonicalPoolHistoryQueryResult.Success -> read.records
-                    is CanonicalPoolHistoryQueryResult.Rejected ->
-                        error("Canonical coverage read rejected for ${product.productId}/${slot.slotId}: ${read.reason}")
-                }
-
-                val recordsByDate = records.groupBy { it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate() }
-                val scheduledDates = linkedSetOf<LocalDate>()
-                var date = product.firstDrawDate
-                while (!date.isAfter(today)) {
-                    if (product.isScheduled(date.dayOfWeek, slot.slotId)) {
-                        scheduledDates += date
-                    }
-                    date = date.plusDays(1)
-                }
-
-                // Count today's scheduled slot only after its configured result
-                // availability cutoff. Do not invent an exact actual draw time.
-                val todayScheduled = today in scheduledDates
-                val todayNotYetDue = todayScheduled && currentLocalTime.isBefore(slot.resultAvailableAt)
-                val dueCandidates = scheduledDates.filter { candidateDate ->
-                    candidateDate.isBefore(today) ||
-                        (candidateDate == today && !todayNotYetDue)
-                }
-
-                val gaps = dueCandidates.filter { recordsByDate[it].isNullOrEmpty() }
-                val ambiguous = dueCandidates.filter { (recordsByDate[it]?.size ?: 0) > 1 }
-                val covered = dueCandidates.count { recordsByDate[it]?.size == 1 }
-                val outsideScheduleCount = records.count { record ->
-                    val recordDate = record.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
-                    recordDate !in scheduledDates
-                }
-                val historyRecordsForWindow = if (product.productId == "LOTTO_5_35") {
-                    combinedLottoRecords
-                } else {
-                    records
-                }
-                val oldestCanonicalDrawDate = historyRecordsForWindow.minOfOrNull {
-                    it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
-                }
-                val historySpanDays = TrainingHistoryWindowPolicy.historySpanDays(today, oldestCanonicalDrawDate)
-                val minimumHistoryDays = TrainingHistoryWindowPolicy.minimumHistoryDays(product.productId)
-
-                slotReports += CanonicalHistorySlotCoverage(
-                    productId = product.productId,
-                    displayName = product.displayName,
-                    drawSlot = slot.slotId,
-                    firstDrawDate = product.firstDrawDate,
-                    cutoffDate = today,
-                    canonicalRecordCount = records.size,
-                    oldestCanonicalDrawDate = oldestCanonicalDrawDate,
-                    newestCanonicalDrawDate = records.maxOfOrNull {
-                        it.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
-                    },
-                    historySpanDays = historySpanDays,
-                    minimumHistoryDays = minimumHistoryDays,
-                    meetsMinimumTrainingHistorySpan = historySpanDays >= minimumHistoryDays,
-                    scheduledDateCandidateCount = dueCandidates.size,
-                    coveredDateCount = covered,
-                    gapCandidateCount = gaps.size,
-                    ambiguousDateCount = ambiguous.size,
-                    recordsOutsideCurrentScheduleCount = outsideScheduleCount,
-                    todaySessionNotYetDue = todayNotYetDue,
-                    gapDatePreview = gaps.take(MAX_DATE_PREVIEW),
-                    ambiguousDatePreview = ambiguous.take(MAX_DATE_PREVIEW)
-                )
+                }.getOrNull()
             }
+            val historyDecision = snapshotResult?.let(TrainingHistoryWindowPolicy::evaluate)
+            val historyReady = historyDecision?.eligible == true
+
+            CanonicalHistorySlotCoverage(
+                productId = product.productId,
+                displayName = product.displayName,
+                drawSlot = drawSlot,
+                canonicalRecordCount = records.size,
+                firstDrawId = audit.firstDrawId,
+                lastDrawId = audit.lastDrawId,
+                missingDrawIdCount = audit.missingDrawIdCount,
+                missingDrawIdPreview = audit.missingDrawIdPreview,
+                duplicateDrawIds = audit.duplicateDrawIds,
+                invalidDrawIds = audit.invalidDrawIds,
+                outOfOrderTransitions = audit.outOfOrderTransitions,
+                sequenceComplete = audit.isContiguous,
+                sequenceReason = audit.reason,
+                automaticTrainingHistoryFingerprint = snapshotResult?.historyFingerprint,
+                automaticTrainingEligible = historyReady,
+                automaticTrainingReadinessReason = when {
+                    !inputWindow.ready -> inputWindow.reason
+                    historyDecision == null -> "The selected Draw ID input window could not be persisted as an immutable snapshot."
+                    else -> historyDecision.reason
+                },
+                automaticTrainingObservedDrawCount = inputWindow.selectedDraws.size,
+                automaticTrainingRequiredDrawCount = inputWindow.requiredDrawCount,
+                automaticTrainingSequenceComplete = inputWindow.sequence?.isContiguous == true
+            )
         }
 
         return CanonicalHistoryCoverageReport(
             auditedAt = auditedAt,
-            cutoffDate = today,
-            totalCanonicalRecordCount = slotReports.sumOf { it.canonicalRecordCount },
-            totalScheduledDateCandidateCount = slotReports.sumOf { it.scheduledDateCandidateCount },
-            totalCoveredDateCount = slotReports.sumOf { it.coveredDateCount },
-            totalGapCandidateCount = slotReports.sumOf { it.gapCandidateCount },
-            totalAmbiguousDateCount = slotReports.sumOf { it.ambiguousDateCount },
-            totalRecordsOutsideCurrentScheduleCount = slotReports.sumOf {
-                it.recordsOutsideCurrentScheduleCount
-            },
-            slots = slotReports
+            totalCanonicalRecordCount = reports.sumOf { it.canonicalRecordCount },
+            totalMissingDrawIdCount = reports.sumOf { it.missingDrawIdCount },
+            totalDuplicateDrawIdCount = reports.sumOf { it.duplicateDrawIds.size },
+            totalInvalidDrawIdCount = reports.sumOf { it.invalidDrawIds.size },
+            totalOutOfOrderTransitionCount = reports.sumOf { it.outOfOrderTransitions.size },
+            slots = reports
         )
-    }
-
-    private companion object {
-        val LOTOSI_ZONE = ZoneId.of("Asia/Ho_Chi_Minh")
-        const val MAX_DATE_PREVIEW = 12
     }
 }

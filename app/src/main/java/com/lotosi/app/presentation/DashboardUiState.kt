@@ -37,32 +37,32 @@ data class CanonicalHistoryCoverageSlotUiState(
     val displayName: String,
     val drawSlot: String,
     val canonicalRecordCount: Int,
-    val oldestCanonicalDrawDate: String?,
-    val newestCanonicalDrawDate: String?,
-    val historySpanDays: Long,
-    val meetsMinimumTrainingHistorySpan: Boolean,
-    val scheduledDateCandidateCount: Int,
-    val coveredDateCount: Int,
-    val gapCandidateCount: Int,
-    val ambiguousDateCount: Int,
-    val recordsOutsideCurrentScheduleCount: Int,
-    val todaySessionNotYetDue: Boolean,
-    val gapDatePreview: List<String>,
-    val ambiguousDatePreview: List<String>,
-    val minimumHistoryDays: Long = 365L
+    val firstDrawId: String?,
+    val lastDrawId: String?,
+    val missingDrawIdCount: Long,
+    val missingDrawIdPreview: List<String>,
+    val duplicateDrawIds: List<String>,
+    val invalidDrawIds: List<String>,
+    val outOfOrderTransitions: List<String>,
+    val sequenceComplete: Boolean,
+    val sequenceReason: String,
+    val automaticTrainingEligible: Boolean = false,
+    val automaticTrainingHistoryFingerprint: String? = null,
+    val automaticTrainingReadinessReason: String? = null,
+    val automaticTrainingObservedDrawCount: Int = 0,
+    val automaticTrainingRequiredDrawCount: Int = 0,
+    val automaticTrainingSequenceComplete: Boolean = false
 )
 
 data class CanonicalHistoryCoverageUiState(
     val isLoading: Boolean = false,
     val hasRun: Boolean = false,
     val auditedAt: String? = null,
-    val cutoffDate: String? = null,
     val totalCanonicalRecordCount: Int = 0,
-    val totalScheduledDateCandidateCount: Int = 0,
-    val totalCoveredDateCount: Int = 0,
-    val totalGapCandidateCount: Int = 0,
-    val totalAmbiguousDateCount: Int = 0,
-    val totalRecordsOutsideCurrentScheduleCount: Int = 0,
+    val totalMissingDrawIdCount: Long = 0L,
+    val totalDuplicateDrawIdCount: Int = 0,
+    val totalInvalidDrawIdCount: Int = 0,
+    val totalOutOfOrderTransitionCount: Int = 0,
     val slots: List<CanonicalHistoryCoverageSlotUiState> = emptyList(),
     val error: String? = null
 )
@@ -137,6 +137,92 @@ data class FeatureStoreInventoryUiState(
     val error: String? = null
 )
 
+data class FeedbackAttributionEntryUiState(
+    val number: String,
+    val outcome: String,
+    val predictedTicketCount: Int,
+    val modelRank: Int,
+    val modelScore: Double,
+    val heatScore: Double?,
+    val heatBand: String?,
+    val historicalFrequency: Double,
+    val recent20Frequency: Double,
+    val gapDraws: Int
+)
+
+data class FeedbackAttributionChannelUiState(
+    val channelId: String,
+    val hitCount: Int,
+    val falsePositiveCount: Int,
+    val missedActualCount: Int,
+    val entries: List<FeedbackAttributionEntryUiState> = emptyList()
+)
+
+data class FeedbackAttributionSampleUiState(
+    val forecastRunId: String,
+    val productId: String,
+    val drawSlot: String,
+    val targetDrawDate: String,
+    val predictorId: String,
+    val predictorVersion: String,
+    val status: String,
+    val channels: List<FeedbackAttributionChannelUiState> = emptyList()
+)
+
+data class G3FeedbackMissedCodeUiState(
+    val code: String,
+    val preDrawRank: Int,
+    val preDrawScore: Double
+)
+
+data class G3FeedbackCodeUiState(
+    val code: String,
+    val outcome: String,
+    val preDrawRank: Int,
+    val preDrawScore: Double,
+    val totalOccurrenceCount: Int,
+    val overallRate: Double?,
+    val recent30Rate: Double?,
+    val recent100Rate: Double?,
+    val recent300Rate: Double?,
+    val decayedRate: Double?,
+    val overallContribution: Double?,
+    val recent30Contribution: Double?,
+    val recent100Contribution: Double?,
+    val recent300Contribution: Double?,
+    val decayedContribution: Double?,
+    val reconstructedScore: Double
+)
+
+data class G3FeedbackMethodUiState(
+    val methodId: String,
+    val topTen: List<String>,
+    val matchedCodes: List<String>,
+    val falsePositiveCodes: List<String>,
+    val missedActuals: List<G3FeedbackMissedCodeUiState>,
+    val codeExplanations: List<G3FeedbackCodeUiState>
+)
+
+data class G3FeedbackAblationUiState(
+    val variantId: String,
+    val baselineHitCount: Int,
+    val ablatedHitCount: Int,
+    val hitDelta: Int,
+    val ablatedTopTen: List<String>
+)
+
+data class G3FeedbackSampleUiState(
+    val forecastRunId: String,
+    val productId: String,
+    val drawSlot: String,
+    val targetDrawDate: String,
+    val scope: String,
+    val status: String,
+    val certificationStatus: String?,
+    val methods: List<G3FeedbackMethodUiState> = emptyList(),
+    val ablations: List<G3FeedbackAblationUiState> = emptyList()
+)
+
 data class FeedbackReplayDatasetUiState(
     val isLoading: Boolean = false,
     val hasRun: Boolean = false,
@@ -156,6 +242,11 @@ data class FeedbackReplayDatasetUiState(
     val lineageMismatchCount: Int = 0,
     val duplicateForecastRunIdCount: Int = 0,
     val duplicateEvaluationConflictCount: Int = 0,
+    val attributedNumericSampleCount: Int = 0,
+    val unsupportedNumericAttributionCount: Int = 0,
+    val rejectedNumericAttributionCount: Int = 0,
+    val recentAttributionSamples: List<FeedbackAttributionSampleUiState> = emptyList(),
+    val recentG3AttributionSamples: List<G3FeedbackSampleUiState> = emptyList(),
     val g3ForecastReceiptFileCount: Int = 0,
     val validG3ForecastReceiptCount: Int = 0,
     val invalidG3ForecastReceiptCount: Int = 0,

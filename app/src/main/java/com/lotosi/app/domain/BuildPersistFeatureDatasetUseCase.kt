@@ -8,7 +8,8 @@ data class BuildPersistFeatureDatasetRequest(
     val snapshotId: String,
     val schema: FeatureSchemaDefinition,
     val catalog: FeatureSemanticCatalog,
-    val calculators: List<FeatureValueCalculator>
+    val calculators: List<FeatureValueCalculator>,
+    val buildMode: FeatureDatasetBuildMode = FeatureDatasetBuildMode.MANUAL_APPROVED_ONLY
 )
 
 sealed interface BuildPersistFeatureDatasetResult {
@@ -44,7 +45,8 @@ class BuildPersistFeatureDatasetUseCase(
             snapshot,
             request.schema,
             request.catalog,
-            request.calculators
+            request.calculators,
+            request.buildMode
         )
         if (first !is FeatureDatasetBuildResult.BUILT) {
             return rejected((first as FeatureDatasetBuildResult.REJECTED).reason)
@@ -56,7 +58,8 @@ class BuildPersistFeatureDatasetUseCase(
             snapshot,
             request.schema,
             request.catalog,
-            request.calculators
+            request.calculators,
+            request.buildMode
         )
         if (replay !is FeatureDatasetBuildResult.BUILT) {
             return rejected(
@@ -76,7 +79,8 @@ class BuildPersistFeatureDatasetUseCase(
             CreateValidatedFeatureArtifactRequest(
                 sourceSnapshotId = snapshot.snapshotId,
                 schema = request.schema,
-                samples = first.dataset.samples
+                samples = first.dataset.samples,
+                semanticCatalogId = request.catalog.catalogId
             )
         )
         if (createResult !is FeatureArtifactCreateResult.CREATED) {
@@ -90,7 +94,8 @@ class BuildPersistFeatureDatasetUseCase(
             ReadValidatedFeatureDatasetRequest(
                 artifactId = artifact.artifactId,
                 expectedProductId = snapshot.productId,
-                expectedSchemaId = request.schema.schemaId
+                expectedSchemaId = request.schema.schemaId,
+                expectedCatalogId = request.catalog.catalogId
             )
         )
         if (readBack !is ReadValidatedFeatureDatasetResult.VALID) {
@@ -100,6 +105,8 @@ class BuildPersistFeatureDatasetUseCase(
         }
         if (readBack.artifact.sourceSnapshotId != snapshot.snapshotId ||
             readBack.artifact.sourceHistoryFingerprint != snapshot.historyFingerprint ||
+            readBack.artifact.semanticCatalogId != request.catalog.catalogId ||
+            readBack.dataset.semanticCatalogId != request.catalog.catalogId ||
             readBack.dataset.datasetId != first.dataset.datasetId
         ) {
             return rejected(

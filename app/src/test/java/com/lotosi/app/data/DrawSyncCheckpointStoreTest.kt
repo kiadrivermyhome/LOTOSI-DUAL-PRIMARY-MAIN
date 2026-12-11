@@ -22,18 +22,37 @@ class DrawSyncCheckpointStoreTest {
     }
 
     @Test
-    fun confirmedNotPublishedDateIsNotScannedAgainUntilExplicitlyCleared() {
+    fun confirmedNotPublishedDateExpiresAndCanBeRecheckedForLateProviderUpdates() {
+        val ttl = SharedPreferencesDrawSyncCheckpointStore.DEFAULT_CONFIRMED_NOT_PUBLISHED_TTL_MS
+        val store = InMemoryDrawSyncCheckpointStore(confirmedNotPublishedTtlMs = ttl)
+
+        store.markConfirmedNotPublished(query, date, 1_000L)
+
+        assertTrue(store.isConfirmedNotPublished(query, date, 1_001L))
+        assertFalse(store.canAttempt(query, date, 1_001L))
+        assertFalse(store.isConfirmedNotPublished(query, date, 1_000L + ttl))
+        assertTrue(store.canAttempt(query, date, 1_000L + ttl))
+    }
+
+    @Test
+    fun futureDatedNoResultCheckpointExpiresFailOpen() {
         val store = InMemoryDrawSyncCheckpointStore()
+        store.markConfirmedNotPublished(query, date, 10_000L)
 
-        store.markConfirmedNotPublished(query, date)
+        assertFalse(store.isConfirmedNotPublished(query, date, 9_999L))
+        assertTrue(store.canAttempt(query, date, 9_999L))
+    }
 
-        assertTrue(store.isConfirmedNotPublished(query, date))
-        assertFalse(store.canAttempt(query, date, Long.MAX_VALUE))
+    @Test
+    fun explicitClearRemovesBothAttemptAndNoResultCheckpoint() {
+        val store = InMemoryDrawSyncCheckpointStore()
+        store.markAttempt(query, date, 1_000L)
+        store.markConfirmedNotPublished(query, date, 2_000L)
 
         store.clear(query, date)
 
-        assertFalse(store.isConfirmedNotPublished(query, date))
-        assertTrue(store.canAttempt(query, date, 1_000L))
+        assertFalse(store.isConfirmedNotPublished(query, date, 2_001L))
+        assertTrue(store.canAttempt(query, date, 2_001L))
     }
 
     @Test

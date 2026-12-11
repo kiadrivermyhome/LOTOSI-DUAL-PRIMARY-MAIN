@@ -1,0 +1,85 @@
+package com.lotosi.app.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DrawIdSequenceAuditorTest {
+    @Test
+    fun detectsNaturalNumberGapsWithoutUsingDates() {
+        val audit = DrawIdSequenceAuditor.audit(
+            "MEGA_6_45",
+            listOf("01594", "01596", "01597")
+        )
+        assertFalse(audit.isContiguous)
+        assertEquals(1L, audit.missingDrawIdCount)
+        assertEquals(listOf("01595"), audit.missingDrawIdPreview)
+    }
+
+    @Test
+    fun acceptsIrregularCalendarIntervalsWhenIDsAreConsecutive() {
+        val audit = DrawIdSequenceAuditor.audit(
+            "POWER_6_55",
+            listOf("01430", "01431", "01432")
+        )
+        assertTrue(audit.isContiguous)
+        assertEquals("01430", audit.firstDrawId)
+        assertEquals("01432", audit.lastDrawId)
+        assertEquals(0L, audit.missingDrawIdCount)
+    }
+
+    @Test
+    fun preservesZeroPaddingAndComparesCodesNumerically() {
+        val audit = DrawIdSequenceAuditor.audit(
+            "MAX_3D",
+            listOf("00123", "00124", "00125")
+        )
+        assertTrue(audit.isContiguous)
+        assertEquals("00123", audit.firstDrawId)
+        assertEquals("00125", audit.lastDrawId)
+    }
+
+    @Test
+    fun treatsSameNumericCodeWithDifferentPaddingAsDuplicate() {
+        val audit = DrawIdSequenceAuditor.audit(
+            "MEGA_6_45",
+            listOf("01001", "1001")
+        )
+        assertFalse(audit.isContiguous)
+        assertEquals(listOf("01001"), audit.duplicateDrawIds)
+    }
+
+    @Test
+    fun rejectsZeroNonnumericAndWhitespaceCodes() {
+        val audit = DrawIdSequenceAuditor.audit(
+            "MAX_3D_PRO",
+            listOf("00000", "00811", "08A12", " 00813")
+        )
+        assertFalse(audit.isContiguous)
+        assertEquals(listOf(" 00813", "00000", "08A12"), audit.invalidDrawIds)
+    }
+
+    @Test
+    fun inputOrderAndCalendarChronologyDoNotChangeNaturalIDSequenceResult() {
+        val audit = DrawIdSequenceAuditor.audit(
+            "LOTTO_5_35",
+            listOf("01043", "01041", "01042")
+        )
+        assertTrue(audit.isContiguous)
+        assertEquals("01041", audit.firstDrawId)
+        assertEquals("01043", audit.lastDrawId)
+        assertEquals(0L, audit.missingDrawIdCount)
+        assertTrue(audit.outOfOrderTransitions.isEmpty())
+    }
+
+    @Test
+    fun lottoCodesRemainOneProductSequenceAcrossDayAndNightSessions() {
+        val audit = DrawIdSequenceAuditor.audit(
+            "LOTTO_5_35",
+            listOf("01041", "01042", "01043", "01044")
+        )
+        assertTrue(audit.isContiguous)
+        assertEquals(4, audit.validDrawIdCount)
+    }
+}

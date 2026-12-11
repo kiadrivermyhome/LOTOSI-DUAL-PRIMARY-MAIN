@@ -121,17 +121,34 @@ object FeatureSchemaCodec {
 }
 
 /**
- * One supervised sample: features are computed only from the listed source
- * draws, no later than featureCutoffAt, and strictly before targetIdentity.
+ * Per-lookback field lineage. A group may contain multiple field IDs only when
+ * those fields were calculated from the same exact immutable source-draw set.
+ */
+class FeatureFieldSourceLineage(
+    fieldIds: List<String>,
+    sourceDraws: List<DrawIdentity>
+) {
+    val fieldIds: List<String> = fieldIds.toList()
+    val sourceDraws: List<DrawIdentity> = sourceDraws.toList()
+}
+
+/**
+ * One supervised sample: features are computed only from listed source draws
+ * whose natural draw IDs are strictly below targetIdentity.drawId. Timestamp
+ * fields are source provenance metadata and do not define sample ordering.
  */
 class FeatureSample internal constructor(
     val targetIdentity: DrawIdentity,
     val featureCutoffAt: Instant,
     sourceDraws: List<DrawIdentity>,
-    values: List<Double>
+    values: List<Double>,
+    fieldLineage: List<FeatureFieldSourceLineage> = emptyList()
 ) {
     val sourceDraws: List<DrawIdentity> = sourceDraws.toList()
     val values: List<Double> = values.toList()
+    val fieldLineage: List<FeatureFieldSourceLineage> = fieldLineage.map {
+        FeatureFieldSourceLineage(it.fieldIds, it.sourceDraws)
+    }
 }
 
 /** Immutable, schema-bound feature data for one persisted Dataset Snapshot. */
@@ -141,19 +158,22 @@ class FeatureDataset internal constructor(
     val sourceSnapshotId: String,
     val sourceHistoryFingerprint: String,
     val cutoffAt: Instant,
-    samples: List<FeatureSample>
+    samples: List<FeatureSample>,
+    val semanticCatalogId: String? = null,
+    internal val formatVersion: Int = 2
 ) {
     val samples: List<FeatureSample> = samples.toList()
 }
 
 /**
- * Canonical feature dataset contract. Version 1 supports finite Float64 values
- * in fixed schema order; no feature names, calculations, weights or algorithms
- * are invented here.
+ * Canonical feature dataset contract. Version 2 binds the semantic Catalog ID
+ * and preserves source lineage for each field/lookback group. Version 1 remains
+ * readable for legacy artifacts but is never accepted as a catalog-bound build.
  */
 object FeatureDatasetCodec {
     private const val MAGIC = 0x4C544644
-    private const val FORMAT_VERSION = 1
+    private const val LEGACY_FORMAT_VERSION = 1
+    private const val FORMAT_VERSION = 2
     const val MAX_SAMPLES = 100_000
     const val MAX_SOURCE_DRAWS_PER_SAMPLE = 10_000
     const val MAX_FEATURE_DATASET_BYTES = 64 * 1024 * 1024
@@ -162,10 +182,14 @@ object FeatureDatasetCodec {
     fun create(
         snapshot: DatasetSnapshot,
         schema: FeatureSchemaDefinition,
-        samples: List<FeatureSample>
+        samples: List<FeatureSample>,
+        semanticCatalogId: String? = null
     ): FeatureDataset {
         DatasetSnapshotCodec.validate(snapshot)?.let { error("Feature source snapshot is invalid: $it") }
         FeatureSchemaCodec.validate(schema)?.let { error(it) }
+        require(semanticCatalogId == null || semanticCatalogId.matches(SHA256)) {
+            "Feature semantic Catalog ID is malformed."
+        }
         val dataset = FeatureDataset(
             datasetId = "",
             schema = schema,
@@ -173,8 +197,12 @@ object FeatureDatasetCodec {
             sourceHistoryFingerprint = snapshot.historyFingerprint,
             cutoffAt = snapshot.cutoffAt,
             samples = samples.map {
-                FeatureSample(it.targetIdentity, it.featureCutoffAt, it.sourceDraws, it.values)
-            }
+                FeatureSample(
+                    it.targetIdentity, it.featureCutoffAt, it.sourceDraws, it.values, it.fieldLineage
+                )
+            },
+            semanticCatalogId = semanticCatalogId,
+            formatVersion = FORMAT_VERSION
         )
         validateAgainst(snapshot, dataset)?.let { error(it) }
         val bytes = encodeContent(dataset)
@@ -185,7 +213,9 @@ object FeatureDatasetCodec {
             sourceSnapshotId = snapshot.snapshotId,
             sourceHistoryFingerprint = snapshot.historyFingerprint,
             cutoffAt = snapshot.cutoffAt,
-            samples = dataset.samples
+            samples = dataset.samples,
+            semanticCatalogId = semanticCatalogId,
+            formatVersion = FORMAT_VERSION
         )
     }
 
@@ -224,6 +254,15 @@ object FeatureDatasetCodec {
         if (dataset.schema.productId.isBlank() || dataset.schema.poolId.isBlank() ||
             dataset.schema.drawSlot.isBlank()
         ) return "Feature dataset product, pool or slot metadata is missing."
+        if (dataset.formatVersion !in LEGACY_FORMAT_VERSION..FORMAT_VERSION) {
+            return "Feature dataset format version is unsupported."
+        }
+        if (dataset.semanticCatalogId != null && !dataset.semanticCatalogId.matches(SHA256)) {
+            return "Feature dataset semantic Catalog ID is malformed."
+        }
+        if (dataset.formatVersion == LEGACY_FORMAT_VERSION &&
+            (dataset.semanticCatalogId != null || dataset.samples.any { it.fieldLineage.isNotEmpty() })
+        ) return "Legacy FeatureDataset format cannot encode semantic Catalog or field lineage metadata."
         if (dataset.cutoffAt.nano % 1_000_000 != 0) {
             return "Feature dataset cutoff must use exact millisecond precision."
         }
@@ -232,15 +271,19 @@ object FeatureDatasetCodec {
         }
 
         val targetIdentities = dataset.samples.map { it.targetIdentity }
-        if (targetIdentities.distinct().size != targetIdentities.size) {
-            return "Feature dataset contains duplicate target draws."
+        if (targetIdentities.any { !DrawIdSequenceAuditor.isNaturalDrawId(it.drawId) }) {
+            return "Feature dataset contains a non-natural target draw ID."
         }
-        if (dataset.samples != dataset.samples.sortedWith(
-                compareBy<FeatureSample> { it.targetIdentity.drawAt }
-                    .thenBy { it.targetIdentity.drawId }
-                    .thenBy { it.targetIdentity.drawSlot }
-            )
-        ) return "Feature samples are not in canonical target chronology."
+        if (targetIdentities.map { it.drawId.toBigInteger() }.distinct().size != targetIdentities.size) {
+            return "Feature dataset contains duplicate numeric target draw IDs."
+        }
+        if (dataset.samples != dataset.samples.sortedWith { first, second ->
+                DrawIdSequenceAuditor.compareNaturalDrawIds(
+                    first.targetIdentity.drawId,
+                    second.targetIdentity.drawId
+                )
+            }
+        ) return "Feature samples are not in ascending natural draw-ID order."
 
         for (sample in dataset.samples) {
             val target = sample.targetIdentity
@@ -249,45 +292,106 @@ object FeatureDatasetCodec {
                     dataset.schema.productId, dataset.schema.drawSlot, target.drawSlot
                 )
             ) return "Feature sample target product or training scope differs from its schema."
-            if (target.drawAt.isAfter(dataset.cutoffAt)) {
-                return "Feature sample target is later than its source snapshot cutoff."
+            if (!DrawIdSequenceAuditor.isNaturalDrawId(target.drawId)) {
+                return "Feature sample target ID is not a positive natural number."
             }
-            if (sample.featureCutoffAt.nano % 1_000_000 != 0 ||
-                sample.featureCutoffAt.isAfter(dataset.cutoffAt)
-            ) return "Feature sample cutoff is invalid or later than its source snapshot."
-            if (!sample.featureCutoffAt.isBefore(target.drawAt)) {
-                return "Feature sample cutoff is not strictly before its target draw; future leakage blocked."
+            // Timestamp is retained for provenance/display. ID order, not a
+            // timestamp comparison, defines the target boundary.
+            if (sample.featureCutoffAt.nano % 1_000_000 != 0) {
+                return "Feature sample provenance timestamp must use exact millisecond precision."
             }
             if (sample.sourceDraws.isEmpty() ||
                 sample.sourceDraws.size > MAX_SOURCE_DRAWS_PER_SAMPLE
             ) return "Feature sample source-draw lineage is missing or oversized."
-            if (sample.sourceDraws.distinct().size != sample.sourceDraws.size) {
-                return "Feature sample contains duplicate source-draw references."
+            if (sample.sourceDraws.any { !DrawIdSequenceAuditor.isNaturalDrawId(it.drawId) }) {
+                return "Feature sample contains a non-natural source draw ID."
             }
-            if (sample.sourceDraws != sample.sourceDraws.sortedWith(
-                    compareBy<DrawIdentity> { it.drawAt }
-                        .thenBy { it.drawId }
-                        .thenBy { it.drawSlot }
-                )
-            ) return "Feature source draws are not in chronological order."
+            if (sample.sourceDraws.map { it.drawId.toBigInteger() }.distinct().size != sample.sourceDraws.size) {
+                return "Feature sample contains duplicate numeric source draw IDs."
+            }
+            if (sample.sourceDraws != sample.sourceDraws.sortedWith { first, second ->
+                    DrawIdSequenceAuditor.compareNaturalDrawIds(first.drawId, second.drawId)
+                }
+            ) return "Feature source draws are not in ascending natural draw-ID order."
+            val sampleSequence = DrawIdSequenceAuditor.audit(
+                dataset.schema.productId,
+                sample.sourceDraws.map { it.drawId } + target.drawId
+            )
+            if (!sampleSequence.isContiguous) {
+                return "Feature sample source and target IDs are not one continuous natural sequence: ${sampleSequence.reason}"
+            }
             for (source in sample.sourceDraws) {
                 if (source.productId != dataset.schema.productId ||
                     !DatasetSnapshotScope.acceptsDrawSlot(
                         dataset.schema.productId, dataset.schema.drawSlot, source.drawSlot
                     )
                 ) return "Feature sample references a source draw outside its product/training scope."
-                if (source.drawAt.isAfter(sample.featureCutoffAt) ||
-                    !source.drawAt.isBefore(target.drawAt)
-                ) return "Feature sample uses a source draw after its input cutoff or target; future leakage blocked."
-            }
-            if (sample.sourceDraws.last().drawAt.isAfter(sample.featureCutoffAt)) {
-                return "Feature sample cutoff precedes its latest source draw."
+                if (DrawIdSequenceAuditor.compareNaturalDrawIds(source.drawId, target.drawId) >= 0) {
+                    return "Feature sample uses a source draw ID that is not strictly below its target ID."
+                }
             }
             if (sample.values.size != dataset.schema.fields.size) {
                 return "Feature sample value count does not match the ordered schema fields."
             }
             if (sample.values.any { !it.isFinite() }) {
                 return "Feature sample contains NaN or infinite numeric values."
+            }
+
+            if (dataset.semanticCatalogId != null && sample.fieldLineage.isEmpty()) {
+                return "Catalog-bound feature sample is missing per-field lookback lineage."
+            }
+            if (sample.fieldLineage.isNotEmpty()) {
+                val schemaFieldIds = dataset.schema.fields.map { it.fieldId }
+                val schemaFieldOrder = schemaFieldIds.withIndex().associate { it.value to it.index }
+                val lineageFieldIds = sample.fieldLineage.flatMap { it.fieldIds }
+                if (lineageFieldIds.size != schemaFieldIds.size ||
+                    lineageFieldIds.distinct().size != schemaFieldIds.size ||
+                    lineageFieldIds.toSet() != schemaFieldIds.toSet()
+                ) return "Per-field lineage must cover every schema field exactly once."
+
+                val lineageSourceUnion = linkedSetOf<DrawIdentity>()
+                var previousGroupFirstFieldIndex = -1
+                sample.fieldLineage.forEach { group ->
+                    if (group.fieldIds.isEmpty() || group.sourceDraws.isEmpty() ||
+                        group.sourceDraws.size > MAX_SOURCE_DRAWS_PER_SAMPLE
+                    ) return "Per-field lineage group is empty or oversized."
+                    val groupFieldIndices = group.fieldIds.mapNotNull { schemaFieldOrder[it] }
+                    if (groupFieldIndices.size != group.fieldIds.size ||
+                        groupFieldIndices != groupFieldIndices.sorted() ||
+                        groupFieldIndices.first() <= previousGroupFirstFieldIndex
+                    ) return "Per-field lineage groups/fields are not in canonical schema order."
+                    previousGroupFirstFieldIndex = groupFieldIndices.first()
+                    if (group.sourceDraws.any { !DrawIdSequenceAuditor.isNaturalDrawId(it.drawId) } ||
+                        group.sourceDraws.map { it.drawId.toBigInteger() }.distinct().size != group.sourceDraws.size ||
+                        group.sourceDraws != group.sourceDraws.sortedWith { first, second ->
+                            DrawIdSequenceAuditor.compareNaturalDrawIds(first.drawId, second.drawId)
+                        }
+                    ) return "Per-field lineage source draws must have unique ascending natural IDs."
+                    val groupSequence = DrawIdSequenceAuditor.audit(
+                        dataset.schema.productId,
+                        group.sourceDraws.map { it.drawId } + target.drawId
+                    )
+                    if (!groupSequence.isContiguous) {
+                        return "Per-field source and target IDs are not one continuous natural sequence: ${groupSequence.reason}"
+                    }
+                    for (source in group.sourceDraws) {
+                        if (source !in sample.sourceDraws) {
+                            return "Per-field lineage references a draw absent from sample lineage."
+                        }
+                        if (source.productId != dataset.schema.productId ||
+                            !DatasetSnapshotScope.acceptsDrawSlot(
+                                dataset.schema.productId, dataset.schema.drawSlot, source.drawSlot
+                            )
+                        ) return "Per-field source draw is outside its product/training scope."
+                        if (DrawIdSequenceAuditor.compareNaturalDrawIds(source.drawId, target.drawId) >= 0) {
+                            return "Per-field source draw ID is not strictly below its target ID."
+                        }
+                        lineageSourceUnion += source
+                    }
+                }
+                if (lineageSourceUnion != sample.sourceDraws.toSet()) {
+                    return "Per-field lineage union does not match the sample source-draw lineage."
+                }
             }
         }
         return null
@@ -309,7 +413,10 @@ object FeatureDatasetCodec {
         }
         val decoded = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
             require(input.readInt() == MAGIC) { "Feature dataset magic is invalid." }
-            require(input.readInt() == FORMAT_VERSION) { "Feature dataset format is unsupported." }
+            val formatVersion = input.readInt()
+            require(formatVersion in LEGACY_FORMAT_VERSION..FORMAT_VERSION) {
+                "Feature dataset format is unsupported."
+            }
             val storedSchemaId = input.readUTF()
             val productId = input.readUTF()
             val poolId = input.readUTF()
@@ -326,6 +433,9 @@ object FeatureDatasetCodec {
             val snapshotId = input.readUTF()
             val historyFingerprint = input.readUTF()
             val cutoffAt = Instant.ofEpochMilli(input.readLong())
+            val semanticCatalogId = if (formatVersion >= FORMAT_VERSION && input.readBoolean()) {
+                input.readUTF()
+            } else null
             val sampleCount = input.readInt()
             require(sampleCount in 1..MAX_SAMPLES) { "Feature sample count is invalid." }
             val samples = List(sampleCount) {
@@ -341,7 +451,24 @@ object FeatureDatasetCodec {
                     "Feature sample value count does not match schema field count."
                 }
                 val values = List(valueCount) { Double.fromBits(input.readLong()) }
-                FeatureSample(target, featureCutoffAt, sources, values)
+                val fieldLineage = if (formatVersion >= FORMAT_VERSION) {
+                    val groupCount = input.readInt()
+                    require(groupCount in 0..fieldCount) { "Feature field-lineage group count is invalid." }
+                    List(groupCount) {
+                        val lineageFieldCount = input.readInt()
+                        require(lineageFieldCount in 1..fieldCount) {
+                            "Feature field-lineage field count is invalid."
+                        }
+                        val fieldIds = List(lineageFieldCount) { input.readUTF() }
+                        val lineageSourceCount = input.readInt()
+                        require(lineageSourceCount in 1..MAX_SOURCE_DRAWS_PER_SAMPLE) {
+                            "Feature field-lineage source count is invalid."
+                        }
+                        val lineageSources = List(lineageSourceCount) { readIdentity(input) }
+                        FeatureFieldSourceLineage(fieldIds, lineageSources)
+                    }
+                } else emptyList()
+                FeatureSample(target, featureCutoffAt, sources, values, fieldLineage)
             }
             require(input.read() == -1) { "Trailing bytes in feature dataset." }
             FeatureDataset(
@@ -350,7 +477,9 @@ object FeatureDatasetCodec {
                 sourceSnapshotId = snapshotId,
                 sourceHistoryFingerprint = historyFingerprint,
                 cutoffAt = cutoffAt,
-                samples = samples
+                samples = samples,
+                semanticCatalogId = semanticCatalogId,
+                formatVersion = formatVersion
             )
         }
         validateStructure(decoded)?.let { error(it) }
@@ -364,7 +493,7 @@ object FeatureDatasetCodec {
         ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use { output ->
                 output.writeInt(MAGIC)
-                output.writeInt(FORMAT_VERSION)
+                output.writeInt(dataset.formatVersion)
                 output.writeUTF(dataset.schema.schemaId)
                 output.writeUTF(dataset.schema.productId)
                 output.writeUTF(dataset.schema.poolId)
@@ -375,6 +504,10 @@ object FeatureDatasetCodec {
                 output.writeUTF(dataset.sourceSnapshotId)
                 output.writeUTF(dataset.sourceHistoryFingerprint)
                 output.writeLong(dataset.cutoffAt.toEpochMilli())
+                if (dataset.formatVersion >= FORMAT_VERSION) {
+                    output.writeBoolean(dataset.semanticCatalogId != null)
+                    dataset.semanticCatalogId?.let(output::writeUTF)
+                }
                 output.writeInt(dataset.samples.size)
                 dataset.samples.forEach { sample ->
                     writeIdentity(output, sample.targetIdentity)
@@ -383,6 +516,15 @@ object FeatureDatasetCodec {
                     sample.sourceDraws.forEach { writeIdentity(output, it) }
                     output.writeInt(sample.values.size)
                     sample.values.forEach { output.writeLong(java.lang.Double.doubleToLongBits(it)) }
+                    if (dataset.formatVersion >= FORMAT_VERSION) {
+                        output.writeInt(sample.fieldLineage.size)
+                        sample.fieldLineage.forEach { group ->
+                            output.writeInt(group.fieldIds.size)
+                            group.fieldIds.forEach(output::writeUTF)
+                            output.writeInt(group.sourceDraws.size)
+                            group.sourceDraws.forEach { writeIdentity(output, it) }
+                        }
+                    }
                 }
             }
         }.toByteArray()
@@ -409,7 +551,8 @@ object FeatureDatasetCodec {
 data class CreateValidatedFeatureArtifactRequest(
     val sourceSnapshotId: String,
     val schema: FeatureSchemaDefinition,
-    val samples: List<FeatureSample>
+    val samples: List<FeatureSample>,
+    val semanticCatalogId: String? = null
 )
 
 /** Persists only schema-bound feature datasets linked to an existing valid snapshot. */
@@ -426,7 +569,9 @@ class CreateValidatedFeatureArtifactUseCase(
             return FeatureArtifactCreateResult.REJECTED("Feature source snapshot ID mismatch.")
         }
         val dataset = runCatching {
-            FeatureDatasetCodec.create(snapshot, request.schema, request.samples)
+            FeatureDatasetCodec.create(
+                snapshot, request.schema, request.samples, request.semanticCatalogId
+            )
         }.getOrElse { error ->
             return FeatureArtifactCreateResult.REJECTED(
                 error.message ?: "Feature dataset contract validation failed."
@@ -436,7 +581,8 @@ class CreateValidatedFeatureArtifactUseCase(
             FeatureArtifactCodec.create(
                 snapshot = snapshot,
                 featureSchemaVersion = request.schema.schemaVersion,
-                payload = FeatureDatasetCodec.encode(dataset)
+                payload = FeatureDatasetCodec.encode(dataset),
+                semanticCatalogId = request.semanticCatalogId
             )
         }.getOrElse { error ->
             return FeatureArtifactCreateResult.REJECTED(
@@ -456,7 +602,8 @@ class CreateValidatedFeatureArtifactUseCase(
 data class ReadValidatedFeatureDatasetRequest(
     val artifactId: String,
     val expectedProductId: String,
-    val expectedSchemaId: String
+    val expectedSchemaId: String,
+    val expectedCatalogId: String? = null
 )
 
 sealed interface ReadValidatedFeatureDatasetResult {
@@ -498,6 +645,13 @@ class ReadValidatedFeatureDatasetUseCase(
         if (dataset.schema.schemaId != request.expectedSchemaId ||
             dataset.schema.schemaVersion != artifact.featureSchemaVersion
         ) return rejected("Feature artifact schema does not match the expected model input contract.")
+        if (dataset.semanticCatalogId != artifact.semanticCatalogId) {
+            return rejected("Feature artifact semantic Catalog lineage does not match its embedded dataset.")
+        }
+        if (request.expectedCatalogId != null &&
+            (request.expectedCatalogId != dataset.semanticCatalogId ||
+                request.expectedCatalogId != artifact.semanticCatalogId)
+        ) return rejected("Feature artifact does not match the expected semantic Catalog ID.")
         return ReadValidatedFeatureDatasetResult.VALID(artifact, dataset)
     }
 

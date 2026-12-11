@@ -16,21 +16,21 @@ class BuildPersistFeatureDatasetUseCaseTest {
 
     private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
 
-    private fun snapshot(historyDays: Long = 366L): DatasetSnapshot {
+    private fun snapshot(drawCount: Int = 161, omitIndex: Int? = null): DatasetSnapshot {
         val cutoffAt = Instant.parse("2026-12-04T11:00:00Z")
-        val cutoffLocal = cutoffAt.atZone(zone)
         val product = LotteryProduct.MEGA_6_45
         val slot = product.drawSlots.single()
-        val firstDate = cutoffLocal.toLocalDate().minusDays(historyDays - 1L)
-        val dates = (0 until historyDays.toInt()).map { firstDate.plusDays(it.toLong()) }
-        val draws = dates.filter { date ->
-            product.isScheduled(date.dayOfWeek, slot.slotId) &&
-                !(date == cutoffLocal.toLocalDate() &&
-                    cutoffLocal.toLocalTime().isBefore(slot.resultAvailableAt))
-        }.mapIndexed { index, date ->
+        val draws = (0 until drawCount).filter { it != omitIndex }.map { index ->
+            val id = (1430 + index).toString().padStart(5, '0')
             val numbers = if (index % 2 == 0) listOf("1", "2", "3", "4", "5", "6")
             else listOf("7", "8", "9", "10", "11", "12")
-            draw("mega-history-$date", date.atTime(slot.windowStart).atZone(zone).toInstant(), numbers)
+            // Source timestamps deliberately do not define ordering or the window.
+            val daysBefore = ((index * 7) % 90) + 1
+            draw(
+                id,
+                cutoffAt.minusSeconds(daysBefore * 24L * 60L * 60L).plusSeconds(index.toLong()),
+                numbers
+            )
         }
         return DatasetSnapshotCodec.create(
             productId = product.productId,
@@ -84,7 +84,7 @@ class BuildPersistFeatureDatasetUseCaseTest {
         unit = "unitless",
         sourcePolicy = FeatureSemanticSourcePolicy.VERIFIED_CANONICAL_SNAPSHOT_DRAWS,
         lookback = FeatureLookbackWindow.DrawCount(1),
-        cutoffPolicy = FeatureCutoffPolicy.SOURCE_DRAWS_NOT_AFTER_FEATURE_CUTOFF_AND_STRICTLY_BEFORE_TARGET,
+        cutoffPolicy = FeatureCutoffPolicy.SOURCE_DRAW_IDS_STRICTLY_BEFORE_TARGET,
         missingValuePolicy = FeatureMissingValuePolicy.REJECT_SAMPLE,
         approvalStatus = FeatureDefinitionApproval.APPROVED,
         approvalReference = "TEST-ONLY-" + fieldId,
@@ -169,11 +169,15 @@ class BuildPersistFeatureDatasetUseCaseTest {
     }
 
     @Test
-    fun historyShorterThan365DaysIsBlockedBeforeArtifactPersistence() {
-        val source = snapshot(historyDays = 364L)
+    fun missingNaturalDrawIDBlocksAutomaticFeatureBuildBeforeArtifactPersistence() {
+        val source = snapshot(drawCount = 161, omitIndex = 50)
         val repository = FileFeatureArtifactRepository(
-            temporaryFolder.newFolder("short-history-feature-workflow")
+            temporaryFolder.newFolder("missing-id-feature-workflow")
         )
+        val model = StandardFeatureModelCatalogRegistry.models.single {
+            it.productId == LotteryProduct.MEGA_6_45.productId &&
+                it.featureScope == "NUMBER_CHANNELS"
+        }
         val result = workflow(
             source,
             DeterministicFeatureDatasetBuilder(zone),
@@ -181,15 +185,49 @@ class BuildPersistFeatureDatasetUseCaseTest {
         ).execute(
             BuildPersistFeatureDatasetRequest(
                 source.snapshotId,
-                schema(),
-                catalog(schema()),
-                calculators()
+                model.schema,
+                model.catalog,
+                StandardFeatureModelCatalogRegistry.calculators,
+                buildMode = FeatureDatasetBuildMode.AUTOMATIC_AFTER_HISTORY_GATE
             )
         )
 
         assertTrue(result is BuildPersistFeatureDatasetResult.REJECTED)
-        assertTrue((result as BuildPersistFeatureDatasetResult.REJECTED).reason.contains("365"))
+        assertTrue((result as BuildPersistFeatureDatasetResult.REJECTED).reason.contains("missing"))
         assertTrue(repository.listArtifactIds().isEmpty())
+    }
+
+    @Test
+    fun exactRegisteredDraftCatalogBuildsAutomaticallyAfterNaturalIDSequenceGate() {
+        val source = snapshot()
+        val model = StandardFeatureModelCatalogRegistry.models.single {
+            it.productId == LotteryProduct.MEGA_6_45.productId &&
+                it.featureScope == "NUMBER_CHANNELS"
+        }
+        assertTrue(model.catalog.definitions.all {
+            it.approvalStatus == FeatureDefinitionApproval.DRAFT
+        })
+        val repository = FileFeatureArtifactRepository(
+            temporaryFolder.newFolder("automatic-draft-feature-workflow")
+        )
+        val result = workflow(
+            source,
+            DeterministicFeatureDatasetBuilder(zone),
+            repository
+        ).execute(
+            BuildPersistFeatureDatasetRequest(
+                snapshotId = source.snapshotId,
+                schema = model.schema,
+                catalog = model.catalog,
+                calculators = StandardFeatureModelCatalogRegistry.calculators,
+                buildMode = FeatureDatasetBuildMode.AUTOMATIC_AFTER_HISTORY_GATE
+            )
+        )
+        assertTrue(
+            (result as? BuildPersistFeatureDatasetResult.REJECTED)?.reason ?: "build did not complete",
+            result is BuildPersistFeatureDatasetResult.BUILT
+        )
+        assertEquals(1, repository.listArtifactIds().size)
     }
 
     @Test

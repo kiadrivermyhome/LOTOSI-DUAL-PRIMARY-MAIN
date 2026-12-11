@@ -44,6 +44,12 @@ class ThreeDigitCandidateBankOosComparisonTest {
         )
     }
 
+    private fun naturalTargetDrawId(target: Target): String =
+        (50_000L + target.date.toEpochDay()).toString()
+
+    private fun naturalSourceLatestDrawId(target: Target): String =
+        (naturalTargetDrawId(target).toLong() - 1L).toString()
+
     private fun sha(value: String) =
         java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -89,7 +95,7 @@ class ThreeDigitCandidateBankOosComparisonTest {
             inputSnapshotId = sha("snapshot-" + target.product.productId + "-" + target.date),
             historyFingerprint = sha("history-" + target.product.productId + "-" + target.date),
             inputCutoffAt = target.drawAt.minusSeconds(120),
-            sourceLatestDrawId = "prior-" + target.date,
+            sourceLatestDrawId = naturalSourceLatestDrawId(target),
             sourceLatestDrawAt = target.drawAt.minusSeconds(86_400),
             trainingDrawCount = 120,
             developmentTargetCount = 12,
@@ -103,7 +109,7 @@ class ThreeDigitCandidateBankOosComparisonTest {
         runToken = token,
         forecastCreatedAt = target.drawAt.minusSeconds(60),
         targetDrawDate = target.date,
-        targetDrawId = "draw-" + target.date + "-g3",
+        targetDrawId = naturalTargetDrawId(target),
         targetDrawAt = target.drawAt
     )
 
@@ -112,7 +118,7 @@ class ThreeDigitCandidateBankOosComparisonTest {
         return CanonicalDrawHistoryRecord(
             identity = DrawIdentity(
                 productId,
-                "draw-" + target.date + "-g3",
+                naturalTargetDrawId(target),
                 target.drawAt,
                 "EVENING"
             ),
@@ -908,7 +914,7 @@ class ThreeDigitCandidateBankOosComparisonTest {
             val baseActual = actual(target)
             val canonicalActual = baseActual.copy(
                 identity = baseActual.identity.copy(
-                    drawId = "session-actual-${index + 1}",
+                    drawId = (70_001 + index).toString(),
                     drawAt = actualAt
                 )
             )

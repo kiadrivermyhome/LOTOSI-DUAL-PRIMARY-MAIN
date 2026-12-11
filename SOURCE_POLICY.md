@@ -23,23 +23,38 @@ Do not call, scrape, or use an API/feed hosted by the official lottery operator 
 
 LOTOSI covers these five products only. Do not model them as provincial/station-based regional lottery draws:
 
-| Product ID | Display name | Scheduled days | Published draw window/session |
-|---|---|---|---|
-| POWER_6_55 | Power 6/55 | Tuesday, Thursday, Saturday | 18:00–18:30 |
-| MAX_3D_PRO | Max 3D Pro | Tuesday, Thursday, Saturday | 18:00–18:30 |
-| MEGA_6_45 | Mega 6/45 | Wednesday, Friday, Sunday | 18:00–18:30 |
-| MAX_3D | Max 3D | Monday, Wednesday, Friday | 18:00–18:30 |
-| LOTTO_5_35 | Lotto 5/35 | Every day | 13:00 and 21:00 |
+| Product ID | Display name | Source-history scan anchor | Canonical slot(s) | Time metadata |
+|---|---|---:|---|---|
+| POWER_6_55 | Power 6/55 | 2017-08-01 | EVENING | 18:00–18:30 reference window |
+| MAX_3D_PRO | Max 3D Pro | 2021-09-14 | EVENING | 18:00–18:30 reference window |
+| MEGA_6_45 | Mega 6/45 | 2016-07-20 | EVENING | 18:00–18:30 reference window |
+| MAX_3D | Max 3D / Max 3D+ | 2019-04-22 | EVENING | 18:00–18:30 reference window |
+| LOTTO_5_35 | Lotto 5/35 | 2025-06-29 | DAY_13, NIGHT_21 | 13:00 and 21:00 source-page sessions |
 
-The schedule above is the user-approved product configuration. Treat 18:00–18:30 as the stated publication/draw window, not as proof of an exact draw timestamp. Preserve the actual published draw timestamp when available. Lotto 5/35 has two distinct daily draw slots; never merge the 13:00 and 21:00 results.
+**LOTOSI has no weekday draw schedule in its product model.** The source-history scan anchor is only the earliest date from which a provider page may be queried; it does not assert that a draw occurred on that date or any later date. Time windows are source-query/identity metadata only, never expected-draw or missing-draw rules. A result must contain a positive natural-number draw ID obtained from approved provider evidence. LOTTO_5_35 DAY_13 and NIGHT_21 remain distinct canonical record slots.
 
 Canonical draw identity must include:
 - product ID;
-- the source-confirmed draw ID (or a deterministic product/date/slot identity when the source has no draw ID);
-- local draw date and actual draw timestamp when available;
-- explicit draw slot/session (especially Lotto 5/35 13:00 versus 21:00).
+- a positive natural-number draw ID supplied by the provider (missing or non-numeric IDs are invalid; never synthesize an ID from a date);
+- source-confirmed local draw date and a timestamp/slot anchor for chronology where available;
+- explicit draw slot/session (especially LOTTO_5_35 DAY_13 versus NIGHT_21).
 
 Do not use province, region, station, or regional draw identity as a LOTOSI product key. Adapters must extract only these five approved products from the three primary sources and must reject unrelated lottery categories/pages. Do not infer a product result from a schedule entry alone.
+
+## Draw-ID sequence is the sole history-completeness rule — 2026-12-11
+
+**Canonical history completeness, missing-draw detection, Coverage and the history-admission gate use only the provider-issued draw IDs. Weekdays, calendar gaps, holidays, publication windows and elapsed time must never generate an expected draw or a missing-draw finding.**
+
+1. Every product has its own independent draw-ID sequence. A valid draw ID is a positive natural number represented by ASCII decimal digits. Normalize numerically for comparison and retain a minimum five-digit, zero-padded display form.
+2. Within each product, sort and compare canonical records by numeric draw ID only. The next expected item is the next natural number. Report a missing draw only when an integer between observed IDs is absent; detect duplicate numeric IDs, invalid/non-natural IDs and ID regressions. Timestamps and dates never determine the sequence order.
+3. The first provider-confirmed ID is the starting boundary of the collected evidence window; do not invent IDs below it. The largest provider-confirmed ID is the latest frontier. To expand the window, move backward by natural ID, using provider evidence to resolve each requested ID.
+4. LOTTO_5_35 DAY_13 and NIGHT_21 remain distinct draw-slot identities and timestamps in canonical records, but their draw IDs form one continuous LOTTO_5_35 product-wide sequence. Do not restart the sequence at a session boundary.
+5. Dates and slots remain necessary identity/provenance fields and may be used to construct dated source-page URLs, validate the returned page date, preserve source-provided date/time as provenance only and distinguish the Lotto sessions. They are not a draw-expectation calendar and cannot be used to infer that a result should exist on a date.
+6. Source discovery and backfill may inspect calendar dates as provider-page locators. They must not skip weekends or holidays based on any weekday or holiday rule. A structurally valid exact-date page that confirms no result may be recorded as `NOT_PUBLISHED`; a timeout, parse failure, redirect ambiguity or malformed page remains `UNAVAILABLE`/`INVALID`, never a fabricated no-draw result. Only all three active primary sources explicitly returning `NOT_PUBLISHED` permit a negative-date checkpoint.
+6A. A confirmed no-result page checkpoint is a retry optimization only: it expires after 30 days and is then revalidated from all three sources. The current local date is never permanently checkpointed as no-draw because a result may appear later on the same day. This expiry policy does not classify a missing draw ID; only the product-wide numeric sequence does that.
+7. The exact-draw 2-of-3 rule remains unchanged. Provider captures must agree on product, numeric draw ID, source-confirmed date, Lotto slot where applicable and normalized payload. A source disagreement or unavailable provider remains subject to the existing fail-closed quorum rules.
+8. The slot/time metadata above is reference and source-query information only. It must not be used by source discovery, sync planning, history coverage, sequence auditing or training history admission to generate expected draws.
+9. Do not synthesize draw IDs from dates, weekdays, counters generated locally or missing-number assumptions. Only IDs extracted from approved provider evidence can enter canonical history.
 
 ## Reconciliation rules
 

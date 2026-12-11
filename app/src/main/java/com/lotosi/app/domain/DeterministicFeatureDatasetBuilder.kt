@@ -28,6 +28,16 @@ data class FeatureFormulaIdentity(
 )
 
 /**
+ * Manual feature builds retain explicit Catalog approval.
+ * Automatic preparation is permitted only after the product-wide natural draw-ID
+ * sequence/evidence gate; it does not rewrite Catalog approval metadata.
+ */
+enum class FeatureDatasetBuildMode {
+    MANUAL_APPROVED_ONLY,
+    AUTOMATIC_AFTER_HISTORY_GATE
+}
+
+/**
  * Read-only, field-specific input window. Payload collections are defensively
  * copied so a calculator cannot mutate the source snapshot or another field's input.
  */
@@ -90,7 +100,8 @@ class DeterministicFeatureDatasetBuilder(
         snapshot: DatasetSnapshot,
         schema: FeatureSchemaDefinition,
         catalog: FeatureSemanticCatalog,
-        calculators: List<FeatureValueCalculator>
+        calculators: List<FeatureValueCalculator>,
+        buildMode: FeatureDatasetBuildMode = FeatureDatasetBuildMode.MANUAL_APPROVED_ONLY
     ): FeatureDatasetBuildResult {
         DatasetSnapshotCodec.validate(snapshot)?.let {
             return FeatureDatasetBuildResult.REJECTED("Source snapshot is invalid: $it")
@@ -117,9 +128,51 @@ class DeterministicFeatureDatasetBuilder(
         if (catalogError != null) {
             return FeatureDatasetBuildResult.REJECTED("Semantic catalog is invalid: $catalogError")
         }
-        if (!FeatureSemanticCatalogCodec.isApprovedForBuild(schema, catalog)) {
+        val standardSemanticError =
+            StandardFeatureModelCatalogRegistry.validateStandardCatalogSemantics(schema, catalog)
+        if (standardSemanticError != null) {
             return FeatureDatasetBuildResult.REJECTED(
-                "Feature semantic catalog is not fully approved; production build blocked."
+                "Standard feature semantic crosswalk failed: $standardSemanticError"
+            )
+        }
+        when (buildMode) {
+            FeatureDatasetBuildMode.MANUAL_APPROVED_ONLY -> {
+                if (!FeatureSemanticCatalogCodec.isApprovedForBuild(schema, catalog)) {
+                    return FeatureDatasetBuildResult.REJECTED(
+                        "Feature semantic catalog is not fully approved; manual build blocked."
+                    )
+                }
+            }
+            FeatureDatasetBuildMode.AUTOMATIC_AFTER_HISTORY_GATE -> {
+                val historyWindow = TrainingHistoryWindowPolicy.evaluate(snapshot)
+                if (!historyWindow.eligible) {
+                    return FeatureDatasetBuildResult.REJECTED(
+                        "Automatic feature build requires a continuous natural draw-ID history: ${historyWindow.reason}"
+                    )
+                }
+                val exactRegisteredCatalog = StandardFeatureModelCatalogRegistry.models.singleOrNull {
+                    it.productId == schema.productId &&
+                        it.poolId == schema.poolId &&
+                        it.trainingScope == schema.drawSlot &&
+                        it.schema.schemaId == schema.schemaId &&
+                        it.catalog.catalogId == catalog.catalogId &&
+                        it.catalog.catalogVersion == catalog.catalogVersion
+                }
+                if (exactRegisteredCatalog == null) {
+                    return FeatureDatasetBuildResult.REJECTED(
+                        "Automatic feature build accepts only an exact registered LOTOSI model Catalog and schema."
+                    )
+                }
+            }
+        }
+
+        val legacyTimeWindow = catalog.definitions.firstOrNull {
+            it.lookback is FeatureLookbackWindow.CalendarDuration ||
+                it.cutoffPolicy != FeatureCutoffPolicy.SOURCE_DRAW_IDS_STRICTLY_BEFORE_TARGET
+        }
+        if (legacyTimeWindow != null) {
+            return FeatureDatasetBuildResult.REJECTED(
+                "Feature field ${legacyTimeWindow.fieldId} still uses a calendar window or timestamp-based cutoff; draw-ID windows are mandatory."
             )
         }
 
@@ -167,10 +220,27 @@ class DeterministicFeatureDatasetBuilder(
                 )
                 continue
             }
+            val discontinuousLookback = lookbacks.firstOrNull { lookback ->
+                val fieldInputs = inputsByLookback.getValue(lookback)
+                !DrawIdSequenceAuditor.audit(
+                    snapshot.productId,
+                    fieldInputs.map { it.identity.drawId } + targetDraw.identity.drawId
+                ).isContiguous
+            }
+            if (discontinuousLookback != null) {
+                val missingField = catalog.definitions.first { it.lookback == discontinuousLookback }
+                skipped += FeatureDatasetBuildSkip(
+                    targetDraw.identity,
+                    "Natural Draw ID gap inside the pre-target window for field " + missingField.fieldId + "."
+                )
+                continue
+            }
 
             val contextsByLookback = inputsByLookback.mapValues { (_, fieldInputs) ->
                 FeatureCalculationContext(
                     targetIdentity = targetDraw.identity,
+                    // Timestamp is carried as source provenance only; input order
+                    // and the target boundary are determined by numeric draw ID.
                     featureCutoffAt = fieldInputs.last().identity.drawAt,
                     inputDraws = fieldInputs,
                     calendarZone = calendarZone
@@ -217,11 +287,12 @@ class DeterministicFeatureDatasetBuilder(
                 continue
             }
 
-            val sourceDraws = lineage.values.sortedWith(
-                compareBy<DatasetSnapshotDraw> { it.identity.drawAt }
-                    .thenBy { it.identity.drawId }
-                    .thenBy { it.identity.drawSlot }
-            )
+            val sourceDraws = lineage.values.sortedWith { first, second ->
+                DrawIdSequenceAuditor.compareNaturalDrawIds(
+                    first.identity.drawId,
+                    second.identity.drawId
+                )
+            }
             if (sourceDraws.isEmpty()) {
                 skipped += FeatureDatasetBuildSkip(
                     targetDraw.identity,
@@ -229,19 +300,25 @@ class DeterministicFeatureDatasetBuilder(
                 )
                 continue
             }
+            // The source window and target boundary are both established by
+            // natural ID order. Keep the corresponding source timestamp solely
+            // as provenance metadata; do not compare it to the target timestamp.
             val sampleCutoff = sourceDraws.last().identity.drawAt
-            if (!sampleCutoff.isBefore(targetDraw.identity.drawAt) ||
-                sampleCutoff.isAfter(snapshot.cutoffAt)
-            ) {
-                return FeatureDatasetBuildResult.REJECTED(
-                    "Feature sample cutoff violates the pre-target or snapshot cutoff boundary."
+            val fieldLineage = lookbacks.map { lookback ->
+                FeatureFieldSourceLineage(
+                    fieldIds = catalog.definitions
+                        .filter { it.lookback == lookback }
+                        .map { it.fieldId },
+                    sourceDraws = inputsByLookback.getValue(lookback)
+                        .map { it.identity }
                 )
             }
             samples += FeatureSample(
                 targetIdentity = targetDraw.identity,
                 featureCutoffAt = sampleCutoff,
                 sourceDraws = sourceDraws.map { it.identity },
-                values = fieldValues
+                values = fieldValues,
+                fieldLineage = fieldLineage
             )
         }
 
@@ -252,7 +329,9 @@ class DeterministicFeatureDatasetBuilder(
         }
 
         val dataset = try {
-            FeatureDatasetCodec.create(snapshot, schema, samples)
+            FeatureDatasetCodec.create(
+                snapshot, schema, samples, semanticCatalogId = catalog.catalogId
+            )
         } catch (error: Exception) {
             return FeatureDatasetBuildResult.REJECTED(
                 "Built Feature Dataset failed canonical validation: ${error.message ?: error.javaClass.simpleName}"
@@ -267,25 +346,20 @@ class DeterministicFeatureDatasetBuilder(
         lookback: FeatureLookbackWindow
     ): List<DatasetSnapshotDraw> {
         val previous = orderedDraws.filter {
-            it.identity.drawAt.isBefore(target.identity.drawAt)
+            DrawIdSequenceAuditor.compareNaturalDrawIds(
+                it.identity.drawId,
+                target.identity.drawId
+            ) < 0
         }
-        // Snapshot validation guarantees chronological ordering and no future draw
-        // beyond snapshot.cutoffAt. Keep all selection tied to this exact snapshot.
+        // DatasetSnapshotCodec guarantees numeric ID order. Time metadata is not
+        // an input selector and cannot add/remove a draw from a feature window.
         return when (lookback) {
             is FeatureLookbackWindow.DrawCount -> {
                 if (previous.size < lookback.count) emptyList()
                 else previous.takeLast(lookback.count)
             }
-            is FeatureLookbackWindow.CalendarDuration -> {
-                val targetZoned = target.identity.drawAt.atZone(calendarZone)
-                val lowerBound = when (lookback.unit) {
-                    FeatureLookbackDurationUnit.HOURS -> targetZoned.minusHours(lookback.amount)
-                    FeatureLookbackDurationUnit.DAYS -> targetZoned.minusDays(lookback.amount)
-                    FeatureLookbackDurationUnit.WEEKS -> targetZoned.minusWeeks(lookback.amount)
-                    FeatureLookbackDurationUnit.MONTHS -> targetZoned.minusMonths(lookback.amount)
-                }.toInstant()
-                previous.filter { !it.identity.drawAt.isBefore(lowerBound) }
-            }
+            is FeatureLookbackWindow.CalendarDuration ->
+                emptyList()
             FeatureLookbackWindow.AllAvailablePriorHistory -> previous
         }
     }

@@ -42,7 +42,8 @@ class FileFeatureArtifactRepository(
             dataset.schema.poolId != artifact.poolId ||
             dataset.schema.drawSlot != artifact.drawSlot ||
             dataset.schema.schemaVersion != artifact.featureSchemaVersion ||
-            dataset.cutoffAt != artifact.cutoffAt
+            dataset.cutoffAt != artifact.cutoffAt ||
+            dataset.semanticCatalogId != artifact.semanticCatalogId
         ) {
             return FeatureArtifactWriteResult.REJECTED(
                 "Feature artifact metadata does not match its embedded schema-bound dataset."

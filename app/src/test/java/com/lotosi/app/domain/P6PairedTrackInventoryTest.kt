@@ -39,7 +39,7 @@ class P6PairedTrackInventoryTest {
         val actual = CanonicalDrawHistoryRecord(
             identity = DrawIdentity(
                 productId = "MEGA_6_45",
-                drawId = "mega-" + targetDate,
+                drawId = "01600",
                 drawAt = drawAt,
                 drawSlot = "EVENING"
             ),

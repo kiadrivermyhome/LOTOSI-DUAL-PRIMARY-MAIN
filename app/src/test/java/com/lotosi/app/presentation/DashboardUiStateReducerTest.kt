@@ -16,6 +16,29 @@ import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.P9NeuralAuditEntry
 import com.lotosi.app.domain.P9NeuralAuditStatus
 import com.lotosi.app.domain.P9NeuralTrainingAuditReport
+import com.lotosi.app.domain.FeedbackAttributionChannel
+import com.lotosi.app.domain.FeedbackAttributionEntry
+import com.lotosi.app.domain.FeedbackAttributionOutcome
+import com.lotosi.app.domain.FeedbackReplayDatasetSample
+import com.lotosi.app.domain.ForecastFeedbackAttribution
+import com.lotosi.app.domain.ForecastCandidate
+import com.lotosi.app.domain.ForecastEvaluationResult
+import com.lotosi.app.domain.ForecastReceiptCodec
+import com.lotosi.app.domain.ForecastReceiptRequest
+import com.lotosi.app.domain.EvaluateForecastAgainstCanonicalDrawUseCase
+import com.lotosi.app.domain.CanonicalDrawHistoryRecord
+import com.lotosi.app.domain.CanonicalHistoryCoverageReport
+import com.lotosi.app.domain.CanonicalHistorySlotCoverage
+import com.lotosi.app.domain.LotteryDataPool
+import com.lotosi.app.domain.VerificationStatus
+import com.lotosi.app.domain.ThreeDigitAblationMissedActualRank
+import com.lotosi.app.domain.ThreeDigitCodeExplanation
+import com.lotosi.app.domain.ThreeDigitCodeOutcome
+import com.lotosi.app.domain.ThreeDigitScoreComponentAttribution
+import com.lotosi.app.domain.ThreeDigitTopTenAblationEvaluation
+import com.lotosi.app.domain.ThreeDigitTopTenEvaluationDiagnostics
+import com.lotosi.app.domain.ThreeDigitTopTenForecastScope
+import com.lotosi.app.domain.ThreeDigitTopTenMethodEvaluation
 import com.lotosi.app.domain.P6OosStatisticalDiagnostics
 import com.lotosi.app.domain.P6PairedReportInventory
 import com.lotosi.app.domain.P6PairedReportSummary
@@ -35,13 +58,15 @@ import com.lotosi.app.domain.ThreeDigitCandidateBankOosReportWriteResult
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosBankInventory
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosEvaluationVersionCoverage
 import com.lotosi.app.domain.ThreeDigitCandidateBankOosInventory
-import com.lotosi.app.domain.ThreeDigitTopTenForecastScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.security.MessageDigest
 import java.time.ZoneOffset
 
 class DashboardUiStateReducerTest {
@@ -361,6 +386,126 @@ class DashboardUiStateReducerTest {
         )
     }
 
+    private fun attributionSample(targetDate: LocalDate, runToken: String): FeedbackReplayDatasetSample {
+        val product = LotteryProduct.MEGA_6_45
+        val slot = product.drawSlots.single { it.slotId == "EVENING" }
+        val targetAt = targetDate.atTime(slot.windowStart).atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant()
+        val createdAt = targetAt.minusSeconds(60)
+        val cutoffAt = targetAt.minusSeconds(120)
+        fun sha(value: String) = MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+        val forecast = ForecastReceiptCodec.create(
+            ForecastReceiptRequest(
+                forecastRunId = runToken,
+                forecastCreatedAt = createdAt,
+                productId = product.productId,
+                drawSlot = slot.slotId,
+                targetDrawDate = targetDate,
+                targetDrawId = null,
+                targetDrawAt = targetAt,
+                inputCutoffAt = cutoffAt,
+                inputSnapshotId = sha("snapshot-$runToken"),
+                historyFingerprint = sha("history-$runToken"),
+                featureArtifactId = null,
+                featureSchemaId = null,
+                predictorId = "six.shadow.online_logistic",
+                predictorVersion = "online-logistic-v1",
+                modelVersion = "g2-online-logistic-v1",
+                scorePolicyVersion = "hot-cold-weighted-no-replacement-v1",
+                ticketBudget = 1,
+                candidates = listOf(
+                    ForecastCandidate(
+                        rank = 1,
+                        score = 0.9,
+                        payload = LotteryResultPayload.NumberDraw(
+                            product.productId,
+                            listOf("1", "7", "13", "19", "25", "31")
+                        )
+                    )
+                )
+            )
+        )
+        val actual = CanonicalDrawHistoryRecord(
+            identity = DrawIdentity(product.productId, "$runToken-actual", targetAt, slot.slotId),
+            poolId = LotteryDataPool.MEGA_POOL.poolId,
+            payload = LotteryResultPayload.NumberDraw(
+                product.productId,
+                listOf("1", "2", "3", "4", "5", "6")
+            ),
+            verificationStatus = VerificationStatus.TRUE.name,
+            evidenceSha256BySource = mapOf(
+                "XSKT_COM_VN" to sha("xskt-$runToken"),
+                "MINH_CHINH" to sha("minh-chinh-$runToken")
+            )
+        )
+        val evaluationResult = EvaluateForecastAgainstCanonicalDrawUseCase().execute(
+            forecast = forecast,
+            actual = actual,
+            evaluationVersion = "dashboard-feedback-test-v1",
+            evaluatedAt = targetAt.plusSeconds(60)
+        )
+        check(evaluationResult is ForecastEvaluationResult.SCORED)
+        val channel = FeedbackAttributionChannel(
+            channelId = "MAIN",
+            hitCount = 1,
+            falsePositiveCount = 1,
+            missedActualCount = 1,
+            entries = listOf(
+                FeedbackAttributionEntry(
+                    number = "1",
+                    outcome = FeedbackAttributionOutcome.HIT,
+                    predictedTicketCount = 1,
+                    modelRank = 1,
+                    modelScore = 0.9,
+                    heatScore = 0.8,
+                    heatBand = "HOT",
+                    historicalFrequency = 0.2,
+                    recent20Frequency = 0.4,
+                    gapDraws = 1
+                ),
+                FeedbackAttributionEntry(
+                    number = "7",
+                    outcome = FeedbackAttributionOutcome.FALSE_POSITIVE,
+                    predictedTicketCount = 1,
+                    modelRank = 2,
+                    modelScore = 0.8,
+                    heatScore = 0.6,
+                    heatBand = "NEUTRAL",
+                    historicalFrequency = 0.1,
+                    recent20Frequency = 0.2,
+                    gapDraws = 4
+                ),
+                FeedbackAttributionEntry(
+                    number = "2",
+                    outcome = FeedbackAttributionOutcome.MISSED_ACTUAL,
+                    predictedTicketCount = 0,
+                    modelRank = 3,
+                    modelScore = 0.7,
+                    heatScore = 0.3,
+                    heatBand = "COLD",
+                    historicalFrequency = 0.3,
+                    recent20Frequency = 0.1,
+                    gapDraws = 8
+                )
+            )
+        )
+        return FeedbackReplayDatasetSample(
+            forecast = forecast,
+            evaluation = evaluationResult.receipt,
+            canonicalActual = actual,
+            attribution = ForecastFeedbackAttribution(
+                predictorId = forecast.predictorId,
+                predictorVersion = forecast.predictorVersion,
+                inputSnapshotId = forecast.inputSnapshotId,
+                historyFingerprint = forecast.historyFingerprint,
+                channels = listOf(channel)
+            ),
+            attributionStatus = "READY"
+        )
+    }
+
     @Test
     fun feedbackReplayReducerMapsStrictCutoffAndIntegrityCountsWithoutMutation() {
         val loading = reducer.feedbackReplayLoading(reducer.initialState())
@@ -374,7 +519,7 @@ class DashboardUiStateReducerTest {
             evaluationReceiptFileCount = 5,
             validEvaluationReceiptCount = 4,
             invalidEvaluationReceiptCount = 1,
-            eligibleSampleCount = 2,
+            eligibleSampleCount = 4,
             forecastWithoutValidEvaluationCount = 1,
             orphanEvaluationCount = 1,
             typedG3EvaluationCount = 1,
@@ -383,7 +528,15 @@ class DashboardUiStateReducerTest {
             lineageMismatchCount = 1,
             duplicateForecastRunIdCount = 1,
             duplicateEvaluationConflictCount = 2,
-            samples = emptyList(),
+            samples = listOf(
+                attributionSample(LocalDate.of(2026, 11, 22), "feedback-run-1"),
+                attributionSample(LocalDate.of(2026, 11, 25), "feedback-run-2"),
+                attributionSample(LocalDate.of(2026, 11, 27), "feedback-run-3"),
+                attributionSample(LocalDate.of(2026, 11, 29), "feedback-run-4")
+            ),
+            attributedNumericSampleCount = 4,
+            unsupportedNumericAttributionCount = 1,
+            rejectedNumericAttributionCount = 2,
             g3ForecastReceiptFileCount = 3,
             validG3ForecastReceiptCount = 2,
             invalidG3ForecastReceiptCount = 1,
@@ -399,7 +552,21 @@ class DashboardUiStateReducerTest {
         )
         val loaded = reducer.feedbackReplayLoaded(loading, report)
         assertTrue(loaded.feedbackReplayDataset.hasRun)
-        assertEquals(2, loaded.feedbackReplayDataset.eligibleSampleCount)
+        assertEquals(4, loaded.feedbackReplayDataset.eligibleSampleCount)
+        assertEquals(4, loaded.feedbackReplayDataset.attributedNumericSampleCount)
+        assertEquals(1, loaded.feedbackReplayDataset.unsupportedNumericAttributionCount)
+        assertEquals(2, loaded.feedbackReplayDataset.rejectedNumericAttributionCount)
+        assertEquals(
+            listOf("2026-11-29", "2026-11-27", "2026-11-25"),
+            loaded.feedbackReplayDataset.recentAttributionSamples.map { it.targetDrawDate }
+        )
+        val latestChannel = loaded.feedbackReplayDataset.recentAttributionSamples.first().channels.single()
+        assertEquals("MAIN", latestChannel.channelId)
+        assertEquals(1, latestChannel.hitCount)
+        assertEquals("HIT", latestChannel.entries.first().outcome)
+        assertEquals(1, latestChannel.entries.first().modelRank)
+        assertEquals(0.9, latestChannel.entries.first().modelScore, 0.0)
+        assertEquals("HOT", latestChannel.entries.first().heatBand)
         assertEquals(1, loaded.feedbackReplayDataset.afterCutoffCount)
         assertEquals(1, loaded.feedbackReplayDataset.lineageMismatchCount)
         assertEquals(2, loaded.feedbackReplayDataset.duplicateEvaluationConflictCount)
@@ -413,6 +580,93 @@ class DashboardUiStateReducerTest {
             "Không kiểm tra được Feedback Replay Dataset: fixture",
             failed.feedbackReplayDataset.error
         )
+    }
+
+    @Test
+    fun g3FeedbackAttributionUiMapperPreservesTopTenOutcomesAndAblation() {
+        val diagnostics = ThreeDigitTopTenEvaluationDiagnostics(
+            analysisVersion = "g3-component-ablation-v1",
+            scoreRemovalPolicy = "ZERO_COMPONENT_NO_RENORMALIZATION",
+            scope = ThreeDigitTopTenForecastScope.SPECIAL_ONLY,
+            methodDetails = listOf(
+                ThreeDigitTopTenMethodEvaluation(
+                    methodId = "ADAPTIVE",
+                    topTen = (1..10).map { "%03d".format(it) },
+                    matchedCodes = listOf("001", "004"),
+                    falsePositiveCodes = listOf("002", "003", "005"),
+                    missedActuals = listOf(
+                        com.lotosi.app.domain.ThreeDigitMissedActualAttribution(
+                            code = "011",
+                            preDrawRank = 11,
+                            preDrawScore = 0.55,
+                            totalOccurrenceCount = 4,
+                            recent100OccurrenceCount = 2,
+                            recent30OccurrenceCount = null,
+                            recent300OccurrenceCount = null,
+                            decayedWeight = 1.5
+                        )
+                    ),
+                    codeExplanations = listOf(
+                        ThreeDigitCodeExplanation(
+                            code = "001",
+                            outcome = ThreeDigitCodeOutcome.TRUE_POSITIVE,
+                            preDrawRank = 1,
+                            preDrawScore = 0.9,
+                            totalOccurrenceCount = 10,
+                            recent30OccurrenceCount = 3,
+                            recent100OccurrenceCount = 6,
+                            recent300OccurrenceCount = 15,
+                            decayedWeight = 2.5,
+                            overallRate = 0.1,
+                            recent30Rate = 0.3,
+                            recent100Rate = 0.6,
+                            recent300Rate = 0.5,
+                            decayedRate = 0.25,
+                            components = ThreeDigitScoreComponentAttribution(
+                                overall = 0.2,
+                                recent30 = 0.1,
+                                recent100 = 0.3,
+                                recent300 = 0.2,
+                                decayed = 0.1,
+                                reconstructedScore = 0.9
+                            )
+                        )
+                    ),
+                    matchedDigitsByPosition = emptyList()
+                )
+            ),
+            ablations = listOf(
+                ThreeDigitTopTenAblationEvaluation(
+                    variantId = "ADAPTIVE.OVERALL_FREQUENCY",
+                    methodId = "ADAPTIVE",
+                    componentId = "OVERALL_FREQUENCY",
+                    baselineHitCount = 2,
+                    ablatedHitCount = 1,
+                    hitDelta = -1,
+                    ablatedTopTen = (11..20).map { "%03d".format(it) },
+                    matchedCodes = listOf("011"),
+                    falsePositiveCodes = listOf("012"),
+                    missedActualRanks = listOf(
+                        ThreeDigitAblationMissedActualRank("004", 18)
+                    )
+                )
+            ),
+            certificationStatus = "DESCRIPTIVE_ONLY_NOT_PROMOTION_CERTIFIED"
+        )
+        val mapped = G3FeedbackAttributionUiMapper.map(diagnostics)
+        assertEquals("READY", mapped.first)
+        val method = mapped.second.first.single()
+        assertEquals("ADAPTIVE", method.methodId)
+        assertEquals(10, method.topTen.size)
+        assertEquals(listOf("001", "004"), method.matchedCodes)
+        assertEquals("011", method.missedActuals.single().code)
+        val explanation = method.codeExplanations.single()
+        assertEquals("TRUE_POSITIVE", explanation.outcome)
+        assertEquals(0.9, explanation.preDrawScore, 0.0)
+        assertEquals(0.3, requireNotNull(explanation.recent100Contribution), 0.0)
+        val ablation = mapped.second.second.single()
+        assertEquals("ADAPTIVE.OVERALL_FREQUENCY", ablation.variantId)
+        assertEquals(-1, ablation.hitDelta)
     }
 
     @Test
@@ -499,10 +753,9 @@ class DashboardUiStateReducerTest {
 
     @Test
     fun g3OosInventoryCountsSessionTargetsAndMapsTheirLabels() {
-        val firstDate = generateSequence(java.time.LocalDate.of(2026, 12, 7)) { it.plusDays(1) }
-            .first { com.lotosi.app.domain.LotteryProduct.MAX_3D.isScheduled(it.dayOfWeek, "EVENING") }
-        val secondDate = generateSequence(firstDate.plusDays(1)) { it.plusDays(1) }
-            .first { com.lotosi.app.domain.LotteryProduct.MAX_3D.isScheduled(it.dayOfWeek, "EVENING") }
+        // Session targets follow their draw-ID chronology; no weekday filter.
+        val firstDate = java.time.LocalDate.of(2026, 12, 7)
+        val secondDate = firstDate.plusDays(2)
         val sessions = listOf(firstDate, secondDate).map {
             com.lotosi.app.domain.ThreeDigitTargetSessionKeyCodec.create(
                 "MAX_3D", it, "EVENING"
@@ -887,5 +1140,54 @@ class DashboardUiStateReducerTest {
             "Không đọc được kho lưu trữ: fixture read failure",
             failed.archive.error
         )
+    }
+
+    @Test
+    fun canonicalHistoryCoverageMapsNaturalDrawIDSequenceAudit() {
+        val slot = CanonicalHistorySlotCoverage(
+            productId = LotteryProduct.MEGA_6_45.productId,
+            displayName = LotteryProduct.MEGA_6_45.displayName,
+            drawSlot = "EVENING",
+            canonicalRecordCount = 3,
+            firstDrawId = "01594",
+            lastDrawId = "01596",
+            missingDrawIdCount = 1L,
+            missingDrawIdPreview = listOf("01595"),
+            duplicateDrawIds = emptyList(),
+            invalidDrawIds = emptyList(),
+            outOfOrderTransitions = emptyList(),
+            sequenceComplete = false,
+            sequenceReason = "MEGA_6_45 is missing 1 draw ID(s) between 01594 and 01596; preview: 01595.",
+            automaticTrainingHistoryFingerprint = null,
+            automaticTrainingEligible = false,
+            automaticTrainingReadinessReason = "Natural draw ID sequence is missing draw ID 01595.",
+            automaticTrainingObservedDrawCount = 3,
+            automaticTrainingRequiredDrawCount = 118,
+            automaticTrainingSequenceComplete = false
+        )
+        val report = CanonicalHistoryCoverageReport(
+            auditedAt = Instant.parse("2026-12-11T12:00:00Z"),
+            totalCanonicalRecordCount = 3,
+            totalMissingDrawIdCount = 1L,
+            totalDuplicateDrawIdCount = 0,
+            totalInvalidDrawIdCount = 0,
+            totalOutOfOrderTransitionCount = 0,
+            slots = listOf(slot)
+        )
+
+        val mapped = reducer.canonicalHistoryCoverageLoaded(reducer.initialState(), report)
+            .canonicalHistoryCoverage
+        assertTrue(mapped.hasRun)
+        assertEquals(3, mapped.totalCanonicalRecordCount)
+        assertEquals(1L, mapped.totalMissingDrawIdCount)
+        val mappedSlot = mapped.slots.single()
+        assertEquals("01594", mappedSlot.firstDrawId)
+        assertEquals("01596", mappedSlot.lastDrawId)
+        assertEquals(1L, mappedSlot.missingDrawIdCount)
+        assertEquals(listOf("01595"), mappedSlot.missingDrawIdPreview)
+        assertFalse(mappedSlot.sequenceComplete)
+        assertFalse(mappedSlot.automaticTrainingSequenceComplete)
+        assertEquals(118, mappedSlot.automaticTrainingRequiredDrawCount)
+        assertTrue(mappedSlot.sequenceReason.contains("01595"))
     }
 }

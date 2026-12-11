@@ -6,7 +6,10 @@ import java.time.ZoneId
 data class FeedbackReplayDatasetSample(
     val forecast: ForecastReceipt,
     val evaluation: ForecastEvaluationReceipt,
-    val canonicalActual: CanonicalDrawHistoryRecord
+    val canonicalActual: CanonicalDrawHistoryRecord,
+    /** Recomputed read-only explanation from the exact frozen snapshot, when supported. */
+    val attribution: ForecastFeedbackAttribution? = null,
+    val attributionStatus: String? = null
 )
 
 data class G3FeedbackReplayDatasetSample(
@@ -39,6 +42,9 @@ data class FeedbackReplayDatasetReport(
     val eligibleG3SampleCount: Int = 0,
     val g3ForecastWithoutValidEvaluationCount: Int = 0,
     val orphanG3EvaluationCount: Int = 0,
+    val attributedNumericSampleCount: Int = 0,
+    val unsupportedNumericAttributionCount: Int = 0,
+    val rejectedNumericAttributionCount: Int = 0,
     val afterCutoffG3Count: Int = 0,
     val missingG3CanonicalActualCount: Int = 0,
     val unverifiedG3ActualCount: Int = 0,
@@ -60,7 +66,8 @@ class InspectFeedbackReplayDatasetUseCase(
     private val forecastStore: ForecastReceiptStore,
     private val g3ForecastStore: ThreeDigitTopTenForecastStore,
     private val evaluationStore: ForecastEvaluationStore,
-    private val canonicalHistory: CanonicalDrawHistoryReader
+    private val canonicalHistory: CanonicalDrawHistoryReader,
+    private val feedbackAttributionBuilder: BuildForecastFeedbackAttributionUseCase? = null
 ) {
     fun execute(strictPriorCutoffAt: Instant): FeedbackReplayDatasetReport {
         val forecastEntries = forecastStore.readAll()
@@ -120,6 +127,9 @@ class InspectFeedbackReplayDatasetUseCase(
         var lineageMismatchCount = 0
         val referencedForecastRunIds = genericEvaluations.mapTo(mutableSetOf()) { it.forecastRunId }
         val samples = mutableListOf<FeedbackReplayDatasetSample>()
+        var attributedNumericSampleCount = 0
+        var unsupportedNumericAttributionCount = 0
+        var rejectedNumericAttributionCount = 0
         val zone = ZoneId.of("Asia/Ho_Chi_Minh")
 
         for (evaluation in uniqueEvaluations) {
@@ -211,10 +221,38 @@ class InspectFeedbackReplayDatasetUseCase(
                 continue
             }
 
+            val attributionResult = feedbackAttributionBuilder?.execute(
+                forecast = forecast,
+                evaluation = evaluation,
+                actual = actual
+            )
+            val attribution = when (attributionResult) {
+                is ForecastFeedbackAttributionResult.READY -> {
+                    attributedNumericSampleCount++
+                    attributionResult.attribution
+                }
+                is ForecastFeedbackAttributionResult.UNSUPPORTED -> {
+                    unsupportedNumericAttributionCount++
+                    null
+                }
+                is ForecastFeedbackAttributionResult.REJECTED -> {
+                    rejectedNumericAttributionCount++
+                    null
+                }
+                null -> null
+            }
+            val attributionStatus = when (attributionResult) {
+                is ForecastFeedbackAttributionResult.READY -> "READY"
+                is ForecastFeedbackAttributionResult.UNSUPPORTED -> attributionResult.reason
+                is ForecastFeedbackAttributionResult.REJECTED -> attributionResult.reason
+                null -> null
+            }
             samples += FeedbackReplayDatasetSample(
                 forecast = forecast,
                 evaluation = evaluation,
-                canonicalActual = actual
+                canonicalActual = actual,
+                attribution = attribution,
+                attributionStatus = attributionStatus
             )
         }
 
@@ -415,6 +453,9 @@ class InspectFeedbackReplayDatasetUseCase(
             g3LineageMismatchCount = g3LineageMismatchCount,
             duplicateG3ForecastRunIdCount = duplicateG3ForecastRunIds.size,
             duplicateG3EvaluationConflictCount = duplicateG3EvaluationConflictCount,
+            attributedNumericSampleCount = attributedNumericSampleCount,
+            unsupportedNumericAttributionCount = unsupportedNumericAttributionCount,
+            rejectedNumericAttributionCount = rejectedNumericAttributionCount,
             g3Samples = orderedG3Samples
         )
     }

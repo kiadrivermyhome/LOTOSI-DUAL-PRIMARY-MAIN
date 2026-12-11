@@ -28,7 +28,7 @@ class RunStoredP6PairedOosComparisonUseCaseTest {
     private fun fixture(runId: String, modelVersion: String, snapshotNamespace: String): Fixture {
         val targetAt = date.atTime(18, 0).atZone(zone).toInstant()
         val actual = CanonicalDrawHistoryRecord(
-            identity = DrawIdentity("MEGA_6_45", "mega-1047", targetAt, "EVENING"),
+            identity = DrawIdentity("MEGA_6_45", "01047", targetAt, "EVENING"),
             poolId = LotteryDataPool.MEGA_POOL.poolId,
             payload = LotteryResultPayload.NumberDraw("MEGA_6_45", listOf("1", "2", "3", "4", "5", "6")),
             verificationStatus = VerificationStatus.TRUE.name,

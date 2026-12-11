@@ -152,7 +152,7 @@ class ForecastReceiptRepositoryTest {
             productId = "LOTTO_5_35",
             drawSlot = "DAY_13",
             targetDrawDate = LocalDate.of(2026, 12, 8),
-            targetDrawId = "lotto-20261208-day-001",
+            targetDrawId = "01055",
             targetDrawAt = Instant.parse("2026-12-08T06:00:00Z"),
             inputCutoffAt = Instant.parse("2026-12-08T04:55:00Z"),
             predictorId = "lotto-five-main-shadow",

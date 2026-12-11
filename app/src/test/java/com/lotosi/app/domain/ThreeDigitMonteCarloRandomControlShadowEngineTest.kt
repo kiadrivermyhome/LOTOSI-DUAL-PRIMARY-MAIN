@@ -33,7 +33,7 @@ class ThreeDigitMonteCarloRandomControlShadowEngineTest {
             DatasetSnapshotDraw(
                 identity = DrawIdentity(
                     productId,
-                    "monte-carlo-$drawIndex",
+                    (1594 + drawIndex).toString().padStart(5, '0'),
                     dates[drawIndex].atTime(slot.windowStart).atZone(zone).toInstant(),
                     "EVENING"
                 ),
@@ -119,7 +119,7 @@ class ThreeDigitMonteCarloRandomControlShadowEngineTest {
             DatasetSnapshotDraw(
                 DrawIdentity(
                     product.productId,
-                    "mega-$index",
+                    (1594 + index).toString().padStart(5, '0'),
                     date.atTime(18, 0).atZone(zone).toInstant(),
                     "EVENING"
                 ),
@@ -148,7 +148,7 @@ class ThreeDigitMonteCarloRandomControlShadowEngineTest {
         val last = original.draws.last()
         val future = last.copy(
             identity = last.identity.copy(
-                drawId = "future-monte-carlo",
+                drawId = (1594 + original.draws.size).toString().padStart(5, '0'),
                 drawAt = original.cutoffAt.plusSeconds(60)
             )
         )

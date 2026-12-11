@@ -1,3 +1,7 @@
+> **SUPERSEDED — 2026-12-11:** This file records the historical 365-calendar-day policy only. It is not the current training or forecast input rule. The authoritative policy is now exactly 161 consecutive natural provider Draw IDs per product; LOTTO 5/35 uses one pooled 161-draw `ALL_SESSIONS` stream across `DAY_13` and `NIGHT_21`. See [LOTOSI_FIXED_161_DRAW_INPUT_WINDOW_POLICY_2026-12-11.md](LOTOSI_FIXED_161_DRAW_INPUT_WINDOW_POLICY_2026-12-11.md). Do not use the 365-day thresholds below for current implementation or acceptance.
+
+---
+
 # LOTOSI — Product-Specific Training History Window Policy
 
 **Updated:** 2026-12-09 (Asia/Ho_Chi_Minh)  

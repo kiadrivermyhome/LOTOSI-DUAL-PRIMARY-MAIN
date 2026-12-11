@@ -1,6 +1,5 @@
 package com.lotosi.app.domain
 
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -11,7 +10,6 @@ enum class LotteryProduct(
     val firstDrawDate: LocalDate,
     val mainNumberCount: Int?,
     val mainNumberMax: Int?,
-    val drawDays: Set<DayOfWeek>,
     val drawSlots: List<DrawSlot>
 ) {
     POWER_6_55(
@@ -21,7 +19,6 @@ enum class LotteryProduct(
         LocalDate.of(2017, 8, 1),
         6,
         55,
-        setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SATURDAY),
         listOf(DrawSlot("EVENING", LocalTime.of(18, 0), LocalTime.of(18, 30)))
     ),
     MAX_3D_PRO(
@@ -31,7 +28,6 @@ enum class LotteryProduct(
         LocalDate.of(2021, 9, 14),
         null,
         null,
-        setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SATURDAY),
         listOf(DrawSlot("EVENING", LocalTime.of(18, 0), LocalTime.of(18, 30)))
     ),
     MEGA_6_45(
@@ -41,7 +37,6 @@ enum class LotteryProduct(
         LocalDate.of(2016, 7, 20),
         6,
         45,
-        setOf(DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY, DayOfWeek.SUNDAY),
         listOf(DrawSlot("EVENING", LocalTime.of(18, 0), LocalTime.of(18, 30)))
     ),
     MAX_3D(
@@ -51,7 +46,6 @@ enum class LotteryProduct(
         LocalDate.of(2019, 4, 22),
         null,
         null,
-        setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
         listOf(DrawSlot("EVENING", LocalTime.of(18, 0), LocalTime.of(18, 30)))
     ),
     LOTTO_5_35(
@@ -61,7 +55,6 @@ enum class LotteryProduct(
         LocalDate.of(2025, 6, 29),
         5,
         35,
-        DayOfWeek.entries.toSet(),
         listOf(
             DrawSlot(
                 "DAY_13",
@@ -82,13 +75,7 @@ enum class LotteryProduct(
         require(!firstDrawDate.isBefore(saleStartDate)) {
             "$productId first draw cannot precede its sale start date."
         }
-        require(firstDrawDate.dayOfWeek in drawDays) {
-            "$productId first draw date must be a configured draw day."
-        }
     }
-
-    fun isScheduled(day: DayOfWeek, slotId: String): Boolean =
-        day in drawDays && drawSlots.any { it.slotId == slotId }
 }
 
 data class DrawSlot(
@@ -105,4 +92,41 @@ data class DrawSlot(
             "Result availability cannot precede the scheduled draw time."
         }
     }
+}
+
+
+/**
+ * Legacy forecast/OOS calendar filter retained for existing temporal evaluation
+ * contracts. It is NOT a source-ingestion, canonical-history, ID-backfill,
+ * Coverage or training-admission rule. Those paths must use natural draw IDs.
+ *
+ * The weekday map is isolated here as compatibility metadata so it cannot be
+ * mistaken for a product-level expected-draw calendar.
+ */
+@Deprecated(
+    message = "Forecast/OOS compatibility only. Source history and training must use provider draw IDs."
+)
+fun LotteryProduct.isScheduled(day: java.time.DayOfWeek, slotId: String): Boolean {
+    if (drawSlots.none { it.slotId == slotId }) return false
+    if (this == LotteryProduct.LOTTO_5_35) return true
+    val legacyForecastDays = when (this) {
+        LotteryProduct.MEGA_6_45 -> setOf(
+            java.time.DayOfWeek.WEDNESDAY,
+            java.time.DayOfWeek.FRIDAY,
+            java.time.DayOfWeek.SUNDAY
+        )
+        LotteryProduct.POWER_6_55,
+        LotteryProduct.MAX_3D_PRO -> setOf(
+            java.time.DayOfWeek.TUESDAY,
+            java.time.DayOfWeek.THURSDAY,
+            java.time.DayOfWeek.SATURDAY
+        )
+        LotteryProduct.MAX_3D -> setOf(
+            java.time.DayOfWeek.MONDAY,
+            java.time.DayOfWeek.WEDNESDAY,
+            java.time.DayOfWeek.FRIDAY
+        )
+        LotteryProduct.LOTTO_5_35 -> return true
+    }
+    return day in legacyForecastDays
 }

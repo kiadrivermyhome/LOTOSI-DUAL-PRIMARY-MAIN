@@ -1,195 +1,136 @@
 package com.lotosi.app.data
 
+import com.lotosi.app.domain.DrawIdSequenceAudit
+import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LotteryProduct
+import java.math.BigInteger
 import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.ZoneId
-
-data class SyncDatePlan(
-    val date: LocalDate?,
-    val status: String,
-    val reason: String,
-    val inspectedDate: LocalDate? = null
-)
-
-data class SyncDateBackfillPlan(
-    val windowStart: LocalDate,
-    val cutoffDate: LocalDate,
-    val windowEnd: LocalDate,
-    val scheduledDateCount: Int,
-    val alreadyStoredCount: Int,
-    val confirmedNotPublishedCount: Int,
-    val skippedCooldownCount: Int,
-    val targetDates: List<LocalDate>
-)
 
 /**
- * Builds past-only backfill plans. Standard products and Lotto 5/35 use a 365-day
- * history window. Lotto DAY_13 and NIGHT_21 requests remain separate so each
- * canonical draw is fetched and validated while the model history stays ALL_SESSIONS.
+ * Canonical and source-index sequence audits are deliberately separated.
+ * Canonical completion is based only on 2-of-3 verified stored draws.
  */
-class SyncDatePlanner(
-    private val drawSyncCheckpoints: DrawSyncCheckpointStore,
-    private val zoneId: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh"),
-    private val historyWindowDays: Long = 365L,
-    private val scheduleAlignmentDays: Long = 7L
-) {
-    init {
-        require(historyWindowDays > 0L)
-        require(scheduleAlignmentDays in 0L..7L)
-    }
+data class SyncDatePlan(
+    val date: java.time.LocalDate? = null,
+    val status: String,
+    val reason: String,
+    val inspectedDate: java.time.LocalDate? = null,
+    val sequenceAudit: DrawIdSequenceAudit? = null,
+    val sourceIndexAudit: DrawIdSequenceAudit? = null,
+    val missingDrawIds: List<String> = emptyList()
+)
 
-    fun planBackfill(
-        query: LatestDrawDiscoveryQuery,
-        records: List<CanonicalDrawHistoryEntry>,
-        now: Instant
-    ): SyncDateBackfillPlan {
-        val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
-            ?: return emptyPlan(now)
-        val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot }
-            ?: return emptyPlan(now)
-
-        val localNow = LocalDateTime.ofInstant(now, zoneId)
-        val today = localNow.toLocalDate()
-        val effectiveHistoryWindowDays = if (query.productId == "LOTTO_5_35") {
-            com.lotosi.app.domain.TrainingHistoryWindowPolicy.MINIMUM_LOTTO_HISTORY_DAYS
-        } else {
-            historyWindowDays
-        }
-        val cutoffDate = today.minusDays(effectiveHistoryWindowDays)
-        val windowStart = maxOf(product.firstDrawDate, cutoffDate.minusDays(scheduleAlignmentDays))
-        val todaySlotIsDue = today.dayOfWeek in product.drawDays &&
-            !localNow.toLocalTime().isBefore(slot.resultAvailableAt)
-        val windowEnd = if (today.dayOfWeek in product.drawDays && !todaySlotIsDue) {
-            today.minusDays(1)
-        } else {
-            today
-        }
-
-        if (windowStart.isAfter(windowEnd)) {
-            return SyncDateBackfillPlan(windowStart, cutoffDate, windowEnd, 0, 0, 0, 0, emptyList())
-        }
-
-        val scheduledDates = mutableListOf<LocalDate>()
-        var date = windowStart
-        while (!date.isAfter(windowEnd)) {
-            if (date.dayOfWeek in product.drawDays) scheduledDates += date
-            date = date.plusDays(1)
-        }
-
-        val storedDates = records.asSequence()
-            .filter {
-                it.identity.productId == query.productId &&
-                    it.identity.drawSlot == query.drawSlot
-            }
-            .map { it.identity.drawAt.atZone(zoneId).toLocalDate() }
-            .toSet()
-
-        var alreadyStored = 0
-        var confirmedNotPublished = 0
-        var skippedCooldown = 0
-        val targets = mutableListOf<LocalDate>()
-
-        scheduledDates.forEach { candidateDate ->
-            when {
-                candidateDate in storedDates -> alreadyStored++
-                drawSyncCheckpoints.isConfirmedNotPublished(query, candidateDate) ->
-                    confirmedNotPublished++
-                !drawSyncCheckpoints.canAttempt(query, candidateDate, now.toEpochMilli()) ->
-                    skippedCooldown++
-                else -> targets += candidateDate
-            }
-        }
-
-        return SyncDateBackfillPlan(
-            windowStart = windowStart,
-            cutoffDate = cutoffDate,
-            windowEnd = windowEnd,
-            scheduledDateCount = scheduledDates.size,
-            alreadyStoredCount = alreadyStored,
-            confirmedNotPublishedCount = confirmedNotPublished,
-            skippedCooldownCount = skippedCooldown,
-            targetDates = targets.sortedDescending()
-        )
-    }
-
+class SyncDatePlanner {
     /**
-     * Compatibility planner for the normal incremental sync path.
-     * The initial historical backfill is handled only by planBackfill().
+     * Builds exact-ID lookup targets from (a) IDs visible on approved provider
+     * index pages that are not yet canonical and (b) missing numeric IDs
+     * between canonical records and provider-index observations.
+     *
+     * Provider index IDs are observations, not verified canonical rows.
+     * Repeated IDs across providers are expected and deduplicated. Canonical
+     * duplicates remain visible to the canonical audit.
      */
     fun plan(
         query: LatestDrawDiscoveryQuery,
         records: List<CanonicalDrawHistoryEntry>,
-        now: Instant
+        @Suppress("UNUSED_PARAMETER") now: Instant,
+        observedProviderDrawIds: Iterable<String> = emptyList()
     ): SyncDatePlan {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
-            ?: return SyncDatePlan(null, "INVALID_QUERY", "Unknown LOTOSI product.")
-        val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot }
-            ?: return SyncDatePlan(null, "INVALID_QUERY", "Unknown draw slot.")
-
-        val localNow = LocalDateTime.ofInstant(now, zoneId)
-        val today = localNow.toLocalDate()
-        val latestEligibleDate = (0L..31L)
-            .asSequence()
-            .map { today.minusDays(it) }
-            .firstOrNull { date ->
-                !date.isBefore(product.firstDrawDate) &&
-                    date.dayOfWeek in product.drawDays &&
-                    (date != today || !localNow.toLocalTime().isBefore(slot.resultAvailableAt))
-            } ?: return SyncDatePlan(
-                null, "NOT_DUE", "Chưa đến thời điểm kiểm tra kỳ quay mới."
-            )
-
-        val savedDates = records.mapTo(sortedSetOf()) {
-            it.identity.drawAt.atZone(zoneId).toLocalDate()
+            ?: return SyncDatePlan(status = "INVALID_PRODUCT", reason = "Unknown LOTOSI product.")
+        if (product.drawSlots.none { it.slotId == query.drawSlot } &&
+            !(product == LotteryProduct.LOTTO_5_35 &&
+                query.drawSlot == com.lotosi.app.domain.DatasetSnapshotScope.ALL_SESSIONS)
+        ) {
+            return SyncDatePlan(status = "INVALID_SLOT", reason = "Draw slot is not configured for this product.")
         }
-        val datesToCheck = if (savedDates.isEmpty()) {
-            listOf(latestEligibleDate)
-        } else {
-            buildList {
-                var date = savedDates.first()
-                while (!date.isAfter(latestEligibleDate)) {
-                    if (!date.isBefore(product.firstDrawDate) &&
-                        date.dayOfWeek in product.drawDays &&
-                        date !in savedDates
-                    ) {
-                        add(date)
-                    }
-                    date = date.plusDays(1)
+
+        val canonicalRecords = records.filter { record ->
+            record.identity.productId == product.productId &&
+                product.drawSlots.any { it.slotId == record.identity.drawSlot }
+        }.sortedWith { first, second ->
+            val firstValid = DrawIdSequenceAuditor.isNaturalDrawId(first.identity.drawId)
+            val secondValid = DrawIdSequenceAuditor.isNaturalDrawId(second.identity.drawId)
+            when {
+                firstValid && secondValid ->
+                    DrawIdSequenceAuditor.compareNaturalDrawIds(first.identity.drawId, second.identity.drawId)
+                firstValid -> -1
+                secondValid -> 1
+                else -> first.identity.drawId.compareTo(second.identity.drawId)
+            }
+        }
+        // Do not distinct IDs here: repeated numeric codes are an integrity
+        // failure that the canonical sequence audit must expose.
+        val canonicalIds = canonicalRecords.map { it.identity.drawId }
+        val canonicalAudit = DrawIdSequenceAuditor.audit(product.productId, canonicalIds)
+
+        val observedNumericIds = observedProviderDrawIds
+            .filter(DrawIdSequenceAuditor::isNaturalDrawId)
+            .map(::BigInteger)
+            .distinct()
+            .sorted()
+        val canonicalNumericIds = canonicalIds.asSequence()
+            .filter(DrawIdSequenceAuditor::isNaturalDrawId)
+            .map(::BigInteger)
+            .toSet()
+        val sourceIds = observedNumericIds.map(::formatNaturalId)
+        val sourceAudit = if (sourceIds.isEmpty()) null else
+            DrawIdSequenceAuditor.audit(product.productId, sourceIds)
+
+        val notYetCanonical = observedNumericIds
+            .filter { it !in canonicalNumericIds }
+            .map(::formatNaturalId)
+        val sourceGaps = sourceAudit?.missingDrawIdPreview.orEmpty()
+        val canonicalGaps = canonicalAudit.missingDrawIdPreview
+        val targets = (notYetCanonical + sourceGaps + canonicalGaps)
+            .distinctBy(::BigInteger)
+            .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
+
+        val canonicalComplete = canonicalRecords.isNotEmpty() &&
+            canonicalAudit.isContiguous
+        val status = when {
+            canonicalComplete && targets.isEmpty() -> "ID_SEQUENCE_COMPLETE"
+            canonicalRecords.isEmpty() && observedNumericIds.isEmpty() -> "DISCOVER_LATEST_ID"
+            else -> "ID_BACKFILL_REQUIRED"
+        }
+        val reason = when {
+            canonicalComplete && targets.isEmpty() ->
+                canonicalAudit.reason
+            canonicalRecords.isEmpty() && observedNumericIds.isEmpty() ->
+                "No natural draw IDs are stored or observed. Query the three approved provider product-index pages."
+            else -> buildString {
+                append("Canonical IDs: ")
+                append(canonicalAudit.firstDrawId ?: "—")
+                append(" → ")
+                append(canonicalAudit.lastDrawId ?: "—")
+                append("; provider index observed ")
+                append(observedNumericIds.size)
+                append(" distinct IDs; ")
+                append(targets.size)
+                append(" exact natural draw ID(s) require 2-of-3 retrieval and canonical admission.")
+                if (canonicalAudit.missingDrawIdPreview.isNotEmpty()) {
+                    append(" Canonical gap(s): ")
+                    append(canonicalAudit.missingDrawIdPreview.joinToString(", "))
+                    append(".")
+                }
+                if (sourceGaps.isNotEmpty()) {
+                    append(" Provider-index gap(s): ")
+                    append(sourceGaps.joinToString(", "))
+                    append(".")
                 }
             }
         }
 
-        for (date in datesToCheck) {
-            if (drawSyncCheckpoints.isConfirmedNotPublished(query, date)) continue
-            if (!drawSyncCheckpoints.canAttempt(query, date, now.toEpochMilli())) {
-                return SyncDatePlan(
-                    null,
-                    "COOLDOWN",
-                    "Kỳ $date vừa được kiểm tra. Tạm hoãn truy vấn lại để tránh quét lặp.",
-                    date
-                )
-            }
-            return SyncDatePlan(
-                date,
-                "INSPECT",
-                "Có ngày quay còn thiếu hoặc kỳ mới chưa được lưu.",
-                date
-            )
-        }
-
         return SyncDatePlan(
-            null,
-            "ALREADY_CURRENT",
-            "Không có ngày quay còn thiếu trong phạm vi dữ liệu đã lưu. Không gửi request đến nguồn.",
-            latestEligibleDate
+            status = status,
+            reason = reason,
+            sequenceAudit = canonicalAudit,
+            sourceIndexAudit = sourceAudit,
+            missingDrawIds = targets
         )
     }
 
-    private fun emptyPlan(now: Instant): SyncDateBackfillPlan {
-        val today = now.atZone(zoneId).toLocalDate()
-        return SyncDateBackfillPlan(today, today, today, 0, 0, 0, 0, emptyList())
-    }
+    private fun formatNaturalId(value: BigInteger): String =
+        value.toString().padStart(5, '0')
 }

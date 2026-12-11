@@ -25,6 +25,11 @@ class RollingForecastOosEvaluationUseCaseTest {
         .digest(value.toByteArray())
         .joinToString("") { "%02x".format(it) }
 
+    private fun megaTargetDrawId(date: LocalDate): String = date.toEpochDay().toString()
+
+    private fun lottoTargetDrawId(date: LocalDate, slotId: String): String =
+        (date.toEpochDay() * 2L + if (slotId == "DAY_13") 1L else 2L).toString()
+
     private fun receipt(date: LocalDate, runId: String, candidateNumbers: List<List<String>>): ForecastReceipt {
         val targetAt = date.atTime(18, 0).atZone(zone).toInstant()
         val forecastAt = date.minusDays(1).atTime(19, 0).atZone(zone).toInstant()
@@ -35,7 +40,7 @@ class RollingForecastOosEvaluationUseCaseTest {
                 productId = "MEGA_6_45",
                 drawSlot = "EVENING",
                 targetDrawDate = date,
-                targetDrawId = "mega-" + date,
+                targetDrawId = megaTargetDrawId(date),
                 targetDrawAt = targetAt,
                 inputCutoffAt = freeze.minusSeconds(30),
                 inputSnapshotId = sha("snapshot:" + date),
@@ -61,7 +66,7 @@ class RollingForecastOosEvaluationUseCaseTest {
     private fun actual(date: LocalDate, numbers: List<String>) = CanonicalDrawHistoryRecord(
         identity = DrawIdentity(
             "MEGA_6_45",
-            "mega-" + date,
+            megaTargetDrawId(date),
             date.atTime(18, 0).atZone(zone).toInstant(),
             "EVENING"
         ),
@@ -121,7 +126,7 @@ class RollingForecastOosEvaluationUseCaseTest {
                 productId = "LOTTO_5_35",
                 drawSlot = slotId,
                 targetDrawDate = date,
-                targetDrawId = "lotto-$date-$slotId",
+                targetDrawId = lottoTargetDrawId(date, slotId),
                 targetDrawAt = targetAt,
                 inputCutoffAt = freeze,
                 inputSnapshotId = sha("lotto-all-sessions-snapshot"),
@@ -158,7 +163,7 @@ class RollingForecastOosEvaluationUseCaseTest {
         return CanonicalDrawHistoryRecord(
             identity = DrawIdentity(
                 "LOTTO_5_35",
-                "lotto-$date-$slotId",
+                lottoTargetDrawId(date, slotId),
                 date.atTime(slot.windowStart).atZone(zone).toInstant(),
                 slotId
             ),
@@ -336,7 +341,7 @@ class RollingForecastOosEvaluationUseCaseTest {
                 productId = "MEGA_6_45",
                 drawSlot = "EVENING",
                 targetDrawDate = LocalDate.of(2026, 12, 9),
-                targetDrawId = "mega-2026-12-09",
+                targetDrawId = megaTargetDrawId(LocalDate.of(2026, 12, 9)),
                 targetDrawAt = end,
                 inputCutoffAt = freeze,
                 inputSnapshotId = sha("snapshot-mixed"),

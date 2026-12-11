@@ -1,6 +1,8 @@
 package com.lotosi.app.data
 
 import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.DatasetSnapshotScope
+import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.LotteryResultPayloadValidator
@@ -43,21 +45,32 @@ class PrimarySourceHtmlParser {
         return try {
             requireAllowedSourceUrl(source, sourceUrl)
             val document = Jsoup.parse(String(rawEvidence, StandardCharsets.UTF_8), sourceUrl)
-            val dateScopedResult = classifyDateScopedNoResult(
-                source, query, requestedUrl, sourceUrl, retrievedAt, document
-            )
+            val dateScopedResult = if (query.localDate != null) {
+                classifyDateScopedNoResult(
+                    source, query, requestedUrl, sourceUrl, retrievedAt, document
+                )
+            } else null
             if (dateScopedResult != null) return dateScopedResult
-            val identity = discoverIdentity(source, query, document)
-            parse(
-                source = source,
-                identity = identity,
-                sourceUrl = sourceUrl,
-                rawEvidence = rawEvidence,
-                retrievedAt = retrievedAt,
-                requestedUrl = requestedUrl,
-                httpStatusCode = httpStatusCode,
-                responseHeaders = responseHeaders
-            )
+            val discovered = discoverIdentity(source, query, document)
+            when (
+                val parsed = parse(
+                    source = source,
+                    identity = discovered.identity,
+                    sourceUrl = sourceUrl,
+                    rawEvidence = rawEvidence,
+                    retrievedAt = retrievedAt,
+                    requestedUrl = requestedUrl,
+                    httpStatusCode = httpStatusCode,
+                    responseHeaders = responseHeaders
+                )
+            ) {
+                is SourceFetchResult.Found -> SourceFetchResult.Found(
+                    parsed.capture.copy(visibleDrawIds = discovered.visibleDrawIds)
+                )
+                SourceFetchResult.NotPublished -> SourceFetchResult.NotPublished
+                is SourceFetchResult.Unavailable -> parsed
+                is SourceFetchResult.Invalid -> parsed
+            }
         } catch (error: ParseRejected) {
             SourceFetchResult.Invalid(error.message ?: "Provider discovery DOM contract was not satisfied.")
         } catch (error: Exception) {
@@ -67,10 +80,10 @@ class PrimarySourceHtmlParser {
 
 
     /**
-     * Classifies only date-scoped provider pages with a known no-result contract.
-     * Before the configured publication window, an empty valid XSKT page is
-     * NOT_PUBLISHED; at or after the window it is UNAVAILABLE, never a false
-     * permission to fall back to an older draw.
+     * Classifies only structurally valid, exact-date provider pages with a
+     * known no-result contract. Publication time and weekday are not used to
+     * infer missing draw IDs. Ambiguous or malformed pages remain unavailable
+     * or invalid and cannot authorize fallback.
      */
     private fun classifyDateScopedNoResult(
         source: PrimarySource,
@@ -81,9 +94,7 @@ class PrimarySourceHtmlParser {
         document: Document
     ): SourceFetchResult? {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId } ?: return null
-        if (query.localDate.dayOfWeek !in product.drawDays ||
-            product.drawSlots.none { it.slotId == query.drawSlot }
-        ) return null
+        if (product.drawSlots.none { it.slotId == query.drawSlot }) return null
 
         return when (source) {
             PrimarySource.XSKT_COM_VN ->
@@ -93,7 +104,10 @@ class PrimarySourceHtmlParser {
                     SourceFetchResult.NotPublished
                 } else null
             PrimarySource.MINH_CHINH ->
-                if (isMinhChinhPriorDayRedirect(query, requestedUrl, sourceUrl, document)) {
+                if (
+                    isMinhChinhPriorDayRedirect(query, requestedUrl, sourceUrl, document) ||
+                    isMinhChinhExactDateNoResult(query, requestedUrl, sourceUrl, document)
+                ) {
                     SourceFetchResult.NotPublished
                 } else null
             PrimarySource.XOSO_XYZ,
@@ -108,10 +122,11 @@ class PrimarySourceHtmlParser {
         retrievedAt: Instant,
         document: Document
     ): SourceFetchResult? {
+        val queryDate = query.localDate ?: return null
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId } ?: return null
         val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot } ?: return null
-        val sourceDate = query.localDate.dayOfMonth.toString() + "-" +
-            query.localDate.monthValue + "-" + query.localDate.year
+        val sourceDate = queryDate.dayOfMonth.toString() + "-" +
+            queryDate.monthValue + "-" + queryDate.year
         val expectedPath = if (query.productId == "LOTTO_5_35") {
             val session = when (query.drawSlot) {
                 "DAY_13" -> "13h"
@@ -136,8 +151,8 @@ class PrimarySourceHtmlParser {
             approvedXsktPath(sourceUrl) != expectedPath
         ) return null
 
-        val displayDate = query.localDate.dayOfMonth.toString() + "/" +
-            query.localDate.monthValue + "/" + query.localDate.year
+        val displayDate = queryDate.dayOfMonth.toString() + "/" +
+            queryDate.monthValue + "/" + queryDate.year
 
         if (query.productId == "LOTTO_5_35") {
             val session = if (query.drawSlot == "DAY_13") "13h" else "21h"
@@ -166,8 +181,8 @@ class PrimarySourceHtmlParser {
             val resultAnchor = document.select("#center-content a[id]")
                 .firstOrNull { it.id() == resultAnchorId }
             val resultHeading = resultAnchor?.nextElementSibling()?.takeIf { it.tagName() == "h2" }
-            val sourceDate = query.localDate.dayOfMonth.toString() + "-" +
-                query.localDate.monthValue + "-" + query.localDate.year
+            val sourceDate = queryDate.dayOfMonth.toString() + "-" +
+                queryDate.monthValue + "-" + queryDate.year
             val androidStructureMatches =
                 pageHeading.equals(expectedPageHeading, ignoreCase = true) &&
                     resultHeading != null &&
@@ -191,34 +206,30 @@ class PrimarySourceHtmlParser {
             ) return null
         }
 
-        val observedLocalTime = retrievedAt.atZone(LOTOSI_ZONE).toLocalTime()
-        return if (observedLocalTime.isBefore(slot.resultAvailableAt)) {
-            SourceFetchResult.NotPublished
-        } else {
-            SourceFetchResult.Unavailable(
-                "XSKT returned the exact date page without the requested result at or after its configured publication window; publication is not confirmed."
-            )
-        }
+        // A structurally valid exact-date page without this product/slot is
+        // source-confirmed NOT_PUBLISHED. The date is not assumed to be a draw day.
+        return SourceFetchResult.NotPublished
     }
 
     private fun hasXsktResultForQuery(
         query: PrimarySourceDiscoveryQuery,
         document: Document
     ): Boolean {
+        val queryDate = query.localDate ?: return false
         if (query.productId == "LOTTO_5_35") {
             return document.select("table.result").any { table ->
                 val meta = table.selectFirst(".kmt")?.text().orEmpty()
                 val context = candidateContext(table, document)
                 productFromText(context) == query.productId &&
                     runCatching {
-                        drawDate(context) == query.localDate &&
+                        drawDate(context) == queryDate &&
                             lottoSlot(meta + " " + context) == query.drawSlot
                     }.getOrDefault(false)
             }
         }
         return document.select("div.box-ketqua").any { container ->
             productFromText(container.text()) == query.productId &&
-                runCatching { drawDate(container.text()) == query.localDate }.getOrDefault(false)
+                runCatching { drawDate(container.text()) == queryDate }.getOrDefault(false)
         }
     }
 
@@ -228,6 +239,7 @@ class PrimarySourceHtmlParser {
         sourceUrl: String,
         document: Document
     ): Boolean {
+        val queryDate = query.localDate ?: return false
         val contract = when (query.productId) {
             "MEGA_6_45" -> Triple("kqxs-mega-645", "Mega 6/45", "vkt-mega")
             "POWER_6_55" -> Triple("kqxs-power-655", "Power 6/55", "vkt-power")
@@ -238,7 +250,7 @@ class PrimarySourceHtmlParser {
         }
         val pathDate = String.format(
             Locale.ROOT, "%02d-%02d-%04d",
-            query.localDate.dayOfMonth, query.localDate.monthValue, query.localDate.year
+            queryDate.dayOfMonth, queryDate.monthValue, queryDate.year
         )
         val expectedPath = "/" + contract.first + "-ngay-" + pathDate
 
@@ -257,7 +269,7 @@ class PrimarySourceHtmlParser {
 
         val displayDate = String.format(
             Locale.ROOT, "%02d/%02d/%04d",
-            query.localDate.dayOfMonth, query.localDate.monthValue, query.localDate.year
+            queryDate.dayOfMonth, queryDate.monthValue, queryDate.year
         )
         val title = document.title()
         val content = document.selectFirst("#contentmodule")?.text().orEmpty()
@@ -276,7 +288,7 @@ class PrimarySourceHtmlParser {
         val hasResultForRequestedDate = document
             .select("article.vk-niemyet." + contract.third)
             .any { article ->
-                runCatching { drawDate(article.text()) == query.localDate }.getOrDefault(false)
+                runCatching { drawDate(article.text()) == queryDate }.getOrDefault(false)
             }
         return !hasResultForRequestedDate
     }
@@ -287,14 +299,75 @@ class PrimarySourceHtmlParser {
         sourceUrl: String,
         document: Document
     ): Boolean {
+        val queryDate = query.localDate ?: return false
         val requestedDate = minhChinhDailyUrlDate(requestedUrl) ?: return false
         val finalDate = minhChinhDailyUrlDate(sourceUrl) ?: return false
-        if (requestedDate != query.localDate ||
-            finalDate != query.localDate.minusDays(1) ||
+        if (requestedDate != queryDate ||
+            !finalDate.isBefore(queryDate) ||
             document.select("div.content_vl").isEmpty()
         ) return false
 
         return runCatching { drawDate(document.title()) }.getOrNull() == finalDate
+    }
+
+    /**
+     * A valid dated Minh Chính daily page often contains results for some
+     * products but no card for the queried product/session. That is an
+     * explicit source-level no-result observation only when the page date is
+     * exact, its result-card structure is valid, and at least one other
+     * LOTOSI result card confirms the page is populated for that date.
+     */
+    private fun isMinhChinhExactDateNoResult(
+        query: PrimarySourceDiscoveryQuery,
+        requestedUrl: String,
+        sourceUrl: String,
+        document: Document
+    ): Boolean {
+        val queryDate = query.localDate ?: return false
+        if (minhChinhDailyUrlDate(requestedUrl) != queryDate ||
+            minhChinhDailyUrlDate(sourceUrl) != queryDate
+        ) return false
+
+        data class DateCard(val productId: String, val slotId: String?)
+
+        val displayDate = queryDate.dayOfMonth.toString() + "/" +
+            queryDate.monthValue + "/" + queryDate.year
+        val cards = document.select("div.content_vl").mapNotNull { content ->
+            val title = content.parent()?.selectFirst(".title")?.text().orEmpty()
+            val productId = productFromText(title) ?: return@mapNotNull null
+            val dateText = content.selectFirst(".ngay")?.text().orEmpty()
+            val parsedDate = runCatching { drawDate(dateText) }.getOrNull()
+                ?: return@mapNotNull null
+            if (parsedDate != queryDate) return@mapNotNull null
+            val slotId = if (productId == LotteryProduct.LOTTO_5_35.productId) {
+                runCatching { lottoSlot(dateText) }.getOrNull()
+            } else {
+                "EVENING"
+            }
+            DateCard(productId, slotId)
+        }
+
+        // A card for the requested identity exists: malformed/incomplete
+        // payload must remain INVALID, never be recast as no draw.
+        val matchingProductCards = cards.filter { it.productId == query.productId }
+        if (query.productId == LotteryProduct.LOTTO_5_35.productId) {
+            if (matchingProductCards.any { it.slotId == null }) return false
+            if (matchingProductCards.any { it.slotId == query.drawSlot }) return false
+        } else if (matchingProductCards.isNotEmpty()) {
+            return false
+        }
+
+        if (cards.isNotEmpty()) return true
+
+        // If no result cards exist at all, require an explicit exact-date
+        // no-result message; an empty/anti-bot page is not publication proof.
+        val visibleText = document.selectFirst("#content, #contentmodule, main")
+            ?.text().orEmpty()
+        return visibleText.contains(displayDate) &&
+            Regex(
+                "(?:chưa có kết quả|không có kết quả|không tìm thấy kết quả)",
+                RegexOption.IGNORE_CASE
+            ).containsMatchIn(visibleText)
     }
 
     private fun minhChinhDailyUrlDate(url: String): LocalDate? {
@@ -314,94 +387,124 @@ class PrimarySourceHtmlParser {
         }.getOrNull()
     }
 
+    private data class DiscoveredIndexIdentity(
+        val identity: DrawIdentity,
+        val visibleDrawIds: List<String>
+    )
+
     private fun discoverIdentity(
         source: PrimarySource,
         query: PrimarySourceDiscoveryQuery,
         document: Document
-    ): DrawIdentity {
+    ): DiscoveredIndexIdentity {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: reject("Unknown LOTOSI product.")
-        requireData(query.localDate.dayOfWeek in product.drawDays, "Product is not scheduled on the requested local date.")
-        val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot }
-            ?: reject("Draw slot is not configured for this product.")
+        val lottoAllSessions = product.productId == LotteryProduct.LOTTO_5_35.productId &&
+            query.drawSlot == DatasetSnapshotScope.ALL_SESSIONS
+        val requestedSlot = if (lottoAllSessions) null else product.drawSlots.singleOrNull {
+            it.slotId == query.drawSlot
+        } ?: reject("Draw slot is not configured for this product.")
 
-        val header = when (source) {
+        data class Candidate(
+            val header: String,
+            val drawId: String,
+            val drawDate: LocalDate,
+            val drawSlot: String
+        )
+
+        fun candidate(header: String, requiredProductId: String): Candidate? {
+            if (requiredProductId != product.productId) return null
+            val parsed = runCatching {
+                val id = drawId(header)
+                val date = drawDate(header)
+                val actualSlot = if (product.productId == "LOTTO_5_35") lottoSlot(header) else "EVENING"
+                Candidate(header, id, date, actualSlot)
+            }.getOrNull() ?: return null
+            if (!lottoAllSessions && parsed.drawSlot != requestedSlot?.slotId) return null
+            if (query.localDate != null && parsed.drawDate != query.localDate) return null
+            if (query.targetDrawId != null && parsed.drawId != normalizeDrawId(query.targetDrawId)) return null
+            return parsed
+        }
+
+        val candidates = when (source) {
             PrimarySource.XSKT_COM_VN -> {
-                if (query.productId == "LOTTO_5_35") {
-                    val matches = document.select("table.result").filter { table ->
+                if (product.productId == "LOTTO_5_35") {
+                    document.select("table.result").mapNotNull { table ->
                         val meta = table.selectFirst(".kmt")?.text().orEmpty()
                         val context = candidateContext(table, document)
-                        productFromText(context) == query.productId &&
-                            runCatching {
-                                drawDate(context) == query.localDate &&
-                                    lottoSlot(meta + " " + context) == query.drawSlot
-                            }.getOrDefault(false)
+                        candidate(meta + " " + context, productFromText(context).orEmpty())
                     }
-                    requireData(matches.size == 1, "XSKT must expose exactly one Lotto table for the requested date and slot.")
-                    val table = matches.single()
-                    table.selectFirst(".kmt")?.text().orEmpty() + " " + candidateContext(table, document)
                 } else {
-                    val matches = document.select("div.box-ketqua").filter { container ->
-                        productFromText(container.text()) == query.productId &&
-                            runCatching { drawDate(container.text()) == query.localDate }.getOrDefault(false)
+                    document.select("div.box-ketqua").mapNotNull { container ->
+                        val context = candidateContext(container.selectFirst("table") ?: container, document)
+                        val header = container.selectFirst(".kmt")?.text().orEmpty() + " " +
+                            container.selectFirst("h2")?.text().orEmpty() + " " + container.text()
+                        candidate(header, productFromText(context + " " + container.text()).orEmpty())
                     }
-                    requireData(matches.size == 1, "XSKT must expose exactly one result card for the requested product and date.")
-                    val container = matches.single()
-                    container.selectFirst(".kmt")?.text().orEmpty() + " " + container.text()
                 }
             }
-            PrimarySource.MINH_CHINH -> {
-                val candidates = document.select("div.content_vl").filter { content ->
-                    productFromText(content.parent()?.selectFirst(".title")?.text().orEmpty()) == query.productId
-                }
-                val matches = candidates.filter { content ->
-                    val meta = content.selectFirst(".ngay")?.text().orEmpty()
-                    runCatching {
-                        drawDate(meta) == query.localDate &&
-                            (if (query.productId == "LOTTO_5_35") lottoSlot(meta) else "EVENING") == query.drawSlot
-                    }.getOrDefault(false)
-                }
-                requireData(matches.size == 1, "Minh Chính must expose exactly one card for the requested product/date/slot.")
-                matches.single().selectFirst(".ngay")?.text().orEmpty()
+            PrimarySource.MINH_CHINH -> document.select("div.content_vl").mapNotNull { content ->
+                val title = content.parent()?.selectFirst(".title")?.text().orEmpty()
+                val meta = content.selectFirst(".ngay")?.text().orEmpty()
+                candidate(meta, productFromText(title).orEmpty())
             }
             PrimarySource.MINH_NGOC_NET_VN -> {
-                val articleClass = when (query.productId) {
-                    "MEGA_6_45" -> "vkt-mega"
-                    "POWER_6_55" -> "vkt-power"
-                    "LOTTO_5_35" -> "vkt-lotto"
-                    "MAX_3D" -> "vkt-max3d"
-                    "MAX_3D_PRO" -> "vkt-max3dpro"
-                    else -> reject("Unsupported Minh Ngọc product.")
+                val articleClass = when (product) {
+                    LotteryProduct.MEGA_6_45 -> "vkt-mega"
+                    LotteryProduct.POWER_6_55 -> "vkt-power"
+                    LotteryProduct.LOTTO_5_35 -> "vkt-lotto"
+                    LotteryProduct.MAX_3D -> "vkt-max3d"
+                    LotteryProduct.MAX_3D_PRO -> "vkt-max3dpro"
                 }
-                val matches = document.select("article.vk-niemyet." + articleClass).filter { article ->
-                    val text = article.text()
-                    runCatching {
-                        drawDate(text) == query.localDate &&
-                            (if (query.productId == "LOTTO_5_35") lottoSlot(text) else "EVENING") == query.drawSlot
-                    }.getOrDefault(false)
+                document.select("article.vk-niemyet.$articleClass").mapNotNull { article ->
+                    candidate(article.text(), product.productId)
                 }
-                requireData(matches.size == 1, "Minh Ngọc must expose exactly one article for the requested product/date/slot.")
-                matches.single().text()
             }
             PrimarySource.XOSO_XYZ,
             PrimarySource.XOSO_XYZ_ARCHIVED -> reject("Historical sources are inactive.")
         }
 
-        val actualDate = drawDate(header)
-        requireData(actualDate == query.localDate, "Provider draw date does not match the requested date.")
-        val actualSlot = if (query.productId == "LOTTO_5_35") lottoSlot(header) else "EVENING"
-        requireData(actualSlot == query.drawSlot, "Provider draw slot does not match the requested slot.")
-        // Audited raw captures match by Product ID + Draw ID + date + slot.
-        // Most provider pages do not publish the precise clock time. Use the
-        // configured slot start only as a deterministic identity anchor.
-        val canonicalSlotAnchor = actualDate.atTime(slot.windowStart)
-            .atZone(LOTOSI_ZONE).toInstant()
+        requireData(candidates.isNotEmpty(), buildString {
+            append("Provider index contains no valid ")
+            append(if (query.targetDrawId == null) "published draw ID" else "requested draw ID " + query.targetDrawId)
+            append(" for ")
+            append(query.productId)
+            append("/")
+            append(query.drawSlot)
+            append(".")
+        })
 
-        return DrawIdentity(
-            productId = query.productId,
-            drawId = drawId(header),
-            drawAt = canonicalSlotAnchor,
-            drawSlot = query.drawSlot
+        val selected = if (query.targetDrawId != null) {
+            val exact = candidates.filter { it.drawId == normalizeDrawId(query.targetDrawId) }
+            requireData(exact.size == 1, "Provider index must expose exactly one record for requested draw ID.")
+            exact.single()
+        } else {
+            val maximumId = candidates.maxOf { it.drawId.toBigInteger() }
+            val maximumCandidates = candidates.filter { it.drawId.toBigInteger() == maximumId }
+            requireData(
+                maximumCandidates.size == 1,
+                "Provider index exposes duplicate or conflicting records for the maximum draw ID."
+            )
+            maximumCandidates.single()
+        }
+
+        // Draw date/slot remain source-provenance metadata. They do not select
+        // the newest result: the numeric provider-issued draw ID did that above.
+        val canonicalSlotAnchor = selected.drawDate.atTime(
+            product.drawSlots.single { it.slotId == selected.drawSlot }.windowStart
+        )
+            .atZone(LOTOSI_ZONE).toInstant()
+        val visibleDrawIds = candidates.map { it.drawId }
+            .distinct()
+            .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
+        return DiscoveredIndexIdentity(
+            identity = DrawIdentity(
+                productId = product.productId,
+                drawId = selected.drawId,
+                drawAt = canonicalSlotAnchor,
+                drawSlot = selected.drawSlot
+            ),
+            visibleDrawIds = visibleDrawIds
         )
     }
 
@@ -491,9 +594,15 @@ class PrimarySourceHtmlParser {
             return ParsedDraw(id, date, slot, numberPayload(product, numbers.take(5), numbers.last()))
         }
 
+        val expectedId = normalizeDrawId(identity.drawId)
         val container = document.select("div.box-ketqua")
-            .firstOrNull { productFromText(it.text()) == product }
-            ?: reject("XSKT page has no result block for " + product + ".")
+            .firstOrNull { candidate ->
+                productFromText(candidate.text()) == product &&
+                    runCatching {
+                        drawId(candidate.selectFirst(".kmt")?.text().orEmpty()) == expectedId
+                    }.getOrDefault(false)
+            }
+            ?: reject("XSKT page has no result block for draw ID " + expectedId + ".")
         val table = when (product) {
             "MAX_3D", "MAX_3D_PRO" -> container.selectFirst("table.max3d")
             else -> container.selectFirst("table.result")
@@ -554,7 +663,8 @@ class PrimarySourceHtmlParser {
             val meta = content.selectFirst(".ngay")?.text().orEmpty()
             val date = runCatching { drawDate(meta) }.getOrNull()
             val slot = if (product == "LOTTO_5_35") runCatching { lottoSlot(meta) }.getOrNull() else "EVENING"
-            date == expectedDate(identity) && slot == identity.drawSlot
+            date == expectedDate(identity) && slot == identity.drawSlot &&
+                runCatching { drawId(meta) == normalizeDrawId(identity.drawId) }.getOrDefault(false)
         }
         requireData(matching.size == 1, "Minh Chính must expose exactly one card for the requested product/date/slot.")
         val content = matching.single()
@@ -606,7 +716,8 @@ class PrimarySourceHtmlParser {
             val text = article.text()
             val date = runCatching { drawDate(text) }.getOrNull()
             val slot = if (product == "LOTTO_5_35") runCatching { lottoSlot(text) }.getOrNull() else "EVENING"
-            date == expectedDate(identity) && slot == identity.drawSlot
+            date == expectedDate(identity) && slot == identity.drawSlot &&
+                runCatching { drawId(text) == normalizeDrawId(identity.drawId) }.getOrDefault(false)
         }
         requireData(matching.size == 1, "Minh Ngọc must expose exactly one article for the requested product/date/slot.")
         val article = matching.single()
@@ -778,8 +889,9 @@ class PrimarySourceHtmlParser {
     }
 
     private fun normalizeDrawId(value: String): String {
-        val number = value.toIntOrNull() ?: reject("Provider draw ID is not numeric.")
-        requireData(number >= 0, "Provider draw ID is invalid.")
+        requireData(value.matches(Regex("[0-9]+")), "Provider draw ID must contain ASCII digits only.")
+        val number = value.toBigIntegerOrNull() ?: reject("Provider draw ID is not numeric.")
+        requireData(number.signum() > 0, "Provider draw ID must be a positive natural number.")
         return number.toString().padStart(5, '0')
     }
 

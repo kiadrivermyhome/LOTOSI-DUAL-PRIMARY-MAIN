@@ -254,6 +254,90 @@ class PrimarySourceHtmlParserTest {
         )
     }
 
+    @Test
+    fun productIndexDiscoverySelectsLargestNaturalDrawIdForEveryProductAndLottoSession() {
+        val sources = mapOf(
+            PrimarySource.XSKT_COM_VN to xsktFixture,
+            PrimarySource.MINH_CHINH to minhChinhFixture,
+            PrimarySource.MINH_NGOC_NET_VN to minhNgocFixture
+        )
+        val indexUrls = mapOf(
+            PrimarySource.XSKT_COM_VN to "https://xskt.com.vn",
+            PrimarySource.MINH_CHINH to "https://www.minhchinh.com/tra-cuu-ket-qua-xo-so.html",
+            PrimarySource.MINH_NGOC_NET_VN to "https://xosominhngoc.net.vn"
+        )
+        cases.forEach { item ->
+            sources.forEach { (source, html) ->
+                val route = when (source) {
+                    PrimarySource.XSKT_COM_VN -> when (item.productId) {
+                        "MEGA_6_45" -> "/xsmega645/200-ngay"
+                        "POWER_6_55" -> "/xspower/200-ngay"
+                        "LOTTO_5_35" -> "/xslotto-5-35/200-ngay"
+                        "MAX_3D" -> "/xsmax3d/200-ngay"
+                        else -> "/xsmax3dpro/200-ngay"
+                    }
+                    PrimarySource.MINH_CHINH -> "/tra-cuu-ket-qua-xo-so.html"
+                    PrimarySource.MINH_NGOC_NET_VN -> when (item.productId) {
+                        "MEGA_6_45" -> "/kqxs-mega-645"
+                        "POWER_6_55" -> "/kqxs-power-655"
+                        "LOTTO_5_35" -> "/kqxs-lotto-535"
+                        "MAX_3D" -> "/kqxs-max3d"
+                        else -> "/kqxs-max3d-pro"
+                    }
+                    else -> error("Inactive source.")
+                }
+                val query = PrimarySourceDiscoveryQuery(
+                    productId = item.productId,
+                    localDate = null,
+                    drawSlot = item.drawSlot
+                )
+                val result = parser.parseDiscovery(
+                    source = source,
+                    query = query,
+                    sourceUrl = indexUrls.getValue(source) + route,
+                    rawEvidence = html.toByteArray(Charsets.UTF_8),
+                    retrievedAt = retrievedAt
+                )
+                assertTrue(
+                    "$source index for ${item.productId}/${item.drawSlot}: $result",
+                    result is SourceFetchResult.Found
+                )
+                val identity = (result as SourceFetchResult.Found).capture.observation.identity
+                assertEquals(item.productId, identity.productId)
+                assertEquals(item.drawId, identity.drawId)
+                assertEquals(item.drawSlot, identity.drawSlot)
+            }
+        }
+    }
+
+    @Test
+    fun targetedIndexQueryReturnsOnlyTheRequestedNaturalDrawId() {
+        val query = PrimarySourceDiscoveryQuery(
+            productId = "MEGA_6_45",
+            localDate = null,
+            drawSlot = "EVENING",
+            targetDrawId = "01594"
+        )
+        val result = parser.parseDiscovery(
+            PrimarySource.MINH_NGOC_NET_VN,
+            query,
+            "https://xosominhngoc.net.vn/kqxs-mega-645",
+            minhNgocFixture.toByteArray(Charsets.UTF_8),
+            retrievedAt
+        )
+        assertTrue(result is SourceFetchResult.Found)
+        assertEquals("01594", (result as SourceFetchResult.Found).capture.observation.identity.drawId)
+
+        val missing = parser.parseDiscovery(
+            PrimarySource.MINH_NGOC_NET_VN,
+            query.copy(targetDrawId = "01593"),
+            "https://xosominhngoc.net.vn/kqxs-mega-645",
+            minhNgocFixture.toByteArray(Charsets.UTF_8),
+            retrievedAt
+        )
+        assertTrue(missing is SourceFetchResult.Invalid)
+    }
+
     @Test fun dateScopedDiscoveryKeepsLottoDayAndNightAsDistinctIdentityAnchors() {
         val dayQuery = PrimarySourceDiscoveryQuery(
             "LOTTO_5_35", java.time.LocalDate.of(2026, 11, 27), "DAY_13"
@@ -360,7 +444,7 @@ class PrimarySourceHtmlParserTest {
     }
 
     @Test
-    fun minhChinhRedirectBeyondImmediatelyPreviousDateRemainsInvalid() {
+    fun minhChinhRedirectToAnyEarlierDatedPageIsNotPublished() {
         val query = PrimarySourceDiscoveryQuery(
             productId = "POWER_6_55",
             localDate = java.time.LocalDate.of(2026, 12, 5),
@@ -376,13 +460,12 @@ class PrimarySourceHtmlParserTest {
             PrimarySource.MINH_CHINH, query, final,
             html.toByteArray(Charsets.UTF_8), retrievedAt, requestedUrl = requested
         )
-        assertTrue("An unexpected older redirect must remain INVALID: $result",
-            result is SourceFetchResult.Invalid)
+        assertEquals(SourceFetchResult.NotPublished, result)
     }
 
 
     @Test
-    fun xsktEmptyDailyPageIsNotPublishedBeforeTheEveningWindow() {
+    fun xsktEmptyDailyPageIsNotPublishedRegardlessOfWeekdayOrTime() {
         val html = """
             <html><head><title>Kết quả xổ số toàn quốc ngày 5/12/2026- KQXS 5/12</title></head>
             <body>
@@ -408,7 +491,7 @@ class PrimarySourceHtmlParserTest {
     }
 
     @Test
-    fun xsktEmptyDailyPageAtOrAfterTheWindowRemainsUnavailable() {
+    fun xsktEmptyDailyPageAtOrAfterTheFormerWindowIsStillNotPublished() {
         val query = PrimarySourceDiscoveryQuery(
             "POWER_6_55", java.time.LocalDate.of(2026, 12, 5), "EVENING"
         )
@@ -422,12 +505,11 @@ class PrimarySourceHtmlParserTest {
             PrimarySource.XSKT_COM_VN, query, url,
             html.toByteArray(Charsets.UTF_8), afterWindow, requestedUrl = url
         )
-        assertTrue("Do not infer NOT_PUBLISHED after the window: $result",
-            result is SourceFetchResult.Unavailable)
+        assertEquals(SourceFetchResult.NotPublished, result)
     }
 
     @Test
-    fun xsktLottoEmptyPagesRespectTheIndependentThirteenAndTwentyOneHourWindows() {
+    fun xsktLottoEmptyPagesAreNotPublishedWithoutUsingClockWindows() {
         val urlBySlot = mapOf(
             "DAY_13" to "https://xskt.com.vn/xslotto-13h/ngay-5-12-2026",
             "NIGHT_21" to "https://xskt.com.vn/xslotto-21h/ngay-5-12-2026"
@@ -481,12 +563,11 @@ class PrimarySourceHtmlParserTest {
             Instant.parse("2026-12-05T06:30:00Z"), // 13:30 local, after 13:00
             requestedUrl = urlBySlot.getValue("DAY_13")
         )
-        assertTrue("After the 13:00 slot, absent results are uncertain rather than not published",
-            dayAfterWindow is SourceFetchResult.Unavailable)
+        assertEquals(SourceFetchResult.NotPublished, dayAfterWindow)
     }
 
     @Test
-    fun xsktLottoAndroidNoResultDomIsRecognizedPerExactSlotAndPublicationWindow() {
+    fun xsktLottoAndroidNoResultDomIsRecognizedPerExactSlotRegardlessOfTime() {
         // Excerpts from the verified 2026-12-05 Android HTTP captures:
         // DAY_13 SHA-256 e36e60de3e5b2aeb239fd3b48f7a613e1ad3a39bcd602a27d602eedb3556f534
         // NIGHT_21 SHA-256 0aa880350868defd77c224f6f51f8d4fb57b7394ed198e493da7bede14ab9282
@@ -508,7 +589,7 @@ class PrimarySourceHtmlParserTest {
                     </div>
                     <a id="lotto-5/35-13h-xsl13"></a>
                     <h2><a href="/xslotto-13h">Xổ số Lotto 5/35 13h</a>
-                      <a href="/xslotto-13h/ngay-5-12-2026">XS Lotto Vietlott 13h ngày 5-12-2026</a>
+                      <a href="/xslotto-13h/ngay-5-12-2026">XS Lotto LOTOSI 13h ngày 5-12-2026</a>
                     </h2>
                     Không có kết quả nào được tìm thấy!
                     <br/><br/>Click vào <a href="#calendar">đây</a> để xem kết quả xổ số vào ngày khác
@@ -525,7 +606,7 @@ class PrimarySourceHtmlParserTest {
                     </div>
                     <a id="lotto-5/35-21h-xsl21"></a>
                     <h2><a href="/xslotto-21h">Xổ số Lotto 5/35 21h</a>
-                      <a href="/xslotto-21h/ngay-5-12-2026">XS Lotto Vietlott 21h ngày 5-12-2026</a>
+                      <a href="/xslotto-21h/ngay-5-12-2026">XS Lotto LOTOSI 21h ngày 5-12-2026</a>
                     </h2>
                     Không có kết quả nào được tìm thấy!
                     <br/><br/>Click vào <a href="#calendar">đây</a> để xem kết quả xổ số vào ngày khác
@@ -561,10 +642,7 @@ class PrimarySourceHtmlParserTest {
             Instant.parse("2026-12-05T06:30:00Z"), // 13:30 local
             requestedUrl = dayUrl
         )
-        assertTrue(
-            "An empty result after 13:00 must remain unavailable, not silently unpublished",
-            afterDayWindow is SourceFetchResult.Unavailable
-        )
+        assertEquals(SourceFetchResult.NotPublished, afterDayWindow)
     }
 
     @Test
@@ -612,6 +690,61 @@ class PrimarySourceHtmlParserTest {
             requestedUrl = requested
         )
         assertTrue("A mismatched source URL/date must not be classified as NOT_PUBLISHED",
+            result is SourceFetchResult.Invalid)
+    }
+
+    @Test
+    fun minhChinhExactDatedPageWithOtherProductResultConfirmsRequestedProductNotPublished() {
+        val date = java.time.LocalDate.of(2026, 12, 5)
+        val url = "https://www.minhchinh.com/xo-so-dien-toan/05-12-2026.html"
+        val html = """
+            <html><head><title>Kết quả xổ số ngày 05/12/2026</title></head><body>
+              <section>
+                <div class="title">Kết quả Lotto 5/35</div>
+                <div class="content_vl">
+                  <div class="ngay">Kết quả QSMT kỳ #01046 ngày 05/12/2026 - Lúc 13:00</div>
+                  <div class="box_ketqua">03 12 18 28 33 07</div>
+                </div>
+              </section>
+            </body></html>
+        """.trimIndent()
+        val result = parser.parseDiscovery(
+            PrimarySource.MINH_CHINH,
+            PrimarySourceDiscoveryQuery("POWER_6_55", date, "EVENING"),
+            url,
+            html.toByteArray(Charsets.UTF_8),
+            retrievedAt,
+            requestedUrl = url
+        )
+
+        assertEquals(SourceFetchResult.NotPublished, result)
+    }
+
+    @Test
+    fun minhChinhExactDatePageWithMalformedRequestedProductCardIsNotMisclassifiedAsNotPublished() {
+        val date = java.time.LocalDate.of(2026, 12, 5)
+        val url = "https://www.minhchinh.com/xo-so-dien-toan/05-12-2026.html"
+        val html = """
+            <html><head><title>Kết quả xổ số ngày 05/12/2026</title></head><body>
+              <section>
+                <div class="title">Kết quả Power 6/55</div>
+                <div class="content_vl">
+                  <div class="ngay">Kết quả QSMT kỳ #01431 ngày 05/12/2026</div>
+                  <div class="box_ketqua">Kết quả đang cập nhật</div>
+                </div>
+              </section>
+            </body></html>
+        """.trimIndent()
+        val result = parser.parseDiscovery(
+            PrimarySource.MINH_CHINH,
+            PrimarySourceDiscoveryQuery("POWER_6_55", date, "EVENING"),
+            url,
+            html.toByteArray(Charsets.UTF_8),
+            retrievedAt,
+            requestedUrl = url
+        )
+
+        assertTrue("A present but malformed target card must remain INVALID: $result",
             result is SourceFetchResult.Invalid)
     }
 

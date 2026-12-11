@@ -13,8 +13,8 @@ class InspectFeatureStoreInventoryUseCaseTest {
         drawSlot = "EVENING",
         cutoffAt = Instant.parse("2026-12-04T12:00:00Z"),
         draws = listOf(
-            draw("draw-1", "2026-12-01T11:00:00Z"),
-            draw("draw-2", "2026-12-02T11:00:00Z")
+            draw("01594", "2026-12-01T11:00:00Z"),
+            draw("01595", "2026-12-02T11:00:00Z")
         )
     )
 
@@ -58,7 +58,7 @@ class InspectFeatureStoreInventoryUseCaseTest {
         unit = "unitless",
         sourcePolicy = FeatureSemanticSourcePolicy.VERIFIED_CANONICAL_SNAPSHOT_DRAWS,
         lookback = FeatureLookbackWindow.DrawCount(1),
-        cutoffPolicy = FeatureCutoffPolicy.SOURCE_DRAWS_NOT_AFTER_FEATURE_CUTOFF_AND_STRICTLY_BEFORE_TARGET,
+        cutoffPolicy = FeatureCutoffPolicy.SOURCE_DRAW_IDS_STRICTLY_BEFORE_TARGET,
         missingValuePolicy = FeatureMissingValuePolicy.REJECT_SAMPLE,
         approvalStatus = status,
         approvalReference = if (status == FeatureDefinitionApproval.APPROVED) "TEST-ONLY" else null,

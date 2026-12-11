@@ -18,7 +18,7 @@ class AdmittedNeuralTrainingPipelineTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
 
     private val identity = DrawIdentity(
-        "MEGA_6_45", "mega-2026-12-02",
+        "MEGA_6_45", "01596",
         Instant.parse("2026-12-02T11:00:00Z"), "EVENING"
     )
     private val raw = "training source bytes".toByteArray()
@@ -58,7 +58,7 @@ class AdmittedNeuralTrainingPipelineTest {
         evidenceRecordIds: Map<PrimarySource, String>,
         drawIdentity: DrawIdentity = identity,
         drawPayload: LotteryResultPayload = payload,
-        historyDays: Long = 366L
+        omitImmediatePriorId: Boolean = false
     ): DatasetSnapshot {
         val evidenceReferences = evidenceRecordIds.mapKeys { it.key.name }
         val priorEvidenceReferences = evidenceRecordIds.map { (source, id) ->
@@ -66,43 +66,48 @@ class AdmittedNeuralTrainingPipelineTest {
                 .digest(("prior:" + id).toByteArray())
                 .joinToString("") { "%02x".format(it) }
         }.toMap()
-        val product = LotteryProduct.MEGA_6_45
-        val slot = product.drawSlots.single { it.slotId == drawIdentity.drawSlot }
-        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
-        val cutoffAt = Instant.parse("2026-12-03T00:00:00Z")
-        val cutoffLocal = cutoffAt.atZone(zone)
-        val firstDate = cutoffLocal.toLocalDate().minusDays(historyDays - 1L)
-        val dates = (0 until historyDays.toInt()).map { firstDate.plusDays(it.toLong()) }
-        val targetDate = drawIdentity.drawAt.atZone(zone).toLocalDate()
+        require(DrawIdSequenceAuditor.isNaturalDrawId(drawIdentity.drawId))
+        val targetNumber = drawIdentity.drawId.toBigInteger()
+        val priorIds = (160 downTo 1)
+            .map { targetNumber.subtract(java.math.BigInteger.valueOf(it.toLong())) }
+            .map { it.toString().padStart(5, '0') }
+            .filterNot {
+                omitImmediatePriorId &&
+                    it == targetNumber.subtract(java.math.BigInteger.ONE).toString().padStart(5, '0')
+            }
         val priorPayload = LotteryResultPayload.NumberDraw(
             "MEGA_6_45", listOf("7", "8", "9", "10", "11", "12")
         )
-        val draws = dates.filter { date ->
-            product.isScheduled(date.dayOfWeek, slot.slotId) &&
-                !(date == cutoffLocal.toLocalDate() &&
-                    cutoffLocal.toLocalTime().isBefore(slot.resultAvailableAt))
-        }.map { date ->
-            if (date == targetDate) {
-                DatasetSnapshotDraw(drawIdentity, drawPayload, evidenceReferences)
-            } else {
-                val id = "history-$date"
-                val identity = DrawIdentity(
-                    product.productId,
+        val priorDraws = priorIds.mapIndexed { index, id ->
+            // Source timestamps are deliberately irregular metadata; ID is the
+            // only ordering and history-depth axis in this fixture.
+            val sourceAt = drawIdentity.drawAt.minusSeconds((index.toLong() * 7_919L) + 1L)
+            DatasetSnapshotDraw(
+                DrawIdentity(
+                    drawIdentity.productId,
                     id,
-                    date.atTime(slot.windowStart).atZone(zone).toInstant(),
-                    slot.slotId
-                )
-                DatasetSnapshotDraw(identity, priorPayload, priorEvidenceReferences)
-            }
+                    sourceAt,
+                    drawIdentity.drawSlot
+                ),
+                priorPayload,
+                priorEvidenceReferences
+            )
         }
-        require(draws.count { it.identity.drawAt.atZone(zone).toLocalDate() == targetDate } == 1) {
-            "The admitted target draw must be inside the configured 365-day history window."
+        val draws = (priorDraws + DatasetSnapshotDraw(
+            drawIdentity,
+            drawPayload,
+            evidenceReferences
+        )).sortedWith { first, second ->
+            DrawIdSequenceAuditor.compareNaturalDrawIds(
+                first.identity.drawId,
+                second.identity.drawId
+            )
         }
         return DatasetSnapshotCodec.create(
-            productId = product.productId,
+            productId = drawIdentity.productId,
             poolId = "MEGA_POOL",
-            drawSlot = slot.slotId,
-            cutoffAt = cutoffAt,
+            drawSlot = drawIdentity.drawSlot,
+            cutoffAt = Instant.parse("2026-12-03T00:00:00Z"),
             draws = draws
         )
     }
@@ -115,24 +120,37 @@ class AdmittedNeuralTrainingPipelineTest {
         fields = listOf(FeatureFieldDefinition("feature.test"))
     )
 
-    private fun featureArtifact(snapshot: DatasetSnapshot): Pair<FeatureArtifact, FeatureSchemaDefinition> {
+    private fun featureArtifact(
+        snapshot: DatasetSnapshot,
+        targetIdentity: DrawIdentity = snapshot.draws.last().identity
+    ): Pair<FeatureArtifact, FeatureSchemaDefinition> {
         val schema = featureSchema()
-        val source = snapshot.draws.first().identity
-        val target = snapshot.draws.last().identity
+        val targetIndex = snapshot.draws.indexOfFirst { it.identity == targetIdentity }
+        require(targetIndex > 0) { "Feature fixture target must have prior rows in the snapshot." }
+        val sourceDraws = snapshot.draws.take(targetIndex).map { it.identity }
+        val featureCutoffAt = sourceDraws.first().drawAt
+        val catalogId = "e".repeat(64)
         val dataset = FeatureDatasetCodec.create(
             snapshot,
             schema,
             listOf(
                 FeatureSample(
-                    targetIdentity = target,
-                    featureCutoffAt = source.drawAt,
-                    sourceDraws = listOf(source),
-                    values = listOf(1.0)
+                    targetIdentity = targetIdentity,
+                    featureCutoffAt = featureCutoffAt,
+                    sourceDraws = sourceDraws,
+                    values = listOf(1.0),
+                    fieldLineage = listOf(
+                        FeatureFieldSourceLineage(listOf("feature.test"), sourceDraws)
+                    )
                 )
-            )
+            ),
+            semanticCatalogId = catalogId
         )
         return FeatureArtifactCodec.create(
-            snapshot, schema.schemaVersion, FeatureDatasetCodec.encode(dataset)
+            snapshot,
+            schema.schemaVersion,
+            FeatureDatasetCodec.encode(dataset),
+            semanticCatalogId = catalogId
         ) to schema
     }
 
@@ -164,11 +182,18 @@ class AdmittedNeuralTrainingPipelineTest {
         productId: String = "MEGA_6_45",
         runId: String = "run-001",
         snapshotId: String = snapshot.snapshotId,
-        featureSchemaId: String = featureArtifact(snapshot).second.schemaId
+        featureSchemaId: String = featureArtifact(snapshot).second.schemaId,
+        featureTargetIdentity: DrawIdentity = snapshot.draws.last().identity
     ): NeuralTrainingCommand {
-        val artifact = featureArtifact(snapshot).first
+        val artifact = featureArtifact(snapshot, featureTargetIdentity).first
         return NeuralTrainingCommand(
-            runId, productId, snapshotId, "model-v1", artifact.artifactId, featureSchemaId
+            runId,
+            productId,
+            snapshotId,
+            "model-v1",
+            artifact.artifactId,
+            featureSchemaId,
+            requireNotNull(artifact.semanticCatalogId)
         )
     }
 
@@ -178,16 +203,20 @@ class AdmittedNeuralTrainingPipelineTest {
         executor: NeuralTrainingExecutor,
         receipts: TrainingReceiptStore,
         checkpoints: NeuralCheckpointStore = FileNeuralCheckpointRepository(temporaryFolder.newFolder()),
-        persistFeatureArtifact: Boolean = true
+        persistFeatureArtifact: Boolean = true,
+        featureTargetIdentity: DrawIdentity = snapshot.draws.last().identity,
+        buildFeatureArtifact: Boolean = true
     ): AdmittedNeuralTrainingPipeline {
         val snapshotStore = object : DatasetSnapshotStore {
             override fun save(value: DatasetSnapshot) = DatasetSnapshotWriteResult.ALREADY_IDENTICAL
             override fun read(snapshotId: String) = snapshot.takeIf { it.snapshotId == snapshotId }
         }
         val featureStore = FileFeatureArtifactRepository(temporaryFolder.newFolder())
-        val artifact = featureArtifact(snapshot).first
-        if (persistFeatureArtifact) {
-            assertEquals(FeatureArtifactWriteResult.INSERTED, featureStore.append(artifact))
+        if (buildFeatureArtifact) {
+            val artifact = featureArtifact(snapshot, featureTargetIdentity).first
+            if (persistFeatureArtifact) {
+                assertEquals(FeatureArtifactWriteResult.INSERTED, featureStore.append(artifact))
+            }
         }
         return AdmittedNeuralTrainingPipeline(
             EvaluateStoredTrainingAdmissionUseCase(evidence),
@@ -223,6 +252,8 @@ class AdmittedNeuralTrainingPipelineTest {
         assertEquals(receipt.featureSchemaId, checkpoint?.featureSchemaId)
         assertNotNull(executor.receivedFeatureDataset)
         assertEquals(receipt.featureSchemaId, executor.receivedFeatureDataset?.schema?.schemaId)
+        assertEquals(receipt.featureCatalogId, executor.receivedFeatureDataset?.semanticCatalogId)
+        assertEquals("e".repeat(64), receipt.featureCatalogId)
         assertEquals(1, executor.calls)
         assertEquals(receipt, receipts.read("run-001"))
     }
@@ -319,18 +350,36 @@ class AdmittedNeuralTrainingPipelineTest {
     }
 
 
-    @Test fun trainingIsBlockedBeforeExecutorWhenHistoryIsShorterThan365Days() {
+    @Test fun trainingIsBlockedBeforeExecutorWhenNaturalDrawIDSequenceHasAGap() {
         val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
         val request = configured(evidence)
-        val snap = snapshot(request.evidenceRecordIds, historyDays = 363L)
+        val snap = snapshot(request.evidenceRecordIds, omitImmediatePriorId = true)
         val executor = RecordingExecutor()
         val receipts = FileTrainingReceiptRepository(temporaryFolder.newFolder())
 
-        val result = pipeline(evidence, snap, executor, receipts)
-            .run(command(snap), request)
+        // The gap snapshot must reach the pipeline admission gate. Building a
+        // feature sample from this deliberately broken ID sequence would itself
+        // be invalid, so provide well-formed opaque references and no artifact.
+        val trainingCommand = NeuralTrainingCommand(
+            runId = "run-gap-test",
+            productId = "MEGA_6_45",
+            datasetSnapshotId = snap.snapshotId,
+            modelVersion = "model-v1",
+            featureArtifactId = "a".repeat(64),
+            featureSchemaId = "b".repeat(64),
+            featureCatalogId = "c".repeat(64)
+        )
+        val result = pipeline(
+            evidence, snap, executor, receipts,
+            persistFeatureArtifact = false,
+            buildFeatureArtifact = false
+        ).run(trainingCommand, request)
 
         assertTrue(result is NeuralTrainingPipelineResult.Blocked)
-        assertTrue((result as NeuralTrainingPipelineResult.Blocked).admission.reason.contains("365"))
+        assertTrue(
+            (result as NeuralTrainingPipelineResult.Blocked).admission.reason
+                .contains("missing", ignoreCase = true)
+        )
         assertEquals(0, executor.calls)
         assertNull(receipts.read("run-001"))
     }
@@ -340,7 +389,7 @@ class AdmittedNeuralTrainingPipelineTest {
         val request = configured(evidence)
         val evidenceReferences = request.evidenceRecordIds.mapKeys { it.key.name }
         val staleIdentity = identity.copy(
-            drawId = "mega-2026-12-02-different-id",
+            drawId = "01597",
             drawAt = Instant.parse("2026-12-02T11:00:00Z")
         )
         val staleSnapshot = snapshot(request.evidenceRecordIds, drawIdentity = staleIdentity)

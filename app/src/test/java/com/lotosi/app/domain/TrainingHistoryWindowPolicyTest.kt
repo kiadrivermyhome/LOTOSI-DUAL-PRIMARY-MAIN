@@ -4,238 +4,228 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
-import java.time.ZoneId
+import java.time.Instant
 
 class TrainingHistoryWindowPolicyTest {
-    private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
-    private val cutoffDate = LocalDate.of(2026, 12, 7)
-    private val sourceIds = mapOf("XSKT_COM_VN" to "a".repeat(64), "MINH_CHINH" to "b".repeat(64))
+    private val evidence = mapOf(
+        "XSKT_COM_VN" to "a".repeat(64),
+        "MINH_CHINH" to "b".repeat(64)
+    )
 
-    private fun nonLottoSnapshot(
-        productId: String = LotteryProduct.MEGA_6_45.productId,
-        omitScheduledDate: LocalDate? = null,
-        duplicateScheduledDate: LocalDate? = null,
-        unscheduledDate: LocalDate? = null,
-        sparse365DaySpan: Boolean = false
-    ): DatasetSnapshot {
-        val product = requireNotNull(LotteryProduct.entries.singleOrNull { it.productId == productId })
-        require(productId != LotteryProduct.LOTTO_5_35.productId)
-        val slot = product.drawSlots.single()
-        val firstRequiredDate = cutoffDate.minusDays(TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS - 1L)
-        val windowDates = (0 until TrainingHistoryWindowPolicy.MINIMUM_HISTORY_DAYS.toInt())
-            .map { firstRequiredDate.plusDays(it.toLong()) }
-        val scheduledDates = windowDates.filter { product.isScheduled(it.dayOfWeek, slot.slotId) }
-        val selectedDates = if (sparse365DaySpan) {
-            var oldDate = firstRequiredDate.minusDays(4)
-            while (oldDate.dayOfWeek !in product.drawDays) oldDate = oldDate.minusDays(1)
-            listOf(oldDate, scheduledDates.last())
-        } else {
-            scheduledDates.filter { it != omitScheduledDate }
-        }
-
-        fun draw(date: LocalDate, suffix: String = "") = DatasetSnapshotDraw(
-            identity = DrawIdentity(
-                productId,
-                "history-window-$productId-$date$suffix",
-                date.atTime(slot.windowStart).atZone(zone).toInstant().plusSeconds(if (suffix.isEmpty()) 0 else 1),
-                slot.slotId
-            ),
-            payload = when (product) {
-                LotteryProduct.MEGA_6_45 -> LotteryResultPayload.NumberDraw(
-                    productId, listOf("1", "2", "3", "4", "5", "6")
-                )
-                LotteryProduct.POWER_6_55 -> LotteryResultPayload.NumberDraw(
-                    productId, listOf("1", "2", "3", "4", "5", "6"), "55"
-                )
-                LotteryProduct.MAX_3D, LotteryProduct.MAX_3D_PRO -> LotteryResultPayload.ThreeDigitDraw(
-                    productId,
-                    mapOf(
-                        "SPECIAL" to listOf("000", "001"),
-                        "FIRST" to listOf("002", "003", "004", "005"),
-                        "SECOND" to listOf("006", "007", "008", "009", "010", "011"),
-                        "THIRD" to listOf("012", "013", "014", "015", "016", "017", "018", "019")
-                    )
-                )
-                LotteryProduct.LOTTO_5_35 -> error("Lotto must use its unified-session fixture.")
-            },
-            evidenceRecordIdsBySource = sourceIds
+    private fun payload(productId: String): LotteryResultPayload = when (productId) {
+        "MEGA_6_45" -> LotteryResultPayload.NumberDraw(productId, listOf("1", "2", "3", "4", "5", "6"))
+        "POWER_6_55" -> LotteryResultPayload.NumberDraw(productId, listOf("1", "2", "3", "4", "5", "6"), "30")
+        "LOTTO_5_35" -> LotteryResultPayload.NumberDraw(productId, listOf("1", "2", "3", "4", "5"), "12")
+        "MAX_3D", "MAX_3D_PRO" -> LotteryResultPayload.ThreeDigitDraw(
+            productId,
+            mapOf(
+                "SPECIAL" to listOf("000", "001"),
+                "FIRST" to listOf("002", "003", "004", "005"),
+                "SECOND" to listOf("006", "007", "008", "009", "010", "011"),
+                "THIRD" to listOf("012", "013", "014", "015", "016", "017", "018", "019")
+            )
         )
+        else -> error("Unknown test product: " + productId)
+    }
 
-        val draws = selectedDates.map { draw(it) }.toMutableList()
-        duplicateScheduledDate?.let { date -> draws += draw(date, "-duplicate") }
-        unscheduledDate?.let { date -> draws += draw(date, "-unscheduled") }
-
-        return DatasetSnapshotCodec.create(
-            productId = productId,
-            poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId,
-            drawSlot = slot.slotId,
-            cutoffAt = cutoffDate.atTime(23, 59).atZone(zone).toInstant(),
-            draws = draws.sortedBy { it.identity.drawAt }
+    private fun draw(productId: String, drawId: String, index: Int): DatasetSnapshotDraw {
+        val slot = if (productId == "LOTTO_5_35") {
+            if (index % 2 == 0) "DAY_13" else "NIGHT_21"
+        } else "EVENING"
+        val dayOffset = (index * 13 % 90).toLong()
+        val at = Instant.parse("2026-12-11T10:00:00Z").minusSeconds(dayOffset * 86_400L)
+        return DatasetSnapshotDraw(
+            identity = DrawIdentity(productId, drawId, at, slot),
+            payload = payload(productId),
+            evidenceRecordIdsBySource = evidence
         )
     }
 
-    private fun lottoSnapshot(
-        omitNightOn: LocalDate? = null,
-        duplicateDayOn: LocalDate? = null
-    ): DatasetSnapshot {
-        val productId = "LOTTO_5_35"
-        val draws = mutableListOf<DatasetSnapshotDraw>()
-        for (offset in 0 until 365) {
-            val date = cutoffDate.minusDays((364 - offset).toLong())
-            for (slotId in listOf("DAY_13", "NIGHT_21")) {
-                if (slotId == "NIGHT_21" && date == omitNightOn) continue
-                val slot = LotteryProduct.LOTTO_5_35.drawSlots.single { it.slotId == slotId }
-                draws += DatasetSnapshotDraw(
-                    identity = DrawIdentity(
-                        productId,
-                        "history-window-lotto-$slotId-$date",
-                        date.atTime(slot.windowStart).atZone(zone).toInstant(),
-                        slotId
-                    ),
-                    payload = LotteryResultPayload.NumberDraw(
-                        productId,
-                        listOf("1", "2", "3", "4", "5"),
-                        "12"
-                    ),
-                    evidenceRecordIdsBySource = sourceIds
-                )
-                if (slotId == "DAY_13" && date == duplicateDayOn) {
-                    draws += DatasetSnapshotDraw(
-                        identity = DrawIdentity(
-                            productId,
-                            "history-window-lotto-$slotId-$date-duplicate",
-                            date.atTime(slot.windowStart).atZone(zone).toInstant().plusSeconds(1),
-                            slotId
-                        ),
-                        payload = LotteryResultPayload.NumberDraw(
-                            productId,
-                            listOf("1", "2", "3", "4", "5"),
-                            "12"
-                        ),
-                        evidenceRecordIdsBySource = sourceIds
-                    )
-                }
+    private fun snapshot(productId: String, draws: List<DatasetSnapshotDraw>): DatasetSnapshot {
+        val scope = if (productId == "LOTTO_5_35") DatasetSnapshotScope.ALL_SESSIONS else "EVENING"
+        return DatasetSnapshotCodec.create(
+            productId = productId,
+            poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId,
+            drawSlot = scope,
+            cutoffAt = Instant.parse("2026-12-11T23:59:00Z"),
+            draws = draws.sortedWith { first, second ->
+                DrawIdSequenceAuditor.compareNaturalDrawIds(first.identity.drawId, second.identity.drawId)
+            }
+        )
+    }
+
+    private fun sequentialDraws(productId: String, count: Int, firstId: Int = 10_000): List<DatasetSnapshotDraw> =
+        (0 until count).map { index ->
+            draw(productId, (firstId + index).toString().padStart(5, '0'), index)
+        }
+
+    @Test
+    fun allFiveProductsSelectExactlyTheLatest161NaturalDrawIDs() {
+        LotteryProduct.entries.forEach { product ->
+            val selected = TrainingHistoryWindowPolicy.selectInputWindow(
+                product.productId,
+                sequentialDraws(product.productId, 190),
+                Instant.parse("2026-12-11T23:59:00Z")
+            )
+            assertTrue(product.productId + ": " + selected.reason, selected.ready)
+            assertEquals(161, selected.requiredDrawCount)
+            assertEquals(161, selected.inputWindowDrawCount)
+            assertEquals(190, selected.availableNaturalDrawCount)
+            assertEquals(161, selected.selectedDraws.size)
+            assertEquals("10029", selected.selectedDraws.first().identity.drawId)
+            assertEquals("10189", selected.selectedDraws.last().identity.drawId)
+            assertTrue(selected.sequence?.isContiguous == true)
+            if (product == LotteryProduct.LOTTO_5_35) {
+                assertEquals(setOf("DAY_13", "NIGHT_21"),
+                    selected.selectedDraws.map { it.identity.drawSlot }.toSet())
+            } else {
+                assertEquals(setOf("EVENING"),
+                    selected.selectedDraws.map { it.identity.drawSlot }.toSet())
             }
         }
-        return DatasetSnapshotCodec.create(
-            productId = productId,
-            poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId,
-            drawSlot = DatasetSnapshotScope.ALL_SESSIONS,
-            cutoffAt = cutoffDate.atTime(23, 59).atZone(zone).toInstant(),
-            draws = draws.sortedBy { it.identity.drawAt }
-        )
     }
 
     @Test
-    fun exactly365CalendarDaysWithEveryScheduledDrawPassesForAllNonLottoProducts() {
-        listOf(
-            LotteryProduct.MEGA_6_45,
-            LotteryProduct.POWER_6_55,
-            LotteryProduct.MAX_3D,
-            LotteryProduct.MAX_3D_PRO
-        ).forEach { product ->
-            val decision = TrainingHistoryWindowPolicy.evaluate(
-                nonLottoSnapshot(product.productId)
+    fun currentDrawAnchorsProduceTheExpectedInclusive161DrawRanges() {
+        val anchors = listOf(
+            LotteryProduct.LOTTO_5_35 to 1_061,
+            LotteryProduct.MAX_3D to 1_169,
+            LotteryProduct.MAX_3D_PRO to 816,
+            LotteryProduct.MEGA_6_45 to 1_600,
+            LotteryProduct.POWER_6_55 to 1_435
+        )
+        anchors.forEach { (product, latestId) ->
+            val firstId = latestId - 160
+            val selected = TrainingHistoryWindowPolicy.selectInputWindow(
+                product.productId,
+                sequentialDraws(product.productId, 161, firstId = firstId),
+                Instant.parse("2026-12-11T14:04:00Z")
             )
-            val slotId = product.drawSlots.single().slotId
-            assertTrue("${product.productId}: ${decision.reason}", decision.eligible)
-            assertEquals(365L, decision.minimumHistoryDays)
-            assertEquals(365L, decision.observedHistoryDays)
-            assertEquals(
-                decision.expectedScheduledDrawCountBySlot[slotId],
-                decision.coveredScheduledDrawCountBySlot[slotId]
-            )
-            assertTrue(decision.expectedScheduledDrawCountBySlot.getValue(slotId) > 0)
-            assertEquals(0, decision.missingScheduledDrawCountBySlot.getValue(slotId))
-            assertEquals(0, decision.duplicateScheduledDrawCountBySlot.getValue(slotId))
+            assertTrue(product.productId + ": " + selected.reason, selected.ready)
+            assertEquals(161, selected.selectedDraws.size)
+            assertEquals(firstId.toString().padStart(5, '0'), selected.selectedDraws.first().identity.drawId)
+            assertEquals(latestId.toString().padStart(5, '0'), selected.selectedDraws.last().identity.drawId)
+            if (product == LotteryProduct.LOTTO_5_35) {
+                assertEquals("DAY_13", selected.selectedDraws.last().identity.drawSlot)
+                assertEquals(setOf("DAY_13", "NIGHT_21"),
+                    selected.selectedDraws.map { it.identity.drawSlot }.toSet())
+            }
         }
     }
 
     @Test
-    fun twoRowsSpanningMoreThan365DaysCannotPassWithMissingScheduledDraws() {
-        val snapshot = nonLottoSnapshot(sparse365DaySpan = true)
-        val oldSpanDays = TrainingHistoryWindowPolicy.historySpanDays(
-            cutoffDate,
-            snapshot.draws.minOf { it.identity.drawAt.atZone(zone).toLocalDate() }
-        )
-        assertTrue("Fixture must reproduce the old sparse-span false positive.", oldSpanDays >= 365L)
-
-        val decision = TrainingHistoryWindowPolicy.evaluate(snapshot)
-        assertFalse(decision.eligible)
-        assertTrue(decision.reason.contains("schedule gap"))
-        assertTrue(decision.missingScheduledDrawCountBySlot.getValue("EVENING") > 0)
+    fun allFiveProductsReject160RowsAndDoNotSilentlyShortenTheInputWindow() {
+        LotteryProduct.entries.forEach { product ->
+            val selected = TrainingHistoryWindowPolicy.selectInputWindow(
+                product.productId,
+                sequentialDraws(product.productId, 160),
+                Instant.parse("2026-12-11T23:59:00Z")
+            )
+            assertFalse(product.productId + ": " + selected.reason, selected.ready)
+            assertEquals(161, selected.requiredDrawCount)
+            assertEquals(160, selected.availableNaturalDrawCount)
+            assertEquals(160, selected.selectedDraws.size)
+        }
     }
 
     @Test
-    fun oneMissingScheduledDrawIsRejectedAndReportedByDate() {
-        val product = LotteryProduct.MEGA_6_45
-        val firstRequiredDate = cutoffDate.minusDays(364)
-        val missingDate = (0 until 365)
-            .map { firstRequiredDate.plusDays(it.toLong()) }
-            .first { product.isScheduled(it.dayOfWeek, "EVENING") }
-
-        val decision = TrainingHistoryWindowPolicy.evaluate(
-            nonLottoSnapshot(omitScheduledDate = missingDate)
+    fun aGapInsideTheLatest161DrawIDsBlocksSelection() {
+        val productId = LotteryProduct.MEGA_6_45.productId
+        val rows = (0 until 190).filter { it != 100 }.mapIndexed { index, originalIndex ->
+            draw(productId, (10_000 + originalIndex).toString().padStart(5, '0'), index)
+        }
+        val selected = TrainingHistoryWindowPolicy.selectInputWindow(
+            productId, rows, Instant.parse("2026-12-11T23:59:00Z")
         )
-        assertFalse(decision.eligible)
-        assertTrue(decision.reason.contains(missingDate.toString()))
-        assertEquals(1, decision.missingScheduledDrawCountBySlot.getValue("EVENING"))
+        assertFalse(selected.ready)
+        assertEquals(161, selected.requiredDrawCount)
+        assertTrue(selected.sequence?.missingDrawIdCount == 1L)
+        assertTrue(selected.reason.contains("10100"))
     }
 
     @Test
-    fun duplicateAndUnscheduledDrawDatesAreRejected() {
-        val product = LotteryProduct.MEGA_6_45
-        val firstRequiredDate = cutoffDate.minusDays(364)
-        val scheduledDate = (0 until 365)
-            .map { firstRequiredDate.plusDays(it.toLong()) }
-            .first { product.isScheduled(it.dayOfWeek, "EVENING") }
-        val unscheduledDate = (0 until 365)
-            .map { firstRequiredDate.plusDays(it.toLong()) }
-            .first { !product.isScheduled(it.dayOfWeek, "EVENING") }
-
-        val duplicate = TrainingHistoryWindowPolicy.evaluate(
-            nonLottoSnapshot(duplicateScheduledDate = scheduledDate)
+    fun lottoUsesOneContinuous161IDWindowAcrossDayAndNightSessions() {
+        val productId = LotteryProduct.LOTTO_5_35.productId
+        val selected = TrainingHistoryWindowPolicy.selectInputWindow(
+            productId,
+            sequentialDraws(productId, 190),
+            Instant.parse("2026-12-11T23:59:00Z")
         )
-        assertFalse(duplicate.eligible)
-        assertEquals(1, duplicate.duplicateScheduledDrawCountBySlot.getValue("EVENING"))
-
-        val unscheduled = TrainingHistoryWindowPolicy.evaluate(
-            nonLottoSnapshot(unscheduledDate = unscheduledDate)
-        )
-        assertFalse(unscheduled.eligible)
-        assertEquals(1, unscheduled.unscheduledDrawDateCountBySlot.getValue("EVENING"))
+        assertTrue(selected.reason, selected.ready)
+        assertEquals(161, selected.selectedDraws.size)
+        assertEquals(80, selected.selectedDraws.count { it.identity.drawSlot == "DAY_13" })
+        assertEquals(81, selected.selectedDraws.count { it.identity.drawSlot == "NIGHT_21" })
+        assertEquals("10029", selected.selectedDraws.first().identity.drawId)
+        assertEquals("10189", selected.selectedDraws.last().identity.drawId)
+        assertTrue(selected.sequence?.isContiguous == true)
     }
 
     @Test
-    fun lottoRequiresBothSessionsOnEveryDayFor365CalendarDays() {
-        val complete = TrainingHistoryWindowPolicy.evaluate(lottoSnapshot())
-        assertTrue(complete.reason, complete.eligible)
-        assertEquals(365L, complete.minimumHistoryDays)
-        assertEquals(365L, complete.observedHistoryDays)
-        assertEquals(mapOf(DatasetSnapshotScope.ALL_SESSIONS to 365L), complete.historyDaysBySlot)
-        assertEquals(mapOf("DAY_13" to 365L, "NIGHT_21" to 365L), complete.historyDaysBySessionSlot)
-        assertEquals(mapOf("DAY_13" to 365, "NIGHT_21" to 365), complete.drawCountBySessionSlot)
-        assertEquals(mapOf("DAY_13" to 365, "NIGHT_21" to 365), complete.expectedScheduledDrawCountBySlot)
-        assertEquals(complete.expectedScheduledDrawCountBySlot, complete.coveredScheduledDrawCountBySlot)
+    fun trainingAdmissionRequiresExactly161DrawsForEveryProduct() {
+        LotteryProduct.entries.forEach { product ->
+            val enough = TrainingHistoryWindowPolicy.evaluate(
+                snapshot(product.productId, sequentialDraws(product.productId, 161))
+            )
+            assertTrue(product.productId + ": " + enough.reason, enough.eligible)
+            assertEquals(161, enough.requiredDrawCount)
+            assertEquals(161, enough.observedDrawCount)
+            assertTrue(enough.sequenceComplete)
 
-        val missingNight = TrainingHistoryWindowPolicy.evaluate(
-            lottoSnapshot(omitNightOn = cutoffDate.minusDays(20))
-        )
-        assertFalse(missingNight.eligible)
-        assertTrue(missingNight.reason.contains("NIGHT_21=0"))
-        assertEquals(1, missingNight.missingScheduledDrawCountBySlot.getValue("NIGHT_21"))
-
-        val duplicateDay = TrainingHistoryWindowPolicy.evaluate(
-            lottoSnapshot(duplicateDayOn = cutoffDate.minusDays(20))
-        )
-        assertFalse(duplicateDay.eligible)
-        assertTrue(duplicateDay.reason.contains("DAY_13=2"))
-        assertEquals(1, duplicateDay.duplicateScheduledDrawCountBySlot.getValue("DAY_13"))
+            val oneShort = TrainingHistoryWindowPolicy.evaluate(
+                snapshot(product.productId, sequentialDraws(product.productId, 160))
+            )
+            assertFalse(product.productId + ": " + oneShort.reason, oneShort.eligible)
+            assertEquals(161, oneShort.requiredDrawCount)
+            assertEquals(160, oneShort.observedDrawCount)
+        }
     }
 
     @Test
-    fun missingHistoryCannotPass() {
-        assertEquals(0L, TrainingHistoryWindowPolicy.historySpanDays(cutoffDate, null))
+    fun duplicateNaturalIDsAreRejectedAtSnapshotBoundary() {
+        val productId = LotteryProduct.MEGA_6_45.productId
+        val rows = sequentialDraws(productId, 161).toMutableList()
+        rows[160] = rows[160].copy(
+            identity = rows[160].identity.copy(drawId = rows[158].identity.drawId)
+        )
+        assertFalse(runCatching { snapshot(productId, rows) }.isSuccess)
     }
+
+    @Test
+    fun irregularTimestampOrderDoesNotChangeNaturalDrawIDSelection() {
+        val productId = LotteryProduct.POWER_6_55.productId
+        val selected = TrainingHistoryWindowPolicy.selectInputWindow(
+            productId,
+            sequentialDraws(productId, 190).reversed(),
+            Instant.parse("2026-12-11T23:59:00Z")
+        )
+        assertTrue(selected.reason, selected.ready)
+        assertEquals("10029", selected.selectedDraws.first().identity.drawId)
+        assertEquals("10189", selected.selectedDraws.last().identity.drawId)
+    }
+    
+    @Test
+    fun verifiedNewDrawSlidesTheWindowForwardAndDropsOnlyTheOldestDraw() {
+        LotteryProduct.entries.forEach { product ->
+            val existingWindow = sequentialDraws(product.productId, 161, firstId = 20_000)
+            val nextDraw = draw(product.productId, "20161", 161)
+            val before = TrainingHistoryWindowPolicy.selectInputWindow(
+                product.productId,
+                existingWindow,
+                Instant.parse("2026-12-11T23:59:00Z")
+            )
+            val after = TrainingHistoryWindowPolicy.selectInputWindow(
+                product.productId,
+                existingWindow + nextDraw,
+                Instant.parse("2026-12-12T23:59:00Z")
+            )
+
+            assertTrue(before.reason, before.ready)
+            assertTrue(after.reason, after.ready)
+            assertEquals(161, after.selectedDraws.size)
+            assertEquals("20001", after.selectedDraws.first().identity.drawId)
+            assertEquals("20161", after.selectedDraws.last().identity.drawId)
+            assertFalse(after.selectedDraws.any { it.identity.drawId == "20000" })
+        }
+    }
+
 }

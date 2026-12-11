@@ -23,7 +23,6 @@ import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
 import kotlinx.coroutines.awaitCancellation
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -31,7 +30,6 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.time.Clock
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
@@ -80,7 +78,7 @@ class DashboardViewModelLifecycleInstrumentationTest {
     }
 
     @Test
-    fun clearingViewModelCancelsDiscoveryAndRecreationRespectsAttemptCheckpoint() {
+    fun clearingViewModelCancelsDiscoveryAndRecreationStartsFreshIndexInspection() {
         val firstStarted = CountDownLatch(PrimarySource.ACTIVE_PRIMARY_SOURCES.size)
         val firstCancelled = CountDownLatch(PrimarySource.ACTIVE_PRIMARY_SOURCES.size)
         val firstQueries = ConcurrentLinkedQueue<String>()
@@ -89,9 +87,9 @@ class DashboardViewModelLifecycleInstrumentationTest {
         val firstQuery = com.lotosi.app.domain.LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
         val firstPowerHistory = history.readHistory(productId = firstQuery.productId, drawSlot = firstQuery.drawSlot)
         assertTrue("Lifecycle test must start with an empty Power history.", firstPowerHistory.isEmpty())
-        val firstPowerPlan = SyncDatePlanner(checkpoints).plan(firstQuery, firstPowerHistory, clock.instant())
-        assertEquals("INSPECT", firstPowerPlan.status)
-        assertEquals(LocalDate.of(2026, 12, 5), firstPowerPlan.date)
+        val firstPowerPlan = SyncDatePlanner().plan(firstQuery, firstPowerHistory, clock.instant())
+        assertEquals("DISCOVER_LATEST_ID", firstPowerPlan.status)
+        assertEquals(null, firstPowerPlan.date)
         assertEquals("POWER_6_55", firstViewModel.uiState.value.products.first().productId)
         val firstStore = ViewModelStore()
         stores += firstStore
@@ -106,14 +104,9 @@ class DashboardViewModelLifecycleInstrumentationTest {
             firstStarted.await(15, TimeUnit.SECONDS)
         )
         assertEquals(
-            setOf("POWER_6_55::EVENING::2026-12-05"),
+            setOf("POWER_6_55::EVENING::null"),
             firstQueries.toSet()
         )
-        assertFalse(
-            "The checkpoint must use the exact injected Clock instant used by the planner.",
-            checkpoints.canAttempt(firstQuery, LocalDate.of(2026, 12, 5), clock.instant().toEpochMilli())
-        )
-
         instrumentation.runOnMainSync { firstStore.clear() }
 
         assertTrue(
@@ -139,8 +132,8 @@ class DashboardViewModelLifecycleInstrumentationTest {
             secondStarted.await(15, TimeUnit.SECONDS)
         )
         assertEquals(
-            "The interrupted 2026-12-05 draw must stay in cooldown; backfill must continue with the previous scheduled Power draw.",
-            setOf("POWER_6_55::EVENING::2026-12-03"),
+            "The recreated ViewModel must issue the same ID-first product-index query; it must not synthesize a calendar-date lookup.",
+            setOf("POWER_6_55::EVENING::null"),
             secondQueries.toSet()
         )
 

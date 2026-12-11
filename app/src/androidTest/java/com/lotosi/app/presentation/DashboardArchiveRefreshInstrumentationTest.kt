@@ -34,6 +34,7 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
@@ -137,7 +138,7 @@ class DashboardArchiveRefreshInstrumentationTest {
         val archiveRow = finalState.archive.recentRecords.single()
         assertEquals("POWER_6_55", archiveRow.productId)
         assertEquals("EVENING", archiveRow.drawSlot)
-        assertEquals("dashboard-archive-power", archiveRow.drawId)
+        assertEquals("00019", archiveRow.drawId)
         assertEquals("2 - 11 - 19 - 27 - 38 - 54 | Bonus: 55", archiveRow.result)
         assertEquals(2, archiveRow.evidenceCount)
         assertTrue(
@@ -181,8 +182,8 @@ class DashboardArchiveRefreshInstrumentationTest {
 
             val identity = DrawIdentity(
                 productId = query.productId,
-                drawId = "dashboard-archive-power",
-                drawAt = LocalDateTime.of(query.localDate, LocalTime.of(18, 15))
+                drawId = "00019",
+                drawAt = LocalDateTime.of(LocalDate.of(2026, 12, 10), LocalTime.of(18, 15))
                     .atZone(ZoneId.of("Asia/Ho_Chi_Minh"))
                     .toInstant(),
                 drawSlot = query.drawSlot
