@@ -45,7 +45,13 @@ data class CanonicalHistoryCoverageSlotUiState(
     val invalidDrawIds: List<String>,
     val outOfOrderTransitions: List<String>,
     val sequenceComplete: Boolean,
-    val sequenceReason: String
+    val sequenceReason: String,
+    val automaticTrainingEligible: Boolean = false,
+    val automaticTrainingHistoryFingerprint: String? = null,
+    val automaticTrainingReadinessReason: String? = null,
+    val automaticTrainingObservedDrawCount: Int = 0,
+    val automaticTrainingRequiredDrawCount: Int = 0,
+    val automaticTrainingSequenceComplete: Boolean = false
 )
 
 data class CanonicalHistoryCoverageUiState(
