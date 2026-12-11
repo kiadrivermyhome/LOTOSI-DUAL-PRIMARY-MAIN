@@ -231,7 +231,9 @@ class UpdateAllGamesCoordinator(
                 "${backfillPlan.alreadyStoredCount} ngày đã có, " +
                 "${backfillPlan.confirmedNotPublishedCount} ngày được ba nguồn xác nhận chưa công bố, " +
                 "${totalMissing} ngày còn thiếu/đang chờ.",
-            inspectedDate = firstDate ?: backfillPlan.windowEnd
+            // Only show a draw date when there is an exact scheduled target.
+            // A cooldown-only window end is not necessarily a draw date.
+            inspectedDate = firstDate
         )
         onEvent(UpdateAllGamesEvent.PlanResolved(task, plan))
 

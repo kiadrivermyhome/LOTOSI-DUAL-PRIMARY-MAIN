@@ -5,6 +5,7 @@ import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LatestDrawDiscoveryReport
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
+import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceObservation
 import kotlinx.coroutines.CompletableDeferred
@@ -85,6 +86,66 @@ class UpdateAllGamesCoordinatorTest {
                 )
             )
         }
+    }
+
+    @Test
+    fun cooldownOnlyBackfillDoesNotLabelWindowEndAsDrawDate() = runBlocking {
+        val checkpoints = InMemoryDrawSyncCheckpointStore()
+        val today = now.atZone(zone).toLocalDate()
+        val attemptedAt = now.minusMillis(1).toEpochMilli()
+
+        // Put every scheduled date in the planner's 365-day backfill window
+        // into cooldown. No exact draw target should remain for any product slot.
+        LotteryProduct.entries.forEach { product ->
+            product.drawSlots.forEach { slot ->
+                val query = LatestDrawDiscoveryQuery(product.productId, slot.slotId)
+                var date = today.minusDays(372)
+                while (!date.isAfter(today)) {
+                    if (!date.isBefore(product.firstDrawDate) &&
+                        product.isScheduled(date.dayOfWeek, slot.slotId)
+                    ) {
+                        checkpoints.markAttempt(query, date, attemptedAt)
+                    }
+                    date = date.plusDays(1)
+                }
+            }
+        }
+
+        val discoveryRunner = object : LatestDrawDiscoveryRunner {
+            override suspend fun discover(
+                query: LatestDrawDiscoveryQuery,
+                fromDate: LocalDate,
+                now: Instant
+            ): LatestDrawDiscoveryRun =
+                error("Cooldown-only plans must not make provider discovery requests.")
+        }
+        val coordinator = coordinator(
+            checkpoints,
+            RecordingHistoryReader(),
+            discoveryRunner,
+            RecordingManualRefreshRunner()
+        )
+        val events = mutableListOf<UpdateAllGamesEvent>()
+
+        val result = coordinator.run { events += it }
+
+        assertTrue(result is UpdateAllGamesRunResult.Completed)
+        val plans = events.filterIsInstance<UpdateAllGamesEvent.PlanResolved>()
+        assertEquals(6, plans.size)
+        plans.forEach { event ->
+            assertEquals("COOLDOWN", event.plan.status)
+            assertEquals(null, event.plan.date)
+            assertEquals(
+                "A cooldown window end is not an exact scheduled draw date.",
+                null,
+                event.plan.inspectedDate
+            )
+        }
+        assertEquals(
+            6,
+            events.filterIsInstance<UpdateAllGamesEvent.SessionCompleted>()
+                .count { it.outcome.disposition == UpdateAllGamesDisposition.PENDING }
+        )
     }
 
     @Test
