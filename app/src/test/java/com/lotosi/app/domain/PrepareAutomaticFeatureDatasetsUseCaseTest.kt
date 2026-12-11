@@ -26,12 +26,11 @@ class PrepareAutomaticFeatureDatasetsUseCaseTest {
         val cutoffDate = cutoffAt.atZone(zone).toLocalDate()
         val product = LotteryProduct.MEGA_6_45
         val slot = product.drawSlots.single()
-        val firstDate = cutoffDate.minusDays(371)
-        val dates = (0 until 372).map { firstDate.plusDays(it.toLong()) }
-        val draws = dates.filter { date ->
-            product.isScheduled(date.dayOfWeek, slot.slotId) &&
-                !(date == cutoffDate && cutoffAt.atZone(zone).toLocalTime().isBefore(slot.resultAvailableAt))
-        }.mapIndexed { index, date ->
+        val firstDate = cutoffDate.minusDays(199)
+        // Every date here is only a fixture timestamp; the ID chain is the
+        // completeness contract and deliberately crosses all weekdays.
+        val dates = (0 until 200).map { firstDate.plusDays(it.toLong()) }
+        val draws = dates.mapIndexed { index, date ->
             val numbers = if (index % 2 == 0) listOf("1", "2", "3", "4", "5", "6")
             else listOf("7", "8", "9", "10", "11", "12")
             val drawId = (1594 + index).toString().padStart(5, '0')
