@@ -229,6 +229,9 @@ object DatasetSnapshotCodec {
         if (cutoffAt.nano % 1_000_000 != 0) {
             return "Dataset snapshot cutoff must use exact millisecond precision."
         }
+        if (draws.any { it.identity.drawAt.isAfter(cutoffAt) }) {
+            return "Dataset snapshot contains a draw after its immutable cutoff."
+        }
         if (draws.isEmpty() || draws.size > MAX_DRAW_COUNT) {
             return "Dataset snapshot must contain between 1 and $MAX_DRAW_COUNT draws."
         }
