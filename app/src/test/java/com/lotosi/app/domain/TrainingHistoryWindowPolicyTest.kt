@@ -94,7 +94,7 @@ class TrainingHistoryWindowPolicyTest {
     }
 
     @Test
-    fun duplicateNumericIDsAndBackwardIDsAreRejected() {
+    fun duplicateNumericIDsAndOutOfOrderSnapshotRowsAreRejected() {
         val productId = "MEGA_6_45"
         val duplicate = TrainingHistoryWindowPolicy.evaluate(
             snapshot(
@@ -109,7 +109,9 @@ class TrainingHistoryWindowPolicyTest {
         assertFalse(duplicate.eligible)
         assertEquals(listOf("01594"), duplicate.duplicateDrawIds)
 
-        val backwards = TrainingHistoryWindowPolicy.evaluate(
+        // Snapshot encoding itself rejects a sequence that is not ordered by
+        // natural draw ID, regardless of the associated timestamps.
+        val outOfOrder = runCatching {
             snapshot(
                 productId,
                 "EVENING",
@@ -118,9 +120,8 @@ class TrainingHistoryWindowPolicyTest {
                     draw(productId, "01594", "2026-12-02T11:00:00Z")
                 )
             )
-        )
-        assertFalse(backwards.eligible)
-        assertEquals(listOf("01595→01594"), backwards.outOfOrderTransitions)
+        }
+        assertTrue(outOfOrder.isFailure)
     }
 
     @Test
