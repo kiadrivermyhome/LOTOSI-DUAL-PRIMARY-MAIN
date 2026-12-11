@@ -2571,6 +2571,28 @@ internal class DashboardScreenRenderer(
                             true
                         )
                     )
+                    val automaticHistoryStatus = if (slot.automaticTrainingEligible) "ĐẠT" else "CHƯA ĐẠT"
+                    coverageCard.addView(
+                        styledText(
+                            "CỔNG LỊCH SỬ D1 / 366 NGÀY: $automaticHistoryStatus · " +
+                                "${slot.automaticTrainingObservedHistoryDays}/366 ngày · " +
+                                "kỳ dự kiến ${slot.automaticTrainingExpectedScheduledDrawCount} · " +
+                                "đã phủ ${slot.automaticTrainingCoveredScheduledDrawCount} · " +
+                                "thiếu ${slot.automaticTrainingMissingScheduledDrawCount} · " +
+                                "trùng ${slot.automaticTrainingDuplicateScheduledDrawCount}",
+                            10f,
+                            if (slot.automaticTrainingEligible) secondaryTextColor else warningColor,
+                            true
+                        )
+                    )
+                    coverageCard.addView(
+                        styledText(
+                            slot.automaticTrainingReadinessReason + " · fingerprint " +
+                                (slot.automaticTrainingHistoryFingerprint?.take(12) ?: "—"),
+                            9f,
+                            mutedTextColor
+                        )
+                    )
                     if (slot.rollingGapDatePreview.isNotEmpty()) {
                         coverageCard.addView(
                             styledText(
@@ -2641,6 +2663,13 @@ internal class DashboardScreenRenderer(
         coverageCard.addView(
             styledText(
                 "Độ phủ lịch 365 ngày được kiểm tra riêng cho từng slot; Lotto 5/35 cần đủ 365 DAY_13 và 365 NIGHT_21 (730 bản ghi đã xác minh). Điều kiện Neural Training vẫn giữ chính sách 366 ngày liên tục và kiểm tra đủ lịch quay; báo cáo gap chỉ là ứng viên, phải đối chiếu nguồn trước khi backfill.",
+                9f,
+                secondaryTextColor
+            )
+        )
+        coverageCard.addView(
+            styledText(
+                "Cổng lịch sử 366 ngày chỉ xác nhận điều kiện dữ liệu D1; không có nghĩa AI Training, Resume hoặc Promotion đã được bật.",
                 9f,
                 secondaryTextColor
             )

@@ -58,7 +58,16 @@ data class CanonicalHistoryCoverageSlotUiState(
     val todaySessionNotYetDue: Boolean,
     val gapDatePreview: List<String>,
     val ambiguousDatePreview: List<String>,
-    val minimumHistoryDays: Long = 365L
+    val minimumHistoryDays: Long = 365L,
+    /** D1's strict 366-calendar-day admission result; this is not a training-enabled flag. */
+    val automaticTrainingEligible: Boolean = false,
+    val automaticTrainingHistoryFingerprint: String? = null,
+    val automaticTrainingReadinessReason: String = "Automatic training history has not been evaluated.",
+    val automaticTrainingObservedHistoryDays: Long = 0L,
+    val automaticTrainingExpectedScheduledDrawCount: Int = 0,
+    val automaticTrainingCoveredScheduledDrawCount: Int = 0,
+    val automaticTrainingMissingScheduledDrawCount: Int = 0,
+    val automaticTrainingDuplicateScheduledDrawCount: Int = 0
 )
 
 data class CanonicalHistoryCoverageUiState(

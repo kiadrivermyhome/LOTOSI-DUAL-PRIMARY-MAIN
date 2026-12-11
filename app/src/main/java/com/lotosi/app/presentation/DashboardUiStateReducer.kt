@@ -307,7 +307,15 @@ class DashboardUiStateReducer(
                     recordsOutsideCurrentScheduleCount = slot.recordsOutsideCurrentScheduleCount,
                     todaySessionNotYetDue = slot.todaySessionNotYetDue,
                     gapDatePreview = slot.gapDatePreview.map(LocalDate::toString),
-                    ambiguousDatePreview = slot.ambiguousDatePreview.map(LocalDate::toString)
+                    ambiguousDatePreview = slot.ambiguousDatePreview.map(LocalDate::toString),
+                    automaticTrainingEligible = slot.automaticTrainingEligible,
+                    automaticTrainingHistoryFingerprint = slot.automaticTrainingHistoryFingerprint,
+                    automaticTrainingReadinessReason = slot.automaticTrainingReadinessReason,
+                    automaticTrainingObservedHistoryDays = slot.automaticTrainingObservedHistoryDays,
+                    automaticTrainingExpectedScheduledDrawCount = slot.automaticTrainingExpectedScheduledDrawCount,
+                    automaticTrainingCoveredScheduledDrawCount = slot.automaticTrainingCoveredScheduledDrawCount,
+                    automaticTrainingMissingScheduledDrawCount = slot.automaticTrainingMissingScheduledDrawCount,
+                    automaticTrainingDuplicateScheduledDrawCount = slot.automaticTrainingDuplicateScheduledDrawCount
                 )
             }
         )
