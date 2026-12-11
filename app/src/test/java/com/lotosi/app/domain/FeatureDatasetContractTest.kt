@@ -381,7 +381,7 @@ class FeatureDatasetContractTest {
             sourceDraws = listOf(first, second),
             values = listOf(2.0, 3.0),
             fieldLineage = listOf(
-                FeatureFieldSourceLineage(listOf("feature.alpha"), listOf(first)),
+                FeatureFieldSourceLineage(listOf("feature.alpha"), listOf(second)),
                 FeatureFieldSourceLineage(listOf("feature.beta"), listOf(first, second))
             )
         )
@@ -396,7 +396,7 @@ class FeatureDatasetContractTest {
             decoded.samples.single().fieldLineage.map { it.fieldIds }
         )
         assertEquals(
-            listOf(listOf("01001"), listOf("01001", "01002")),
+            listOf(listOf("01002"), listOf("01001", "01002")),
             decoded.samples.single().fieldLineage.map { group ->
                 group.sourceDraws.map { it.drawId }
             }
