@@ -254,6 +254,90 @@ class PrimarySourceHtmlParserTest {
         )
     }
 
+    @Test
+    fun productIndexDiscoverySelectsLargestNaturalDrawIdForEveryProductAndLottoSession() {
+        val sources = mapOf(
+            PrimarySource.XSKT_COM_VN to xsktFixture,
+            PrimarySource.MINH_CHINH to minhChinhFixture,
+            PrimarySource.MINH_NGOC_NET_VN to minhNgocFixture
+        )
+        val indexUrls = mapOf(
+            PrimarySource.XSKT_COM_VN to "https://xskt.com.vn",
+            PrimarySource.MINH_CHINH to "https://www.minhchinh.com/tra-cuu-ket-qua-xo-so.html",
+            PrimarySource.MINH_NGOC_NET_VN to "https://xosominhngoc.net.vn"
+        )
+        cases.forEach { item ->
+            sources.forEach { (source, html) ->
+                val route = when (source) {
+                    PrimarySource.XSKT_COM_VN -> when (item.productId) {
+                        "MEGA_6_45" -> "/xsmega645"
+                        "POWER_6_55" -> "/xspower"
+                        "LOTTO_5_35" -> "/xslotto-5-35"
+                        "MAX_3D" -> "/xsmax3d"
+                        else -> "/xsmax3dpro"
+                    }
+                    PrimarySource.MINH_CHINH -> "/tra-cuu-ket-qua-xo-so.html"
+                    PrimarySource.MINH_NGOC_NET_VN -> when (item.productId) {
+                        "MEGA_6_45" -> "/kqxs-mega-645"
+                        "POWER_6_55" -> "/kqxs-power-655"
+                        "LOTTO_5_35" -> "/kqxs-lotto-535"
+                        "MAX_3D" -> "/kqxs-max3d"
+                        else -> "/kqxs-max3d-pro"
+                    }
+                    else -> error("Inactive source.")
+                }
+                val query = PrimarySourceDiscoveryQuery(
+                    productId = item.productId,
+                    localDate = null,
+                    drawSlot = item.drawSlot
+                )
+                val result = parser.parseDiscovery(
+                    source = source,
+                    query = query,
+                    sourceUrl = indexUrls.getValue(source) + route,
+                    rawEvidence = html.toByteArray(Charsets.UTF_8),
+                    retrievedAt = retrievedAt
+                )
+                assertTrue(
+                    "$source index for ${item.productId}/${item.drawSlot}: $result",
+                    result is SourceFetchResult.Found
+                )
+                val identity = (result as SourceFetchResult.Found).capture.observation.identity
+                assertEquals(item.productId, identity.productId)
+                assertEquals(item.drawId, identity.drawId)
+                assertEquals(item.drawSlot, identity.drawSlot)
+            }
+        }
+    }
+
+    @Test
+    fun targetedIndexQueryReturnsOnlyTheRequestedNaturalDrawId() {
+        val query = PrimarySourceDiscoveryQuery(
+            productId = "MEGA_6_45",
+            localDate = null,
+            drawSlot = "EVENING",
+            targetDrawId = "01594"
+        )
+        val result = parser.parseDiscovery(
+            PrimarySource.MINH_NGOC_NET_VN,
+            query,
+            "https://xosominhngoc.net.vn/kqxs-mega-645",
+            minhNgocFixture.toByteArray(Charsets.UTF_8),
+            retrievedAt
+        )
+        assertTrue(result is SourceFetchResult.Found)
+        assertEquals("01594", (result as SourceFetchResult.Found).capture.observation.identity.drawId)
+
+        val missing = parser.parseDiscovery(
+            PrimarySource.MINH_NGOC_NET_VN,
+            query.copy(targetDrawId = "01593"),
+            "https://xosominhngoc.net.vn/kqxs-mega-645",
+            minhNgocFixture.toByteArray(Charsets.UTF_8),
+            retrievedAt
+        )
+        assertTrue(missing is SourceFetchResult.Invalid)
+    }
+
     @Test fun dateScopedDiscoveryKeepsLottoDayAndNightAsDistinctIdentityAnchors() {
         val dayQuery = PrimarySourceDiscoveryQuery(
             "LOTTO_5_35", java.time.LocalDate.of(2026, 11, 27), "DAY_13"
