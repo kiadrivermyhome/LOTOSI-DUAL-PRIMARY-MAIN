@@ -24,7 +24,9 @@ data class LatestDrawDiscoveryRun(
     val sourceOutcomes: Map<PrimarySource, String>,
     val reason: String,
     /** Raw captures are passed into admission so discovery is not downloaded twice. */
-    val captures: List<PrimarySourceCapture> = emptyList()
+    val captures: List<PrimarySourceCapture> = emptyList(),
+    /** Union of natural IDs visible on the queried product index pages. */
+    val observedDrawIds: List<String> = emptyList()
 ) {
     /** A candidate can be refreshed only after exact 2-of-3 on the newest observed draw. */
     val refreshCandidate: DrawIdentity?
@@ -228,7 +230,12 @@ class LatestDrawDiscoveryCoordinator(
                     report = report,
                     sourceOutcomes = outcomes,
                     reason = report.reason,
-                    captures = captures.toList()
+                    captures = captures.toList(),
+                    observedDrawIds = captures.flatMap { capture ->
+                        capture.visibleDrawIds.ifEmpty { listOf(capture.observation.identity.drawId) }
+                    }.filter(DrawIdSequenceAuditor::isNaturalDrawId)
+                        .distinct()
+                        .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
                 )
             }
 
