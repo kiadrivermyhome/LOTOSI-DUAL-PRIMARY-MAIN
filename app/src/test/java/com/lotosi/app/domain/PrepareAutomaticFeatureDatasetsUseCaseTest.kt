@@ -34,7 +34,7 @@ class PrepareAutomaticFeatureDatasetsUseCaseTest {
         }.mapIndexed { index, date ->
             val numbers = if (index % 2 == 0) listOf("1", "2", "3", "4", "5", "6")
             else listOf("7", "8", "9", "10", "11", "12")
-            val drawId = "mega-history-$date"
+            val drawId = (1594 + index).toString().padStart(5, '0')
             DatasetSnapshotDraw(
                 identity = DrawIdentity(
                     product.productId,
@@ -115,56 +115,38 @@ class PrepareAutomaticFeatureDatasetsUseCaseTest {
         productId: String,
         drawSlot: String,
         fingerprint: String?,
-        ready: Boolean
+        ready: Boolean,
+        missingIds: List<String> = emptyList()
     ) = CanonicalHistorySlotCoverage(
         productId = productId,
         displayName = productId,
         drawSlot = drawSlot,
-        firstDrawDate = LocalDate.parse("2025-01-01"),
-        cutoffDate = LocalDate.parse("2026-12-04"),
         canonicalRecordCount = 200,
-        oldestCanonicalDrawDate = LocalDate.parse("2025-12-04"),
-        newestCanonicalDrawDate = LocalDate.parse("2026-12-04"),
-        historySpanDays = 366L,
-        meetsMinimumTrainingHistorySpan = true,
-        rollingWindowStartDate = LocalDate.parse("2025-12-05"),
-        rollingScheduledDateCandidateCount = 150,
-        rollingCoveredDateCount = 150,
-        rollingGapCandidateCount = 0,
-        rollingAmbiguousDateCount = 0,
-        rollingUnscheduledDateCount = 0,
-        meetsRollingScheduleCoverage = true,
-        rollingGapDatePreview = emptyList(),
-        rollingAmbiguousDatePreview = emptyList(),
-        scheduledDateCandidateCount = 150,
-        coveredDateCount = 150,
-        gapCandidateCount = 0,
-        ambiguousDateCount = 0,
-        recordsOutsideCurrentScheduleCount = 0,
-        todaySessionNotYetDue = false,
-        gapDatePreview = emptyList(),
-        ambiguousDatePreview = emptyList(),
-        minimumHistoryDays = 366L,
+        firstDrawId = "01594",
+        lastDrawId = "01793",
+        missingDrawIdCount = missingIds.size.toLong(),
+        missingDrawIdPreview = missingIds,
+        duplicateDrawIds = emptyList(),
+        invalidDrawIds = emptyList(),
+        outOfOrderTransitions = emptyList(),
+        sequenceComplete = ready,
+        sequenceReason = if (ready) "Natural draw-ID sequence passed."
+            else "Natural draw-ID sequence is incomplete.",
         automaticTrainingEligible = ready,
         automaticTrainingHistoryFingerprint = fingerprint,
-        automaticTrainingReadinessReason = if (ready) "History gate passed." else "History is incomplete.",
-        automaticTrainingObservedHistoryDays = 366L,
-        automaticTrainingExpectedScheduledDrawCount = 150,
-        automaticTrainingCoveredScheduledDrawCount = 150
+        automaticTrainingReadinessReason = if (ready) "Draw-ID sequence passed."
+            else "Draw-ID sequence is incomplete.",
+        automaticTrainingObservedDrawCount = 200
     )
 
     private fun report(vararg slots: CanonicalHistorySlotCoverage) =
         CanonicalHistoryCoverageReport(
             auditedAt = Instant.parse("2026-12-04T11:00:00Z"),
-            cutoffDate = LocalDate.parse("2026-12-04"),
             totalCanonicalRecordCount = slots.sumOf { it.canonicalRecordCount },
-            totalScheduledDateCandidateCount = slots.sumOf { it.scheduledDateCandidateCount },
-            totalCoveredDateCount = slots.sumOf { it.coveredDateCount },
-            totalGapCandidateCount = slots.sumOf { it.gapCandidateCount },
-            totalAmbiguousDateCount = slots.sumOf { it.ambiguousDateCount },
-            totalRecordsOutsideCurrentScheduleCount = slots.sumOf {
-                it.recordsOutsideCurrentScheduleCount
-            },
+            totalMissingDrawIdCount = slots.sumOf { it.missingDrawIdCount },
+            totalDuplicateDrawIdCount = slots.sumOf { it.duplicateDrawIds.size },
+            totalInvalidDrawIdCount = slots.sumOf { it.invalidDrawIds.size },
+            totalOutOfOrderTransitionCount = slots.sumOf { it.outOfOrderTransitions.size },
             slots = slots.toList()
         )
 
@@ -218,7 +200,7 @@ class PrepareAutomaticFeatureDatasetsUseCaseTest {
     }
 
     @Test
-    fun lottoWaitsForBothDayAndNightSessionsBeforeSnapshotCreation() {
+    fun lottoUsesOneProductWideSequenceAcrossBothDrawSessions() {
         val model = StandardFeatureModelCatalogRegistry.models.single {
             it.productId == LotteryProduct.LOTTO_5_35.productId &&
                 it.featureScope == "NUMBER_CHANNELS"
@@ -247,9 +229,10 @@ class PrepareAutomaticFeatureDatasetsUseCaseTest {
             report(
                 coverage(
                     model.productId,
-                    "DAY_13",
-                    sha("lotto-shared-history"),
-                    ready = true
+                    DatasetSnapshotScope.ALL_SESSIONS,
+                    fingerprint = null,
+                    ready = false,
+                    missingIds = listOf("01042")
                 )
             )
         )
