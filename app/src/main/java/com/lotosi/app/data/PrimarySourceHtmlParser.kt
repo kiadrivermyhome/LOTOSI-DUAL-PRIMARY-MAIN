@@ -383,8 +383,11 @@ class PrimarySourceHtmlParser {
     ): DrawIdentity {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: reject("Unknown LOTOSI product.")
-        val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot }
-            ?: reject("Draw slot is not configured for this product.")
+        val lottoAllSessions = product.productId == LotteryProduct.LOTTO_5_35.productId &&
+            query.drawSlot == DatasetSnapshotScope.ALL_SESSIONS
+        val requestedSlot = if (lottoAllSessions) null else product.drawSlots.singleOrNull {
+            it.slotId == query.drawSlot
+        } ?: reject("Draw slot is not configured for this product.")
 
         data class Candidate(
             val header: String,
@@ -401,7 +404,7 @@ class PrimarySourceHtmlParser {
                 val actualSlot = if (product.productId == "LOTTO_5_35") lottoSlot(header) else "EVENING"
                 Candidate(header, id, date, actualSlot)
             }.getOrNull() ?: return null
-            if (parsed.drawSlot != slot.slotId) return null
+            if (!lottoAllSessions && parsed.drawSlot != requestedSlot?.slotId) return null
             if (query.localDate != null && parsed.drawDate != query.localDate) return null
             if (query.targetDrawId != null && parsed.drawId != normalizeDrawId(query.targetDrawId)) return null
             return parsed
@@ -472,7 +475,9 @@ class PrimarySourceHtmlParser {
 
         // Draw date/slot remain source-provenance metadata. They do not select
         // the newest result: the numeric provider-issued draw ID did that above.
-        val canonicalSlotAnchor = selected.drawDate.atTime(slot.windowStart)
+        val canonicalSlotAnchor = selected.drawDate.atTime(
+            product.drawSlots.single { it.slotId == selected.drawSlot }.windowStart
+        )
             .atZone(LOTOSI_ZONE).toInstant()
         return DrawIdentity(
             productId = product.productId,
