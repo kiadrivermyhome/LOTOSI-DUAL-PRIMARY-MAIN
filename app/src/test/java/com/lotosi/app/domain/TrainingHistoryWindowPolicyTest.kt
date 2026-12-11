@@ -13,15 +13,9 @@ class TrainingHistoryWindowPolicyTest {
     )
 
     private fun payload(productId: String): LotteryResultPayload = when (productId) {
-        "MEGA_6_45" -> LotteryResultPayload.NumberDraw(
-            productId, listOf("1", "2", "3", "4", "5", "6")
-        )
-        "POWER_6_55" -> LotteryResultPayload.NumberDraw(
-            productId, listOf("1", "2", "3", "4", "5", "6"), "30"
-        )
-        "LOTTO_5_35" -> LotteryResultPayload.NumberDraw(
-            productId, listOf("1", "2", "3", "4", "5"), "12"
-        )
+        "MEGA_6_45" -> LotteryResultPayload.NumberDraw(productId, listOf("1", "2", "3", "4", "5", "6"))
+        "POWER_6_55" -> LotteryResultPayload.NumberDraw(productId, listOf("1", "2", "3", "4", "5", "6"), "30")
+        "LOTTO_5_35" -> LotteryResultPayload.NumberDraw(productId, listOf("1", "2", "3", "4", "5"), "12")
         "MAX_3D", "MAX_3D_PRO" -> LotteryResultPayload.ThreeDigitDraw(
             productId,
             mapOf(
@@ -31,211 +25,153 @@ class TrainingHistoryWindowPolicyTest {
                 "THIRD" to listOf("012", "013", "014", "015", "016", "017", "018", "019")
             )
         )
-        else -> error("Unknown test product: $productId")
+        else -> error("Unknown test product: " + productId)
     }
 
-    private fun draw(
-        productId: String,
-        drawId: String,
-        drawAt: String,
-        slot: String = "EVENING"
-    ) = DatasetSnapshotDraw(
-        identity = DrawIdentity(productId, drawId, Instant.parse(drawAt), slot),
-        payload = payload(productId),
-        evidenceRecordIdsBySource = evidence
-    )
-
-    private fun snapshot(
-        productId: String,
-        scope: String,
-        draws: List<DatasetSnapshotDraw>
-    ): DatasetSnapshot = DatasetSnapshotCodec.create(
-        productId = productId,
-        poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId,
-        drawSlot = scope,
-        cutoffAt = Instant.parse("2026-12-11T23:59:00Z"),
-        draws = draws.sortedWith { first, second ->
-            DrawIdSequenceAuditor.compareNaturalDrawIds(
-                first.identity.drawId,
-                second.identity.drawId
-            )
-        }
-    )
-
-    @Test
-    fun irregularCalendarIntervalsAndWeekdaysDoNotCreateDrawIdGaps() {
-        val productId = "MEGA_6_45"
-        val draws = listOf(
-            draw(productId, "01594", "2026-11-27T11:00:00Z"),
-            draw(productId, "01595", "2026-11-29T11:00:00Z"),
-            draw(productId, "01596", "2026-12-02T11:00:00Z")
+    private fun draw(productId: String, drawId: String, index: Int): DatasetSnapshotDraw {
+        val slot = if (productId == "LOTTO_5_35") {
+            if (index % 2 == 0) "DAY_13" else "NIGHT_21"
+        } else "EVENING"
+        val dayOffset = (index * 13 % 90).toLong()
+        val at = Instant.parse("2026-12-11T10:00:00Z").minusSeconds(dayOffset * 86_400L)
+        return DatasetSnapshotDraw(
+            identity = DrawIdentity(productId, drawId, at, slot),
+            payload = payload(productId),
+            evidenceRecordIdsBySource = evidence
         )
-        val decision = TrainingHistoryWindowPolicy.evaluate(
-            snapshot(productId, "EVENING", draws)
-        )
-
-        assertFalse(decision.eligible)
-        assertTrue(decision.sequenceComplete)
-        assertEquals(118, decision.requiredDrawCount)
-        assertEquals(3, decision.observedDrawCount)
-        assertEquals("01594", decision.firstDrawId)
-        assertEquals("01596", decision.lastDrawId)
-        assertEquals(0L, decision.missingDrawIdCount)
     }
 
-    @Test
-    fun missingNaturalNumberInTheSequenceBlocksTrainingHistoryAdmission() {
-        val productId = "POWER_6_55"
-        val draws = listOf(
-            draw(productId, "01430", "2026-11-28T11:00:00Z"),
-            draw(productId, "01432", "2026-12-03T11:00:00Z")
-        )
-        val decision = TrainingHistoryWindowPolicy.evaluate(
-            snapshot(productId, "EVENING", draws)
-        )
-
-        assertFalse(decision.eligible)
-        assertEquals(1L, decision.missingDrawIdCount)
-        assertEquals(listOf("01431"), decision.missingDrawIdPreview)
-        assertTrue(decision.reason.contains("01431"))
-    }
-
-    @Test
-    fun duplicateNumericIDsAreRejectedButTimestampOrderDoesNotCreateAnIDGap() {
-        val productId = "MEGA_6_45"
-        val duplicate = TrainingHistoryWindowPolicy.evaluate(
-            snapshot(
-                productId,
-                "EVENING",
-                listOf(
-                    draw(productId, "01594", "2026-11-27T11:00:00Z"),
-                    draw(productId, "01594", "2026-12-02T11:00:00Z")
-                )
-            )
-        )
-        assertFalse(duplicate.eligible)
-        assertEquals(listOf("01594"), duplicate.duplicateDrawIds)
-
-        val timestampOrderDiffersFromIdOrder = TrainingHistoryWindowPolicy.evaluate(
-            snapshot(
-                productId,
-                "EVENING",
-                listOf(
-                    draw(productId, "01595", "2026-11-27T11:00:00Z"),
-                    draw(productId, "01594", "2026-12-02T11:00:00Z"),
-                    draw(productId, "01596", "2026-12-03T11:00:00Z")
-                )
-            )
-        )
-        assertFalse(timestampOrderDiffersFromIdOrder.eligible)
-        assertTrue(timestampOrderDiffersFromIdOrder.sequenceComplete)
-        assertEquals(118, timestampOrderDiffersFromIdOrder.requiredDrawCount)
-        assertEquals(0L, timestampOrderDiffersFromIdOrder.missingDrawIdCount)
-        assertTrue(timestampOrderDiffersFromIdOrder.outOfOrderTransitions.isEmpty())
-    }
-
-    @Test
-    fun lottoDayAndNightShareOneContinuousProductWideSequence() {
-        val productId = "LOTTO_5_35"
-        val draws = listOf(
-            draw(productId, "01041", "2026-12-01T06:00:00Z", "DAY_13"),
-            draw(productId, "01042", "2026-12-01T14:00:00Z", "NIGHT_21"),
-            draw(productId, "01043", "2026-12-03T06:00:00Z", "DAY_13"),
-            draw(productId, "01044", "2026-12-03T14:00:00Z", "NIGHT_21")
-        )
-        val decision = TrainingHistoryWindowPolicy.evaluate(
-            snapshot(productId, DatasetSnapshotScope.ALL_SESSIONS, draws)
-        )
-
-        assertFalse(decision.eligible)
-        assertTrue(decision.sequenceComplete)
-        assertEquals(181, decision.requiredDrawCount)
-        assertEquals(4, decision.observedDrawCount)
-        assertEquals("01041", decision.firstDrawId)
-        assertEquals("01044", decision.lastDrawId)
-        assertEquals(0L, decision.missingDrawIdCount)
-    }
-
-    @Test
-    fun megaPowerReadinessRequiresOneTargetPlusTheLargestDrawCountWindow() {
-        val productId = "MEGA_6_45"
-        fun create(count: Int): DatasetSnapshot {
-            val draws = (0 until count).map { index ->
-                val id = (15000 + index).toString().padStart(5, '0')
-                val day = 1 + ((index * 7) % 27)
-                draw(
-                    productId,
-                    id,
-                    "2026-11-${day.toString().padStart(2, '0')}T11:00:00Z"
-                )
+    private fun snapshot(productId: String, draws: List<DatasetSnapshotDraw>): DatasetSnapshot {
+        val scope = if (productId == "LOTTO_5_35") DatasetSnapshotScope.ALL_SESSIONS else "EVENING"
+        return DatasetSnapshotCodec.create(
+            productId = productId,
+            poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId,
+            drawSlot = scope,
+            cutoffAt = Instant.parse("2026-12-11T23:59:00Z"),
+            draws = draws.sortedWith { first, second ->
+                DrawIdSequenceAuditor.compareNaturalDrawIds(first.identity.drawId, second.identity.drawId)
             }
-            return snapshot(productId, "EVENING", draws)
+        )
+    }
+
+    private fun sequentialDraws(productId: String, count: Int, firstId: Int = 10_000): List<DatasetSnapshotDraw> =
+        (0 until count).map { index ->
+            draw(productId, (firstId + index).toString().padStart(5, '0'), index)
         }
 
-        val enough = TrainingHistoryWindowPolicy.evaluate(create(118))
-        assertTrue(enough.reason, enough.eligible)
-        assertTrue(enough.sequenceComplete)
-        assertEquals(118, enough.requiredDrawCount)
-        assertEquals(118, enough.observedDrawCount)
-
-        val oneShort = TrainingHistoryWindowPolicy.evaluate(create(117))
-        assertFalse(oneShort.eligible)
-        assertTrue(oneShort.sequenceComplete)
-        assertEquals(117, oneShort.observedDrawCount)
-        assertTrue(oneShort.reason.contains("118 natural IDs"))
-    }
-
     @Test
-    fun lottoReadinessUsesOneContinuous181DrawSequenceAcrossBothSessions() {
-        val productId = "LOTTO_5_35"
-        val draws = (0 until 181).map { index ->
-            val id = (1041 + index).toString().padStart(5, '0')
-            val day = 1 + ((index * 7) % 27)
-            val slot = if (index % 2 == 0) "DAY_13" else "NIGHT_21"
-            val time = if (slot == "DAY_13") "06:00:00" else "14:00:00"
-            draw(productId, id, "2026-12-${day.toString().padStart(2, '0')}T${time}Z", slot)
-        }
-        val decision = TrainingHistoryWindowPolicy.evaluate(
-            snapshot(productId, DatasetSnapshotScope.ALL_SESSIONS, draws)
-        )
-
-        assertTrue(decision.reason, decision.eligible)
-        assertTrue(decision.sequenceComplete)
-        assertEquals(181, decision.requiredDrawCount)
-        assertEquals(181, decision.observedDrawCount)
-        assertEquals("01041", decision.firstDrawId)
-        assertEquals("01221", decision.lastDrawId)
-    }
-
-    @Test
-    fun lottoSequenceDoesNotResetAtTheSessionBoundary() {
-        val productId = "LOTTO_5_35"
-        val draws = listOf(
-            draw(productId, "01041", "2026-12-01T06:00:00Z", "DAY_13"),
-            draw(productId, "01043", "2026-12-01T14:00:00Z", "NIGHT_21")
-        )
-        val decision = TrainingHistoryWindowPolicy.evaluate(
-            snapshot(productId, DatasetSnapshotScope.ALL_SESSIONS, draws)
-        )
-
-        assertFalse(decision.eligible)
-        assertEquals(listOf("01042"), decision.missingDrawIdPreview)
-    }
-
-    @Test
-    fun oneNaturalDrawIDPassesSequenceIntegrityButFailsFeatureWindowDepth() {
-        val productId = "MAX_3D"
-        val decision = TrainingHistoryWindowPolicy.evaluate(
-            snapshot(
-                productId,
-                "EVENING",
-                listOf(draw(productId, "01166", "2026-12-02T11:00:00Z"))
+    fun allFiveProductsSelectExactlyTheLatest160NaturalDrawIDs() {
+        LotteryProduct.entries.forEach { product ->
+            val selected = TrainingHistoryWindowPolicy.selectInputWindow(
+                product.productId,
+                sequentialDraws(product.productId, 190),
+                Instant.parse("2026-12-11T23:59:00Z")
             )
+            assertTrue(product.productId + ": " + selected.reason, selected.ready)
+            assertEquals(160, selected.requiredDrawCount)
+            assertEquals(160, selected.reference365DayDrawCount)
+            assertEquals(190, selected.availableNaturalDrawCount)
+            assertEquals(160, selected.selectedDraws.size)
+            assertEquals("10030", selected.selectedDraws.first().identity.drawId)
+            assertEquals("10189", selected.selectedDraws.last().identity.drawId)
+            assertTrue(selected.sequence?.isContiguous == true)
+            if (product == LotteryProduct.LOTTO_5_35) {
+                assertEquals(setOf("DAY_13", "NIGHT_21"),
+                    selected.selectedDraws.map { it.identity.drawSlot }.toSet())
+            } else {
+                assertEquals(setOf("EVENING"),
+                    selected.selectedDraws.map { it.identity.drawSlot }.toSet())
+            }
+        }
+    }
+
+    @Test
+    fun allFiveProductsReject159RowsAndDoNotSilentlyShortenTheInputWindow() {
+        LotteryProduct.entries.forEach { product ->
+            val selected = TrainingHistoryWindowPolicy.selectInputWindow(
+                product.productId,
+                sequentialDraws(product.productId, 159),
+                Instant.parse("2026-12-11T23:59:00Z")
+            )
+            assertFalse(product.productId + ": " + selected.reason, selected.ready)
+            assertEquals(160, selected.requiredDrawCount)
+            assertEquals(159, selected.availableNaturalDrawCount)
+            assertEquals(159, selected.selectedDraws.size)
+        }
+    }
+
+    @Test
+    fun aGapInsideTheLatest160DrawIDsBlocksSelection() {
+        val productId = LotteryProduct.MEGA_6_45.productId
+        val rows = (0 until 190).filter { it != 100 }.mapIndexed { index, originalIndex ->
+            draw(productId, (10_000 + originalIndex).toString().padStart(5, '0'), index)
+        }
+        val selected = TrainingHistoryWindowPolicy.selectInputWindow(
+            productId, rows, Instant.parse("2026-12-11T23:59:00Z")
         )
-        assertFalse(decision.eligible)
-        assertTrue(decision.sequenceComplete)
-        assertEquals(2, decision.requiredDrawCount)
-        assertEquals(1, decision.observedDrawCount)
-        assertEquals(0L, decision.missingDrawIdCount)
+        assertFalse(selected.ready)
+        assertEquals(160, selected.requiredDrawCount)
+        assertTrue(selected.sequence?.missingDrawIdCount == 1L)
+        assertTrue(selected.reason.contains("10100"))
+    }
+
+    @Test
+    fun lottoUsesOneContinuous160IDWindowAcrossDayAndNightSessions() {
+        val productId = LotteryProduct.LOTTO_5_35.productId
+        val selected = TrainingHistoryWindowPolicy.selectInputWindow(
+            productId,
+            sequentialDraws(productId, 190),
+            Instant.parse("2026-12-11T23:59:00Z")
+        )
+        assertTrue(selected.reason, selected.ready)
+        assertEquals(160, selected.selectedDraws.size)
+        assertEquals(80, selected.selectedDraws.count { it.identity.drawSlot == "DAY_13" })
+        assertEquals(80, selected.selectedDraws.count { it.identity.drawSlot == "NIGHT_21" })
+        assertEquals("10030", selected.selectedDraws.first().identity.drawId)
+        assertEquals("10189", selected.selectedDraws.last().identity.drawId)
+        assertTrue(selected.sequence?.isContiguous == true)
+    }
+
+    @Test
+    fun trainingAdmissionRequiresExactly160DrawsForEveryProduct() {
+        LotteryProduct.entries.forEach { product ->
+            val enough = TrainingHistoryWindowPolicy.evaluate(
+                snapshot(product.productId, sequentialDraws(product.productId, 160))
+            )
+            assertTrue(product.productId + ": " + enough.reason, enough.eligible)
+            assertEquals(160, enough.requiredDrawCount)
+            assertEquals(160, enough.observedDrawCount)
+            assertTrue(enough.sequenceComplete)
+
+            val oneShort = TrainingHistoryWindowPolicy.evaluate(
+                snapshot(product.productId, sequentialDraws(product.productId, 159))
+            )
+            assertFalse(product.productId + ": " + oneShort.reason, oneShort.eligible)
+            assertEquals(160, oneShort.requiredDrawCount)
+            assertEquals(159, oneShort.observedDrawCount)
+        }
+    }
+
+    @Test
+    fun duplicateNaturalIDsAreRejectedAtSnapshotBoundary() {
+        val productId = LotteryProduct.MEGA_6_45.productId
+        val rows = sequentialDraws(productId, 160).toMutableList()
+        rows[159] = rows[159].copy(
+            identity = rows[159].identity.copy(drawId = rows[158].identity.drawId)
+        )
+        assertFalse(runCatching { snapshot(productId, rows) }.isSuccess)
+    }
+
+    @Test
+    fun irregularTimestampOrderDoesNotChangeNaturalDrawIDSelection() {
+        val productId = LotteryProduct.POWER_6_55.productId
+        val selected = TrainingHistoryWindowPolicy.selectInputWindow(
+            productId,
+            sequentialDraws(productId, 190).reversed(),
+            Instant.parse("2026-12-11T23:59:00Z")
+        )
+        assertTrue(selected.reason, selected.ready)
+        assertEquals("10030", selected.selectedDraws.first().identity.drawId)
+        assertEquals("10189", selected.selectedDraws.last().identity.drawId)
     }
 }
