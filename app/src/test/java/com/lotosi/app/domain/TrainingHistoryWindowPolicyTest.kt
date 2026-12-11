@@ -86,6 +86,34 @@ class TrainingHistoryWindowPolicyTest {
     }
 
     @Test
+    fun currentDrawAnchorsProduceTheExpectedInclusive161DrawRanges() {
+        val anchors = listOf(
+            LotteryProduct.LOTTO_5_35 to 1_061,
+            LotteryProduct.MAX_3D to 1_169,
+            LotteryProduct.MAX_3D_PRO to 816,
+            LotteryProduct.MEGA_6_45 to 1_600,
+            LotteryProduct.POWER_6_55 to 1_435
+        )
+        anchors.forEach { (product, latestId) ->
+            val firstId = latestId - 160
+            val selected = TrainingHistoryWindowPolicy.selectInputWindow(
+                product.productId,
+                sequentialDraws(product.productId, 161, firstId = firstId),
+                Instant.parse("2026-12-11T14:04:00Z")
+            )
+            assertTrue(product.productId + ": " + selected.reason, selected.ready)
+            assertEquals(161, selected.selectedDraws.size)
+            assertEquals(firstId.toString().padStart(5, '0'), selected.selectedDraws.first().identity.drawId)
+            assertEquals(latestId.toString().padStart(5, '0'), selected.selectedDraws.last().identity.drawId)
+            if (product == LotteryProduct.LOTTO_5_35) {
+                assertEquals("DAY_13", selected.selectedDraws.last().identity.drawSlot)
+                assertEquals(setOf("DAY_13", "NIGHT_21"),
+                    selected.selectedDraws.map { it.identity.drawSlot }.toSet())
+            }
+        }
+    }
+
+    @Test
     fun allFiveProductsReject160RowsAndDoNotSilentlyShortenTheInputWindow() {
         LotteryProduct.entries.forEach { product ->
             val selected = TrainingHistoryWindowPolicy.selectInputWindow(
