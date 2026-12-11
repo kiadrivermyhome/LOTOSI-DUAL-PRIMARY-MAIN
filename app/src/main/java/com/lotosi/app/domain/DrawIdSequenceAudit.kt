@@ -3,12 +3,13 @@ package com.lotosi.app.domain
 import java.math.BigInteger
 
 /**
- * Product-wide draw-ID sequence audit.
+ * Product-wide natural-number draw-ID audit.
  *
- * Dates, weekdays and elapsed time are deliberately not inputs. IDs are
- * positive base-10 natural numbers. Leading zeroes are retained for display.
- * Callers supply records in chronological order so this audit can also detect
- * a numeric ID sequence that moves backwards in time.
+ * The audit deliberately ignores input order, dates, weekdays, timestamps
+ * and elapsed time. It converts IDs to positive BigIntegers, sorts them
+ * numerically, then checks duplicate numeric values and missing integers
+ * between the smallest and largest observed values. Leading zeroes are kept
+ * for display only and never affect numeric comparison.
  */
 data class DrawIdSequenceAudit(
     val productId: String,
@@ -20,6 +21,7 @@ data class DrawIdSequenceAudit(
     val missingDrawIdPreview: List<String>,
     val duplicateDrawIds: List<String>,
     val invalidDrawIds: List<String>,
+    /** Kept for older UI/report consumers; input order is not a validation rule and this is always empty. */
     val outOfOrderTransitions: List<String>,
     val isContiguous: Boolean,
     val reason: String
@@ -32,9 +34,9 @@ object DrawIdSequenceAuditor {
 
     private data class ParsedId(val original: String, val numeric: BigInteger)
 
-    fun audit(productId: String, chronologicalDrawIds: Iterable<String>): DrawIdSequenceAudit {
+    fun audit(productId: String, drawIds: Iterable<String>): DrawIdSequenceAudit {
         require(productId.isNotBlank()) { "Product ID is required." }
-        val rawIds = chronologicalDrawIds.toList()
+        val rawIds = drawIds.toList()
         val parsed = rawIds.mapNotNull { raw ->
             if (!isNaturalDrawId(raw)) null else ParsedId(raw, BigInteger(raw))
         }
@@ -44,14 +46,8 @@ object DrawIdSequenceAuditor {
 
         val frequencies = parsed.groupingBy { it.numeric }.eachCount()
         val duplicates = frequencies.filterValues { it > 1 }.keys.sorted().map(::format)
-
-        val outOfOrder = parsed.zipWithNext()
-            .filter { (previous, current) -> current.numeric <= previous.numeric }
-            .map { (previous, current) -> "${previous.original}→${current.original}" }
-            .distinct()
-            .take(PREVIEW_LIMIT)
-
         val uniqueIds = frequencies.keys.sorted()
+
         var missingCount = BigInteger.ZERO
         val missingPreview = mutableListOf<String>()
         for (index in 1 until uniqueIds.size) {
@@ -71,10 +67,9 @@ object DrawIdSequenceAuditor {
         val first = uniqueIds.firstOrNull()?.let(::format)
         val last = uniqueIds.lastOrNull()?.let(::format)
         val missingAsLong = missingCount.min(BigInteger.valueOf(Long.MAX_VALUE)).toLong()
-        val contiguous = rawIds.isNotEmpty() &&
+        val isContiguous = rawIds.isNotEmpty() &&
             invalid.isEmpty() &&
             duplicates.isEmpty() &&
-            outOfOrder.isEmpty() &&
             missingCount.signum() == 0 &&
             parsed.size == rawIds.size
 
@@ -84,13 +79,11 @@ object DrawIdSequenceAuditor {
                 "$productId has invalid non-natural draw IDs: ${invalid.take(PREVIEW_LIMIT).joinToString(", ")}."
             duplicates.isNotEmpty() ->
                 "$productId has duplicate numeric draw IDs: ${duplicates.joinToString(", ")}."
-            outOfOrder.isNotEmpty() ->
-                "$productId draw IDs are not strictly increasing in chronological order: ${outOfOrder.joinToString(", ")}."
             missingCount.signum() > 0 ->
-                "$productId is missing $missingAsLong draw ID(s) between $first and $last; " +
+                "$productId is missing $missingAsLong natural draw ID(s) between $first and $last; " +
                     "preview: ${missingPreview.joinToString(", ")}."
             else ->
-                "$productId draw IDs form a continuous natural-number sequence from $first to $last."
+                "$productId natural draw IDs are numerically consecutive from $first to $last."
         }
 
         return DrawIdSequenceAudit(
@@ -103,8 +96,8 @@ object DrawIdSequenceAuditor {
             missingDrawIdPreview = missingPreview,
             duplicateDrawIds = duplicates,
             invalidDrawIds = invalid,
-            outOfOrderTransitions = outOfOrder,
-            isContiguous = contiguous,
+            outOfOrderTransitions = emptyList(),
+            isContiguous = isContiguous,
             reason = reason
         )
     }
