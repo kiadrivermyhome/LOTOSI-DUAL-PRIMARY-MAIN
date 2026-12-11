@@ -187,7 +187,10 @@ class LatestDrawDiscoveryCoordinatorTest {
         assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
         assertEquals(olderDate, result.inspectedDate)
         assertEquals(older, result.refreshCandidate)
-        assertEquals(6, calls.size)
+        assertEquals(9, calls.size)
+        assertEquals(3, calls.count { it == latestDate })
+        assertEquals(3, calls.count { it == latestDate.minusDays(1) })
+        assertEquals(3, calls.count { it == olderDate })
     }
 
     @Test
@@ -248,59 +251,48 @@ class LatestDrawDiscoveryCoordinatorTest {
     }
 
     @Test
-    fun lottoAt0722UsesOnlyThePreviousDateForBothSlots() = runBlocking {
+    fun lottoBothSlotsDiscoverSourceIDsOnTheCurrentCalendarDateWithoutTimeGate() = runBlocking {
         val today = LocalDate.of(2026, 12, 5)
-        val yesterday = today.minusDays(1)
-
         for (slot in listOf("DAY_13", "NIGHT_21")) {
             val drawTime = if (slot == "DAY_13") LocalTime.of(13, 0) else LocalTime.of(21, 0)
-            val identity = scheduledIdentity("LOTTO_5_35", slot, yesterday, drawTime, "lotto-${slot}-previous")
+            val identity = scheduledIdentity("LOTTO_5_35", slot, today, drawTime, "lotto-${slot}-today")
             val calls = mutableListOf<LocalDate>()
             val result = LatestDrawDiscoveryCoordinator(
-                adaptersReturning(calls, yesterday, identity),
+                adaptersReturning(calls, today, identity),
                 clock = fixedClock(today, LocalTime.of(7, 22))
             ).discover(LatestDrawDiscoveryQuery("LOTTO_5_35", slot))
 
             assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
-            assertEquals(yesterday, result.inspectedDate)
-            assertTrue("Current date must not be queried before either Lotto cutoff", calls.none { it == today })
+            assertEquals(today, result.inspectedDate)
+            assertTrue("A provider ID is authoritative even before the former local time gate.", calls.all { it == today })
         }
     }
 
     @Test
-    fun lottoDaySlotBecomesEligibleAt1310ButNightSlotStillUsesYesterday() = runBlocking {
+    fun lottoDayAndNightAreNotInferredFromTheirScheduledClockTimes() = runBlocking {
         val today = LocalDate.of(2026, 12, 5)
-        val yesterday = today.minusDays(1)
-
-        val dayCalls = mutableListOf<LocalDate>()
-        val dayIdentity = scheduledIdentity("LOTTO_5_35", "DAY_13", today, LocalTime.of(13, 0), "lotto-day-today")
-        val dayResult = LatestDrawDiscoveryCoordinator(
-            adaptersReturning(dayCalls, today, dayIdentity),
-            clock = fixedClock(today, LocalTime.of(13, 10))
-        ).discover(LatestDrawDiscoveryQuery("LOTTO_5_35", "DAY_13"))
-        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, dayResult.status)
-        assertEquals(today, dayResult.inspectedDate)
-        assertTrue(dayCalls.all { it == today })
-
-        val nightCalls = mutableListOf<LocalDate>()
-        val nightIdentity = scheduledIdentity("LOTTO_5_35", "NIGHT_21", yesterday, LocalTime.of(21, 0), "lotto-night-yesterday")
-        val nightResult = LatestDrawDiscoveryCoordinator(
-            adaptersReturning(nightCalls, yesterday, nightIdentity),
-            clock = fixedClock(today, LocalTime.of(13, 10))
-        ).discover(LatestDrawDiscoveryQuery("LOTTO_5_35", "NIGHT_21"))
-        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, nightResult.status)
-        assertEquals(yesterday, nightResult.inspectedDate)
-        assertTrue(nightCalls.none { it == today })
+        for (slot in listOf("DAY_13", "NIGHT_21")) {
+            val drawTime = if (slot == "DAY_13") LocalTime.of(13, 0) else LocalTime.of(21, 0)
+            val calls = mutableListOf<LocalDate>()
+            val identity = scheduledIdentity("LOTTO_5_35", slot, today, drawTime, "lotto-${slot}-same-day")
+            val result = LatestDrawDiscoveryCoordinator(
+                adaptersReturning(calls, today, identity),
+                clock = fixedClock(today, LocalTime.of(7, 22))
+            ).discover(LatestDrawDiscoveryQuery("LOTTO_5_35", slot))
+            assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
+            assertEquals(today, result.inspectedDate)
+            assertTrue(calls.all { it == today })
+        }
     }
 
     @Test
-    fun lottoNightSlotBecomesEligibleAt2110() = runBlocking {
+    fun lottoNightIDCanBeDiscoveredBeforeItsFormerConfiguredTime() = runBlocking {
         val today = LocalDate.of(2026, 12, 5)
         val calls = mutableListOf<LocalDate>()
         val identity = scheduledIdentity("LOTTO_5_35", "NIGHT_21", today, LocalTime.of(21, 0), "lotto-night-today")
         val result = LatestDrawDiscoveryCoordinator(
             adaptersReturning(calls, today, identity),
-            clock = fixedClock(today, LocalTime.of(21, 10))
+            clock = fixedClock(today, LocalTime.of(7, 22))
         ).discover(LatestDrawDiscoveryQuery("LOTTO_5_35", "NIGHT_21"))
 
         assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
@@ -309,39 +301,24 @@ class LatestDrawDiscoveryCoordinatorTest {
     }
 
     @Test
-    fun eveningProductsSwitchToSameDayOnlyAt1830() = runBlocking {
-        val today = LocalDate.of(2026, 12, 5) // Saturday: Power 6/55 is scheduled today.
-        val previousScheduledDate = LocalDate.of(2026, 12, 3) // Thursday.
-
-        val beforeCalls = mutableListOf<LocalDate>()
-        val previousIdentity = scheduledIdentity(
-            "POWER_6_55", "EVENING", previousScheduledDate,
-            LocalTime.of(18, 0), "power-previous"
+    fun sixNumberProductDiscoveryUsesTheSourceDrawIDNotAWeekdayOrClockGate() = runBlocking {
+        val today = LocalDate.of(2026, 12, 6) // Sunday; deliberately not Power's former configured weekday.
+        val calls = mutableListOf<LocalDate>()
+        val identity = scheduledIdentity(
+            "POWER_6_55", "EVENING", today, LocalTime.of(18, 0), "power-source-id-on-sunday"
         )
-        val before = LatestDrawDiscoveryCoordinator(
-            adaptersReturning(beforeCalls, previousScheduledDate, previousIdentity),
-            clock = fixedClock(today, LocalTime.of(18, 29))
+        val result = LatestDrawDiscoveryCoordinator(
+            adaptersReturning(calls, today, identity),
+            clock = fixedClock(today, LocalTime.of(7, 0))
         ).discover(LatestDrawDiscoveryQuery("POWER_6_55", "EVENING"))
-        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, before.status)
-        assertEquals(previousScheduledDate, before.inspectedDate)
-        assertTrue(beforeCalls.none { it == today })
-
-        val afterCalls = mutableListOf<LocalDate>()
-        val todayIdentity = scheduledIdentity(
-            "POWER_6_55", "EVENING", today, LocalTime.of(18, 0), "power-today"
-        )
-        val after = LatestDrawDiscoveryCoordinator(
-            adaptersReturning(afterCalls, today, todayIdentity),
-            clock = fixedClock(today, LocalTime.of(18, 30))
-        ).discover(LatestDrawDiscoveryQuery("POWER_6_55", "EVENING"))
-        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, after.status)
-        assertEquals(today, after.inspectedDate)
-        assertTrue(afterCalls.all { it == today })
+        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
+        assertEquals(today, result.inspectedDate)
+        assertTrue(calls.all { it == today })
     }
 
     @Test
-    fun afterCurrentCutoffNotPublishedDoesNotFallBackToAnOlderDraw() = runBlocking {
-        val today = LocalDate.of(2026, 12, 5)
+    fun sourceConfirmedNoDrawDaysAreScannedBackWithoutWeekdaySkipping() = runBlocking {
+        val today = LocalDate.of(2026, 12, 6)
         val calls = mutableListOf<LocalDate>()
         val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
             FakeAdapter(source) { request ->
@@ -351,13 +328,13 @@ class LatestDrawDiscoveryCoordinatorTest {
         }
         val result = LatestDrawDiscoveryCoordinator(
             adapters,
-            clock = fixedClock(today, LocalTime.of(21, 10))
+            maxLookbackDays = 3,
+            clock = fixedClock(today, LocalTime.of(7, 0))
         ).discover(LatestDrawDiscoveryQuery("LOTTO_5_35", "NIGHT_21"))
 
-        assertEquals(LatestDrawDiscoveryStatus.PENDING, result.status)
-        assertEquals(today, result.inspectedDate)
-        assertEquals(3, calls.size)
-        assertTrue(calls.all { it == today })
+        assertEquals(LatestDrawDiscoveryStatus.NO_DATA, result.status)
+        assertEquals(9, calls.size)
+        assertEquals(setOf(today, today.minusDays(1), today.minusDays(2)), calls.toSet())
         assertNull(result.refreshCandidate)
     }
 
