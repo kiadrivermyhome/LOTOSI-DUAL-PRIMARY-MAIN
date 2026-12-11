@@ -17,8 +17,8 @@ data class StandardFeatureModelCatalog(
 )
 
 object StandardFeatureModelCatalogRegistry {
-    const val CATALOG_VERSION = "p3-semantic-draft-v1"
-    const val SCHEMA_VERSION = "p3-candidate-features-v1"
+    const val CATALOG_VERSION = "p3-semantic-draw-id-v2"
+    const val SCHEMA_VERSION = "p3-candidate-features-draw-id-v2"
     const val FORMULA_VERSION = "1.0.0"
 
     private enum class Metric(
@@ -268,15 +268,15 @@ object StandardFeatureModelCatalogRegistry {
         val windows = when (product) {
             LotteryProduct.MEGA_6_45,
             LotteryProduct.POWER_6_55 -> listOf(
-                FeatureLookbackWindow.CalendarDuration(3, FeatureLookbackDurationUnit.MONTHS),
-                FeatureLookbackWindow.CalendarDuration(6, FeatureLookbackDurationUnit.MONTHS),
-                FeatureLookbackWindow.CalendarDuration(9, FeatureLookbackDurationUnit.MONTHS)
+                FeatureLookbackWindow.DrawCount(39),
+                FeatureLookbackWindow.DrawCount(78),
+                FeatureLookbackWindow.DrawCount(117)
             )
             LotteryProduct.LOTTO_5_35 -> listOf(
-                FeatureLookbackWindow.CalendarDuration(15, FeatureLookbackDurationUnit.DAYS),
-                FeatureLookbackWindow.CalendarDuration(30, FeatureLookbackDurationUnit.DAYS),
-                FeatureLookbackWindow.CalendarDuration(60, FeatureLookbackDurationUnit.DAYS),
-                FeatureLookbackWindow.CalendarDuration(90, FeatureLookbackDurationUnit.DAYS)
+                FeatureLookbackWindow.DrawCount(30),
+                FeatureLookbackWindow.DrawCount(60),
+                FeatureLookbackWindow.DrawCount(120),
+                FeatureLookbackWindow.DrawCount(180)
             )
             else -> error("Number feature windows are not configured for " + product.productId)
         }
@@ -320,7 +320,7 @@ object StandardFeatureModelCatalogRegistry {
                                     unit = metric.unit,
                                     sourcePolicy = FeatureSemanticSourcePolicy.VERIFIED_CANONICAL_SNAPSHOT_DRAWS,
                                     lookback = window,
-                                    cutoffPolicy = FeatureCutoffPolicy.SOURCE_DRAWS_NOT_AFTER_FEATURE_CUTOFF_AND_STRICTLY_BEFORE_TARGET,
+                                    cutoffPolicy = FeatureCutoffPolicy.SOURCE_DRAW_IDS_STRICTLY_BEFORE_TARGET,
                                     missingValuePolicy = FeatureMissingValuePolicy.REJECT_SAMPLE,
                                     minimumInclusive = metric.minimum
                                 )
