@@ -651,3 +651,23 @@ This evidence validates the exact pre-documentation source HEAD. The documentati
 - Production Neural Training/Resume/Promotion: DISABLED.
 
 No predictor, scoring formula, model weights, canonical schema, source roster/quorum, draw schedule, live database or production enablement was changed. `main` remains unchanged.
+
+
+### 21.5 Superseding fixed 161-draw input contract (2026-12-11)
+
+**Owner direction:** all five product streams use exactly 161 consecutive natural provider Draw IDs as the source snapshot for training-data preparation and prospective forecasting. This replaces the older 365-calendar-day policy recorded in earlier sections of this ledger.
+
+- POWER 6/55, MEGA 6/45, MAX 3D and MAX 3D PRO: 161 draws per product stream.
+- LOTTO 5/35: 161 draws total in one `ALL_SESSIONS` stream; every row retains `DAY_13` or `NIGHT_21`. It is not 161 draws per session.
+- Selection uses natural provider Draw IDs, not calendar-day spans. Missing, duplicate, malformed, out-of-order or fewer-than-161 IDs fail closed.
+- Registered feature lookbacks remain inside the 161-draw snapshot: P6 39/78/117; LOTTO 30/60/120/160 prior draws plus a separate target; 3D all available prior draws within the snapshot.
+- The source-to-feature path uses `CreateDatasetSnapshotUseCase`, `TrainingHistoryWindowPolicy`, `PrepareAutomaticFeatureDatasetsUseCase`, `BuildPersistFeatureDatasetUseCase` and `DeterministicFeatureDatasetBuilder`.
+- The neural pipeline already rechecks the exact 161-draw snapshot. The ARIMA, tabular and supervised-sequence training-data adapters now independently recheck the same policy, closing direct adapter bypasses.
+- Six-number, LOTTO and G3 prospective forecast workflows all receive snapshots from the shared creator. OOS/feedback replay reads frozen receipts and exact canonical actuals; it does not create a new training input window.
+- The obsolete compatibility property name `reference365DayDrawCount` has been replaced by `inputWindowDrawCount` to avoid representing a draw-count contract as a calendar-day rule.
+
+**Test additions/coverage:** direct classical ARIMA/tabular adapters and supervised-example builder reject 160-draw snapshots; their successful fixtures now use 161 draws. Existing policy tests cover all five products, the 160-draw rejection, natural-ID continuity and the pooled LOTTO DAY_13/NIGHT_21 sequence.
+
+**Evidence boundary:** CI validates code and synthetic fixtures only. Actual device availability of 161 verified records for each product remains NOT VERIFIED until D1 obtains and audits the physical-device canonical SQLite backup/export. If any product lacks 161 eligible records, its automatic feature preparation/training/forecast input remains blocked; no padding or synthetic records are permitted.
+
+**No activation:** no algorithm, formula, score weight, source quorum, canonical history, live DB, checkpoint, trainer, Training/Resume/Promotion flag or production forecast schedule was changed. Production Neural Training/Resume/Promotion remain DISABLED. PR #25 remains Draft and unmerged; `main` remains unchanged.
