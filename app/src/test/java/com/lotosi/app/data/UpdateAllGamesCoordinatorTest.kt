@@ -61,7 +61,9 @@ class UpdateAllGamesCoordinatorTest {
         assertEquals(expected, completed.summary.tasks.map { it.rowId })
         assertEquals(expected, discoveries.map { "${it.first.productId}::${it.first.drawSlot}" })
         assertEquals(6, completed.summary.completedTasks)
-        assertEquals(6, completed.summary.counts.noData)
+        // Today's empty result remains pending and retryable, never a permanent no-draw checkpoint.
+        assertEquals(6, completed.summary.counts.pending)
+        assertEquals(0, completed.summary.counts.noData)
         assertEquals(0, completed.summary.counts.failed)
         assertEquals(6, history.reads.size)
         assertEquals(6, events.filterIsInstance<UpdateAllGamesEvent.SessionStarted>().size)
@@ -70,7 +72,7 @@ class UpdateAllGamesCoordinatorTest {
         discoveries.forEach { (query, date) ->
             assertFalse(
                 "A scheduled draw reported NOT_PUBLISHED must remain retryable.",
-                checkpoints.isConfirmedNotPublished(query, date)
+                checkpoints.isConfirmedNotPublished(query, date, now.toEpochMilli())
             )
             assertFalse(
                 "The existing cooldown prevents an immediate provider re-request.",
@@ -94,18 +96,14 @@ class UpdateAllGamesCoordinatorTest {
         val today = now.atZone(zone).toLocalDate()
         val attemptedAt = now.minusMillis(1).toEpochMilli()
 
-        // Put every scheduled date in the planner's 365-day backfill window
-        // into cooldown. No exact draw target should remain for any product slot.
+        // Put every source-page date from product inception through today
+        // into cooldown. No provider target should remain for any product slot.
         LotteryProduct.entries.forEach { product ->
             product.drawSlots.forEach { slot ->
                 val query = LatestDrawDiscoveryQuery(product.productId, slot.slotId)
-                var date = today.minusDays(372)
+                var date = product.firstDrawDate
                 while (!date.isAfter(today)) {
-                    if (!date.isBefore(product.firstDrawDate) &&
-                        product.isScheduled(date.dayOfWeek, slot.slotId)
-                    ) {
-                        checkpoints.markAttempt(query, date, attemptedAt)
-                    }
+                    checkpoints.markAttempt(query, date, attemptedAt)
                     date = date.plusDays(1)
                 }
             }
@@ -325,7 +323,7 @@ class UpdateAllGamesCoordinatorTest {
     private fun noData(query: LatestDrawDiscoveryQuery, date: LocalDate) = LatestDrawDiscoveryRun(
         query = query,
         status = LatestDrawDiscoveryStatus.NO_DATA,
-        inspectedDate = null,
+        inspectedDate = date,
         report = null,
         sourceOutcomes = PrimarySource.ACTIVE_PRIMARY_SOURCES.associateWith { "NOT_PUBLISHED" },
         reason = "No published fixture",
@@ -337,7 +335,7 @@ class UpdateAllGamesCoordinatorTest {
         val slot = product.drawSlots.single { it.slotId == query.drawSlot }
         return DrawIdentity(
             productId = query.productId,
-            drawId = "fixture-${query.productId}-${query.drawSlot}-${date}",
+            drawId = date.toEpochDay().toString().padStart(5, '0'),
             drawAt = date.atTime(slot.windowStart).atZone(zone).toInstant(),
             drawSlot = query.drawSlot
         )
