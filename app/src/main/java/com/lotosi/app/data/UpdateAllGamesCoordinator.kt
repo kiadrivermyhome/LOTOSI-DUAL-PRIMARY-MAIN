@@ -1,9 +1,11 @@
 package com.lotosi.app.data
 
 import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
+import com.lotosi.app.domain.LotteryProduct
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -20,25 +22,26 @@ interface ProductSlotCanonicalHistoryReader {
 }
 
 interface LatestDrawDiscoveryRunner {
+    /** Reads the provider's product index; fromDate is only a freshness guard, not a draw expectation. */
     suspend fun discover(query: LatestDrawDiscoveryQuery, fromDate: LocalDate, now: Instant): LatestDrawDiscoveryRun
 
-    /** Exact-date discovery must not silently substitute a result from another date. */
+    /** Exact-date lookup is retained only for audit/recovery tools; not used to infer missing draws. */
     suspend fun discoverExact(
         query: LatestDrawDiscoveryQuery,
         drawDate: LocalDate,
         now: Instant
     ): LatestDrawDiscoveryRun = discover(query, drawDate, now)
 
-    /**
-     * Fetches a specific natural draw ID from product index pages. The default
-     * fallback is safe: callers must verify the returned ID equals targetDrawId
-     * before any canonical write.
-     */
+    /** Requests one exact natural draw ID from the product index. */
     suspend fun discoverByDrawId(
         query: LatestDrawDiscoveryQuery,
         targetDrawId: String,
         now: Instant
-    ): LatestDrawDiscoveryRun = discover(query, LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")), now)
+    ): LatestDrawDiscoveryRun = discover(
+        query,
+        LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")),
+        now
+    )
 }
 
 interface ManualRefreshRunner {
@@ -65,8 +68,10 @@ data class UpdateAllGamesSessionOutcome(
     val discovery: LatestDrawDiscoveryRun? = null,
     val refreshReport: ManualRefreshReport? = null,
     val errorMessage: String? = null,
+    /** Number of natural draw IDs found between verified neighbouring IDs. */
     val backfillTargetCount: Int = 0,
     val backfillProcessedCount: Int = 0,
+    /** Remaining natural draw IDs that have not yet been reconciled. */
     val remainingBackfillDraws: Int = 0,
     val backfillCounts: UpdateAllGamesCounts = UpdateAllGamesCounts(),
     val summaryMessage: String? = null
@@ -120,6 +125,7 @@ sealed interface UpdateAllGamesEvent {
     data class PlanResolved(val task: UpdateAllGamesTask, val plan: SyncDatePlan) : UpdateAllGamesEvent
     data class BackfillProgress(
         val task: UpdateAllGamesTask,
+        /** Source-confirmed draw date for display only; it is not a lookup key. */
         val currentDate: LocalDate,
         val index: Int,
         val total: Int
@@ -137,26 +143,32 @@ sealed interface UpdateAllGamesEvent {
     data class Rejected(val reason: String) : UpdateAllGamesEvent
 }
 
-/**
- * App-scoped historical source scan. It visits calendar dates from each
- * product's first known draw through today only as provider-page locators,
- * in resumable batches. Draw existence and gaps are decided by source IDs.
- * Canonical history is written only after exact-identity 2-of-3 admission.
- */
 interface UpdateAllGamesRunner {
     suspend fun run(onEvent: suspend (UpdateAllGamesEvent) -> Unit = {}): UpdateAllGamesRunResult
 }
 
+/**
+ * App-scoped ID-first updater.
+ *
+ * It discovers the largest published natural draw ID on each product/slot
+ * index. Historical repair targets only exact missing IDs between verified
+ * neighbouring IDs. Calendar dates, weekdays and elapsed time are never
+ * generated as expected draws or backfill targets.
+ *
+ * Lotto 5/35 history is read product-wide across DAY_13 and NIGHT_21 for
+ * sequence audit; each source lookup and canonical result keeps its actual slot.
+ */
 class UpdateAllGamesCoordinator(
     private val getProductCatalog: GetProductCatalogUseCase,
     private val historyReader: ProductSlotCanonicalHistoryReader,
     private val latestDrawDiscovery: LatestDrawDiscoveryRunner,
     private val manualRefresh: ManualRefreshRunner,
+    @Suppress("UNUSED_PARAMETER")
     private val drawSyncCheckpoints: DrawSyncCheckpointStore,
     private val clock: Clock = Clock.systemUTC(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val syncDatePlanner: SyncDatePlanner = SyncDatePlanner(drawSyncCheckpoints),
-    private val maxBackfillDatesPerSession: Int = DEFAULT_BACKFILL_DATES_PER_SESSION
+    private val syncDatePlanner: SyncDatePlanner = SyncDatePlanner(),
+    private val maxBackfillDatesPerSession: Int = DEFAULT_MISSING_ID_BATCH_SIZE
 ) : UpdateAllGamesRunner {
     private val runMutex = Mutex()
 
@@ -177,7 +189,7 @@ class UpdateAllGamesCoordinator(
             }.distinctBy { it.rowId }
 
             if (tasks.size != REQUIRED_SESSION_COUNT) {
-                val reason = "TỪ CHỐI: danh mục phải có đúng ${REQUIRED_SESSION_COUNT} phiên quay độc lập."
+                val reason = "TỪ CHỐI: danh mục phải có đúng ${REQUIRED_SESSION_COUNT} slot độc lập."
                 onEvent(UpdateAllGamesEvent.Rejected(reason))
                 return UpdateAllGamesRunResult.Rejected(reason)
             }
@@ -186,14 +198,14 @@ class UpdateAllGamesCoordinator(
             onEvent(UpdateAllGamesEvent.RunStarted(tasks, startedAt))
             var counts = UpdateAllGamesCounts()
             var completed = 0
-            var remainingBackfillDraws = 0
+            var remainingMissingIds = 0
 
             tasks.forEachIndexed { index, task ->
                 onEvent(UpdateAllGamesEvent.SessionStarted(task, index + 1, tasks.size))
                 val outcome = executeSession(task, onEvent)
                 completed += 1
                 counts = counts.plus(outcome.backfillCounts)
-                remainingBackfillDraws += outcome.remainingBackfillDraws
+                remainingMissingIds += outcome.remainingBackfillDraws
                 onEvent(UpdateAllGamesEvent.SessionCompleted(task, outcome, completed, tasks.size, counts))
             }
 
@@ -203,7 +215,7 @@ class UpdateAllGamesCoordinator(
                 counts = counts,
                 startedAt = startedAt,
                 finishedAt = clock.instant(),
-                remainingBackfillDraws = remainingBackfillDraws
+                remainingBackfillDraws = remainingMissingIds
             )
             onEvent(UpdateAllGamesEvent.RunCompleted(summary))
             return UpdateAllGamesRunResult.Completed(summary)
@@ -212,211 +224,220 @@ class UpdateAllGamesCoordinator(
         }
     }
 
+    private suspend fun readProductHistory(product: LotteryProduct): List<CanonicalDrawHistoryEntry> =
+        withContext(ioDispatcher) {
+            product.drawSlots.flatMap { slot ->
+                historyReader.readSessionHistory(product.productId, slot.slotId)
+            }.distinctBy { record ->
+                Triple(record.identity.productId, record.identity.drawId, record.identity.drawSlot)
+            }.sortedWith(
+                compareBy<CanonicalDrawHistoryEntry> { it.identity.drawAt }
+                    .thenBy { it.identity.drawSlot }
+                    .thenBy { it.identity.drawId }
+            )
+        }
+
     private suspend fun executeSession(
         task: UpdateAllGamesTask,
         onEvent: suspend (UpdateAllGamesEvent) -> Unit
     ): UpdateAllGamesSessionOutcome {
+        val product = LotteryProduct.entries.singleOrNull { it.productId == task.productId }
+            ?: return failed("Unknown LOTOSI product: ${task.productId}")
         val query = LatestDrawDiscoveryQuery(task.productId, task.drawSlot)
-        val now = clock.instant()
-        val backfillPlan = try {
-            val records = withContext(ioDispatcher) {
-                historyReader.readSessionHistory(task.productId, task.drawSlot)
-            }
-            syncDatePlanner.planBackfill(query, records, now)
+        var records = try {
+            readProductHistory(product)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            return failed("Không lập được kế hoạch backfill an toàn: ${error.message ?: error.javaClass.simpleName}")
+            return failed("Không đọc được Canonical History: ${error.message ?: error.javaClass.simpleName}")
         }
 
-        val targetDates = backfillPlan.targetDates.take(maxBackfillDatesPerSession)
-        val totalMissing = backfillPlan.targetDates.size + backfillPlan.skippedCooldownCount
-        val firstDate = targetDates.firstOrNull()
-        val plan = SyncDatePlan(
-            date = firstDate,
-            status = when {
-                firstDate != null -> "BACKFILL"
-                backfillPlan.skippedCooldownCount > 0 -> "COOLDOWN"
-                else -> "ALREADY_CURRENT"
-            },
-            reason = "Quét trang nguồn ${backfillPlan.windowStart} → ${backfillPlan.windowEnd}; " +
-                "${backfillPlan.scannedCalendarDateCount} ngày lịch đã kiểm tra, " +
-                "${backfillPlan.alreadyStoredCount} ngày có bản ghi, " +
-                "${backfillPlan.confirmedNotPublishedCount} ngày cả ba nguồn xác nhận không có kết quả, " +
-                "${totalMissing} ngày nguồn còn chờ truy vấn.",
-            // This is the exact calendar date being queried as a provider-page locator.
-            inspectedDate = firstDate
-        )
-        onEvent(UpdateAllGamesEvent.PlanResolved(task, plan))
+        val initialPlan = syncDatePlanner.plan(query, records, clock.instant())
+        onEvent(UpdateAllGamesEvent.PlanResolved(task, initialPlan))
 
-        if (targetDates.isEmpty()) {
-            val pending = backfillPlan.skippedCooldownCount > 0
-            return UpdateAllGamesSessionOutcome(
-                disposition = if (pending) UpdateAllGamesDisposition.PENDING else UpdateAllGamesDisposition.ALREADY_CURRENT,
-                plan = plan,
-                backfillTargetCount = totalMissing,
-                remainingBackfillDraws = backfillPlan.skippedCooldownCount,
-                summaryMessage = if (pending) {
-                    "Đã có sẵn ${backfillPlan.alreadyStoredCount} kỳ; " +
-                        "chưa công bố ${backfillPlan.confirmedNotPublishedCount}; " +
-                        "chờ retry ${backfillPlan.skippedCooldownCount} ngày."
-                } else {
-                    "Đã có sẵn ${backfillPlan.alreadyStoredCount} kỳ; " +
-                        "chưa công bố ${backfillPlan.confirmedNotPublishedCount}; không còn ngày cần tải."
-                },
-                backfillCounts = UpdateAllGamesCounts(
-                    alreadyCurrent = backfillPlan.alreadyStoredCount,
-                    pending = backfillPlan.skippedCooldownCount,
-                    noData = backfillPlan.confirmedNotPublishedCount
-                )
-            )
+        val now = clock.instant()
+        val discovery = try {
+            latestDrawDiscovery.discover(query, now.atZone(LOTOSI_ZONE).toLocalDate(), now)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return failed("Provider index discovery failed: ${error.message ?: error.javaClass.simpleName}")
         }
 
         var aggregate = UpdateAllGamesCounts()
-        var processed = 0
-        var lastDiscovery: LatestDrawDiscoveryRun? = null
+        var lastDiscovery = discovery
         var lastReport: ManualRefreshReport? = null
-
-        targetDates.forEachIndexed { index, drawDate ->
-            onEvent(UpdateAllGamesEvent.BackfillProgress(task, drawDate, index + 1, targetDates.size))
-            val attemptedAt = clock.instant()
-
-            try {
-                drawSyncCheckpoints.markAttempt(query, drawDate, attemptedAt.toEpochMilli())
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                aggregate = aggregate.include(UpdateAllGamesDisposition.FAILED)
-                processed++
-                yield()
-                return@forEachIndexed
+        val candidate = discovery.refreshCandidate
+        if (candidate != null) {
+            if (candidate.productId != task.productId || candidate.drawSlot != task.drawSlot ||
+                !DrawIdSequenceAuditor.isNaturalDrawId(candidate.drawId)
+            ) {
+                aggregate = aggregate.include(UpdateAllGamesDisposition.CONFLICT)
+            } else if (records.any {
+                    it.identity.productId == candidate.productId &&
+                        it.identity.drawSlot == candidate.drawSlot &&
+                        DrawIdSequenceAuditor.compareNaturalDrawIds(it.identity.drawId, candidate.drawId) == 0
+                }) {
+                aggregate = aggregate.include(UpdateAllGamesDisposition.ALREADY_CURRENT)
+            } else {
+                onEvent(UpdateAllGamesEvent.VerificationStarted(task, discovery))
+                val report = try {
+                    manualRefresh.refresh(candidate, discovery.captures, discovery.sourceOutcomes)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                lastReport = report
+                aggregate = aggregate.include(report.toDisposition())
             }
+        } else {
+            aggregate = aggregate.include(discovery.toDisposition())
+        }
 
-            val discovery = try {
-                latestDrawDiscovery.discoverExact(query, drawDate, attemptedAt)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                aggregate = aggregate.include(UpdateAllGamesDisposition.FAILED)
-                processed++
-                yield()
-                return@forEachIndexed
-            }
-            lastDiscovery = discovery
+        records = try {
+            readProductHistory(product)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return failed("Không đọc lại được Canonical History: ${error.message ?: error.javaClass.simpleName}")
+        }
+        var sequencePlan = syncDatePlanner.plan(query, records, clock.instant())
+        val targets = sequencePlan.missingDrawIds.take(maxBackfillDatesPerSession)
+        var processed = 0
 
-            val candidate = discovery.refreshCandidate
-            val disposition = if (candidate != null) {
-                val identityDate = candidate.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
-                if (candidate.productId != task.productId ||
-                    candidate.drawSlot != task.drawSlot ||
-                    identityDate != drawDate
+        for (targetId in targets) {
+            var foundCandidates = mutableListOf<LatestDrawDiscoveryRun>()
+            var uncertain = false
+            for (slot in product.drawSlots) {
+                val targetQuery = LatestDrawDiscoveryQuery(product.productId, slot.slotId)
+                val targeted = try {
+                    latestDrawDiscovery.discoverByDrawId(targetQuery, targetId, clock.instant())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    uncertain = true
+                    continue
+                }
+                lastDiscovery = targeted
+                val exact = targeted.refreshCandidate
+                if (exact != null &&
+                    exact.productId == product.productId &&
+                    exact.drawSlot == slot.slotId &&
+                    DrawIdSequenceAuditor.isNaturalDrawId(exact.drawId) &&
+                    DrawIdSequenceAuditor.compareNaturalDrawIds(exact.drawId, targetId) == 0
                 ) {
-                    UpdateAllGamesDisposition.CONFLICT
-                } else {
-                    onEvent(UpdateAllGamesEvent.VerificationStarted(task, discovery))
+                    foundCandidates += targeted
+                } else if (targeted.status == LatestDrawDiscoveryStatus.PENDING ||
+                    targeted.status == LatestDrawDiscoveryStatus.CONFLICT ||
+                    targeted.status == LatestDrawDiscoveryStatus.AMBIGUOUS
+                ) {
+                    uncertain = true
+                }
+            }
+
+            val exactIdentities = foundCandidates.mapNotNull { it.refreshCandidate }.distinct()
+            val disposition = when {
+                exactIdentities.size > 1 -> UpdateAllGamesDisposition.CONFLICT
+                exactIdentities.size == 1 -> {
+                    val targeted = foundCandidates.single()
+                    val identity = exactIdentities.single()
+                    onEvent(UpdateAllGamesEvent.VerificationStarted(task, targeted))
                     val report = try {
-                        manualRefresh.refresh(candidate, discovery.captures, discovery.sourceOutcomes)
+                        manualRefresh.refresh(identity, targeted.captures, targeted.sourceOutcomes)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
                         null
                     }
-                    lastReport = report
-                    when (report?.status) {
-                        ManualRefreshStatus.SAVED -> runCatching {
-                            drawSyncCheckpoints.clear(query, drawDate)
-                        }.fold(
-                            onSuccess = { UpdateAllGamesDisposition.SAVED },
-                            onFailure = { UpdateAllGamesDisposition.FAILED }
-                        )
-                        ManualRefreshStatus.ALREADY_CURRENT -> runCatching {
-                            drawSyncCheckpoints.clear(query, drawDate)
-                        }.fold(
-                            onSuccess = { UpdateAllGamesDisposition.ALREADY_CURRENT },
-                            onFailure = { UpdateAllGamesDisposition.FAILED }
-                        )
-                        ManualRefreshStatus.PENDING -> UpdateAllGamesDisposition.PENDING
-                        ManualRefreshStatus.CONFLICT -> UpdateAllGamesDisposition.CONFLICT
-                        ManualRefreshStatus.STORAGE_REJECTED,
-                        ManualRefreshStatus.INVALID_SOURCE_SET,
-                        ManualRefreshStatus.INVALID_CAPTURE,
-                        ManualRefreshStatus.ADMISSION_REJECTED,
-                        null -> UpdateAllGamesDisposition.FAILED
-                    }
+                    if (report != null) lastReport = report
+                    report.toDisposition()
                 }
-            } else {
-                val allSourcesConfirmedNotPublished =
-                    PrimarySource.ACTIVE_PRIMARY_SOURCES.all { source ->
-                        discovery.sourceOutcomes[source] == "NOT_PUBLISHED"
-                    }
-                when {
-                    discovery.status == LatestDrawDiscoveryStatus.NO_DATA &&
-                        discovery.inspectedDate == drawDate &&
-                        allSourcesConfirmedNotPublished &&
-                        drawDate.isBefore(attemptedAt.atZone(LOTOSI_ZONE).toLocalDate()) ->
-                        runCatching {
-                            drawSyncCheckpoints.markConfirmedNotPublished(
-                                query, drawDate, attemptedAt.toEpochMilli()
-                            )
-                        }.fold(
-                            onSuccess = { UpdateAllGamesDisposition.NO_DATA },
-                            onFailure = { UpdateAllGamesDisposition.FAILED }
-                        )
-                    discovery.status == LatestDrawDiscoveryStatus.NO_DATA &&
-                        discovery.inspectedDate == drawDate &&
-                        allSourcesConfirmedNotPublished ->
-                        UpdateAllGamesDisposition.PENDING
-                    discovery.status == LatestDrawDiscoveryStatus.PENDING ->
-                        UpdateAllGamesDisposition.PENDING
-                    discovery.status == LatestDrawDiscoveryStatus.CONFLICT ||
-                        discovery.status == LatestDrawDiscoveryStatus.AMBIGUOUS ->
-                        UpdateAllGamesDisposition.CONFLICT
-                    discovery.status == LatestDrawDiscoveryStatus.NO_DATA ->
-                        UpdateAllGamesDisposition.NO_DATA
-                    else -> UpdateAllGamesDisposition.FAILED
-                }
+                uncertain -> UpdateAllGamesDisposition.PENDING
+                else -> UpdateAllGamesDisposition.PENDING
             }
-
             aggregate = aggregate.include(disposition)
-            processed++
+            processed += 1
             yield()
+
+            records = try {
+                readProductHistory(product)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                return failed("Không đọc lại được dữ liệu sau backfill ID: ${error.message ?: error.javaClass.simpleName}")
+            }
+            sequencePlan = syncDatePlanner.plan(query, records, clock.instant())
+            if (sequencePlan.sequenceAudit?.isContiguous == true) break
         }
 
-        val unprocessedTargets = (backfillPlan.targetDates.size - processed).coerceAtLeast(0)
-        val remaining = unprocessedTargets + backfillPlan.skippedCooldownCount +
-            aggregate.pending + aggregate.conflicts + aggregate.failed
+        // The sequence is re-audited after every exact-ID attempt. An unavailable
+        // ID lookup stays pending; dates are never substituted as a recovery key.
+        if (sequencePlan.sequenceAudit?.isContiguous != true &&
+            aggregate.pending == 0 && aggregate.conflicts == 0 && aggregate.failed == 0
+        ) {
+            aggregate = aggregate.include(UpdateAllGamesDisposition.PENDING)
+        }
+
+        val missingCount = sequencePlan.sequenceAudit?.missingDrawIdCount
+            ?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0
+        val remaining = if (sequencePlan.sequenceAudit?.isContiguous == true) 0 else missingCount
         val sessionDisposition = when {
             aggregate.failed > 0 -> UpdateAllGamesDisposition.FAILED
             aggregate.conflicts > 0 -> UpdateAllGamesDisposition.CONFLICT
-            aggregate.pending > 0 || backfillPlan.skippedCooldownCount > 0 || unprocessedTargets > 0 ->
+            aggregate.pending > 0 || sequencePlan.sequenceAudit?.isContiguous != true ->
                 UpdateAllGamesDisposition.PENDING
             aggregate.saved > 0 -> UpdateAllGamesDisposition.SAVED
             aggregate.alreadyCurrent > 0 -> UpdateAllGamesDisposition.ALREADY_CURRENT
             aggregate.noData > 0 -> UpdateAllGamesDisposition.NO_DATA
-            else -> UpdateAllGamesDisposition.ALREADY_CURRENT
+            else -> UpdateAllGamesDisposition.PENDING
         }
-        val storedBeforeRun = backfillPlan.alreadyStoredCount
-        val confirmedNotPublishedBeforeRun = backfillPlan.confirmedNotPublishedCount
-        val detail = "Quét nguồn ${processed}/${totalMissing} ngày; " +
-            "lưu mới ${aggregate.saved}, đã có sẵn ${storedBeforeRun + aggregate.alreadyCurrent}, " +
-            "chờ xác minh ${aggregate.pending + backfillPlan.skippedCooldownCount}, " +
-            "mâu thuẫn ${aggregate.conflicts}, chưa công bố ${aggregate.noData + confirmedNotPublishedBeforeRun}, " +
-            "lỗi ${aggregate.failed}; còn ${remaining} ngày cần xử lý."
+        val audit = sequencePlan.sequenceAudit
+        val detail = buildString {
+            append("Nguồn index + mã kỳ tự nhiên: lưu mới ${aggregate.saved}, đã có ${aggregate.alreadyCurrent}, ")
+            append("chờ xác minh ${aggregate.pending}, mâu thuẫn ${aggregate.conflicts}, lỗi ${aggregate.failed}. ")
+            if (audit != null) {
+                append("Chuỗi ${audit.firstDrawId ?: "—"} → ${audit.lastDrawId ?: "—"}; ")
+                append("thiếu ${audit.missingDrawIdCount} mã kỳ.")
+                if (audit.missingDrawIdPreview.isNotEmpty()) {
+                    append(" Mã cần tra: ${audit.missingDrawIdPreview.joinToString(", ")}.")
+                }
+            }
+            append(" ${sequencePlan.reason}")
+        }
+
         return UpdateAllGamesSessionOutcome(
             disposition = sessionDisposition,
-            plan = plan,
+            plan = sequencePlan,
             discovery = lastDiscovery,
             refreshReport = lastReport,
-            backfillTargetCount = totalMissing,
+            backfillTargetCount = targets.size,
             backfillProcessedCount = processed,
             remainingBackfillDraws = remaining,
-            backfillCounts = aggregate.copy(
-                alreadyCurrent = aggregate.alreadyCurrent + storedBeforeRun,
-                pending = aggregate.pending + backfillPlan.skippedCooldownCount,
-                noData = aggregate.noData + confirmedNotPublishedBeforeRun
-            ),
+            backfillCounts = aggregate,
             summaryMessage = detail
         )
+    }
+
+    private fun ManualRefreshReport?.toDisposition(): UpdateAllGamesDisposition = when (this?.status) {
+        ManualRefreshStatus.SAVED -> UpdateAllGamesDisposition.SAVED
+        ManualRefreshStatus.ALREADY_CURRENT -> UpdateAllGamesDisposition.ALREADY_CURRENT
+        ManualRefreshStatus.PENDING -> UpdateAllGamesDisposition.PENDING
+        ManualRefreshStatus.CONFLICT -> UpdateAllGamesDisposition.CONFLICT
+        ManualRefreshStatus.STORAGE_REJECTED,
+        ManualRefreshStatus.INVALID_SOURCE_SET,
+        ManualRefreshStatus.INVALID_CAPTURE,
+        ManualRefreshStatus.ADMISSION_REJECTED,
+        null -> UpdateAllGamesDisposition.FAILED
+    }
+
+    private fun LatestDrawDiscoveryRun.toDisposition(): UpdateAllGamesDisposition = when (status) {
+        LatestDrawDiscoveryStatus.QUORUM_TRUE -> UpdateAllGamesDisposition.PENDING
+        LatestDrawDiscoveryStatus.PENDING,
+        LatestDrawDiscoveryStatus.NO_DATA -> UpdateAllGamesDisposition.PENDING
+        LatestDrawDiscoveryStatus.CONFLICT,
+        LatestDrawDiscoveryStatus.AMBIGUOUS -> UpdateAllGamesDisposition.CONFLICT
+        LatestDrawDiscoveryStatus.INVALID_QUERY -> UpdateAllGamesDisposition.FAILED
     }
 
     private fun failed(message: String) = UpdateAllGamesSessionOutcome(
@@ -428,7 +449,7 @@ class UpdateAllGamesCoordinator(
 
     private companion object {
         const val REQUIRED_SESSION_COUNT = 6
-        const val DEFAULT_BACKFILL_DATES_PER_SESSION = 20
+        const val DEFAULT_MISSING_ID_BATCH_SIZE = 20
         val LOTOSI_ZONE = ZoneId.of("Asia/Ho_Chi_Minh")
     }
 }
