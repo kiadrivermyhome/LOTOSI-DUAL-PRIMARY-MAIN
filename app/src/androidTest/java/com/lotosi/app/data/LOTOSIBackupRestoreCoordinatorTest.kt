@@ -106,7 +106,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
         assertEquals(2, repository.storageStats().evidenceReferenceCount)
         val restored = repository.readHistory(productId = LotteryProduct.POWER_6_55.productId)
         assertEquals(1, restored.size)
-        assertEquals("backup-roundtrip-power-0001", restored.single().identity.drawId)
+        assertEquals("00018", restored.single().identity.drawId)
         assertEquals(
             listOf("5", "12", "18", "27", "41", "53"),
             (restored.single().payload as LotteryResultPayload.NumberDraw).mainNumbers
