@@ -91,7 +91,10 @@ class PrimarySourceHtmlParser {
                     SourceFetchResult.NotPublished
                 } else null
             PrimarySource.MINH_CHINH ->
-                if (isMinhChinhPriorDayRedirect(query, requestedUrl, sourceUrl, document)) {
+                if (
+                    isMinhChinhPriorDayRedirect(query, requestedUrl, sourceUrl, document) ||
+                    isMinhChinhExactDateNoResult(query, requestedUrl, sourceUrl, document)
+                ) {
                     SourceFetchResult.NotPublished
                 } else null
             PrimarySource.XOSO_XYZ,
@@ -288,6 +291,65 @@ class PrimarySourceHtmlParser {
         ) return false
 
         return runCatching { drawDate(document.title()) }.getOrNull() == finalDate
+    }
+
+    /**
+     * A valid dated Minh Chính daily page often contains results for some
+     * products but no card for the queried product/session. That is an
+     * explicit source-level no-result observation only when the page date is
+     * exact, its result-card structure is valid, and at least one other
+     * LOTOSI result card confirms the page is populated for that date.
+     */
+    private fun isMinhChinhExactDateNoResult(
+        query: PrimarySourceDiscoveryQuery,
+        requestedUrl: String,
+        sourceUrl: String,
+        document: Document
+    ): Boolean {
+        if (minhChinhDailyUrlDate(requestedUrl) != query.localDate ||
+            minhChinhDailyUrlDate(sourceUrl) != query.localDate
+        ) return false
+
+        data class DateCard(val productId: String, val slotId: String?)
+
+        val displayDate = query.localDate.dayOfMonth.toString() + "/" +
+            query.localDate.monthValue + "/" + query.localDate.year
+        val cards = document.select("div.content_vl").mapNotNull { content ->
+            val title = content.parent()?.selectFirst(".title")?.text().orEmpty()
+            val productId = productFromText(title) ?: return@mapNotNull null
+            val dateText = content.selectFirst(".ngay")?.text().orEmpty()
+            val parsedDate = runCatching { drawDate(dateText) }.getOrNull()
+                ?: return@mapNotNull null
+            if (parsedDate != query.localDate) return@mapNotNull null
+            val slotId = if (productId == LotteryProduct.LOTTO_5_35.productId) {
+                runCatching { lottoSlot(dateText) }.getOrNull()
+            } else {
+                "EVENING"
+            }
+            DateCard(productId, slotId)
+        }
+
+        // A card for the requested identity exists: malformed/incomplete
+        // payload must remain INVALID, never be recast as no draw.
+        val matchingProductCards = cards.filter { it.productId == query.productId }
+        if (query.productId == LotteryProduct.LOTTO_5_35.productId) {
+            if (matchingProductCards.any { it.slotId == null }) return false
+            if (matchingProductCards.any { it.slotId == query.drawSlot }) return false
+        } else if (matchingProductCards.isNotEmpty()) {
+            return false
+        }
+
+        if (cards.isNotEmpty()) return true
+
+        // If no result cards exist at all, require an explicit exact-date
+        // no-result message; an empty/anti-bot page is not publication proof.
+        val visibleText = document.selectFirst("#content, #contentmodule, main")
+            ?.text().orEmpty()
+        return visibleText.contains(displayDate) &&
+            Regex(
+                "(?:chưa có kết quả|không có kết quả|không tìm thấy kết quả)",
+                RegexOption.IGNORE_CASE
+            ).containsMatchIn(visibleText)
     }
 
     private fun minhChinhDailyUrlDate(url: String): LocalDate? {
