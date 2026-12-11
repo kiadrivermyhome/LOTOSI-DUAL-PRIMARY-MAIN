@@ -99,15 +99,12 @@ class DashboardUiStateReducer(
 ) {
     private val zoneId = ZoneId.of("Asia/Ho_Chi_Minh")
     private val initialProducts = products.flatMap { product ->
-        val days = product.drawDays
-            .sortedBy { it.value }
-            .joinToString(", ") { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } }
         product.drawSlots.map { slot ->
             ProductRowUiState(
                 productId = product.productId,
                 name = product.displayName,
                 slotId = slot.slotId,
-                schedule = "$days · ${slot.slotId}"
+                schedule = "Đối chiếu mã kỳ · ${slot.slotId}"
             )
         }
     }
