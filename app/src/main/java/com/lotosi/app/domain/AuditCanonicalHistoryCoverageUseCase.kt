@@ -23,7 +23,8 @@ data class CanonicalHistorySlotCoverage(
     /** Readiness is sequence/schema/evidence integrity only; it does not enable AI training. */
     val automaticTrainingEligible: Boolean,
     val automaticTrainingReadinessReason: String,
-    val automaticTrainingObservedDrawCount: Int
+    val automaticTrainingObservedDrawCount: Int,
+    val automaticTrainingRequiredDrawCount: Int
 )
 
 data class CanonicalHistoryCoverageReport(
@@ -144,7 +145,9 @@ class AuditCanonicalHistoryCoverageUseCase(
                     historyDecision == null -> "A validated immutable snapshot could not be created from canonical evidence."
                     else -> historyDecision.reason
                 },
-                automaticTrainingObservedDrawCount = records.size
+                automaticTrainingObservedDrawCount = records.size,
+                automaticTrainingRequiredDrawCount = historyDecision?.requiredDrawCount
+                    ?: TrainingHistoryWindowPolicy.requiredDrawCount(product.productId)
             )
         }
 
