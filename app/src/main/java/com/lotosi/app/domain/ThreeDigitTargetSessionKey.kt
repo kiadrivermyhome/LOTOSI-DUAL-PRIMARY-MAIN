@@ -5,7 +5,6 @@ import kotlin.ConsistentCopyVisibility
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
 
 /**
  * Pre-draw identity of one intended G3 draw session.
@@ -29,8 +28,12 @@ data class ThreeDigitTargetSessionWindow(
     val windowStartAt: Instant,
     val windowEndAt: Instant
 ) {
+    init {
+        require(zoneId == LOTOSITime.ZONE_ID) { "G3 session window must use the canonical LOTOSI timezone." }
+    }
+
     fun contains(actualDrawAt: Instant): Boolean {
-        val local = actualDrawAt.atZone(ZoneId.of(zoneId))
+        val local = actualDrawAt.atZone(LOTOSITime.zoneId)
         return local.toLocalDate() == sessionKey.targetLocalDate &&
             !actualDrawAt.isBefore(windowStartAt) &&
             !actualDrawAt.isAfter(windowEndAt)
@@ -49,8 +52,8 @@ data class ThreeDigitTargetSessionWindow(
  */
 object ThreeDigitTargetSessionKeyCodec {
     const val CANONICAL_PREFIX = "LOTOSI-G3-SESSION-V1"
-    const val ZONE_ID = "Asia/Ho_Chi_Minh"
-    private val ZONE = ZoneId.of(ZONE_ID)
+    const val ZONE_ID = LOTOSITime.ZONE_ID
+    private val ZONE = LOTOSITime.zoneId
     private val SHA256 = Regex("[a-f0-9]{64}")
 
     fun create(
