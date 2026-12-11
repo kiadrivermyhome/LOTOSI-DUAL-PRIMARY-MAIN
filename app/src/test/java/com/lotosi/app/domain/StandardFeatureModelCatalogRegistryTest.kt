@@ -60,7 +60,7 @@ class StandardFeatureModelCatalogRegistryTest {
     }
 
     @Test
-    fun lottoUsesOneAllSessionsStreamAndConfiguredDayAndNightWindows() {
+    fun numberProductsUseNaturalDrawCountWindowsAndLottoUsesOneAllSessionsStream() {
         val lotto = StandardFeatureModelCatalogRegistry.models.single {
             it.productId == LotteryProduct.LOTTO_5_35.productId
         }
@@ -68,12 +68,32 @@ class StandardFeatureModelCatalogRegistryTest {
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, lotto.trainingScope)
         assertEquals(DatasetSnapshotScope.ALL_SESSIONS, lotto.schema.drawSlot)
         assertEquals(
-            setOf("15D", "30D", "60D", "90D"),
+            setOf(30, 60, 120, 180),
             lotto.catalog.definitions
-                .mapNotNull { (it.lookback as? FeatureLookbackWindow.CalendarDuration)?.let { w ->
-                    w.amount.toString() + "D"
-                } }.toSet()
+                .mapNotNull { (it.lookback as? FeatureLookbackWindow.DrawCount)?.count }
+                .toSet()
         )
+        assertTrue(lotto.catalog.definitions.all {
+            it.cutoffPolicy == FeatureCutoffPolicy.SOURCE_DRAW_IDS_STRICTLY_BEFORE_TARGET
+        })
+        val mega = StandardFeatureModelCatalogRegistry.models.single {
+            it.productId == LotteryProduct.MEGA_6_45.productId
+        }
+        val power = StandardFeatureModelCatalogRegistry.models.single {
+            it.productId == LotteryProduct.POWER_6_55.productId
+        }
+        val expectedSixNumberWindows = setOf(39, 78, 117)
+        listOf(mega, power).forEach { model ->
+            assertEquals(
+                expectedSixNumberWindows,
+                model.catalog.definitions
+                    .mapNotNull { (it.lookback as? FeatureLookbackWindow.DrawCount)?.count }
+                    .toSet()
+            )
+            assertTrue(model.catalog.definitions.all {
+                it.cutoffPolicy == FeatureCutoffPolicy.SOURCE_DRAW_IDS_STRICTLY_BEFORE_TARGET
+            })
+        }
         assertTrue(lotto.catalog.definitions.any { it.fieldId.startsWith("MAIN.") })
         assertTrue(lotto.catalog.definitions.any { it.fieldId.startsWith("BONUS.") })
     }
