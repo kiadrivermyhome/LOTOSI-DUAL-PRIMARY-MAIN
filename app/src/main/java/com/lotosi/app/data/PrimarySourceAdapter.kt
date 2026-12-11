@@ -27,8 +27,10 @@ sealed interface SourceFetchResult {
 
 data class PrimarySourceDiscoveryQuery(
     val productId: String,
-    val localDate: java.time.LocalDate,
-    val drawSlot: String
+    val localDate: java.time.LocalDate? = null,
+    val drawSlot: String,
+    /** When present, resolve exactly this provider-issued ID from the product index page. */
+    val targetDrawId: String? = null
 )
 
 interface PrimarySourceDiscoveryAdapter {
