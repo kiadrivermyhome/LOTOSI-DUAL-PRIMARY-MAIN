@@ -258,7 +258,7 @@ object TrainingHistoryWindowPolicy {
         reason: String
     ) = DrawIdInputWindowSelection(
         ready = false,
-        inputWindowDrawCount = referenceCount,
+        inputWindowDrawCount = selectedInputDrawCount,
         requiredDrawCount = required,
         availableNaturalDrawCount = available,
         selectedDraws = selected,
