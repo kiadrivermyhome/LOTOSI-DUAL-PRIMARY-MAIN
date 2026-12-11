@@ -17,8 +17,8 @@ data class StandardFeatureModelCatalog(
 )
 
 object StandardFeatureModelCatalogRegistry {
-    const val CATALOG_VERSION = "p3-semantic-draw-id-v2"
-    const val SCHEMA_VERSION = "p3-candidate-features-draw-id-v2"
+    const val CATALOG_VERSION = "p3-semantic-draw-id-v3-160-input"
+    const val SCHEMA_VERSION = "p3-candidate-features-draw-id-v3-160-input"
     const val FORMULA_VERSION = "1.0.0"
 
     private enum class Metric(
@@ -225,6 +225,11 @@ object StandardFeatureModelCatalogRegistry {
         schema: FeatureSchemaDefinition,
         catalog: FeatureSemanticCatalog
     ): String? {
+        val legacySchema = schema.schemaVersion.startsWith("p3-candidate-features-draw-id-v2")
+        val legacyCatalog = catalog.catalogVersion.startsWith("p3-semantic-draw-id-v2")
+        if (legacySchema || legacyCatalog) {
+            return "Legacy standard feature Catalog v2 is incompatible with the fixed 160-draw input contract; regenerate as DRAFT v3."
+        }
         val standardSchema = schema.schemaVersion.startsWith(SCHEMA_VERSION)
         val standardCatalog = catalog.catalogVersion.startsWith(CATALOG_VERSION)
         if (!standardSchema && !standardCatalog) return null
@@ -276,7 +281,7 @@ object StandardFeatureModelCatalogRegistry {
                 FeatureLookbackWindow.DrawCount(30),
                 FeatureLookbackWindow.DrawCount(60),
                 FeatureLookbackWindow.DrawCount(120),
-                FeatureLookbackWindow.DrawCount(180)
+                FeatureLookbackWindow.DrawCount(159)
             )
             else -> error("Number feature windows are not configured for " + product.productId)
         }
