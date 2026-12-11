@@ -35,14 +35,14 @@ data class LatestDrawDiscoveryRun(
 }
 
 /**
- * Scans calendar dates newest-first as date-scoped provider-page locators.
- * The provider-issued natural draw ID, not the weekday, determines whether a
- * draw exists. It moves back only when all three active providers explicitly
- * report NOT_PUBLISHED for the requested product/date/slot.
+ * Latest discovery reads one product history/index page per active provider.
+ * The provider-issued natural draw ID selects the frontier. Timestamps and
+ * weekdays never determine which observation is newest.
  *
- * Any capture, invalid response or transport failure closes the scan frontier:
- * an older quorum never substitutes for a newer uncertain result. This
- * coordinator only discovers; it never writes history or starts training.
+ * Exact-date lookup remains a separate compatibility path for retrieving a
+ * known historical record, but it is not used to discover the latest draw.
+ * Any invalid response or transport failure fails closed. This coordinator
+ * only discovers; it never writes history or starts training.
  */
 class LatestDrawDiscoveryCoordinator(
     private val adapters: List<PrimarySourceDiscoveryAdapter>,
@@ -119,7 +119,7 @@ class LatestDrawDiscoveryCoordinator(
         val missingSources = PrimarySource.ACTIVE_PRIMARY_SOURCES - configuredSources.toSet()
 
         var lastOutcomes: Map<PrimarySource, String> = emptyMap()
-        val scanLimit = if (exactDateOnly) 1 else maxLookbackDays
+        val scanLimit = 1
         for (offset in 0 until scanLimit) {
             val date = scanFromDate.minusDays(offset.toLong())
 
@@ -130,7 +130,7 @@ class LatestDrawDiscoveryCoordinator(
                             adapter.discover(
                                 PrimarySourceDiscoveryQuery(
                                     productId = product.productId,
-                                    localDate = date,
+                                    localDate = if (exactDateOnly) date else null,
                                     drawSlot = slot.slotId
                                 )
                             )
@@ -161,11 +161,12 @@ class LatestDrawDiscoveryCoordinator(
                         val drawLocal = identity.drawAt.atZone(zoneId)
                         val exactRequestedDraw = identity.productId == product.productId &&
                             identity.drawSlot == slot.slotId &&
-                            drawLocal.toLocalDate() == date
+                            (!exactDateOnly || drawLocal.toLocalDate() == date) &&
+                            DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId)
                         if (!exactRequestedDraw) {
                             hasUncertainResponse = true
                             outcomes[source] =
-                                "INVALID: provider returned a different product, draw date or slot"
+                                "INVALID: provider returned a different product, draw ID, date or slot"
                         } else if (HttpAgeHeaderValidator.inspect(fetch.capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
                             hasUncertainResponse = true
                             outcomes[source] = "INVALID: malformed Age response metadata; cache freshness is uncertain"
@@ -194,7 +195,8 @@ class LatestDrawDiscoveryCoordinator(
                 return LatestDrawDiscoveryRun(
                     query = query,
                     status = report.status,
-                    inspectedDate = date,
+                    inspectedDate = if (exactDateOnly) date else
+                        report.candidateIdentities.singleOrNull()?.drawAt?.atZone(zoneId)?.toLocalDate(),
                     report = report,
                     sourceOutcomes = outcomes,
                     reason = report.reason,
@@ -209,7 +211,11 @@ class LatestDrawDiscoveryCoordinator(
                     inspectedDate = date,
                     report = null,
                     sourceOutcomes = outcomes,
-                    reason = "The newest queried source date has an unavailable or invalid response. Older draw IDs were not substituted."
+                    reason = if (exactDateOnly) {
+                        "The requested historical record has an unavailable or invalid response."
+                    } else {
+                        "The product index has an unavailable or invalid response. No timestamp-based fallback was attempted."
+                    }
                 )
             }
             // Only three exact-source NOT_PUBLISHED responses permit looking back.
@@ -226,7 +232,7 @@ class LatestDrawDiscoveryCoordinator(
             reason = if (exactDateOnly) {
                 "All configured sources report no published result for exact date $scanFromDate."
             } else {
-                "No published draw ID was found in the $maxLookbackDays-calendar-day source scan window."
+                "No valid published draw ID was found on the provider product index page."
             }
         )
     }
