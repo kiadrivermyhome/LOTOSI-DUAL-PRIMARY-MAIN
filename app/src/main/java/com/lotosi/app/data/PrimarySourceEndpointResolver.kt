@@ -79,7 +79,7 @@ object PrimarySourceEndpointResolver {
     }
 
     /**
-     * Validates a complete known draw identity, including scheduled time, then
+     * Validates a complete known draw identity and product slot, then
      * delegates URL construction to the ID-independent discovery resolver.
      */
     fun resolve(
