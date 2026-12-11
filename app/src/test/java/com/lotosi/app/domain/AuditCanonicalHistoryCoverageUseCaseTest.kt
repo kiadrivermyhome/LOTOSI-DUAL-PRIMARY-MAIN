@@ -10,7 +10,6 @@ import java.time.Instant
 import java.time.ZoneId
 
 class AuditCanonicalHistoryCoverageUseCaseTest {
-
     private class HistoryReader(
         private val rows: List<CanonicalDrawHistoryRecord>
     ) : CanonicalDrawHistoryReader {
@@ -20,272 +19,164 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
             toEpochMs: Long?,
             drawSlot: String?
         ): List<CanonicalDrawHistoryRecord> = rows.filter { row ->
-            val epoch = row.identity.drawAt.toEpochMilli()
             row.poolId == poolId &&
-                (fromEpochMs == null || epoch >= fromEpochMs) &&
-                (toEpochMs == null || epoch <= toEpochMs) &&
+                (fromEpochMs == null || row.identity.drawAt.toEpochMilli() >= fromEpochMs) &&
+                (toEpochMs == null || row.identity.drawAt.toEpochMilli() <= toEpochMs) &&
                 (drawSlot == null || row.identity.drawSlot == drawSlot)
         }
     }
 
-    private val now = Instant.parse("2026-12-07T01:00:00Z") // 08:00 Asia/Ho_Chi_Minh
-    private val clock = Clock.fixed(now, ZoneId.of("UTC"))
-
-    private fun megaRecord(
-        drawId: String,
-        drawAt: Instant
-    ) = CanonicalDrawHistoryRecord(
-        identity = DrawIdentity(
-            productId = LotteryProduct.MEGA_6_45.productId,
-            drawId = drawId,
-            drawAt = drawAt,
-            drawSlot = "EVENING"
-        ),
-        poolId = LotteryDataPool.MEGA_POOL.poolId,
-        payload = LotteryResultPayload.NumberDraw(
-            productId = LotteryProduct.MEGA_6_45.productId,
-            mainNumbers = listOf("1", "2", "3", "4", "5", "6"),
-            specialNumber = null
-        ),
-        verificationStatus = VerificationStatus.TRUE.name,
-        evidenceSha256BySource = mapOf(
-            PrimarySource.XSKT_COM_VN.name to "a".repeat(64),
-            PrimarySource.MINH_CHINH.name to "b".repeat(64)
-        )
+    private val clock = Clock.fixed(
+        Instant.parse("2026-12-11T01:00:00Z"),
+        ZoneId.of("UTC")
     )
 
-    private fun lottoRecord(slotId: String, date: java.time.LocalDate) = CanonicalDrawHistoryRecord(
+    private val evidence = mapOf(
+        PrimarySource.XSKT_COM_VN.name to "a".repeat(64),
+        PrimarySource.MINH_CHINH.name to "b".repeat(64)
+    )
+
+    private fun numberPayload(productId: String) = when (productId) {
+        "MEGA_6_45" -> LotteryResultPayload.NumberDraw(
+            productId, listOf("1", "2", "3", "4", "5", "6")
+        )
+        "POWER_6_55" -> LotteryResultPayload.NumberDraw(
+            productId, listOf("1", "2", "3", "4", "5", "6"), "30"
+        )
+        "LOTTO_5_35" -> LotteryResultPayload.NumberDraw(
+            productId, listOf("1", "2", "3", "4", "5"), "12"
+        )
+        else -> error("Unexpected numeric product.")
+    }
+
+    private fun megaRecord(drawId: String, drawAt: String) = CanonicalDrawHistoryRecord(
+        identity = DrawIdentity(
+            LotteryProduct.MEGA_6_45.productId,
+            drawId,
+            Instant.parse(drawAt),
+            "EVENING"
+        ),
+        poolId = LotteryDataPool.MEGA_POOL.poolId,
+        payload = numberPayload(LotteryProduct.MEGA_6_45.productId),
+        verificationStatus = VerificationStatus.TRUE.name,
+        evidenceSha256BySource = evidence
+    )
+
+    private fun lottoRecord(
+        drawId: String,
+        slotId: String,
+        drawAt: String
+    ) = CanonicalDrawHistoryRecord(
         identity = DrawIdentity(
             LotteryProduct.LOTTO_5_35.productId,
-            "lotto-$slotId-$date",
-            date.atTime(LotteryProduct.LOTTO_5_35.drawSlots.single { it.slotId == slotId }.windowStart)
-                .atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant(),
+            drawId,
+            Instant.parse(drawAt),
             slotId
         ),
         poolId = LotteryDataPool.LOTTO_POOL.poolId,
-        payload = LotteryResultPayload.NumberDraw(
-            LotteryProduct.LOTTO_5_35.productId,
-            listOf("1", "2", "3", "4", "5"),
-            "12"
-        ),
+        payload = numberPayload(LotteryProduct.LOTTO_5_35.productId),
         verificationStatus = VerificationStatus.TRUE.name,
-        evidenceSha256BySource = mapOf(
-            PrimarySource.XSKT_COM_VN.name to "a".repeat(64),
-            PrimarySource.MINH_CHINH.name to "b".repeat(64)
-        )
+        evidenceSha256BySource = evidence
     )
 
-    private fun audit(
-        rows: List<CanonicalDrawHistoryRecord> = emptyList(),
-        fixedClock: Clock = clock
-    ) = AuditCanonicalHistoryCoverageUseCase(
-        ReadCanonicalPoolHistoryUseCase(HistoryReader(rows)),
-        fixedClock
-    ).execute()
-
-    @Test
-    fun reportsSixIndependentProductSlotsAndScheduleDerivedGapCandidates() {
-        val actual = megaRecord(
-            drawId = "mega-2026-12-06",
-            drawAt = Instant.parse("2026-12-06T11:15:00Z")
-        )
-        val report = audit(listOf(actual))
-
-        assertEquals(6, report.slots.size)
-        assertEquals(1, report.totalCanonicalRecordCount)
-        assertTrue(report.totalScheduledDateCandidateCount > 0)
-        assertEquals(1, report.totalCoveredDateCount)
-        assertTrue(report.totalGapCandidateCount > 0)
-        assertEquals(0, report.totalAmbiguousDateCount)
-        val mega = report.slots.single {
-            it.productId == LotteryProduct.MEGA_6_45.productId
-        }
-        assertEquals(1, mega.canonicalRecordCount)
-        assertEquals(1, mega.coveredDateCount)
-        assertTrue(mega.gapCandidateCount > 0)
-        assertEquals("2026-12-06", mega.newestCanonicalDrawDate.toString())
-        assertEquals(2L, mega.historySpanDays)
-        assertFalse(mega.meetsMinimumTrainingHistorySpan)
-    }
-
-    @Test
-    fun reports366CalendarDayHistorySpanForEachProductSlot() {
-        val oldest = megaRecord(
-            drawId = "mega-2025-12-07",
-            drawAt = Instant.parse("2025-12-07T01:00:00Z")
-        )
-        val newest = megaRecord(
-            drawId = "mega-2026-12-06",
-            drawAt = Instant.parse("2026-12-06T11:15:00Z")
-        )
-        val report = audit(listOf(oldest, newest))
-        val mega = report.slots.single {
-            it.productId == LotteryProduct.MEGA_6_45.productId
-        }
-        assertEquals(366L, mega.historySpanDays)
-        assertTrue(mega.meetsMinimumTrainingHistorySpan)
-    }
-
-    @Test
-    fun multipleCanonicalRowsOnOneScheduledDateAreReportedAsAmbiguous() {
-        val first = megaRecord(
-            drawId = "mega-2026-12-06-a",
-            drawAt = Instant.parse("2026-12-06T11:15:00Z")
-        )
-        val second = megaRecord(
-            drawId = "mega-2026-12-06-b",
-            drawAt = Instant.parse("2026-12-06T11:16:00Z")
-        )
-        val report = audit(listOf(first, second))
-        val mega = report.slots.single { it.productId == LotteryProduct.MEGA_6_45.productId }
-
-        assertEquals(2, mega.canonicalRecordCount)
-        assertEquals(0, mega.coveredDateCount)
-        assertEquals(1, mega.ambiguousDateCount)
-        assertEquals(listOf(java.time.LocalDate.of(2026, 12, 6)), mega.ambiguousDatePreview)
-    }
-
-    @Test
-    fun lottoDayAndNightSlotsRemainSeparateAndTodayIsNotCountedBeforeResultCutoff() {
-        val report = audit()
-        val day = report.slots.single {
-            it.productId == LotteryProduct.LOTTO_5_35.productId && it.drawSlot == "DAY_13"
-        }
-        val night = report.slots.single {
-            it.productId == LotteryProduct.LOTTO_5_35.productId && it.drawSlot == "NIGHT_21"
-        }
-
-        assertTrue(day.todaySessionNotYetDue)
-        assertTrue(night.todaySessionNotYetDue)
-        assertEquals(day.scheduledDateCandidateCount, night.scheduledDateCandidateCount)
-        assertFalse(day.drawSlot == night.drawSlot)
-    }
-
-    @Test
-    fun lottoDayAndNightHistorySpansAreMeasuredIndependently() {
-        val cutoffDate = java.time.LocalDate.of(2026, 12, 7)
-        val firstDate = cutoffDate.minusDays(365)
-        val dayRows = (0..365).map { offset ->
-            lottoRecord("DAY_13", firstDate.plusDays(offset.toLong()))
-        }
-        val nightRows = (2..365).map { offset ->
-            lottoRecord("NIGHT_21", firstDate.plusDays(offset.toLong()))
-        }
-        val report = audit(dayRows + nightRows)
-        val day = report.slots.single {
-            it.productId == LotteryProduct.LOTTO_5_35.productId && it.drawSlot == "DAY_13"
-        }
-        val night = report.slots.single {
-            it.productId == LotteryProduct.LOTTO_5_35.productId && it.drawSlot == "NIGHT_21"
-        }
-
-        assertEquals(366L, day.historySpanDays)
-        assertEquals(364L, night.historySpanDays)
-        assertTrue(day.meetsMinimumTrainingHistorySpan)
-        assertFalse(night.meetsMinimumTrainingHistorySpan)
-    }
-
-    @Test
-    fun lottoDayAndNightCoverageReportsTheirOwnObservedHistorySpan() {
-        val cutoff = java.time.LocalDate.of(2026, 12, 7)
-        val day = lottoRecord("DAY_13", cutoff.minusDays(365))
-        val night = lottoRecord("NIGHT_21", cutoff)
-        val report = audit(listOf(day, night))
-        val daySlot = report.slots.single {
-            it.productId == LotteryProduct.LOTTO_5_35.productId && it.drawSlot == "DAY_13"
-        }
-        val nightSlot = report.slots.single {
-            it.productId == LotteryProduct.LOTTO_5_35.productId && it.drawSlot == "NIGHT_21"
-        }
-
-        assertEquals(366L, daySlot.minimumHistoryDays)
-        assertEquals(366L, nightSlot.minimumHistoryDays)
-        assertEquals(366L, daySlot.historySpanDays)
-        assertEquals(1L, nightSlot.historySpanDays)
-        assertTrue(daySlot.meetsMinimumTrainingHistorySpan)
-        assertFalse(nightSlot.meetsMinimumTrainingHistorySpan)
-    }
-
-    @Test
-    fun completeLottoRolling365DayCoverageRequires365VerifiedRowsPerSession() {
-        val cutoff = java.time.LocalDate.of(2026, 12, 7)
-        val windowStart = cutoff.minusDays(364)
-        val rows = buildList {
-            repeat(365) { offset ->
-                val date = windowStart.plusDays(offset.toLong())
-                add(lottoRecord("DAY_13", date))
-                add(lottoRecord("NIGHT_21", date))
-            }
-        }
-        val afterBothSessions = Clock.fixed(
-            Instant.parse("2026-12-07T15:30:00Z"), // 22:30 Asia/Ho_Chi_Minh
-            ZoneId.of("UTC")
-        )
-        val report = audit(rows, afterBothSessions)
-        val lottoRows = report.slots.filter {
-            it.productId == LotteryProduct.LOTTO_5_35.productId
-        }
-
-        assertEquals(730, report.totalCanonicalRecordCount)
-        assertEquals(2, lottoRows.size)
-        lottoRows.forEach { slot ->
-            assertEquals(windowStart, slot.rollingWindowStartDate)
-            assertEquals(365, slot.rollingScheduledDateCandidateCount)
-            assertEquals(365, slot.rollingCoveredDateCount)
-            assertEquals(0, slot.rollingGapCandidateCount)
-            assertEquals(0, slot.rollingAmbiguousDateCount)
-            assertEquals(0, slot.rollingUnscheduledDateCount)
-            assertTrue(slot.meetsRollingScheduleCoverage)
-            // The independent automatic-training gate remains stricter at 366 days.
-            assertEquals(366L, slot.minimumHistoryDays)
-        }
-    }
-
-    @Test
-    fun missingLottoSessionRowFailsRolling365DayCoverage() {
-        val cutoff = java.time.LocalDate.of(2026, 12, 7)
-        val windowStart = cutoff.minusDays(364)
-        val rows = buildList {
-            repeat(365) { offset ->
-                val date = windowStart.plusDays(offset.toLong())
-                add(lottoRecord("DAY_13", date))
-                if (offset != 100) add(lottoRecord("NIGHT_21", date))
-            }
-        }
-        val afterBothSessions = Clock.fixed(
-            Instant.parse("2026-12-07T15:30:00Z"),
-            ZoneId.of("UTC")
-        )
-        val report = audit(rows, afterBothSessions)
-        val night = report.slots.single {
-            it.productId == LotteryProduct.LOTTO_5_35.productId && it.drawSlot == "NIGHT_21"
-        }
-
-        assertEquals(365, night.rollingScheduledDateCandidateCount)
-        assertEquals(364, night.rollingCoveredDateCount)
-        assertEquals(1, night.rollingGapCandidateCount)
-        assertFalse(night.meetsRollingScheduleCoverage)
-    }
-
-    @Test
-    fun anExactDueTodaySlotIsIncludedAfterItsResultAvailabilityCutoff() {
-        val afterDayCutoff = Clock.fixed(
-            Instant.parse("2026-12-07T06:30:00Z"), // 13:30 Asia/Ho_Chi_Minh
-            ZoneId.of("UTC")
-        )
-        val report = AuditCanonicalHistoryCoverageUseCase(
-            ReadCanonicalPoolHistoryUseCase(HistoryReader(emptyList())),
-            afterDayCutoff
+    private fun audit(rows: List<CanonicalDrawHistoryRecord> = emptyList()) =
+        AuditCanonicalHistoryCoverageUseCase(
+            ReadCanonicalPoolHistoryUseCase(HistoryReader(rows)),
+            clock
         ).execute()
-        val day = report.slots.single {
-            it.productId == LotteryProduct.LOTTO_5_35.productId && it.drawSlot == "DAY_13"
-        }
-        val night = report.slots.single {
-            it.productId == LotteryProduct.LOTTO_5_35.productId && it.drawSlot == "NIGHT_21"
-        }
 
-        assertFalse(day.todaySessionNotYetDue)
-        assertTrue(night.todaySessionNotYetDue)
-        assertEquals(night.scheduledDateCandidateCount + 1, day.scheduledDateCandidateCount)
+    @Test
+    fun reportsFiveProductsAndDoesNotCreateGapsFromIrregularCalendarDates() {
+        val report = audit(
+            listOf(
+                megaRecord("01594", "2026-11-27T11:00:00Z"),
+                megaRecord("01595", "2026-11-29T11:00:00Z"),
+                megaRecord("01596", "2026-12-02T11:00:00Z")
+            )
+        )
+
+        assertEquals(5, report.slots.size)
+        assertEquals(3, report.totalCanonicalRecordCount)
+        assertEquals(0L, report.totalMissingDrawIdCount)
+        assertEquals(0, report.totalDuplicateDrawIdCount)
+        val mega = report.slots.single { it.productId == "MEGA_6_45" }
+        assertEquals("01594", mega.firstDrawId)
+        assertEquals("01596", mega.lastDrawId)
+        assertTrue(mega.sequenceComplete)
+        assertTrue(mega.sequenceReason.contains("continuous natural-number sequence"))
+    }
+
+    @Test
+    fun identifiesAnActualMissingNaturalNumberBetweenCanonicalDrawIDs() {
+        val report = audit(
+            listOf(
+                megaRecord("01594", "2026-11-27T11:00:00Z"),
+                megaRecord("01596", "2026-12-02T11:00:00Z")
+            )
+        )
+        val mega = report.slots.single { it.productId == "MEGA_6_45" }
+
+        assertFalse(mega.sequenceComplete)
+        assertEquals(1L, mega.missingDrawIdCount)
+        assertEquals(listOf("01595"), mega.missingDrawIdPreview)
+        assertEquals(1L, report.totalMissingDrawIdCount)
+    }
+
+    @Test
+    fun detectsDuplicateNumericIDsEvenWhenTheyHaveDifferentDates() {
+        val report = audit(
+            listOf(
+                megaRecord("01594", "2026-11-27T11:00:00Z"),
+                megaRecord("01594", "2026-12-02T11:00:00Z")
+            )
+        )
+        val mega = report.slots.single { it.productId == "MEGA_6_45" }
+
+        assertFalse(mega.sequenceComplete)
+        assertEquals(listOf("01594"), mega.duplicateDrawIds)
+        assertEquals(1, report.totalDuplicateDrawIdCount)
+    }
+
+    @Test
+    fun detectsChronologicalDrawIDRegression() {
+        val report = audit(
+            listOf(
+                megaRecord("01596", "2026-11-27T11:00:00Z"),
+                megaRecord("01595", "2026-12-02T11:00:00Z")
+            )
+        )
+        val mega = report.slots.single { it.productId == "MEGA_6_45" }
+
+        assertFalse(mega.sequenceComplete)
+        assertEquals(listOf("01596→01595"), mega.outOfOrderTransitions)
+        assertEquals(1, report.totalOutOfOrderTransitionCount)
+    }
+
+    @Test
+    fun lottoDayAndNightDrawIDsFormOneProductWideSequence() {
+        val report = audit(
+            listOf(
+                lottoRecord("01041", "DAY_13", "2026-12-01T06:00:00Z"),
+                lottoRecord("01042", "NIGHT_21", "2026-12-01T14:00:00Z"),
+                lottoRecord("01043", "DAY_13", "2026-12-03T06:00:00Z"),
+                lottoRecord("01044", "NIGHT_21", "2026-12-03T14:00:00Z")
+            )
+        )
+        val lotto = report.slots.single { it.productId == "LOTTO_5_35" }
+
+        assertEquals("ALL_SESSIONS", lotto.drawSlot)
+        assertEquals(4, lotto.canonicalRecordCount)
+        assertEquals("01041", lotto.firstDrawId)
+        assertEquals("01044", lotto.lastDrawId)
+        assertTrue(lotto.sequenceComplete)
+        assertEquals(0L, lotto.missingDrawIdCount)
+    }
+
+    @Test
+    fun emptyProductHistoryIsNotReportedAsACompleteSequence() {
+        val report = audit()
+        assertEquals(5, report.slots.size)
+        assertTrue(report.slots.all { !it.sequenceComplete })
+        assertTrue(report.slots.all { it.canonicalRecordCount == 0 })
     }
 }
