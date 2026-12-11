@@ -43,9 +43,9 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: LOTOSI-Approved-Provider-Raw-Capture
-          github-token: \${{ secrets.GITHUB_TOKEN }}
-          repository: \${{ github.repository }}
-          run-id: \${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.capture_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.capture_run_id }}
           path: capture-files
 
       - name: Repack capture files without changing response bytes
