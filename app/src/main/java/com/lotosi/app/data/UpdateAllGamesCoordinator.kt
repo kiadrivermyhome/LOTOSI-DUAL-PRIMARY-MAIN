@@ -127,9 +127,10 @@ sealed interface UpdateAllGamesEvent {
 }
 
 /**
- * App-scoped historical sync. It scans configured dates in the past 365-day
- * window plus a schedule-alignment buffer, in resumable batches. It writes
- * only after exact-identity 2-of-3 verification and canonical admission.
+ * App-scoped historical source scan. It visits calendar dates from each
+ * product's first known draw through today only as provider-page locators,
+ * in resumable batches. Draw existence and gaps are decided by source IDs.
+ * Canonical history is written only after exact-identity 2-of-3 admission.
  */
 interface UpdateAllGamesRunner {
     suspend fun run(onEvent: suspend (UpdateAllGamesEvent) -> Unit = {}): UpdateAllGamesRunResult
@@ -340,12 +341,20 @@ class UpdateAllGamesCoordinator(
                 when {
                     discovery.status == LatestDrawDiscoveryStatus.NO_DATA &&
                         discovery.inspectedDate == drawDate &&
-                        allSourcesConfirmedNotPublished ->
-                        runCatching { drawSyncCheckpoints.markConfirmedNotPublished(query, drawDate) }
-                            .fold(
-                                onSuccess = { UpdateAllGamesDisposition.NO_DATA },
-                                onFailure = { UpdateAllGamesDisposition.FAILED }
+                        allSourcesConfirmedNotPublished &&
+                        drawDate.isBefore(attemptedAt.atZone(LOTOSI_ZONE).toLocalDate()) ->
+                        runCatching {
+                            drawSyncCheckpoints.markConfirmedNotPublished(
+                                query, drawDate, attemptedAt.toEpochMilli()
                             )
+                        }.fold(
+                            onSuccess = { UpdateAllGamesDisposition.NO_DATA },
+                            onFailure = { UpdateAllGamesDisposition.FAILED }
+                        )
+                    discovery.status == LatestDrawDiscoveryStatus.NO_DATA &&
+                        discovery.inspectedDate == drawDate &&
+                        allSourcesConfirmedNotPublished ->
+                        UpdateAllGamesDisposition.PENDING
                     discovery.status == LatestDrawDiscoveryStatus.PENDING ->
                         UpdateAllGamesDisposition.PENDING
                     discovery.status == LatestDrawDiscoveryStatus.CONFLICT ||
