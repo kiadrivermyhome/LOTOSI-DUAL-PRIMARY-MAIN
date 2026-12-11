@@ -60,7 +60,7 @@ class TrainingHistoryWindowPolicyTest {
         }
 
     @Test
-    fun allFiveProductsSelectExactlyTheLatest160NaturalDrawIDs() {
+    fun allFiveProductsSelectExactlyTheLatest161NaturalDrawIDs() {
         LotteryProduct.entries.forEach { product ->
             val selected = TrainingHistoryWindowPolicy.selectInputWindow(
                 product.productId,
@@ -68,11 +68,11 @@ class TrainingHistoryWindowPolicyTest {
                 Instant.parse("2026-12-11T23:59:00Z")
             )
             assertTrue(product.productId + ": " + selected.reason, selected.ready)
-            assertEquals(160, selected.requiredDrawCount)
-            assertEquals(160, selected.reference365DayDrawCount)
+            assertEquals(161, selected.requiredDrawCount)
+            assertEquals(161, selected.reference365DayDrawCount)
             assertEquals(190, selected.availableNaturalDrawCount)
-            assertEquals(160, selected.selectedDraws.size)
-            assertEquals("10030", selected.selectedDraws.first().identity.drawId)
+            assertEquals(161, selected.selectedDraws.size)
+            assertEquals("10029", selected.selectedDraws.first().identity.drawId)
             assertEquals("10189", selected.selectedDraws.last().identity.drawId)
             assertTrue(selected.sequence?.isContiguous == true)
             if (product == LotteryProduct.LOTTO_5_35) {
@@ -86,22 +86,22 @@ class TrainingHistoryWindowPolicyTest {
     }
 
     @Test
-    fun allFiveProductsReject159RowsAndDoNotSilentlyShortenTheInputWindow() {
+    fun allFiveProductsReject160RowsAndDoNotSilentlyShortenTheInputWindow() {
         LotteryProduct.entries.forEach { product ->
             val selected = TrainingHistoryWindowPolicy.selectInputWindow(
                 product.productId,
-                sequentialDraws(product.productId, 159),
+                sequentialDraws(product.productId, 160),
                 Instant.parse("2026-12-11T23:59:00Z")
             )
             assertFalse(product.productId + ": " + selected.reason, selected.ready)
-            assertEquals(160, selected.requiredDrawCount)
-            assertEquals(159, selected.availableNaturalDrawCount)
-            assertEquals(159, selected.selectedDraws.size)
+            assertEquals(161, selected.requiredDrawCount)
+            assertEquals(160, selected.availableNaturalDrawCount)
+            assertEquals(160, selected.selectedDraws.size)
         }
     }
 
     @Test
-    fun aGapInsideTheLatest160DrawIDsBlocksSelection() {
+    fun aGapInsideTheLatest161DrawIDsBlocksSelection() {
         val productId = LotteryProduct.MEGA_6_45.productId
         val rows = (0 until 190).filter { it != 100 }.mapIndexed { index, originalIndex ->
             draw(productId, (10_000 + originalIndex).toString().padStart(5, '0'), index)
@@ -110,13 +110,13 @@ class TrainingHistoryWindowPolicyTest {
             productId, rows, Instant.parse("2026-12-11T23:59:00Z")
         )
         assertFalse(selected.ready)
-        assertEquals(160, selected.requiredDrawCount)
+        assertEquals(161, selected.requiredDrawCount)
         assertTrue(selected.sequence?.missingDrawIdCount == 1L)
         assertTrue(selected.reason.contains("10100"))
     }
 
     @Test
-    fun lottoUsesOneContinuous160IDWindowAcrossDayAndNightSessions() {
+    fun lottoUsesOneContinuous161IDWindowAcrossDayAndNightSessions() {
         val productId = LotteryProduct.LOTTO_5_35.productId
         val selected = TrainingHistoryWindowPolicy.selectInputWindow(
             productId,
@@ -124,40 +124,40 @@ class TrainingHistoryWindowPolicyTest {
             Instant.parse("2026-12-11T23:59:00Z")
         )
         assertTrue(selected.reason, selected.ready)
-        assertEquals(160, selected.selectedDraws.size)
+        assertEquals(161, selected.selectedDraws.size)
         assertEquals(80, selected.selectedDraws.count { it.identity.drawSlot == "DAY_13" })
-        assertEquals(80, selected.selectedDraws.count { it.identity.drawSlot == "NIGHT_21" })
-        assertEquals("10030", selected.selectedDraws.first().identity.drawId)
+        assertEquals(81, selected.selectedDraws.count { it.identity.drawSlot == "NIGHT_21" })
+        assertEquals("10029", selected.selectedDraws.first().identity.drawId)
         assertEquals("10189", selected.selectedDraws.last().identity.drawId)
         assertTrue(selected.sequence?.isContiguous == true)
     }
 
     @Test
-    fun trainingAdmissionRequiresExactly160DrawsForEveryProduct() {
+    fun trainingAdmissionRequiresExactly161DrawsForEveryProduct() {
         LotteryProduct.entries.forEach { product ->
             val enough = TrainingHistoryWindowPolicy.evaluate(
-                snapshot(product.productId, sequentialDraws(product.productId, 160))
+                snapshot(product.productId, sequentialDraws(product.productId, 161))
             )
             assertTrue(product.productId + ": " + enough.reason, enough.eligible)
-            assertEquals(160, enough.requiredDrawCount)
-            assertEquals(160, enough.observedDrawCount)
+            assertEquals(161, enough.requiredDrawCount)
+            assertEquals(161, enough.observedDrawCount)
             assertTrue(enough.sequenceComplete)
 
             val oneShort = TrainingHistoryWindowPolicy.evaluate(
-                snapshot(product.productId, sequentialDraws(product.productId, 159))
+                snapshot(product.productId, sequentialDraws(product.productId, 160))
             )
             assertFalse(product.productId + ": " + oneShort.reason, oneShort.eligible)
-            assertEquals(160, oneShort.requiredDrawCount)
-            assertEquals(159, oneShort.observedDrawCount)
+            assertEquals(161, oneShort.requiredDrawCount)
+            assertEquals(160, oneShort.observedDrawCount)
         }
     }
 
     @Test
     fun duplicateNaturalIDsAreRejectedAtSnapshotBoundary() {
         val productId = LotteryProduct.MEGA_6_45.productId
-        val rows = sequentialDraws(productId, 160).toMutableList()
-        rows[159] = rows[159].copy(
-            identity = rows[159].identity.copy(drawId = rows[158].identity.drawId)
+        val rows = sequentialDraws(productId, 161).toMutableList()
+        rows[160] = rows[160].copy(
+            identity = rows[160].identity.copy(drawId = rows[158].identity.drawId)
         )
         assertFalse(runCatching { snapshot(productId, rows) }.isSuccess)
     }
@@ -171,7 +171,33 @@ class TrainingHistoryWindowPolicyTest {
             Instant.parse("2026-12-11T23:59:00Z")
         )
         assertTrue(selected.reason, selected.ready)
-        assertEquals("10030", selected.selectedDraws.first().identity.drawId)
+        assertEquals("10029", selected.selectedDraws.first().identity.drawId)
         assertEquals("10189", selected.selectedDraws.last().identity.drawId)
     }
+    
+    @Test
+    fun verifiedNewDrawSlidesTheWindowForwardAndDropsOnlyTheOldestDraw() {
+        LotteryProduct.entries.forEach { product ->
+            val existingWindow = sequentialDraws(product.productId, 161, firstId = 20_000)
+            val nextDraw = draw(product.productId, "20161", 161)
+            val before = TrainingHistoryWindowPolicy.selectInputWindow(
+                product.productId,
+                existingWindow,
+                Instant.parse("2026-12-11T23:59:00Z")
+            )
+            val after = TrainingHistoryWindowPolicy.selectInputWindow(
+                product.productId,
+                existingWindow + nextDraw,
+                Instant.parse("2026-12-12T23:59:00Z")
+            )
+
+            assertTrue(before.reason, before.ready)
+            assertTrue(after.reason, after.ready)
+            assertEquals(161, after.selectedDraws.size)
+            assertEquals("20001", after.selectedDraws.first().identity.drawId)
+            assertEquals("20161", after.selectedDraws.last().identity.drawId)
+            assertFalse(after.selectedDraws.any { it.identity.drawId == "20000" })
+        }
+    }
+
 }
