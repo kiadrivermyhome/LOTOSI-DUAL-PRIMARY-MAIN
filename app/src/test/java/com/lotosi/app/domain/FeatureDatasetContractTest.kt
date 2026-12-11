@@ -29,9 +29,9 @@ class FeatureDatasetContractTest {
         drawSlot = "EVENING",
         cutoffAt = sourceCutoff,
         draws = listOf(
-            snapshotDraw("draw-001", firstAt, listOf("1", "2", "3", "4", "5", "6")),
-            snapshotDraw("draw-002", secondAt, listOf("7", "8", "9", "10", "11", "12")),
-            snapshotDraw("draw-003", thirdAt, listOf("13", "14", "15", "16", "17", "18"))
+            snapshotDraw("01001", firstAt, listOf("1", "2", "3", "4", "5", "6")),
+            snapshotDraw("01002", secondAt, listOf("7", "8", "9", "10", "11", "12")),
+            snapshotDraw("01003", thirdAt, listOf("13", "14", "15", "16", "17", "18"))
         )
     )
 
@@ -50,10 +50,10 @@ class FeatureDatasetContractTest {
 
     private fun lottoSnapshot(): DatasetSnapshot {
         val lottoDraws = listOf(
-            Triple("lotto-day-001", Instant.parse("2026-12-01T06:00:00Z"), "DAY_13"),
-            Triple("lotto-night-001", Instant.parse("2026-12-01T14:00:00Z"), "NIGHT_21"),
-            Triple("lotto-day-002", Instant.parse("2026-12-02T06:00:00Z"), "DAY_13"),
-            Triple("lotto-night-002", Instant.parse("2026-12-02T14:00:00Z"), "NIGHT_21")
+            Triple("01041", Instant.parse("2026-12-01T06:00:00Z"), "DAY_13"),
+            Triple("01042", Instant.parse("2026-12-01T14:00:00Z"), "NIGHT_21"),
+            Triple("01043", Instant.parse("2026-12-02T06:00:00Z"), "DAY_13"),
+            Triple("01044", Instant.parse("2026-12-02T14:00:00Z"), "NIGHT_21")
         )
         val draws = lottoDraws.mapIndexed { index, (id, at, slot) ->
             DatasetSnapshotDraw(
@@ -105,17 +105,17 @@ class FeatureDatasetContractTest {
         inputValues: List<Double> = listOf(1.25, 2.5)
     ) = listOf(
         FeatureSample(
-            targetIdentity = DrawIdentity("MEGA_6_45", "draw-002", secondAt, "EVENING"),
+            targetIdentity = DrawIdentity("MEGA_6_45", "01002", secondAt, "EVENING"),
             featureCutoffAt = firstAt,
-            sourceDraws = listOf(DrawIdentity("MEGA_6_45", "draw-001", firstAt, "EVENING")),
+            sourceDraws = listOf(DrawIdentity("MEGA_6_45", "01001", firstAt, "EVENING")),
             values = inputValues
         ),
         FeatureSample(
-            targetIdentity = DrawIdentity("MEGA_6_45", "draw-003", thirdAt, "EVENING"),
+            targetIdentity = DrawIdentity("MEGA_6_45", "01003", thirdAt, "EVENING"),
             featureCutoffAt = secondAt,
             sourceDraws = listOf(
-                DrawIdentity("MEGA_6_45", "draw-001", firstAt, "EVENING"),
-                DrawIdentity("MEGA_6_45", "draw-002", secondAt, "EVENING")
+                DrawIdentity("MEGA_6_45", "01001", firstAt, "EVENING"),
+                DrawIdentity("MEGA_6_45", "01002", secondAt, "EVENING")
             ),
             values = inputValues
         )
@@ -170,7 +170,7 @@ class FeatureDatasetContractTest {
         assertEquals(source.snapshotId, decoded.sourceSnapshotId)
         assertEquals(source.historyFingerprint, decoded.sourceHistoryFingerprint)
         assertEquals(2, decoded.samples.size)
-        assertEquals(listOf("draw-002", "draw-003"),
+        assertEquals(listOf("01002", "01003"),
             decoded.samples.map { it.targetIdentity.drawId })
         assertEquals(null, FeatureDatasetCodec.validateAgainst(source, decoded))
     }
@@ -203,39 +203,48 @@ class FeatureDatasetContractTest {
     }
 
     @Test
-    fun inputCutoffMustPrecedeTargetAndIncludeAllListedSourceDraws() {
+    fun featureSourceBoundaryUsesNaturalIDsNotTimestamps() {
         val source = snapshot()
-        val targetTwo = DrawIdentity("MEGA_6_45", "draw-002", secondAt, "EVENING")
-        val first = DrawIdentity("MEGA_6_45", "draw-001", firstAt, "EVENING")
-        val third = DrawIdentity("MEGA_6_45", "draw-003", thirdAt, "EVENING")
+        val target = DrawIdentity("MEGA_6_45", "01002", secondAt, "EVENING")
+        val lowerIdSource = DrawIdentity("MEGA_6_45", "01001", thirdAt, "EVENING")
+        val higherIdSource = DrawIdentity("MEGA_6_45", "01003", firstAt, "EVENING")
 
-        val cutoffAtTarget = FeatureSample(targetTwo, secondAt, listOf(first), listOf(1.0, 2.0))
-        val cutoffAfterTarget = FeatureSample(targetTwo, thirdAt, listOf(first), listOf(1.0, 2.0))
-        val futureSource = FeatureSample(targetTwo, firstAt, listOf(third), listOf(1.0, 2.0))
-        val sourceAfterCutoff = FeatureSample(
-            targetTwo, firstAt.minusMillis(1), listOf(first), listOf(1.0, 2.0)
+        // Timestamp metadata may be later than the target or appear out of
+        // chronological order. A lower provider ID remains a valid source.
+        val validDespiteTimestamp = FeatureSample(
+            target, featureCutoffAt = thirdAt,
+            sourceDraws = listOf(lowerIdSource), values = listOf(1.0, 2.0)
+        )
+        assertEquals(
+            null,
+            FeatureDatasetCodec.validateStructure(
+                FeatureDatasetCodec.create(source, schema(), listOf(validDespiteTimestamp))
+            )
         )
 
-        listOf(cutoffAtTarget, cutoffAfterTarget, futureSource, sourceAfterCutoff).forEach { sample ->
-            assertTrue(runCatching {
-                FeatureDatasetCodec.create(source, schema(), listOf(sample))
-            }.isFailure)
-        }
+        // A greater natural ID is future data even when its timestamp appears earlier.
+        val higherIdSourceSample = FeatureSample(
+            target, featureCutoffAt = firstAt,
+            sourceDraws = listOf(higherIdSource), values = listOf(1.0, 2.0)
+        )
+        assertTrue(runCatching {
+            FeatureDatasetCodec.create(source, schema(), listOf(higherIdSourceSample))
+        }.isFailure)
     }
 
     @Test
     fun everyTargetAndSourceIdentityMustExistInTheExactSnapshot() {
         val source = snapshot()
         val absentTarget = FeatureSample(
-            DrawIdentity("MEGA_6_45", "not-in-snapshot", thirdAt, "EVENING"),
+            DrawIdentity("MEGA_6_45", "01004", thirdAt, "EVENING"),
             secondAt,
-            listOf(DrawIdentity("MEGA_6_45", "draw-001", firstAt, "EVENING")),
+            listOf(DrawIdentity("MEGA_6_45", "01001", firstAt, "EVENING")),
             listOf(1.0, 2.0)
         )
         val absentSource = FeatureSample(
-            DrawIdentity("MEGA_6_45", "draw-002", secondAt, "EVENING"),
+            DrawIdentity("MEGA_6_45", "01002", secondAt, "EVENING"),
             firstAt,
-            listOf(DrawIdentity("MEGA_6_45", "not-in-snapshot", firstAt, "EVENING")),
+            listOf(DrawIdentity("MEGA_6_45", "01004", firstAt, "EVENING")),
             listOf(1.0, 2.0)
         )
 
@@ -291,15 +300,15 @@ class FeatureDatasetContractTest {
     fun crossProductOrCrossSlotLineageIsRejected() {
         val source = snapshot()
         val crossProduct = FeatureSample(
-            DrawIdentity("MEGA_6_45", "draw-002", secondAt, "EVENING"),
+            DrawIdentity("MEGA_6_45", "01002", secondAt, "EVENING"),
             firstAt,
-            listOf(DrawIdentity("POWER_6_55", "power-001", firstAt, "EVENING")),
+            listOf(DrawIdentity("POWER_6_55", "01101", firstAt, "EVENING")),
             listOf(1.0, 2.0)
         )
         val crossSlot = FeatureSample(
-            DrawIdentity("MEGA_6_45", "draw-002", secondAt, "EVENING"),
+            DrawIdentity("MEGA_6_45", "01002", secondAt, "EVENING"),
             firstAt,
-            listOf(DrawIdentity("MEGA_6_45", "draw-001", firstAt, "DAY_13")),
+            listOf(DrawIdentity("MEGA_6_45", "01001", firstAt, "DAY_13")),
             listOf(1.0, 2.0)
         )
         assertTrue(runCatching {
@@ -372,7 +381,7 @@ class FeatureDatasetContractTest {
             decoded.samples.single().fieldLineage.map { it.fieldIds }
         )
         assertEquals(
-            listOf(listOf("draw-001"), listOf("draw-001", "draw-002")),
+            listOf(listOf("01001"), listOf("01001", "01002")),
             decoded.samples.single().fieldLineage.map { group ->
                 group.sourceDraws.map { it.drawId }
             }
