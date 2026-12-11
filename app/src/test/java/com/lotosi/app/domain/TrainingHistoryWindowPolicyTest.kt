@@ -94,7 +94,7 @@ class TrainingHistoryWindowPolicyTest {
     }
 
     @Test
-    fun duplicateNumericIDsAndOutOfOrderSnapshotRowsAreRejected() {
+    fun duplicateNumericIDsAreRejectedButTimestampOrderDoesNotCreateAnIDGap() {
         val productId = "MEGA_6_45"
         val duplicate = TrainingHistoryWindowPolicy.evaluate(
             snapshot(
@@ -109,19 +109,20 @@ class TrainingHistoryWindowPolicyTest {
         assertFalse(duplicate.eligible)
         assertEquals(listOf("01594"), duplicate.duplicateDrawIds)
 
-        // Snapshot encoding itself rejects a sequence that is not ordered by
-        // natural draw ID, regardless of the associated timestamps.
-        val outOfOrder = runCatching {
+        val timestampOrderDiffersFromIdOrder = TrainingHistoryWindowPolicy.evaluate(
             snapshot(
                 productId,
                 "EVENING",
                 listOf(
                     draw(productId, "01595", "2026-11-27T11:00:00Z"),
-                    draw(productId, "01594", "2026-12-02T11:00:00Z")
+                    draw(productId, "01594", "2026-12-02T11:00:00Z"),
+                    draw(productId, "01596", "2026-12-03T11:00:00Z")
                 )
             )
-        }
-        assertTrue(outOfOrder.isFailure)
+        )
+        assertTrue(timestampOrderDiffersFromIdOrder.reason, timestampOrderDiffersFromIdOrder.eligible)
+        assertEquals(0L, timestampOrderDiffersFromIdOrder.missingDrawIdCount)
+        assertTrue(timestampOrderDiffersFromIdOrder.outOfOrderTransitions.isEmpty())
     }
 
     @Test
