@@ -314,7 +314,8 @@ class PrimarySourceHtmlParser {
     ): DrawIdentity {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: reject("Unknown LOTOSI product.")
-        requireData(query.localDate.dayOfWeek in product.drawDays, "Product is not scheduled on the requested local date.")
+        // The query date only selects a dated provider page. A result may
+        // be absent on any calendar date; the source-issued draw ID is authoritative.
         val slot = product.drawSlots.singleOrNull { it.slotId == query.drawSlot }
             ?: reject("Draw slot is not configured for this product.")
 
