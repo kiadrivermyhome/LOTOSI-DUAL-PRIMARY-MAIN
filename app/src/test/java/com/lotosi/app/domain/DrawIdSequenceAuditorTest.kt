@@ -61,13 +61,16 @@ class DrawIdSequenceAuditorTest {
     }
 
     @Test
-    fun detectsAChronologicalSequenceThatMovesBackwards() {
+    fun inputOrderAndCalendarChronologyDoNotChangeNaturalIDSequenceResult() {
         val audit = DrawIdSequenceAuditor.audit(
             "LOTTO_5_35",
-            listOf("01042", "01041", "01043")
+            listOf("01043", "01041", "01042")
         )
-        assertFalse(audit.isContiguous)
-        assertEquals(listOf("01042→01041"), audit.outOfOrderTransitions)
+        assertTrue(audit.isContiguous)
+        assertEquals("01041", audit.firstDrawId)
+        assertEquals("01043", audit.lastDrawId)
+        assertEquals(0L, audit.missingDrawIdCount)
+        assertTrue(audit.outOfOrderTransitions.isEmpty())
     }
 
     @Test
