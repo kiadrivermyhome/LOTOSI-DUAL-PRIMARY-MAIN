@@ -35,20 +35,20 @@ data class LatestDrawDiscoveryRun(
 }
 
 /**
- * Scans scheduled dates newest-first, querying at least two unique configured
- * adapters from the active three-provider set for the same product/date/slot.
- * It moves to an older date only when all three providers are configured and
- * explicitly say that date is not published (HTTP 404/410).
+ * Scans calendar dates newest-first as date-scoped provider-page locators.
+ * The provider-issued natural draw ID, not the weekday, determines whether a
+ * draw exists. It moves back only when all three active providers explicitly
+ * report NOT_PUBLISHED for the requested product/date/slot.
  *
- * Any capture, invalid response or transport failure closes the date frontier:
- * the coordinator never substitutes an older quorum for a newer uncertain draw.
- * This coordinator only discovers; it never writes history or starts training.
+ * Any capture, invalid response or transport failure closes the scan frontier:
+ * an older quorum never substitutes for a newer uncertain result. This
+ * coordinator only discovers; it never writes history or starts training.
  */
 class LatestDrawDiscoveryCoordinator(
     private val adapters: List<PrimarySourceDiscoveryAdapter>,
     private val discovery: DiscoverLatestDrawUseCase = DiscoverLatestDrawUseCase(),
     private val zoneId: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh"),
-    private val maxLookbackDays: Int = 14,
+    private val maxLookbackDays: Int = 31,
     private val clock: Clock = Clock.system(zoneId)
 ) : LatestDrawDiscoveryRunner {
     init {
@@ -96,7 +96,7 @@ class LatestDrawDiscoveryCoordinator(
         if (fromDate.isAfter(today)) {
             return noData(
                 query, fromDate,
-                "Future draw dates cannot be queried before their scheduled result cutoff.",
+                "Future calendar dates cannot be queried.",
                 LatestDrawDiscoveryStatus.INVALID_QUERY
             )
         }
@@ -209,7 +209,7 @@ class LatestDrawDiscoveryCoordinator(
                     inspectedDate = date,
                     report = null,
                     sourceOutcomes = outcomes,
-                    reason = "The newest scheduled date has an unavailable or invalid provider response. Older draws were not substituted."
+                    reason = "The newest queried source date has an unavailable or invalid response. Older draw IDs were not substituted."
                 )
             }
             // Only three explicit NOT_PUBLISHED responses permit looking back.
