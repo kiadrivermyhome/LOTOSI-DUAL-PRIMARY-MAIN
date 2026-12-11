@@ -2529,6 +2529,27 @@ internal class DashboardScreenRenderer(
                             true
                         )
                     )
+                    coverageCard.addView(
+                        styledText(
+                            if (slot.automaticTrainingEligible) {
+                                "FEATURE WINDOW · PASS"
+                            } else if (slot.automaticTrainingSequenceComplete) {
+                                "ID LIÊN TỤC · CHƯA ĐỦ ĐỘ SÂU"
+                            } else {
+                                "ID CHƯA LIÊN TỤC · KHÓA HUẤN LUYỆN"
+                            },
+                            10f,
+                            if (slot.automaticTrainingEligible) secondaryTextColor else warningColor,
+                            true
+                        )
+                    )
+                    coverageCard.addView(
+                        styledText(
+                            "Độ sâu theo số kỳ: ${slot.automaticTrainingObservedDrawCount}/${slot.automaticTrainingRequiredDrawCount} · không dùng ngày/tháng",
+                            9f,
+                            mutedTextColor
+                        )
+                    )
                     coverageCard.addView(styledText(slot.sequenceReason, 9f, mutedTextColor))
                     if (slot.missingDrawIdPreview.isNotEmpty()) {
                         coverageCard.addView(
