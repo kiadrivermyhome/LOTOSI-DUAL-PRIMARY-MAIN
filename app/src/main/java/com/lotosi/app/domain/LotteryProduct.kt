@@ -93,3 +93,40 @@ data class DrawSlot(
         }
     }
 }
+
+
+/**
+ * Legacy forecast/OOS calendar filter retained for existing temporal evaluation
+ * contracts. It is NOT a source-ingestion, canonical-history, ID-backfill,
+ * Coverage or training-admission rule. Those paths must use natural draw IDs.
+ *
+ * The weekday map is isolated here as compatibility metadata so it cannot be
+ * mistaken for a product-level expected-draw calendar.
+ */
+@Deprecated(
+    message = "Forecast/OOS compatibility only. Source history and training must use provider draw IDs."
+)
+fun LotteryProduct.isScheduled(day: java.time.DayOfWeek, slotId: String): Boolean {
+    if (drawSlots.none { it.slotId == slotId }) return false
+    if (this == LotteryProduct.LOTTO_5_35) return true
+    val legacyForecastDays = when (this) {
+        LotteryProduct.MEGA_6_45 -> setOf(
+            java.time.DayOfWeek.WEDNESDAY,
+            java.time.DayOfWeek.FRIDAY,
+            java.time.DayOfWeek.SUNDAY
+        )
+        LotteryProduct.POWER_6_55,
+        LotteryProduct.MAX_3D_PRO -> setOf(
+            java.time.DayOfWeek.TUESDAY,
+            java.time.DayOfWeek.THURSDAY,
+            java.time.DayOfWeek.SATURDAY
+        )
+        LotteryProduct.MAX_3D -> setOf(
+            java.time.DayOfWeek.MONDAY,
+            java.time.DayOfWeek.WEDNESDAY,
+            java.time.DayOfWeek.FRIDAY
+        )
+        LotteryProduct.LOTTO_5_35 -> return true
+    }
+    return day in legacyForecastDays
+}
