@@ -122,9 +122,17 @@ class GitHubDataPoolBootstrapper(
     private val context: Context,
     private val historyRepository: SqliteCanonicalDrawHistoryRepository,
     private val evidenceRepository: FileImmutableEvidenceRepository,
-    private val restoreCoordinator: LOTOSIBackupRestoreCoordinator
+    private val restoreCoordinator: LOTOSIBackupRestoreCoordinator,
+    private val httpClient: GitHubAuthenticatedHttpClient = GitHubAuthenticatedHttpClient()
 ) {
-    fun installIfLocalStoreIsEmpty(): GitHubDataPoolInstallResult {
+    /**
+     * Public repositories can still be bootstrapped anonymously. When a user
+     * has paired the app, the same GitHub App token is used for private Release
+     * API requests. The token is never sent to redirected asset hosts.
+     */
+    fun installIfLocalStoreIsEmpty(
+        accessToken: String? = null
+    ): GitHubDataPoolInstallResult {
         val currentHistory = historyRepository.storageStats()
         val currentEvidence = evidenceRepository.storageStats()
         if (currentHistory.recordCount > 0 ||
@@ -140,12 +148,38 @@ class GitHubDataPoolBootstrapper(
         check(workspace.mkdirs()) { "Cannot create data-pool staging directory." }
         val archive = File(workspace, "data-pool.zip")
         try {
-            val manifestBytes = fetchBytes(GitHubDataPoolManifest.MANIFEST_URL, MAX_MANIFEST_BYTES)
-            val manifest = GitHubDataPoolManifest.parse(JSONObject(manifestBytes.toString(Charsets.UTF_8)))
-            downloadToFile(manifest.downloadUrl, archive, manifest.archiveBytes)
+            val release = fetchCurrentRelease(accessToken)
+            val manifestAsset = findUploadedAsset(release, MANIFEST_ASSET_NAME)
+            require(manifestAsset.size in 1..MAX_MANIFEST_BYTES.toLong()) {
+                "GitHub data-pool manifest asset has an invalid size."
+            }
+            val manifestBytes = fetchReleaseAssetBytes(
+                manifestAsset.id,
+                accessToken,
+                MAX_MANIFEST_BYTES
+            )
+            val manifest = GitHubDataPoolManifest.parse(
+                JSONObject(manifestBytes.toString(Charsets.UTF_8))
+            )
+
+            val archiveName = URI(manifest.downloadUrl).path.substringAfterLast('/')
+            require(archiveName.isNotBlank() && archiveName.endsWith(".zip")) {
+                "GitHub data-pool manifest contains an invalid archive asset name."
+            }
+            val archiveAsset = findUploadedAsset(release, archiveName)
+            require(archiveAsset.size == manifest.archiveBytes) {
+                "GitHub Release asset size differs from the signed Data Pool manifest."
+            }
+            downloadReleaseAssetToFile(
+                archiveAsset.id,
+                archive,
+                manifest.archiveBytes,
+                accessToken
+            )
             require(sha256(archive) == manifest.archiveSha256) {
                 "Downloaded GitHub data pool failed SHA-256 verification."
             }
+
             FileInputStream(archive).use {
                 restoreCoordinator.restorePublicDataPoolFrom(
                     it,
@@ -166,72 +200,91 @@ class GitHubDataPoolBootstrapper(
                 recordCount = restored.recordCount,
                 archiveSha256 = manifest.archiveSha256
             )
+        } catch (error: java.io.IOException) {
+            throw explainGitHubAccessFailure(error, accessToken)
         } finally {
             archive.delete()
             workspace.deleteRecursively()
         }
     }
 
-    private fun fetchBytes(url: String, maximumBytes: Int): ByteArray {
-        val uri = URI(url)
-        require(uri.scheme == "https" && uri.host == "github.com") {
-            "Only the approved GitHub data-pool endpoint is allowed."
+    private fun fetchCurrentRelease(accessToken: String?): JSONObject {
+        val connection = httpClient.openGet(
+            RELEASE_API_URL,
+            accessToken,
+            "application/vnd.github+json"
+        )
+        val bytes = try {
+            readBounded(connection.inputStream, MAX_RELEASE_RESPONSE_BYTES)
+        } finally {
+            connection.disconnect()
         }
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            requestMethod = "GET"
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("Cache-Control", "no-cache")
+        val release = JSONObject(bytes.toString(Charsets.UTF_8))
+        require(release.optString("tag_name") == DATA_POOL_RELEASE_TAG) {
+            "GitHub returned a different Release tag instead of the current LOTOSI Data Pool."
         }
-        try {
-            require(connection.responseCode == HttpURLConnection.HTTP_OK) {
-                "GitHub data-pool manifest request returned HTTP ${connection.responseCode}."
+        require(!release.optBoolean("draft", true) && !release.optBoolean("prerelease", true)) {
+            "The LOTOSI Data Pool Release is not published."
+        }
+        return release
+    }
+
+    private fun findUploadedAsset(release: JSONObject, expectedName: String): ReleaseAsset {
+        val assets = release.optJSONArray("assets")
+            ?: error("GitHub Data Pool Release has no asset list.")
+        val matches = (0 until assets.length()).mapNotNull { index ->
+            val item = assets.optJSONObject(index) ?: return@mapNotNull null
+            if (item.optString("name") != expectedName) return@mapNotNull null
+            ReleaseAsset(
+                id = item.optLong("id", -1L),
+                name = item.optString("name"),
+                size = item.optLong("size", -1L),
+                state = item.optString("state")
+            )
+        }
+        require(matches.size == 1) {
+            "GitHub Data Pool Release must contain exactly one '$expectedName' asset."
+        }
+        return matches.single().also { asset ->
+            require(asset.id > 0L && asset.size > 0L && asset.state == "uploaded") {
+                "GitHub Data Pool Release asset is not fully uploaded."
             }
-            validateFinalHost(connection.url.host)
+        }
+    }
+
+    private fun fetchReleaseAssetBytes(
+        assetId: Long,
+        accessToken: String?,
+        maximumBytes: Int
+    ): ByteArray {
+        val connection = httpClient.openGet(
+            releaseAssetApiUrl(assetId),
+            accessToken,
+            "application/octet-stream"
+        )
+        return try {
             val length = connection.contentLengthLong
             require(length < 0 || length in 1..maximumBytes.toLong()) {
                 "GitHub data-pool manifest exceeds its size limit."
             }
-            return connection.inputStream.use { input ->
-                val output = java.io.ByteArrayOutputStream()
-                val buffer = ByteArray(COPY_BUFFER_BYTES)
-                var total = 0
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    if (read == 0) continue
-                    total += read
-                    require(total <= maximumBytes) { "GitHub data-pool manifest exceeds its size limit." }
-                    output.write(buffer, 0, read)
-                }
-                output.toByteArray()
-            }
+            readBounded(connection.inputStream, maximumBytes)
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun downloadToFile(url: String, destination: File, expectedBytes: Long) {
-        val uri = URI(url)
-        require(uri.scheme == "https" && uri.host == "github.com" &&
-            uri.path.startsWith("/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/releases/download/data-pool-current/") &&
-            uri.path.endsWith(".zip")) {
-            "GitHub data-pool bundle URL is not allowlisted."
-        }
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            requestMethod = "GET"
-            setRequestProperty("Accept", "application/octet-stream")
-        }
+    private fun downloadReleaseAssetToFile(
+        assetId: Long,
+        destination: File,
+        expectedBytes: Long,
+        accessToken: String?
+    ) {
+        val connection = httpClient.openGet(
+            releaseAssetApiUrl(assetId),
+            accessToken,
+            "application/octet-stream"
+        )
         try {
-            require(connection.responseCode == HttpURLConnection.HTTP_OK) {
-                "GitHub data-pool bundle request returned HTTP ${connection.responseCode}."
-            }
-            validateFinalHost(connection.url.host)
             val contentLength = connection.contentLengthLong
             require(contentLength < 0 || contentLength == expectedBytes) {
                 "GitHub data-pool Content-Length differs from the manifest."
@@ -245,7 +298,8 @@ class GitHubDataPoolBootstrapper(
                         if (read < 0) break
                         if (read == 0) continue
                         total += read
-                        require(total <= expectedBytes && total <= GitHubDataPoolManifest.MAX_ARCHIVE_BYTES) {
+                        require(total <= expectedBytes &&
+                            total <= GitHubDataPoolManifest.MAX_ARCHIVE_BYTES) {
                             "Downloaded data pool exceeds its declared size."
                         }
                         output.write(buffer, 0, read)
@@ -261,13 +315,58 @@ class GitHubDataPoolBootstrapper(
         }
     }
 
-    private fun validateFinalHost(host: String) {
-        val allowed = setOf(
-            "github.com",
-            "release-assets.githubusercontent.com",
-            "objects.githubusercontent.com"
-        )
-        require(host.lowercase() in allowed) { "GitHub redirected the data-pool request to an unapproved host." }
+    private fun readBounded(input: java.io.InputStream, maximumBytes: Int): ByteArray {
+        input.use { stream ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(COPY_BUFFER_BYTES)
+            var total = 0
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                if (read == 0) continue
+                total += read
+                require(total <= maximumBytes) {
+                    "GitHub Data Pool API response exceeds its configured size limit."
+                }
+                output.write(buffer, 0, read)
+            }
+            return output.toByteArray()
+        }
+    }
+
+    private fun releaseAssetApiUrl(assetId: Long): String {
+        require(assetId > 0L) { "GitHub Release asset ID is invalid." }
+        return "$RELEASE_ASSETS_API_URL/$assetId"
+    }
+
+    private fun explainGitHubAccessFailure(
+        error: java.io.IOException,
+        accessToken: String?
+    ): java.io.IOException {
+        val message = error.message.orEmpty()
+        return when {
+            message.contains("HTTP 401") ->
+                java.io.IOException(
+                    "GitHub rejected the saved authorization. Reconnect LOTOSI to GitHub and retry.",
+                    error
+                )
+            message.contains("HTTP 403") ->
+                java.io.IOException(
+                    "GitHub denied access to the LOTOSI Release. Check that the GitHub App is installed on this repository and has Contents: read permission.",
+                    error
+                )
+            message.contains("HTTP 404") && accessToken.isNullOrBlank() ->
+                java.io.IOException(
+                    "LOTOSI Data Pool was not found or is private. For a Private repository, link LOTOSI to GitHub first and retry.",
+                    error
+                )
+            message.contains("HTTP 404") ->
+                java.io.IOException(
+                    "LOTOSI Data Pool Release or asset was not found. Confirm that data-pool-current is published and the linked GitHub account can access this repository.",
+                    error
+                )
+            else -> error
+        }
     }
 
     private fun sha256(file: File): String {
@@ -283,10 +382,22 @@ class GitHubDataPoolBootstrapper(
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    private data class ReleaseAsset(
+        val id: Long,
+        val name: String,
+        val size: Long,
+        val state: String
+    )
+
     private companion object {
+        const val DATA_POOL_RELEASE_TAG = "data-pool-current"
+        const val MANIFEST_ASSET_NAME = "LOTOSI_DATA_POOL_MANIFEST.json"
+        const val RELEASE_API_URL =
+            "https://api.github.com/repos/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/releases/tags/data-pool-current"
+        const val RELEASE_ASSETS_API_URL =
+            "https://api.github.com/repos/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/releases/assets"
         const val MAX_MANIFEST_BYTES = 128 * 1024
-        const val CONNECT_TIMEOUT_MS = 15_000
-        const val READ_TIMEOUT_MS = 90_000
+        const val MAX_RELEASE_RESPONSE_BYTES = 512 * 1024
         const val COPY_BUFFER_BYTES = 64 * 1024
     }
 }
