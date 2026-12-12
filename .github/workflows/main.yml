@@ -119,16 +119,17 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in $(seq 1 60); do
-            run_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/source-raw-capture.yml/runs" \
-              -f branch="$CAPTURE_BRANCH" -F per_page=100 \
-              | jq -r --arg sha "$CAPTURE_HEAD_SHA" \
-                '.workflow_runs | map(select(.head_sha == $sha and .conclusion == "success")) | first | .id // empty')"
+            response="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs" \
+              -f branch="$CAPTURE_BRANCH" -F per_page=100)"
+            run_id="$(printf '%s' "$response" | jq -r --arg sha "$CAPTURE_HEAD_SHA" \
+              --arg workflow ".github/workflows/source-raw-capture.yml" \
+              '.workflow_runs // [] | map(select(.head_sha == $sha and .path == $workflow and .conclusion == "success")) | first | .id // empty')"
             if [[ -n "$run_id" ]]; then
               echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
               echo "Using live Discovery Index capture run $run_id for source commit $CAPTURE_HEAD_SHA"
               exit 0
             fi
-            echo "Waiting for successful live Discovery Index capture for $CAPTURE_HEAD_SHA ($attempt/60)"
+            echo "Waiting for successful live Discovery Index capture for $CAPTURE_HEAD_SHA on $CAPTURE_BRANCH ($attempt/60)"
             sleep 10
           done
           echo "::error::No successful live Discovery Index capture exists for this exact source commit."
