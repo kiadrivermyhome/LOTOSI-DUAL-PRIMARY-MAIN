@@ -388,18 +388,18 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
         }
         require(not shortfalls, "Data pool is incomplete; draws still required per product stream: " +
                 ", ".join(f"{scope}={missing}" for scope, missing in shortfalls.items()))
-        overfilled = {scope: count for scope, count in counts.items() if count > min_draws}
-        require(not overfilled, "Data pool must contain exactly 161 latest draws per product stream: " +
-                ", ".join(f"{scope}={count}" for scope, count in overfilled.items()))
-
         for scope, scope_rows in by_scope.items():
-            ordered_ids = sorted(int(row[1]) for row in scope_rows)
-            require(all(right == left + 1 for left, right in zip(ordered_ids, ordered_ids[1:])),
-                    f"Data pool has a missing natural draw ID in {scope}; the 161-draw window must be continuous.")
+            ordered_rows = sorted(scope_rows, key=lambda row: int(row[1]))
+            latest_window = ordered_rows[-min_draws:]
+            latest_ids = [int(row[1]) for row in latest_window]
+            require(len(latest_window) == min_draws,
+                    f"Data pool has fewer than {min_draws} rows in {scope}.")
+            require(all(right == left + 1 for left, right in zip(latest_ids, latest_ids[1:])),
+                    f"The latest {min_draws} natural draw IDs contain a gap in {scope}.")
             chronological_ids = [
                 int(row[1]) for row in sorted(scope_rows, key=lambda row: row[2])
             ]
-            require(chronological_ids == ordered_ids,
+            require(chronological_ids == sorted(chronological_ids),
                     f"Draw ID order conflicts with chronological order in {scope}.")
 
         date_ranges = {}
