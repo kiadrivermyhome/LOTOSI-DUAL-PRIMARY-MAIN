@@ -41,6 +41,10 @@ LOTTO 5/35 is one combined 161-draw stream across both sessions. Every row retai
 6. A non-empty local store must never be overwritten by the first-install restore operation. Incremental update/merge needs a separate validated, append-only path with conflict detection and transactional rollback.
 7. No draw history is created from fixtures, screenshots, OCR, search snippets, index-only observations or synthesized IDs/payloads.
 
+## Scheduled raw acquisition windows
+
+The Lotto 5/35 raw-capture workflow is configured for 13:10, 13:20, 13:30 and 21:10, 21:20, 21:30 Asia/Ho_Chi_Minh (UTC+7). It preserves `DAY_13` and `NIGHT_21` as distinct session identities and captures only from the three already-approved providers. The workflow is intentionally raw-only: it does not establish 2-of-3 result agreement, mutate Canonical History, or publish the Data Pool. Scheduled GitHub Actions runs become active only when the workflow is on the repository default branch.
+
 ## Upstream ingestion and publication
 
 The three providers are used only before publication. The upstream ingestion pipeline must preserve, per capture:
