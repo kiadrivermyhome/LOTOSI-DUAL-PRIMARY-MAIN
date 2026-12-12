@@ -80,7 +80,7 @@ class SyncDatePlanner {
         if (latestKnownId == null) {
             return SyncDatePlan(
                 status = "DISCOVER_LATEST_ID",
-                reason = "No 2-of-3 quorum-confirmed or canonical TRUE natural Draw ID is available. Provider index observations alone cannot anchor the 161-draw window.",
+                reason = "No 2-of-3 quorum-confirmed or canonical TRUE natural Draw ID is available. Product-index discovery observations alone cannot anchor the 161-draw window.",
                 sequenceAudit = allCanonicalAudit,
                 sourceIndexAudit = sourceAudit
             )
