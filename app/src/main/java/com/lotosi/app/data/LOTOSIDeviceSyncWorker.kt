@@ -36,6 +36,13 @@ class LOTOSIDeviceSyncWorker(
 
         return try {
             withContext(Dispatchers.IO) {
+                val local = container.canonicalDrawHistoryRepository.storageStats()
+                if (local.recordCount == 0 || local.evidenceReferenceCount == 0) {
+                    return@withContext Result.success(
+                        workDataOf("device_sync_status" to "NO_LOCAL_DATA")
+                    )
+                }
+
                 val token = container.githubDeviceAuthRepository.getValidAccessToken()
                     ?: return@withContext Result.success(
                         workDataOf("device_sync_status" to "NOT_CONNECTED")
