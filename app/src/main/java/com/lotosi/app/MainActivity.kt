@@ -189,9 +189,10 @@ class MainActivity : ComponentActivity() {
         }
 
         if (auth.isAuthorized()) {
+            com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.retryAfterAuthorization(this)
             com.lotosi.app.data.LOTOSIDeviceSyncScheduler.ensurePeriodic(this)
             com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(this)
-            Toast.makeText(this, "Đã yêu cầu đồng bộ dữ liệu lên GitHub.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Đã xác thực GitHub. LOTOSI đang kiểm tra Data Pool và đồng bộ thiết bị.", Toast.LENGTH_LONG).show()
             return
         }
 
@@ -268,7 +269,8 @@ class MainActivity : ComponentActivity() {
                             runOnUiThread { status.text = message }
                         }
                         authorizationFinished = true
-                        status.text = "GitHub đã xác nhận. Đang bật đồng bộ tự động…"
+                        status.text = "GitHub đã xác nhận. Đang xác thực Data Pool và bật đồng bộ tự động…"
+                        com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.retryAfterAuthorization(this@MainActivity)
                         com.lotosi.app.data.LOTOSIDeviceSyncScheduler.ensurePeriodic(this@MainActivity)
                         com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(this@MainActivity)
                         Toast.makeText(
