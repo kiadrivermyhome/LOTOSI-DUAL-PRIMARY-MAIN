@@ -118,15 +118,21 @@ class DataPoolBuilderTest(unittest.TestCase):
 
         all_index = 0
         metadata_counter = 0
-        for scope, (product, slot) in pool.STREAMS.items():
+        for scope, (product, configured_slot) in pool.STREAMS.items():
             for index in range(per_stream):
                 all_index += 1
                 if product == "LOTTO_5_35":
-                    draw_number = index + 1 if slot == "DAY_13" else index + 162
+                    # One provider-issued ID sequence alternates DAY_13 / NIGHT_21.
+                    draw_number = index + 1
+                    slot = "DAY_13" if index % 2 == 0 else "NIGHT_21"
+                    day_offset = index // 2
+                    session_hour = 13 if index % 2 == 0 else 21
+                    draw_at = 1_790_000_000_000 + day_offset * 86_400_000 + session_hour * 3_600_000
                 else:
                     draw_number = index + 1
+                    slot = configured_slot
+                    draw_at = 1_790_000_000_000 + all_index * 86_400_000
                 draw_id = f"{draw_number:05d}"
-                draw_at = 1_790_000_000_000 + all_index * 86_400_000
                 if product in {"MEGA_6_45", "POWER_6_55"}:
                     maximum = 45 if product == "MEGA_6_45" else 55
                     main = [str(value) for value in range(1, 7)]
@@ -165,14 +171,18 @@ class DataPoolBuilderTest(unittest.TestCase):
         db.commit()
         db.close()
 
-    def test_builds_pool_when_all_six_streams_have_161_verified_draws(self):
+    def test_builds_pool_when_all_five_product_streams_have_161_verified_draws(self):
         self.make_database()
         pool.build_archive(self.database, self.evidence, self.archive)
         manifest = pool.validate_archive(self.archive)
         self.assertEqual("READY", manifest["status"])
-        self.assertEqual(966, manifest["totalCanonicalRecords"])
-        self.assertEqual(6, len(manifest["streamCounts"]))
+        self.assertEqual(805, manifest["totalCanonicalRecords"])
+        self.assertEqual(5, len(manifest["streamCounts"]))
         self.assertTrue(all(count == 161 for count in manifest["streamCounts"].values()))
+        self.assertEqual(
+            161,
+            manifest["streamCounts"]["LOTTO_5_35::ALL_SESSIONS"],
+        )
 
     def test_refuses_pool_when_any_stream_has_a_shortfall(self):
         self.make_database(per_stream=160)
