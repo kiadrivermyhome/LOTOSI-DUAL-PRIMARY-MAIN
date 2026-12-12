@@ -1,5 +1,6 @@
 package com.lotosi.app.data
 
+import kotlinx.coroutines.CancellationException
 import com.lotosi.app.domain.VerifiedPoolRecordCreator
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LotteryResultPayload
@@ -121,6 +122,8 @@ class ManualRefreshCoordinator(
             } else {
                 try {
                     adapter.fetch(identity)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (error: Exception) {
                     outcomes[adapter.source] = "UNAVAILABLE: ${error.message ?: error.javaClass.simpleName}"
                     return@forEach

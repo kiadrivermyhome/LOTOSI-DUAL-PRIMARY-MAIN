@@ -16,6 +16,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.security.MessageDigest
 import java.time.Instant
+import java.util.concurrent.CancellationException
 
 class ManualRefreshCoordinatorTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
@@ -69,10 +70,12 @@ class ManualRefreshCoordinatorTest {
     private class StubAdapter(
         override val source: PrimarySource,
         private val response: SourceFetchResult,
-        private val calls: MutableMap<PrimarySource, Int>
+        private val calls: MutableMap<PrimarySource, Int>,
+        private val failure: Exception? = null
     ) : PrimarySourceAdapter {
         override suspend fun fetch(identity: DrawIdentity): SourceFetchResult {
             calls[source] = (calls[source] ?: 0) + 1
+            failure?.let { throw it }
             return response
         }
     }
@@ -114,7 +117,8 @@ class ManualRefreshCoordinatorTest {
         clock: () -> Instant = { evaluatedAt },
         adapterSources: List<PrimarySource> = PrimarySource.ACTIVE_PRIMARY_SOURCES.toList(),
         auditWriteFailure: Boolean = false,
-        evidenceAppendFailure: Boolean = false
+        evidenceAppendFailure: Boolean = false,
+        adapterFailures: Map<PrimarySource, Exception> = emptyMap()
     ): Fixture {
         val evidence = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
         val evidenceWriter: SourceEvidenceStore = if (evidenceAppendFailure) {
@@ -128,7 +132,12 @@ class ManualRefreshCoordinatorTest {
         val history = RecordingHistoryWriter(historyResult)
         val calls = mutableMapOf<PrimarySource, Int>()
         val adapters = adapterSources.map { source ->
-            StubAdapter(source, responses[source] ?: SourceFetchResult.NotPublished, calls)
+            StubAdapter(
+                source,
+                responses[source] ?: SourceFetchResult.NotPublished,
+                calls,
+                adapterFailures[source]
+            )
         }
         val creator = CreateVerifiedPoolRecordUseCase(EvaluateStoredTrainingAdmissionUseCase(evidence))
         val auditStore = RecordingAuditStore(auditWriteFailure)
@@ -268,6 +277,32 @@ class ManualRefreshCoordinatorTest {
         assertEquals(1, fixture.history.calls)
         assertEquals(2, report.evidenceRecordIds.size)
         assertEquals("NOT_PUBLISHED", report.sourceOutcomes[PrimarySource.MINH_NGOC_NET_VN])
+    }
+
+    @Test
+    fun cancellationFromProviderFetchIsRethrownWithoutTryingMoreSourcesOrWritingHistory() {
+        val cancellation = CancellationException("simulated user cancellation")
+        val fixture = fixture(
+            responses = mapOf(
+                PrimarySource.XSKT_COM_VN to found(PrimarySource.XSKT_COM_VN),
+                PrimarySource.MINH_CHINH to found(PrimarySource.MINH_CHINH),
+                PrimarySource.MINH_NGOC_NET_VN to found(PrimarySource.MINH_NGOC_NET_VN)
+            ),
+            adapterSources = listOf(
+                PrimarySource.XSKT_COM_VN,
+                PrimarySource.MINH_CHINH,
+                PrimarySource.MINH_NGOC_NET_VN
+            ),
+            adapterFailures = mapOf(PrimarySource.XSKT_COM_VN to cancellation)
+        )
+
+        val thrown = runCatching { refresh(fixture) }.exceptionOrNull()
+
+        assertTrue(thrown is CancellationException)
+        assertEquals(mapOf(PrimarySource.XSKT_COM_VN to 1), fixture.calls)
+        assertEquals(0, fixture.history.calls)
+        assertTrue(fixture.auditStore.audits.isEmpty())
+        assertTrue(fixture.evidenceStore.listRecordIds().isEmpty())
     }
 
     @Test

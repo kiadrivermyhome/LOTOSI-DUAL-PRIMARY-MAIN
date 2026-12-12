@@ -13,6 +13,7 @@ import org.junit.Test
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
+import java.util.concurrent.CancellationException
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -22,6 +23,22 @@ class LatestDrawDiscoveryCoordinatorTest {
     private val latestDate = LocalDate.of(2026, 12, 4)
     private val olderDate = LocalDate.of(2026, 12, 2)
     private val vietnamZone = ZoneId.of("Asia/Ho_Chi_Minh")
+
+    @Test
+    fun providerDiscoveryCancellationPropagatesInsteadOfBecomingPending() = runBlocking {
+        val cancellation = CancellationException("simulated provider cancellation")
+        val adapters = listOf(
+            FakeAdapter(PrimarySource.XSKT_COM_VN) { throw cancellation },
+            FakeAdapter(PrimarySource.MINH_CHINH) { SourceFetchResult.NotPublished },
+            FakeAdapter(PrimarySource.MINH_NGOC_NET_VN) { SourceFetchResult.NotPublished }
+        )
+
+        val thrown = runCatching {
+            LatestDrawDiscoveryCoordinator(adapters).discover(query, latestDate)
+        }.exceptionOrNull()
+
+        assertTrue(thrown is CancellationException)
+    }
 
     @Test
     fun largestProviderDrawIdPreventsFallbackToAnOlderTwoSourceQuorum() = runBlocking {
