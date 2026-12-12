@@ -68,19 +68,16 @@ class HttpPrimarySourceAdapter(
         val lottoAllSessions = product.productId == "LOTTO_5_35" &&
             query.drawSlot == com.lotosi.app.domain.DatasetSnapshotScope.ALL_SESSIONS
 
-        val matches = store.listRecordIds().asSequence()
-            .mapNotNull(store::read)
-            .filter { stored ->
-                val identity = stored.observation.identity
-                stored.observation.source == source &&
-                    identity.productId == query.productId &&
-                    DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId) &&
-                    DrawIdSequenceAuditor.compareNaturalDrawIds(identity.drawId, targetDrawId) == 0 &&
-                    (lottoAllSessions || identity.drawSlot == query.drawSlot) &&
-                    (query.localDate == null ||
-                        identity.drawAt.atZone(PrimarySourceEndpointResolver.LOTOSI_ZONE).toLocalDate() == query.localDate)
-            }
-            .toList()
+        val matches = store.findRecords { observation ->
+            val identity = observation.identity
+            observation.source == source &&
+                identity.productId == query.productId &&
+                DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId) &&
+                DrawIdSequenceAuditor.compareNaturalDrawIds(identity.drawId, targetDrawId) == 0 &&
+                (lottoAllSessions || identity.drawSlot == query.drawSlot) &&
+                (query.localDate == null ||
+                    identity.drawAt.atZone(PrimarySourceEndpointResolver.LOTOSI_ZONE).toLocalDate() == query.localDate)
+        }
 
         if (matches.isEmpty()) return null
         val distinctEvidence = matches.map {
