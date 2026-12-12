@@ -88,13 +88,135 @@ class LatestDrawDiscoveryCoordinator(
         query: LatestDrawDiscoveryQuery,
         targetDrawId: String,
         now: Instant
-    ): LatestDrawDiscoveryRun = discoverInternal(
-        query,
-        LocalDate.now(clock.withZone(zoneId)),
-        now,
-        exactDateOnly = false,
-        targetDrawId = targetDrawId
-    )
+    ): LatestDrawDiscoveryRun {
+        if (!DrawIdSequenceAuditor.isNaturalDrawId(targetDrawId)) {
+            return noData(
+                query, null,
+                "Target draw ID must be a positive natural-number code.",
+                LatestDrawDiscoveryStatus.INVALID_QUERY
+            )
+        }
+
+        // First use the existing product-index routes. A provider page may
+        // contain the target ID even when the other providers' current indexes
+        // have rolled past it. Its own published date/slot is the only allowed
+        // locator for the follow-up exact-date lookups.
+        val indexed = discoverInternal(
+            query,
+            LocalDate.now(clock.withZone(zoneId)),
+            now,
+            exactDateOnly = false,
+            targetDrawId = targetDrawId
+        )
+        if (indexed.status == LatestDrawDiscoveryStatus.QUORUM_TRUE ||
+            indexed.status == LatestDrawDiscoveryStatus.CONFLICT ||
+            indexed.status == LatestDrawDiscoveryStatus.AMBIGUOUS
+        ) return indexed
+
+        val seedCaptures = indexed.captures.distinctBy { it.observation.source }
+        if (seedCaptures.size != 1) return indexed
+
+        val seed = seedCaptures.single()
+        val seedIdentity = seed.observation.identity
+        val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
+            ?: return indexed
+        val lottoAllSessions = product.productId == LotteryProduct.LOTTO_5_35.productId &&
+            query.drawSlot == com.lotosi.app.domain.DatasetSnapshotScope.ALL_SESSIONS
+        val validSeedSlot = product.drawSlots.any { it.slotId == seedIdentity.drawSlot }
+        if (seedIdentity.productId != query.productId ||
+            !DrawIdSequenceAuditor.isNaturalDrawId(seedIdentity.drawId) ||
+            DrawIdSequenceAuditor.compareNaturalDrawIds(seedIdentity.drawId, targetDrawId) != 0 ||
+            !validSeedSlot ||
+            (!lottoAllSessions && seedIdentity.drawSlot != query.drawSlot)
+        ) return indexed
+
+        val sourceDate = seedIdentity.drawAt.atZone(zoneId).toLocalDate()
+        val alreadyCaptured = seedCaptures.mapTo(mutableSetOf()) { it.observation.source }
+        val captures = seedCaptures.toMutableList()
+        val outcomes = linkedMapOf<PrimarySource, String>().apply {
+            putAll(indexed.sourceOutcomes)
+        }
+
+        // Retry only providers that did not yield a valid capture on the index
+        // pass. The exact route is formed by the unchanged resolver from the
+        // source-proven date and concrete slot; Lotto ALL_SESSIONS is narrowed
+        // to the seed's actual DAY_13 or NIGHT_21 slot for this request.
+        for (adapter in adapters.filter { it.source !in alreadyCaptured }) {
+            val exactQuery = PrimarySourceDiscoveryQuery(
+                productId = query.productId,
+                localDate = sourceDate,
+                drawSlot = if (lottoAllSessions) seedIdentity.drawSlot else query.drawSlot,
+                targetDrawId = targetDrawId
+            )
+            val fetch = try {
+                adapter.discover(exactQuery)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                outcomes[adapter.source] =
+                    "UNAVAILABLE: " + (error.message ?: error.javaClass.simpleName)
+                continue
+            }
+
+            when (fetch) {
+                is SourceFetchResult.Found -> {
+                    val capture = fetch.capture
+                    val identity = capture.observation.identity
+                    val exactIdentity = capture.observation.source == adapter.source &&
+                        identity.productId == seedIdentity.productId &&
+                        DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId) &&
+                        DrawIdSequenceAuditor.compareNaturalDrawIds(identity.drawId, targetDrawId) == 0 &&
+                        identity.drawSlot == seedIdentity.drawSlot &&
+                        identity.drawAt.atZone(zoneId).toLocalDate() == sourceDate &&
+                        capture.httpStatusCode == 200 &&
+                        capture.requestedUrl.isNotBlank() &&
+                        capture.sourceUrl.isNotBlank() &&
+                        capture.rawEvidence.isNotEmpty() &&
+                        MessageDigest.isEqual(
+                            sha256Bytes(capture.rawEvidence),
+                            hexToBytes(capture.observation.sha256)
+                        ) &&
+                        LotteryResultPayloadValidator.validate(capture.payload) == PayloadValidation.Valid &&
+                        canonicalResult(capture.payload) == capture.observation.normalizedResult
+                    if (!exactIdentity) {
+                        outcomes[adapter.source] =
+                            "INVALID: exact-date response did not match the source-proven draw identity or raw evidence"
+                    } else if (HttpAgeHeaderValidator.inspect(capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                        outcomes[adapter.source] =
+                            "INVALID: malformed Age response metadata; cache freshness is uncertain"
+                    } else {
+                        captures += capture
+                        outcomes[adapter.source] = "CAPTURED"
+                    }
+                }
+                SourceFetchResult.NotPublished -> outcomes[adapter.source] = "NOT_PUBLISHED"
+                is SourceFetchResult.Unavailable ->
+                    outcomes[adapter.source] = "UNAVAILABLE: " + fetch.reason
+                is SourceFetchResult.Invalid ->
+                    outcomes[adapter.source] = "INVALID: " + fetch.reason
+            }
+        }
+
+        val report = if (captures.isEmpty()) null else {
+            discovery.execute(query, captures.map { it.observation })
+        }
+        val status = report?.status ?: LatestDrawDiscoveryStatus.PENDING
+        val visibleIds = (indexed.observedDrawIds + captures.flatMap { it.visibleDrawIds })
+            .filter(DrawIdSequenceAuditor::isNaturalDrawId)
+            .distinct()
+            .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
+        return LatestDrawDiscoveryRun(
+            query = query,
+            status = status,
+            inspectedDate = sourceDate,
+            report = report,
+            sourceOutcomes = outcomes,
+            reason = report?.reason
+                ?: "No source returned a valid raw capture for the source-proven exact draw date.",
+            captures = captures.distinctBy { it.observation.source },
+            observedDrawIds = visibleIds
+        )
+    }
 
     private suspend fun discoverInternal(
         query: LatestDrawDiscoveryQuery,
