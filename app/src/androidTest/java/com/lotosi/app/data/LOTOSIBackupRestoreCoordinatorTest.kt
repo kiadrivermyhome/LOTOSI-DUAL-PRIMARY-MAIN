@@ -202,6 +202,50 @@ class LOTOSIBackupRestoreCoordinatorTest {
     }
 
     @Test
+    fun rejectsDataPoolBelowFiveProductStreamMinimumBeforeReadingArchive() {
+        val result = runCatching {
+            LOTOSIBackupRestoreCoordinator(context, repository)
+                .restorePublicDataPoolFrom(
+                    source = java.io.ByteArrayInputStream(byteArrayOf()),
+                    expectedArchiveSha256 = "0".repeat(64),
+                    expectedCanonicalRecordCount = 804,
+                    expectedEvidenceReferenceCount = 1_608
+                )
+        }
+
+        assertTrue(result.isFailure)
+        assertTrue(
+            result.exceptionOrNull()?.message.orEmpty()
+                .contains("five-product-stream minimum")
+        )
+        assertEquals(0, repository.storageStats().recordCount)
+        assertEquals(0, repository.storageStats().evidenceReferenceCount)
+    }
+
+    @Test
+    fun accepts805CanonicalRowsAtDataPoolRestorePreflight() {
+        val result = runCatching {
+            LOTOSIBackupRestoreCoordinator(context, repository)
+                .restorePublicDataPoolFrom(
+                    source = java.io.ByteArrayInputStream(byteArrayOf()),
+                    expectedArchiveSha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                    expectedCanonicalRecordCount = 805,
+                    expectedEvidenceReferenceCount = 1_610
+                )
+        }
+
+        // The empty archive must fail at archive-manifest validation, not at the
+        // five-stream count gate. This proves 805 records pass the preflight.
+        assertTrue(result.isFailure)
+        assertTrue(
+            result.exceptionOrNull()?.message.orEmpty()
+                .contains("Bản sao lưu thiếu backup-manifest.json.")
+        )
+        assertEquals(0, repository.storageStats().recordCount)
+        assertEquals(0, repository.storageStats().evidenceReferenceCount)
+    }
+
+    @Test
     fun wrongPasswordIsRejectedBeforeAnyDatabaseOrPersistentFileIsRestored() {
         val archive = createEmptyStoreBackup()
         val result = runCatching {
