@@ -2,7 +2,6 @@ package com.lotosi.app.domain
 
 import java.time.Clock
 import java.time.Instant
-import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /**
@@ -19,7 +18,7 @@ data class G3ManualForecastTarget(
 
 /** Resolves the first still-future G3 publication window from the product catalog. */
 object G3ManualForecastTargetResolver {
-    private val zone: ZoneId = ZoneId.of(ThreeDigitTargetSessionKeyCodec.ZONE_ID)
+    private val zone = LOTOSITime.zoneId
 
     fun resolve(productId: String, requestedAt: Instant): G3ManualForecastTarget? {
         if (requestedAt.nano % 1_000_000 != 0) return null
@@ -105,7 +104,7 @@ class RequestG3SessionForecastUseCase(
             val alreadyContainsTarget = when (existing.formatVersion) {
                 2 -> target.sessionKey in existing.expectedTargetSessions
                 1 -> existing.expectedTargetDrawAts.any { targetAt ->
-                    targetAt.atZone(ZoneId.of(ThreeDigitTargetSessionKeyCodec.ZONE_ID))
+                    targetAt.atZone(LOTOSITime.zoneId)
                         .toLocalDate() == target.sessionKey.targetLocalDate
                 }
                 else -> false

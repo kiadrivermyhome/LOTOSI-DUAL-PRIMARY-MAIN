@@ -7,7 +7,6 @@ import java.io.DataOutputStream
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 
 enum class ThreeDigitTopTenForecastScope(val actualSetKey: String) {
     V32_ALL_PRIZES("ALL_PRIZES_POOLED"),
@@ -357,7 +356,7 @@ object ThreeDigitTopTenForecastReceiptCodec {
     private val SHA256 = Regex("[a-f0-9]{64}")
     private val RUN_ID = Regex("g3\\.[A-Z0-9_]+\\.(V32_ALL_PRIZES|SPECIAL_ONLY)\\.[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
     private val VERSION = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-    private val ZONE = ZoneId.of("Asia/Ho_Chi_Minh")
+    private val ZONE = LOTOSITime.zoneId
     private val SPECIAL_METHODS = listOf("ALL_HISTORY", "RECENT_100", "BLEND_60_40", "ADAPTIVE")
 
     fun create(request: ThreeDigitTopTenForecastReceiptRequest): ThreeDigitTopTenForecastReceipt {
@@ -1263,7 +1262,7 @@ class EvaluateThreeDigitTopTenForecastUseCase(
 
     private fun rejected(reason: String) = ThreeDigitTopTenEvaluationResult.REJECTED(reason)
     private companion object {
-        val ZONE = ZoneId.of("Asia/Ho_Chi_Minh")
+        val ZONE = LOTOSITime.zoneId
         val EVALUATION_VERSION = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,31}")
         val THREE_DIGIT = Regex("\\d{3}")
     }

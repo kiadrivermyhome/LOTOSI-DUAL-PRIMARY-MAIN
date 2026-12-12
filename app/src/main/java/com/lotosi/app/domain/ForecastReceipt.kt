@@ -7,7 +7,6 @@ import java.io.DataOutputStream
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 
 data class ForecastCandidate(
     val rank: Int,
@@ -88,7 +87,7 @@ object ForecastReceiptCodec {
     private val SHA256 = Regex("[a-f0-9]{64}")
     private val TOKEN = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
     private val VERSION = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-    private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+    private val zone = LOTOSITime.zoneId
 
     fun create(request: ForecastReceiptRequest): ForecastReceipt {
         validateRequest(request)?.let { error(it) }

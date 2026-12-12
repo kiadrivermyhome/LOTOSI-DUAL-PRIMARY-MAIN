@@ -6,7 +6,6 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.security.MessageDigest
 import java.time.Instant
-import java.time.ZoneId
 
 data class HypergeometricBaseline(
     val populationSize: Int,
@@ -214,7 +213,7 @@ class EvaluateForecastAgainstCanonicalDrawUseCase {
 
     private companion object {
         val VERSION_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-        val LOTOSI_ZONE = ZoneId.of("Asia/Ho_Chi_Minh")
+        val LOTOSI_ZONE = LOTOSITime.zoneId
     }
 }
 

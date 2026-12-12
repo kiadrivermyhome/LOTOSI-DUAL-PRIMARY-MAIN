@@ -7,7 +7,6 @@ import java.io.DataOutputStream
 import com.lotosi.app.data.PrimarySource
 import java.security.MessageDigest
 import java.time.Instant
-import java.time.ZoneId
 
 /**
  * One canonical, source-verified draw captured by a dataset snapshot.

@@ -1,17 +1,15 @@
-name: LOTOSI Raw Capture Audit
+name: LOTOSI Historical Capture Audit
 
 on:
-  push:
+  workflow_run:
+    workflows: ["LOTOSI Approved Provider Historical Capture"]
+    types: [completed]
     branches: [main]
-    paths:
-      - 'tools/source-audit/**'
-      - '.github/workflows/source-audit-replay.yml'
   workflow_dispatch:
     inputs:
       capture_run_id:
-        description: 'GitHub Actions run ID that produced LOTOSI-Approved-Provider-Raw-Capture'
+        description: "Run ID of a successful LOTOSI Approved Provider Historical Capture workflow on main"
         required: true
-        default: '47258186563'
         type: string
 
 permissions:
@@ -19,15 +17,20 @@ permissions:
   actions: read
 
 concurrency:
-  group: lotosi-raw-capture-audit
+  group: lotosi-historical-capture-audit
   cancel-in-progress: false
 
 jobs:
   audit:
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main') ||
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout canonical main
+      - name: Checkout canonical main audit contracts
         uses: actions/checkout@v4
         with:
           ref: main
@@ -37,19 +40,48 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install offline audit dependency
+      - name: Install historical audit dependency
         run: python -m pip install -r tools/source-audit/requirements.txt
 
-      - name: Download immutable capture artifact
+      - name: Validate producing workflow run and artifact
+        id: validate-source-run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CAPTURE_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.capture_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$CAPTURE_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "Invalid capture run ID." >&2
+            exit 1
+          fi
+          run_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${CAPTURE_RUN_ID}")"
+          printf '%s' "$run_json" | jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .name == "LOTOSI Approved Provider Historical Capture" and
+            .path == ".github/workflows/source-history-capture.yml" and
+            .head_branch == "main" and
+            .conclusion == "success" and
+            .repository.full_name == $repo
+          ' >/dev/null
+          artifacts_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${CAPTURE_RUN_ID}/artifacts?per_page=100")"
+          printf '%s' "$artifacts_json" | jq -e '
+            [.artifacts[] | select(
+              .name == "LOTOSI-Approved-Provider-Historical-Capture" and .expired == false
+            )] | length == 1
+          ' >/dev/null
+          echo "capture_run_id=${CAPTURE_RUN_ID}" >> "$GITHUB_OUTPUT"
+          echo "Validated successful main-branch historical capture run ${CAPTURE_RUN_ID}."
+
+      - name: Download historical capture from its producing run
         uses: actions/download-artifact@v4
         with:
-          name: LOTOSI-Approved-Provider-Raw-Capture
+          name: LOTOSI-Approved-Provider-Historical-Capture
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          run-id: ${{ github.event.inputs.capture_run_id || '47258186563' }}
+          run-id: ${{ steps.validate-source-run.outputs.capture_run_id }}
           path: capture-files
 
-      - name: Repack capture files without changing response bytes
+      - name: Repack dated responses without changing body bytes
         shell: bash
         run: |
           set -euo pipefail
@@ -59,15 +91,81 @@ jobs:
           root = Path("capture-files")
           members = sorted(path for path in root.rglob("*") if path.is_file())
           if not members:
-              raise SystemExit("Downloaded capture artifact is empty.")
-          with ZipFile("provider-capture.zip", "w", ZIP_DEFLATED) as archive:
+              raise SystemExit("Downloaded historical capture artifact is empty.")
+          with ZipFile("historical-capture.zip", "w", ZIP_DEFLATED) as archive:
               for path in members:
-                  archive.write(path, path.relative_to(root).as_posix())
-          print(f"Repacked {len(members)} files; raw response bytes remain unchanged.")
+                  relative = path.relative_to(root)
+                  if ".." in relative.parts:
+                      raise SystemExit(f"Unsafe artifact path: {relative}")
+                  archive.write(path, relative.as_posix())
+          print(f"Repacked {len(members)} artifact files; response body bytes were not modified.")
           PY
 
-      - name: Verify raw capture and exact-draw quorum
-        run: python tools/source-audit/provider_capture_reconciliation.py provider-capture.zip
+      - name: Verify raw manifest provenance, SHA-256 and capture contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib
+          import json
+          from pathlib import PurePosixPath
+          from urllib.parse import urlsplit
+          from zipfile import ZipFile
 
-      - name: Run source disagreement and integrity mutation tests
-        run: python tools/source-audit/test_provider_capture_reconciliation.py provider-capture.zip
+          archive_path = "historical-capture.zip"
+          expected_count = 47
+          with ZipFile(archive_path) as archive:
+              names = set(archive.namelist())
+              if "manifest.json" not in names:
+                  raise SystemExit("Capture manifest is missing.")
+              manifest = json.loads(archive.read("manifest.json"))
+              if manifest.get("captureKind") != "dated-raw-http-response":
+                  raise SystemExit("Unexpected captureKind; expected dated raw HTTP responses.")
+              items = manifest.get("items")
+              if not isinstance(items, list) or len(items) != expected_count:
+                  raise SystemExit(f"Expected {expected_count} dated responses; got {len(items) if isinstance(items, list) else 'invalid'}.")
+
+              seen = set()
+              for item in items:
+                  filename = item.get("bodyFile")
+                  if not isinstance(filename, str) or PurePosixPath(filename).name != filename or filename in seen:
+                      raise SystemExit(f"Missing, unsafe or duplicate bodyFile: {filename!r}")
+                  seen.add(filename)
+                  if item.get("parserStatus") != "NOT_APPLIED_RAW_CAPTURE_ONLY":
+                      raise SystemExit(f"Unexpected parserStatus for {filename}.")
+                  if item.get("httpStatus") != 200 or "text/html" not in item.get("contentType", "").lower():
+                      raise SystemExit(f"Response is not HTTP 200 HTML: {filename}")
+                  body = archive.read(filename)
+                  if len(body) != item.get("bodyBytes") or hashlib.sha256(body).hexdigest() != item.get("sha256"):
+                      raise SystemExit(f"Raw response integrity mismatch: {filename}")
+
+                  if filename.startswith(("xskt_daily_", "xskt_lotto_")):
+                      allowed = {"xskt.com.vn", "www.xskt.com.vn"}
+                  elif filename.startswith("minhchinh_daily_"):
+                      allowed = {"minhchinh.com", "www.minhchinh.com"}
+                  elif filename.startswith("minhngoc_"):
+                      allowed = {"xosominhngoc.net.vn", "www.xosominhngoc.net.vn"}
+                  else:
+                      raise SystemExit(f"Unexpected historical capture filename: {filename}")
+
+                  for field in ("requestedUrl", "finalUrl"):
+                      parsed = urlsplit(item.get(field, ""))
+                      if parsed.scheme != "https" or parsed.hostname not in allowed or parsed.username or parsed.password or parsed.port not in (None, 443):
+                          raise SystemExit(f"Unapproved {field} provenance for {filename}")
+
+              expected_names = seen | {"manifest.json"}
+              if names != expected_names:
+                  raise SystemExit(f"Artifact files differ from manifest. Missing={sorted(expected_names - names)} unexpected={sorted(names - expected_names)}")
+          print(f"PASS: {expected_count} raw response files; SHA-256, byte count, HTTPS host provenance and raw-only capture contract verified.")
+          PY
+
+      - name: Verify historical Lotto 5/35 draw-slot identity and result binding
+        run: python tools/source-audit/test_historical_lotto_slots.py historical-capture.zip
+
+      - name: Verify historical product exact 2-of-3 quorum
+        run: python tools/source-audit/test_historical_product_quorum.py historical-capture.zip
+
+      - name: Record read-only scope
+        run: |
+          echo "Historical source reconciliation only."
+          echo "No canonical-history write, dataset creation, AI-training admission or model promotion was performed."

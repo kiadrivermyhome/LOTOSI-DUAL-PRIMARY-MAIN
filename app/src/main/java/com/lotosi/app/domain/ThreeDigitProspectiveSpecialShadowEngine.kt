@@ -1,7 +1,6 @@
 package com.lotosi.app.domain
 
 import java.time.Instant
-import java.time.ZoneId
 
 /** One code in a legacy prospective special-prize ranking. */
 data class ThreeDigitProspectiveShadowCandidate(
@@ -90,7 +89,7 @@ object ThreeDigitProspectiveSpecialShadowEngine {
         if (snapshot.poolId != expectedPool) {
             return rejected("The 3D snapshot pool does not match its product.")
         }
-        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+        val zone = LOTOSITime.zoneId
         if (snapshot.draws.any { draw ->
                 val localDate = draw.identity.drawAt.atZone(zone).toLocalDate()
                 !product.isScheduled(localDate.dayOfWeek, snapshot.drawSlot)

@@ -296,7 +296,7 @@ object ThreeDigitCandidateBankCodec {
                 ) return "Legacy Candidate Bank must predeclare a unique chronological exact-instant target set."
                 val slot = product.drawSlots.single { it.slotId == request.drawSlot }
                 for (targetAt in expectedTargets) {
-                    val local = targetAt.atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                    val local = targetAt.atZone(LOTOSITime.zoneId)
                     if (!product.isScheduled(local.dayOfWeek, request.drawSlot) ||
                         local.toLocalTime() != slot.windowStart
                     ) return "Legacy Candidate Bank v1 targets must match its exact historical slot-start representation."
@@ -319,10 +319,10 @@ object ThreeDigitCandidateBankCodec {
                 val first = sessions.first()
                 val last = sessions.last()
                 val expectedStart = first.targetLocalDate.atStartOfDay(
-                    java.time.ZoneId.of(ThreeDigitTargetSessionKeyCodec.ZONE_ID)
+                    LOTOSITime.zoneId
                 ).toInstant()
                 val expectedEnd = last.targetLocalDate.plusDays(1).atStartOfDay(
-                    java.time.ZoneId.of(ThreeDigitTargetSessionKeyCodec.ZONE_ID)
+                    LOTOSITime.zoneId
                 ).toInstant().minusMillis(1)
                 if (request.oosStartAt != expectedStart || request.oosEndAt != expectedEnd) {
                     return "Candidate Bank v2 OOS range must derive from target session dates, not guessed draw timestamps."
@@ -664,7 +664,7 @@ class ThreeDigitCandidateBankOosComparisonUseCase {
                 evaluation.actualIdentity.productId != key.productId ||
                     evaluation.actualIdentity.drawSlot != key.drawSlot ||
                     evaluation.actualIdentity.drawAt.atZone(
-                        java.time.ZoneId.of(ThreeDigitTargetSessionKeyCodec.ZONE_ID)
+                        LOTOSITime.zoneId
                     ).toLocalDate() != key.targetLocalDate ||
                     ThreeDigitTargetSessionKeyCodec.validateActualTimestamp(
                         key, evaluation.actualIdentity.drawAt
