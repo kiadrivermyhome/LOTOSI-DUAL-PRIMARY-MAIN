@@ -38,15 +38,13 @@ class PrimarySourceLiveIndexContractTest {
             expectedPayload = "3,8,9,13,15,38",
             // Raw response SHA-256: 4aa5e3cdcf843005418ba10f93cf782739e410f44bd459daf593f49a9c9bedbe
             html = """
-                <html><body>
-                <h1>Xổ số Mega 6/45 200 ngày</h1>
-                <div class="box-ketqua">
+                <html><body><section id="center-content"><div class="box-kq-toanquoc"><h1>Xổ số Mega 6/45 200 ngày</h1></div><div class="box-ketqua">
                   <h2>1. <a href="/xsmega645">Xổ số Mega</a> <a href="/xsmega645/ngay-11-12">ngày 11/12</a> (Thứ Sáu)</h2>
                   <table class="result">
                     <tr><td class="kmt" colspan="2"><span>Kỳ mở thưởng:</span><a href="/xsmega645/ngay-11-12-2026"><b>#01600</b></a></td></tr>
                     <tr><td class="ketquatxt">Kết quả</td><td class="megaresult"><em>03 08 09 13 15 38</em></td></tr>
                   </table>
-                </div>
+                </div></section>
                 </body></html>
             """.trimIndent()
         ),
@@ -59,16 +57,14 @@ class PrimarySourceLiveIndexContractTest {
             expectedPayload = "3,16,37,41,43,54|S:9",
             // Raw response SHA-256: 32fe8e441608b9696b3aaadfbbc2a7ee2d8c98ccf370aee9c39f9e639f139302
             html = """
-                <html><body>
-                <h1>Xổ số Power 6/55 200 ngày</h1>
-                <div class="box-ketqua">
+                <html><body><section id="center-content"><div class="box-kq-toanquoc"><h1>Xổ số Power 6/55 200 ngày</h1></div><div class="box-ketqua">
                   <h2>1. <a href="/xspower">Xổ số Power</a> <a href="/xspower/ngay-10-12">ngày 10/12</a> (Thứ Năm)</h2>
                   <table class="result">
                     <tr><td class="kmt" colspan="2"><span>Kỳ mở thưởng:</span><a href="/xspower/ngay-10-12-2026"><b>#01435</b></a></td></tr>
                     <tr><td class="ketquatxt">Kết quả</td><td class="megaresult"><em>03 16 37 41 43 54</em></td></tr>
                     <tr class="jp2"><td>Số JP2</td><td class="megaresult">09</td></tr>
                   </table>
-                </div>
+                </div></section>
                 </body></html>
             """.trimIndent()
         ),
@@ -81,9 +77,7 @@ class PrimarySourceLiveIndexContractTest {
             expectedPayload = "FIRST:548,564,679,799|SECOND:059,329,456,693,765,931|SPECIAL:387,772|THIRD:136,337,371,421,469,628,674,675",
             // Raw response SHA-256: be3f04c7b15817b8314d2e33c7ff103617ee9a2e6b1c148bfdfce8a499fbad73
             html = """
-                <html><body>
-                <h1>Xổ số Max 3D 200 ngày</h1>
-                <div class="box-ketqua">
+                <html><body><section id="center-content"><div class="box-kq-toanquoc"><h1>Xổ số Max 3D 200 ngày</h1></div><div class="box-ketqua">
                   <h2>1. <a href="/xsmax3d">Xổ số Max 3D</a> <a href="/xsmax3d/ngay-11-12">ngày 11/12</a> (Thứ Sáu)</h2>
                   <table class="max3d">
                     <tr><th>Max 3D</th><th class="kmt">Kỳ MT: <a href="/xsmax3d/ngay-11-12-2026"><b>#01170</b></a></th><th>MAX 3D+</th></tr>
@@ -92,7 +86,7 @@ class PrimarySourceLiveIndexContractTest {
                     <tr><td class="name">Giải ba</td><td><b>456 765</b><br/><b>693 059</b><br/><b>931 329</b></td><td></td></tr>
                     <tr><td class="name">Giải tư (KK)</td><td><b>337 371</b><br/><b>421 675</b><br/><b>628 674</b><br/><b>469 136</b></td><td></td></tr>
                   </table>
-                </div>
+                </div></section>
                 </body></html>
             """.trimIndent()
         ),
@@ -105,9 +99,7 @@ class PrimarySourceLiveIndexContractTest {
             expectedPayload = "FIRST:391,438,497,779|SECOND:291,620,740,777,910,978|SPECIAL:287,378|THIRD:060,119,489,716,766,810,851,918",
             // Raw response SHA-256: cccdd7b62ac8fc30e75b39b50faa59e1f0e6c050bdd6422cfe7528c1d8a3cf2c
             html = """
-                <html><body>
-                <h1>Xổ số Max 3D Pro 200 ngày</h1>
-                <div class="box-ketqua">
+                <html><body><section id="center-content"><div class="box-kq-toanquoc"><h1>Xổ số Max 3D Pro 200 ngày</h1></div><div class="box-ketqua">
                   <h2>1. <a href="/xsmax3dpro">Xổ số Max 3D Pro</a> <a href="/xsmax3dpro/ngay-10-12">ngày 10/12</a> (Thứ Năm)</h2>
                   <table class="max3d">
                     <tr><th>Giải</th><th class="kmt">Kỳ MT: <a href="/xsmax3dpro/ngay-10-12-2026"><b>#00816</b></a></th><th>Trúng giải</th></tr>
@@ -117,7 +109,7 @@ class PrimarySourceLiveIndexContractTest {
                     <tr><td class="name">Giải nhì</td><td><b>740 777</b><br/><b>910 620</b><br/><b>978 291</b></td><td class="name">2</td></tr>
                     <tr><td class="name">Giải ba</td><td><b>851 119</b><br/><b>918 060</b><br/><b>766 716</b><br/><b>810 489</b></td><td class="name">7</td></tr>
                   </table>
-                </div>
+                </div></section>
                 </body></html>
             """.trimIndent()
         ),
@@ -130,15 +122,13 @@ class PrimarySourceLiveIndexContractTest {
             expectedPayload = "7,17,20,27,34|S:3",
             // Raw response SHA-256: ea0f7365b3fa445eaef9b254835079ec2536e6e32428bed4d11646af807b50e0
             html = """
-                <html><body>
-                <h1>Xổ số Lotto 5/35 200 ngày</h1>
-                <div class="box-ketqua">
+                <html><body><section id="center-content"><div class="box-kq-toanquoc"><h1>Xổ số Lotto 5/35 200 ngày</h1></div><div class="box-ketqua">
                   <h2>1. <a href="/xslotto-5-35">Xổ số Lotto 5/35</a> <a href="/xslotto-5-35/ngay-12-12">ngày 12/12</a> (Thứ Bảy)</h2>
                   <table class="result">
                     <tr><td class="kmt" colspan="2"><span>Kỳ mở thưởng:</span><a href="/xslotto-13h/ngay-12-12-2026"><b>#01063 (13h)</b></a></td></tr>
                     <tr><td class="ketquatxt">Kết quả</td><td class="megaresult"><em>07 17 20 27 34 <span>03</span></em></td></tr>
                   </table>
-                </div>
+                </div></section>
                 </body></html>
             """.trimIndent()
         )
