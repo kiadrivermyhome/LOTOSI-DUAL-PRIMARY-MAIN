@@ -202,9 +202,9 @@ def stream_counts(database: Path) -> dict[str, int]:
         connection.close()
     counts = {scope: 0 for scope in pool.STREAMS}
     for product, slot, count in rows:
-        scope = f"{product}::{slot}"
-        pool.require(scope in counts, f"Unexpected canonical stream in phone sync: {scope}")
-        counts[scope] = count
+        scope = pool._stream_scope(product, slot)
+        pool.require(scope in counts, f"Unexpected canonical product stream in phone sync: {product}::{slot}")
+        counts[scope] += count
     return counts
 
 
