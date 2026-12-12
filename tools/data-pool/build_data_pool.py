@@ -25,6 +25,10 @@ DATABASE_PATH = "database/lotosi-canonical-history.db"
 EVIDENCE_PREFIX = "app_files/immutable-source-evidence/"
 DATABASE_VERSION = 3
 MINIMUM_DRAWS_PER_STREAM = 161
+MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
+MAX_CONTENT_FILE_BYTES = 64 * 1024 * 1024
+MAX_TOTAL_CONTENT_BYTES = 512 * 1024 * 1024
+MAX_CONTENT_FILES = 4096
 ACTIVE_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN"}
 STREAMS = {
     "POWER_6_55::EVENING": ("POWER_6_55", "EVENING"),
@@ -128,11 +132,12 @@ def _verify_raw_blobs(zf: zipfile.ZipFile, names: set[str], evidence_hashes: set
 
 
 def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -> dict:
-    require(archive.is_file() and archive.stat().st_size > 0, "Data-pool archive is missing or empty.")
+    require(archive.is_file() and archive.stat().st_size in range(1, MAX_ARCHIVE_BYTES + 1), "Data-pool archive is missing or exceeds the Android restore limit.")
     with zipfile.ZipFile(archive, "r") as zf:
         infos = zf.infolist()
         names = [item.filename for item in infos]
         require(len(names) == len(set(names)), "Archive contains duplicate paths.")
+        require(len(names) <= MAX_CONTENT_FILES + 1, "Archive contains too many files for Android restore.")
         for name in names:
             _safe_archive_path(name)
         require("backup-manifest.json" in names, "Archive is missing backup-manifest.json.")
@@ -142,6 +147,7 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
         entries = manifest.get("contentFiles")
         require(isinstance(entries, list) and entries, "Backup manifest contentFiles is empty.")
         expected = {}
+        total_uncompressed = 0
         for entry in entries:
             path = entry.get("path")
             _safe_archive_path(path or "")
@@ -150,7 +156,9 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
             require(path not in expected, f"Manifest repeats path: {path}")
             size = entry.get("sizeBytes")
             digest = entry.get("sha256")
-            require(isinstance(size, int) and size >= 0, f"Invalid size in manifest: {path}")
+            require(isinstance(size, int) and 0 <= size <= MAX_CONTENT_FILE_BYTES, f"Invalid or oversized content file: {path}")
+            total_uncompressed += size
+            require(total_uncompressed <= MAX_TOTAL_CONTENT_BYTES, "Uncompressed pool exceeds the Android restore limit.")
             require(isinstance(digest, str) and SHA256_RE.fullmatch(digest), f"Invalid SHA-256 in manifest: {path}")
             body = zf.read(path)
             require(len(body) == size, f"File size mismatch: {path}")
@@ -288,7 +296,10 @@ def build_archive(database: Path, evidence_dir: Path, archive: Path) -> None:
             require(EVIDENCE_FILE_RE.fullmatch(path.name) is not None,
                     f"Unexpected evidence file in input directory: {path.name}")
             sources.append((EVIDENCE_PREFIX + path.name, path))
-    require(len(sources) > 1, "No immutable evidence files were supplied.")
+    require(1 < len(sources) <= MAX_CONTENT_FILES, "Immutable evidence file count is empty or exceeds Android restore limits.")
+    total_bytes = sum(source.stat().st_size for _, source in sources)
+    require(total_bytes <= MAX_TOTAL_CONTENT_BYTES, "Uncompressed pool exceeds the Android restore limit.")
+    require(all(source.stat().st_size <= MAX_CONTENT_FILE_BYTES for _, source in sources), "A pool file exceeds the Android restore per-file limit.")
 
     content_entries = []
     try:
@@ -314,6 +325,7 @@ def build_archive(database: Path, evidence_dir: Path, archive: Path) -> None:
                 "backup-manifest.json",
                 json.dumps(backup_manifest, ensure_ascii=False, indent=2) + "\n",
             )
+        require(archive.stat().st_size <= MAX_ARCHIVE_BYTES, "Compressed data pool exceeds the Android restore limit.")
         validate_archive(archive)
     except Exception:
         archive.unlink(missing_ok=True)
