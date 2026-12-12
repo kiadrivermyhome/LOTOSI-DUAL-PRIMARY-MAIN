@@ -42,7 +42,7 @@ The separate workflow `.github/workflows/lotto-session-raw-capture.yml` is confi
 
 ## Package compression
 
-The production Data Pool builder already uses ZIP `DEFLATE` compression level 9, the maximum level supported by the Android-compatible ZIP restore path. Immutable raw evidence files already stored as `.gz` remain byte-for-byte unchanged inside the bundle; their internal SHA-256 checks continue to apply. The scheduled raw-capture workflow also uses ZIP `DEFLATE` level 9 and disables a second compression pass when uploading the already-compressed ZIP artifact. Do not switch to LZMA/BZIP2 or rewrite canonical/evidence bytes merely to reduce archive size; restore compatibility and source integrity take priority.
+The production Data Pool builder uses ZIP `DEFLATE` level 9 for the SQLite database and plain metadata. Evidence members already stored as `.gz` are re-encoded with gzip level 9 and a fixed timestamp, then stored directly inside ZIP rather than compressed a second time. The decompressed evidence payload bytes remain identical; the builder's backup manifest hashes each packaged member and the validator checks raw/evidence SHA-256 references after decompression. The scheduled raw-capture workflow also uses ZIP `DEFLATE` level 9 and disables a second compression pass when uploading the already-compressed ZIP artifact. Do not switch to LZMA/BZIP2 or alter canonical records; Android restore compatibility and evidence integrity take priority.
 
 ## First-install behavior
 
