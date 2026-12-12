@@ -229,6 +229,32 @@ class BulkSourceReservoirCoordinator(
         var lastReport: ManualRefreshReport? = null
         var latestVerifiedDrawId: String? = null
         identities.forEachIndexed { index, identity ->
+            // Incremental mode: a Canonical TRUE row with two independently
+            // persisted, matching immutable source records is complete. Do not
+            // re-fetch its dated provider pages on every daily run.
+            val existingCanonical = records.firstOrNull {
+                it.identity == identity && it.verificationStatus == VerificationStatus.TRUE.name
+            }
+            if (existingCanonical != null) {
+                val existingNormalized = canonicalResult(existingCanonical.payload)
+                val storedObservations = evidenceStore.findRecords { observation ->
+                    observation.identity == identity &&
+                        observation.normalizedResult == existingNormalized &&
+                        observation.source in PrimarySource.ACTIVE_PRIMARY_SOURCES
+                }.map { it.observation }
+                if (VerifiedCanonicalEvidenceSkipPolicy.canSkip(
+                        identity = identity,
+                        canonicalStatus = existingCanonical.verificationStatus,
+                        canonicalNormalizedResult = existingNormalized,
+                        storedObservations = storedObservations
+                    )
+                ) {
+                    aggregate = aggregate.include(UpdateAllGamesDisposition.ALREADY_CURRENT)
+                    latestVerifiedDrawId = maxDrawId(latestVerifiedDrawId, identity.drawId)
+                    return@forEachIndexed
+                }
+            }
+
             val drawDate = identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate()
             onEvent(
                 UpdateAllGamesEvent.BackfillProgress(
@@ -325,9 +351,6 @@ class BulkSourceReservoirCoordinator(
                 )
             }
 
-            val existingCanonical = records.firstOrNull {
-                it.identity == identity && it.verificationStatus == VerificationStatus.TRUE.name
-            }
             val canonicalPayloadAgrees = existingCanonical != null &&
                 verification.status == VerificationStatus.TRUE &&
                 captures.values.filter { it.observation.source in verification.agreeingSources }
