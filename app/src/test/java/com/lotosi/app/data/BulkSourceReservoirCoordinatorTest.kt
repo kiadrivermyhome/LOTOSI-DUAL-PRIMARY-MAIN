@@ -37,17 +37,39 @@ class BulkSourceReservoirCoordinatorTest {
                 )
             }
         }
-        val batchParser = PrimarySourceBatchParser { source, query, url, raw, retrievedAt, requested, status, headers ->
-            val identities = when (query.productId) {
-                "LOTTO_5_35" -> listOf(
-                    identity(query.productId, "01040", "DAY_13"),
-                    identity(query.productId, "01041", "NIGHT_21")
-                )
-                else -> listOf(identity(query.productId, idFor(query.productId), "EVENING"))
+        val batchParser = object : PrimarySourceBatchParser {
+            override fun parseDiscoveryBatch(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): List<PrimarySourceCapture> {
+                val identities = when (query.productId) {
+                    "LOTTO_5_35" -> listOf(
+                        identity(query.productId, "01040", "DAY_13"),
+                        identity(query.productId, "01041", "NIGHT_21")
+                    )
+                    else -> listOf(identity(query.productId, idFor(query.productId), "EVENING"))
+                }
+                return identities.map { draw ->
+                    capture(source, draw, sourceUrl, rawEvidence, retrievedAt, requestedUrl, httpStatusCode, responseHeaders)
+                }
             }
-            identities.map { draw ->
-                capture(source, draw, url, raw, retrievedAt, requested, status, headers)
-            }
+
+            override fun parseDiscovery(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): SourceFetchResult = SourceFetchResult.Invalid("Unexpected exact-date lookup in bulk quorum test.")
         }
         val manual = RecordingManualRefreshRunner()
         val coordinator = BulkSourceReservoirCoordinator(

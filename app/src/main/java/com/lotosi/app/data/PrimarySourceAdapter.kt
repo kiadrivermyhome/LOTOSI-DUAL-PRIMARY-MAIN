@@ -56,7 +56,7 @@ interface PrimarySourceAdapter {
  * provider history/index response. Implementations must not write Canonical
  * History or promote unverified records.
  */
-fun interface PrimarySourceBatchParser {
+interface PrimarySourceBatchParser {
     fun parseDiscoveryBatch(
         source: PrimarySource,
         query: PrimarySourceDiscoveryQuery,
@@ -67,4 +67,15 @@ fun interface PrimarySourceBatchParser {
         httpStatusCode: Int = 200,
         responseHeaders: Map<String, String> = emptyMap()
     ): List<PrimarySourceCapture>
+
+    fun parseDiscovery(
+        source: PrimarySource,
+        query: PrimarySourceDiscoveryQuery,
+        sourceUrl: String,
+        rawEvidence: ByteArray,
+        retrievedAt: Instant,
+        requestedUrl: String = sourceUrl,
+        httpStatusCode: Int = 200,
+        responseHeaders: Map<String, String> = emptyMap()
+    ): SourceFetchResult
 }

@@ -29,15 +29,15 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
      * window start) for compatibility; it is not the provider's actual
      * broadcast timestamp.
      */
-    fun parseDiscovery(
+    override fun parseDiscovery(
         source: PrimarySource,
         query: PrimarySourceDiscoveryQuery,
         sourceUrl: String,
         rawEvidence: ByteArray,
         retrievedAt: Instant,
-        requestedUrl: String = sourceUrl,
-        httpStatusCode: Int = 200,
-        responseHeaders: Map<String, String> = emptyMap()
+        requestedUrl: String,
+        httpStatusCode: Int,
+        responseHeaders: Map<String, String>
     ): SourceFetchResult {
         if (rawEvidence.isEmpty()) return SourceFetchResult.Invalid("Raw HTML response is empty.")
         if (source !in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
