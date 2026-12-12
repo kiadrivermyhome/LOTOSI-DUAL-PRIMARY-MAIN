@@ -167,7 +167,12 @@ jobs:
           for name, url in targets:
               target_meta = target_metadata.get(name, {
                   "endpointRole": "DATED_EVIDENCE",
-                  "source": name.split("_", 1)[0].upper(),
+                  "source": (
+                      "XSKT_COM_VN" if name.startswith("xskt_") else
+                      "MINH_CHINH" if name.startswith("minhchinh_") else
+                      "MINH_NGOC_NET_VN" if name.startswith("minhngoc_") else
+                      "UNKNOWN"
+                  ),
                   "productIds": [],
               })
               parsed = urllib.parse.urlparse(url)
