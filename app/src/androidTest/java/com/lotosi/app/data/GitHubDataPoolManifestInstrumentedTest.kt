@@ -21,9 +21,9 @@ class GitHubDataPoolManifestInstrumentedTest {
           "requiredQuorum":2,
           "activeSources":["XSKT_COM_VN","MINH_CHINH","MINH_NGOC_NET_VN"],
           "sourceCommitSha":"0123456789abcdef0123456789abcdef01234567",
-          "totalCanonicalRecords":966,
-          "totalEvidenceReferences":1932,
-          "evidenceMetadataRecordCount":1932,
+          "totalCanonicalRecords":805,
+          "totalEvidenceReferences":1610,
+          "evidenceMetadataRecordCount":1610,
           "rawEvidenceBlobCount":1932,
           "archiveBytes":1024,
           "archiveSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -33,26 +33,34 @@ class GitHubDataPoolManifestInstrumentedTest {
             "MAX_3D_PRO::EVENING":161,
             "MEGA_6_45::EVENING":161,
             "MAX_3D::EVENING":161,
-            "LOTTO_5_35::DAY_13":161,
-            "LOTTO_5_35::NIGHT_21":161
+"LOTTO_5_35::ALL_SESSIONS":161
           }
         }
         """.trimIndent()
     )
 
     @Test
-    fun acceptsExactlySixCompleteVerifiedStreams() {
+    fun acceptsExactlyFiveCompleteProductStreamsIncludingBothLottoSessions() {
         val parsed = GitHubDataPoolManifest.parse(manifest())
-        assertEquals(966, parsed.totalCanonicalRecords)
-        assertEquals(6, parsed.streamCounts.size)
+        assertEquals(805, parsed.totalCanonicalRecords)
+        assertEquals(5, parsed.streamCounts.size)
         assertTrue(parsed.streamCounts.values.all { it >= 161 })
         assertEquals(161, parsed.minimumDrawsPerStream)
     }
 
     @Test
-    fun rejectsPoolWhenAnyProductSlotIsBelow161() {
+    fun rejectsPoolWhenCombinedLottoStreamIsBelow161() {
         val json = manifest()
-        json.getJSONObject("streamCounts").put("LOTTO_5_35::NIGHT_21", 160)
+        json.getJSONObject("streamCounts").put("LOTTO_5_35::ALL_SESSIONS", 160)
+        val rejected = runCatching { GitHubDataPoolManifest.parse(json) }.isFailure
+        assertTrue(rejected)
+    }
+
+    @Test
+    fun rejectsPoolWhenAProductStreamContainsMoreThan161Draws() {
+        val json = manifest()
+        json.getJSONObject("streamCounts").put("LOTTO_5_35::ALL_SESSIONS", 162)
+        json.put("totalCanonicalRecords", 806)
         val rejected = runCatching { GitHubDataPoolManifest.parse(json) }.isFailure
         assertTrue(rejected)
     }
