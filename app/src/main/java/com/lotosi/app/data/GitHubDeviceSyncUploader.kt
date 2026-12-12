@@ -193,8 +193,8 @@ class GitHubDeviceSyncUploader(
             .put("name", "LOTOSI Device Sync Inbox")
             .put(
                 "body",
-                "Append-only uploads from user-authorized LOTOSI Android devices. " +
-                    "Assets are validated by GitHub Actions before entering the canonical data pool."
+                "Latest full-history snapshot per user-authorized LOTOSI Android device. " +
+                    "GitHub Actions validates and append-merges snapshots before publishing the canonical data pool."
             )
             .put("draft", false)
             .put("prerelease", true)
