@@ -21,7 +21,7 @@ import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 /** Read-only parser: verifies exact draw identity and returns raw source evidence. */
-class PrimarySourceHtmlParser {
+class PrimarySourceHtmlParser : PrimarySourceBatchParser {
     /**
      * Parses a date-scoped provider page before the draw ID is known.
      * Cross-provider identity is Product ID + Draw ID + local date + slot.
@@ -519,15 +519,15 @@ class PrimarySourceHtmlParser {
      * raw response once and stores separate immutable identity/provenance records.
      * This stage never writes Canonical History and never starts training.
      */
-    fun parseDiscoveryBatch(
+    override fun parseDiscoveryBatch(
         source: PrimarySource,
         query: PrimarySourceDiscoveryQuery,
         sourceUrl: String,
         rawEvidence: ByteArray,
         retrievedAt: Instant,
-        requestedUrl: String = sourceUrl,
-        httpStatusCode: Int = 200,
-        responseHeaders: Map<String, String> = emptyMap()
+        requestedUrl: String,
+        httpStatusCode: Int,
+        responseHeaders: Map<String, String>
     ): List<PrimarySourceCapture> {
         if (rawEvidence.isEmpty() || source !in PrimarySource.ACTIVE_PRIMARY_SOURCES) return emptyList()
         return runCatching {

@@ -33,7 +33,7 @@ import java.time.Clock
 class BulkSourceReservoirCoordinator(
     private val getProductCatalog: GetProductCatalogUseCase,
     private val httpFetcher: PrimarySourceHttpFetcher,
-    private val parser: PrimarySourceHtmlParser,
+    private val parser: PrimarySourceBatchParser,
     private val evidenceStore: SourceEvidenceStore,
     private val manualRefresh: ManualRefreshRunner,
     private val historyReader: ProductSlotCanonicalHistoryReader,
