@@ -94,7 +94,8 @@ class SyncDatePlannerTest {
         assertEquals(159, plan.missingDrawIds.size)
         assertEquals("01595", plan.missingDrawIds.first())
         assertEquals("01436", plan.missingDrawIds.last())
-        assertEquals(159L, plan.sequenceAudit?.missingDrawIdCount)
+        // The 161-ID window has 159 IDs still to fetch; the canonical sequence audit sees one internal gap between the two stored IDs.
+        assertEquals(1L, plan.sequenceAudit?.missingDrawIdCount)
         assertNull(plan.date)
         assertNull(plan.inspectedDate)
     }
