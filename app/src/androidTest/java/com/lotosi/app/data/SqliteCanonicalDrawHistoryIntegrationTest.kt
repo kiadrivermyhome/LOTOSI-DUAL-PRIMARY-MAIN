@@ -415,7 +415,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
             assertEquals(161, snapshot.draws.size)
             assertEquals("01437", snapshot.draws.first().identity.drawId)
             assertEquals("01597", snapshot.draws.last().identity.drawId)
-            assertFalse(snapshot.draws.any { it.identity.drawId == "01418" })
+            assertTrue(snapshot.draws.none { it.identity.drawId == "01418" })
             assertEquals(180, repository.readHistory(productId = "POWER_6_55", drawSlot = "EVENING").size)
             assertEquals(snapshot, snapshotStore.read(snapshot.snapshotId))
         } finally {
