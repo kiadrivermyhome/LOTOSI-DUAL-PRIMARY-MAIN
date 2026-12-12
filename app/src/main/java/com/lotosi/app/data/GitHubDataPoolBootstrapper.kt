@@ -31,8 +31,7 @@ data class GitHubDataPoolManifest(
             "MAX_3D_PRO::EVENING",
             "MEGA_6_45::EVENING",
             "MAX_3D::EVENING",
-            "LOTTO_5_35::DAY_13",
-            "LOTTO_5_35::NIGHT_21"
+            "LOTTO_5_35::ALL_SESSIONS"
         )
         private val ACTIVE_SOURCES = setOf("XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN")
         private val SHA256 = Regex("[a-f0-9]{64}")
@@ -54,10 +53,10 @@ data class GitHubDataPoolManifest(
 
             val countsJson = json.getJSONObject("streamCounts")
             val keys = countsJson.keys().asSequence().toSet()
-            require(keys == REQUIRED_STREAMS) { "Data-pool manifest must enumerate exactly six product/slot streams." }
+            require(keys == REQUIRED_STREAMS) { "Data-pool manifest must enumerate exactly five product streams." }
             val counts = REQUIRED_STREAMS.associateWith { scope ->
                 countsJson.getInt(scope).also { count ->
-                    require(count >= 161) { "Data pool is incomplete for ${scope}: $count/161." }
+                    require(count == 161) { "Data pool must contain exactly 161 consecutive draws for ${scope}: $count/161." }
                 }
             }
 
@@ -82,9 +81,9 @@ data class GitHubDataPoolManifest(
             val totalEvidence = json.optInt("totalEvidenceReferences", -1)
             val metadataRecords = json.optInt("evidenceMetadataRecordCount", -1)
             val rawBlobs = json.optInt("rawEvidenceBlobCount", -1)
-            require(totalRecords >= REQUIRED_STREAMS.size * 161 &&
+            require(totalRecords == REQUIRED_STREAMS.size * 161 &&
                 counts.values.sum() == totalRecords) {
-                "Data-pool canonical record totals do not match the six stream counts."
+                "Data-pool canonical record totals do not match exactly five 161-draw product streams."
             }
             require(totalEvidence >= totalRecords * 2 &&
                 metadataRecords >= totalEvidence && rawBlobs > 0) {
