@@ -176,7 +176,10 @@ class DataPoolBuilderTest(unittest.TestCase):
 
     def test_rejects_evidence_normalized_payload_that_differs_from_canonical_history(self):
         self.make_database()
-        metadata = next(self.evidence.glob("*.evidence.gz"))
+        metadata = next(
+            path for path in self.evidence.glob("*.evidence.gz")
+            if b"MEGA_6_45" in gzip.decompress(path.read_bytes())
+        )
         encoded = gzip.decompress(metadata.read_bytes())
         marker = b"1,2,3,4,5,6"
         self.assertIn(marker, encoded)
