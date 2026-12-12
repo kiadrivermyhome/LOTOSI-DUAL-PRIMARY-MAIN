@@ -48,6 +48,46 @@ class GitHubAuthenticatedHttpClientTest {
     }
 
     @Test
+    fun removesBearerHeaderAcrossMultipleOfficialGitHubRedirects() {
+        val api = FakeConnection(
+            URL("https://api.github.com/repos/owner/repo/releases/assets/11"),
+            status = 302,
+            headers = mapOf("Location" to "https://github.com/owner/repo/releases/download/tag/pool.zip")
+        )
+        val github = FakeConnection(
+            URL("https://github.com/owner/repo/releases/download/tag/pool.zip"),
+            status = 302,
+            headers = mapOf("Location" to "https://objects.githubusercontent.com/pool.zip?signature=temporary")
+        )
+        val cdn = FakeConnection(
+            URL("https://objects.githubusercontent.com/pool.zip?signature=temporary"),
+            status = 200,
+            body = "pool".toByteArray()
+        )
+        val client = GitHubAuthenticatedHttpClient { url ->
+            when (url.host) {
+                "api.github.com" -> api
+                "github.com" -> github
+                "objects.githubusercontent.com" -> cdn
+                else -> error("Unexpected host: ${url.host}")
+            }
+        }
+
+        val result = client.openGet(
+            "https://api.github.com/repos/owner/repo/releases/assets/11",
+            "ghu_test_token",
+            "application/octet-stream"
+        )
+        result.useConnection { assertEquals("pool", it.inputStream.readBytes().decodeToString()) }
+
+        assertEquals("Bearer ghu_test_token", api.requestProperty("Authorization"))
+        assertNull(github.requestProperty("Authorization"))
+        assertNull(cdn.requestProperty("Authorization"))
+        assertTrue(api.disconnected)
+        assertTrue(github.disconnected)
+    }
+
+    @Test
     fun publicDownloadCanProceedWithoutAuthorizationHeader() {
         val api = FakeConnection(
             URL("https://api.github.com/repos/owner/repo/releases/tags/data-pool-current"),
