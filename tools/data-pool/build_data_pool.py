@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""Build and validate the immutable LOTOSI GitHub bootstrap data pool.
+
+The bundle uses the existing LOTOSI_BACKUP ZIP layout so Android can reuse
+its established path/hash/SQLite/empty-store restore guards. No draw data is
+created or inferred by this tool.
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import json
+import re
+import sqlite3
+import sys
+import zipfile
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+
+FORMAT = "LOTOSI_BACKUP"
+FORMAT_VERSION = 1
+DATABASE_PATH = "database/lotosi-canonical-history.db"
+EVIDENCE_PREFIX = "app_files/immutable-source-evidence/"
+DATABASE_VERSION = 3
+MINIMUM_DRAWS_PER_STREAM = 161
+ACTIVE_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN"}
+STREAMS = {
+    "POWER_6_55::EVENING": ("POWER_6_55", "EVENING"),
+    "MAX_3D_PRO::EVENING": ("MAX_3D_PRO", "EVENING"),
+    "MEGA_6_45::EVENING": ("MEGA_6_45", "EVENING"),
+    "MAX_3D::EVENING": ("MAX_3D", "EVENING"),
+    "LOTTO_5_35::DAY_13": ("LOTTO_5_35", "DAY_13"),
+    "LOTTO_5_35::NIGHT_21": ("LOTTO_5_35", "NIGHT_21"),
+}
+SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
+DRAW_ID_RE = re.compile(r"^[0-9]+$")
+EVIDENCE_FILE_RE = re.compile(r"^[a-f0-9]{64}\.(?:evidence(?:\.gz)?|raw\.gz)$")
+
+
+class PoolValidationError(RuntimeError):
+    pass
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise PoolValidationError(message)
+
+
+def _safe_archive_path(path: str) -> None:
+    parsed = PurePosixPath(path)
+    require(
+        path and not path.startswith("/") and "\\" not in path
+        and all(part not in ("", ".", "..") for part in parsed.parts),
+        f"Unsafe archive path: {path!r}",
+    )
+
+
+def _payload_is_valid(product: str, kind: str, raw: str) -> bool:
+    try:
+        payload = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        return False
+
+    if product in {"MEGA_6_45", "POWER_6_55", "LOTTO_5_35"}:
+        if kind != "NUMBER_DRAW" or not isinstance(payload, dict):
+            return False
+        expected_count, maximum, special_max = {
+            "MEGA_6_45": (6, 45, None),
+            "POWER_6_55": (6, 55, 55),
+            "LOTTO_5_35": (5, 35, 12),
+        }[product]
+        main = payload.get("mainNumbers")
+        special = payload.get("specialNumber")
+        if not isinstance(main, list) or len(main) != expected_count:
+            return False
+        if any(not isinstance(n, str) or not n.isdigit() for n in main):
+            return False
+        values = [int(n) for n in main]
+        if len(set(values)) != expected_count or any(n < 1 or n > maximum for n in values):
+            return False
+        if values != sorted(values):
+            return False
+        if special_max is None:
+            return special is None
+        return isinstance(special, str) and special.isdigit() and 1 <= int(special) <= special_max
+
+    if product in {"MAX_3D", "MAX_3D_PRO"}:
+        if kind != "THREE_DIGIT_DRAW" or not isinstance(payload, dict):
+            return False
+        expected = {"SPECIAL": 2, "FIRST": 4, "SECOND": 6, "THIRD": 8}
+        if set(payload) != set(expected):
+            return False
+        for group, count in expected.items():
+            values = payload[group]
+            if not isinstance(values, list) or len(values) != count:
+                return False
+            if any(not isinstance(value, str) or not re.fullmatch(r"\d{3}", value) for value in values):
+                return False
+            if values != sorted(values):
+                return False
+        return True
+    return False
+
+
+def _verify_raw_blobs(zf: zipfile.ZipFile, names: set[str], evidence_hashes: set[str]) -> None:
+    for digest in sorted(evidence_hashes):
+        blob_path = EVIDENCE_PREFIX + digest + ".raw.gz"
+        require(blob_path in names, f"Missing raw evidence blob for SHA-256 {digest}")
+        try:
+            raw = gzip.decompress(zf.read(blob_path))
+        except (OSError, EOFError) as exc:
+            raise PoolValidationError(f"Cannot decompress raw evidence blob {digest}: {exc}") from exc
+        require(sha256_bytes(raw) == digest, f"Raw evidence SHA-256 mismatch: {digest}")
+
+
+def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -> dict:
+    require(archive.is_file() and archive.stat().st_size > 0, "Data-pool archive is missing or empty.")
+    with zipfile.ZipFile(archive, "r") as zf:
+        infos = zf.infolist()
+        names = [item.filename for item in infos]
+        require(len(names) == len(set(names)), "Archive contains duplicate paths.")
+        for name in names:
+            _safe_archive_path(name)
+        require("backup-manifest.json" in names, "Archive is missing backup-manifest.json.")
+        manifest = json.loads(zf.read("backup-manifest.json"))
+        require(manifest.get("format") == FORMAT, "Archive format is not LOTOSI_BACKUP.")
+        require(manifest.get("formatVersion") == FORMAT_VERSION, "Unsupported backup format version.")
+        entries = manifest.get("contentFiles")
+        require(isinstance(entries, list) and entries, "Backup manifest contentFiles is empty.")
+        expected = {}
+        for entry in entries:
+            path = entry.get("path")
+            _safe_archive_path(path or "")
+            require(path != "backup-manifest.json", "Manifest cannot include itself.")
+            require(path in names, f"Manifest path is absent from ZIP: {path}")
+            require(path not in expected, f"Manifest repeats path: {path}")
+            size = entry.get("sizeBytes")
+            digest = entry.get("sha256")
+            require(isinstance(size, int) and size >= 0, f"Invalid size in manifest: {path}")
+            require(isinstance(digest, str) and SHA256_RE.fullmatch(digest), f"Invalid SHA-256 in manifest: {path}")
+            body = zf.read(path)
+            require(len(body) == size, f"File size mismatch: {path}")
+            require(sha256_bytes(body) == digest, f"File SHA-256 mismatch: {path}")
+            expected[path] = (size, digest)
+        content_names = set(names) - {"backup-manifest.json"}
+        require(content_names == set(expected), "ZIP contents do not exactly match backup manifest.")
+        require(DATABASE_PATH in expected, "Canonical SQLite database is missing.")
+
+        evidence_files = [name for name in names if name.startswith(EVIDENCE_PREFIX)]
+        require(evidence_files, "Immutable source-evidence directory is empty.")
+        for name in evidence_files:
+            base = name.removeprefix(EVIDENCE_PREFIX)
+            require(EVIDENCE_FILE_RE.fullmatch(base) is not None, f"Unexpected evidence file: {name}")
+
+        database_bytes = zf.read(DATABASE_PATH)
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="lotosi-pool-") as tmp:
+            db_path = Path(tmp) / "canonical.db"
+            db_path.write_bytes(database_bytes)
+            connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            try:
+                integrity = connection.execute("PRAGMA integrity_check").fetchall()
+                require(integrity == [("ok",)], f"SQLite integrity_check failed: {integrity}")
+                version = connection.execute("PRAGMA user_version").fetchone()[0]
+                require(version == DATABASE_VERSION, f"Unsupported SQLite user_version {version}; expected {DATABASE_VERSION}")
+                table_names = {
+                    row[0] for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    )
+                }
+                required_tables = {
+                    "canonical_draws", "canonical_draw_evidence",
+                    "source_reconciliation_audits", "source_reconciliation_source_audits",
+                }
+                require(required_tables <= table_names, "SQLite is missing mandatory LOTOSI history/audit tables.")
+                fk_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
+                require(not fk_errors, f"SQLite foreign_key_check failed: {fk_errors[:5]}")
+
+                rows = connection.execute("""
+                    SELECT product_id, draw_id, draw_at_epoch_ms, draw_slot,
+                           payload_kind, payload_data, verification_status
+                    FROM canonical_draws
+                    ORDER BY product_id, draw_slot, draw_at_epoch_ms
+                """).fetchall()
+                require(rows, "Canonical history is empty.")
+                evidence_rows = connection.execute("""
+                    SELECT product_id, draw_id, draw_at_epoch_ms, draw_slot,
+                           source_id, evidence_sha256
+                    FROM canonical_draw_evidence
+                """).fetchall()
+            finally:
+                connection.close()
+
+        by_scope: dict[str, list[tuple]] = defaultdict(list)
+        seen_numeric_ids: set[tuple[str, int]] = set()
+        for row in rows:
+            product, draw_id, draw_at_ms, slot, kind, payload, status = row
+            scope = f"{product}::{slot}"
+            require(scope in STREAMS, f"Unexpected product/slot in canonical history: {scope}")
+            require(status == "TRUE", f"Non-TRUE canonical record found: {scope}/{draw_id}")
+            require(isinstance(draw_id, str) and DRAW_ID_RE.fullmatch(draw_id) and int(draw_id) > 0,
+                    f"Invalid natural draw ID: {scope}/{draw_id}")
+            require(isinstance(draw_at_ms, int) and draw_at_ms > 0, f"Invalid draw timestamp: {scope}/{draw_id}")
+            require(_payload_is_valid(product, kind, payload), f"Invalid result payload: {scope}/{draw_id}")
+            numeric_key = (product, int(draw_id))
+            require(numeric_key not in seen_numeric_ids,
+                    f"Draw ID is duplicated across slots or metadata for product {product}: {draw_id}")
+            seen_numeric_ids.add(numeric_key)
+            by_scope[scope].append(row)
+
+        evidence_by_identity: dict[tuple, set[str]] = defaultdict(set)
+        evidence_hashes: set[str] = set()
+        for product, draw_id, draw_at_ms, slot, source_id, digest in evidence_rows:
+            scope = f"{product}::{slot}"
+            require(scope in STREAMS, f"Unexpected evidence identity: {scope}/{draw_id}")
+            require(source_id in ACTIVE_SOURCES, f"Inactive source evidence found: {source_id}")
+            require(isinstance(digest, str) and SHA256_RE.fullmatch(digest),
+                    f"Invalid evidence SHA-256: {scope}/{draw_id}")
+            evidence_by_identity[(product, draw_id, draw_at_ms, slot)].add(source_id)
+            evidence_hashes.add(digest)
+
+        for row in rows:
+            identity = (row[0], row[1], row[2], row[3])
+            sources = evidence_by_identity.get(identity, set())
+            require(len(sources) >= 2,
+                    f"Canonical record does not have 2-of-3 evidence: {row[0]}::{row[3]}/{row[1]}")
+            require(len(sources) <= 3, f"Too many source identities for {identity}")
+
+        _verify_raw_blobs(zf, set(names), evidence_hashes)
+
+        counts = {scope: len(by_scope.get(scope, [])) for scope in STREAMS}
+        shortfalls = {
+            scope: max(0, min_draws - count)
+            for scope, count in counts.items() if count < min_draws
+        }
+        require(not shortfalls, "Data pool is incomplete; draws still required per stream: " +
+                ", ".join(f"{scope}={missing}" for scope, missing in shortfalls.items()))
+
+        date_ranges = {}
+        for scope, scope_rows in by_scope.items():
+            times = [row[2] for row in scope_rows]
+            date_ranges[scope] = {
+                "oldestDrawAtEpochMs": min(times),
+                "newestDrawAtEpochMs": max(times),
+            }
+
+    return {
+        "format": "LOTOSI_DATA_POOL",
+        "formatVersion": 1,
+        "status": "READY",
+        "createdAtUtc": datetime.now(timezone.utc).isoformat(),
+        "databaseSchemaVersion": DATABASE_VERSION,
+        "minimumDrawsPerStream": min_draws,
+        "totalCanonicalRecords": len(rows),
+        "totalEvidenceReferences": len(evidence_rows),
+        "rawEvidenceBlobCount": len(evidence_hashes),
+        "activeSources": sorted(ACTIVE_SOURCES),
+        "requiredQuorum": 2,
+        "streamCounts": counts,
+        "streamDateRanges": date_ranges,
+        "archiveName": archive.name,
+        "archiveBytes": archive.stat().st_size,
+        "archiveSha256": sha256_file(archive),
+    }
+
+
+def build_archive(database: Path, evidence_dir: Path, archive: Path) -> None:
+    require(database.is_file(), f"SQLite database not found: {database}")
+    require(evidence_dir.is_dir(), f"Evidence directory not found: {evidence_dir}")
+    require(not archive.exists(), f"Refusing to overwrite existing archive: {archive}")
+    sources = [(DATABASE_PATH, database)]
+    for path in sorted(evidence_dir.iterdir()):
+        if path.is_file() and not path.name.endswith(".tmp"):
+            require(EVIDENCE_FILE_RE.fullmatch(path.name) is not None,
+                    f"Unexpected evidence file in input directory: {path.name}")
+            sources.append((EVIDENCE_PREFIX + path.name, path))
+    require(len(sources) > 1, "No immutable evidence files were supplied.")
+
+    content_entries = []
+    try:
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+            for archive_path, source in sources:
+                body = source.read_bytes()
+                zf.writestr(archive_path, body)
+                content_entries.append({
+                    "path": archive_path,
+                    "sizeBytes": len(body),
+                    "sha256": sha256_bytes(body),
+                })
+            backup_manifest = {
+                "format": FORMAT,
+                "formatVersion": FORMAT_VERSION,
+                "createdAtUtc": datetime.now(timezone.utc).isoformat(),
+                "appVersionName": "LOTOSI-DATA-POOL",
+                "appVersionCode": 0,
+                "contentFiles": content_entries,
+                "integrity": "SHA-256 per content file; verify before restore",
+            }
+            zf.writestr(
+                "backup-manifest.json",
+                json.dumps(backup_manifest, ensure_ascii=False, indent=2) + "\n",
+            )
+        validate_archive(archive)
+    except Exception:
+        archive.unlink(missing_ok=True)
+        raise
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--database", type=Path, required=True)
+    parser.add_argument("--evidence-dir", type=Path, required=True)
+    parser.add_argument("--archive", type=Path, required=True)
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--source-commit", required=True)
+    parser.add_argument("--minimum-draws", type=int, default=MINIMUM_DRAWS_PER_STREAM)
+    args = parser.parse_args()
+    require(re.fullmatch(r"[0-9a-f]{40}", args.source_commit) is not None,
+            "source-commit must be a full 40-character Git SHA.")
+    require(args.minimum_draws == MINIMUM_DRAWS_PER_STREAM,
+            "Production Data Pool policy is fixed at 161 draws per stream.")
+
+    build_archive(args.database, args.evidence_dir, args.archive)
+    manifest = validate_archive(args.archive, args.minimum_draws)
+    manifest["sourceCommitSha"] = args.source_commit
+    manifest["downloadUrl"] = (
+        "https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/"
+        "releases/download/data-pool-current/LOTOSI_DATA_POOL.zip"
+    )
+    manifest["integrity"] = "HTTPS download + SHA-256 bundle verification + LOTOSI backup manifest verification"
+    args.manifest.parent.mkdir(parents=True, exist_ok=True)
+    args.manifest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except PoolValidationError as error:
+        print(f"DATA_POOL_BLOCKED: {error}", file=sys.stderr)
+        raise SystemExit(2)
