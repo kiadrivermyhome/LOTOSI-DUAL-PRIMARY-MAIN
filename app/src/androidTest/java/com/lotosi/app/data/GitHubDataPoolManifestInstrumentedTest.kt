@@ -45,7 +45,7 @@ class GitHubDataPoolManifestInstrumentedTest {
         assertEquals(966, parsed.totalCanonicalRecords)
         assertEquals(6, parsed.streamCounts.size)
         assertTrue(parsed.streamCounts.values.all { it >= 161 })
-        assertEquals(2, parsed.minimumDrawsPerStream.let { 2 })
+        assertEquals(161, parsed.minimumDrawsPerStream)
     }
 
     @Test
