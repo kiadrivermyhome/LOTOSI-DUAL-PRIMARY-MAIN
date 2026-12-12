@@ -2,7 +2,6 @@ package com.lotosi.app.domain
 
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 
 data class SixNumberShadowForecastTarget(
     val productId: String,
@@ -18,7 +17,7 @@ data class SixNumberShadowForecastTarget(
  * to a later draw when the original target cutoff has passed.
  */
 object SixNumberShadowForecastTargetResolver {
-    private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+    private val zone = LOTOSITime.zoneId
 
     fun resolve(
         productId: String,
@@ -221,6 +220,6 @@ class FreezeSixNumberShadowForecastUseCase(
         SixNumberShadowForecastFreezeResult.REJECTED(reason)
 
     private companion object {
-        val LOTOSI_ZONE: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
+        val LOTOSI_ZONE = LOTOSITime.zoneId
     }
 }

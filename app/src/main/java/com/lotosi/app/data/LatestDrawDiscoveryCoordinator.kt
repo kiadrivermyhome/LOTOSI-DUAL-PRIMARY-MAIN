@@ -6,6 +6,7 @@ import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LatestDrawDiscoveryReport
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
 import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.LOTOSITime
 import com.lotosi.app.domain.DrawIdSequenceAuditor
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -50,7 +51,7 @@ data class LatestDrawDiscoveryRun(
 class LatestDrawDiscoveryCoordinator(
     private val adapters: List<PrimarySourceDiscoveryAdapter>,
     private val discovery: DiscoverLatestDrawUseCase = DiscoverLatestDrawUseCase(),
-    private val zoneId: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh"),
+    private val zoneId: ZoneId = LOTOSITime.zoneId,
     private val maxLookbackDays: Int = 31,
     private val clock: Clock = Clock.system(zoneId)
 ) : LatestDrawDiscoveryRunner {

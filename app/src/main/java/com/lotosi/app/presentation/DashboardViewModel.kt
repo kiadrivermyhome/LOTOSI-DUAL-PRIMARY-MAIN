@@ -55,6 +55,7 @@ import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
 import com.lotosi.app.domain.SeedStandardFeatureCatalogsUseCase
 import com.lotosi.app.domain.InspectFeedbackReplayDatasetUseCase
 import com.lotosi.app.domain.AuditCanonicalHistoryCoverageUseCase
+import com.lotosi.app.domain.LOTOSITime
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -68,7 +69,7 @@ class DashboardViewModel(
     getProductCatalog: GetProductCatalogUseCase,
     private val updateAllGamesRunner: UpdateAllGamesRunner,
     private val getDashboardArchiveOverview: GetDashboardArchiveOverviewUseCase,
-    private val clock: Clock = Clock.systemUTC(),
+    private val clock: Clock = LOTOSITime.systemClock(),
     private val readCanonicalPairwiseOverlapHistory: ReadCanonicalPairwiseOverlapHistoryUseCase? = null,
     private val buildP9NeuralTrainingAuditReport: BuildP9NeuralTrainingAuditReportUseCase? = null,
     private val backupCoordinator: LOTOSIBackupCoordinator? = null,
@@ -701,7 +702,7 @@ class DashboardViewModel(
                 val message = when (result) {
                     is G3ManualForecastRequestResult.FROZEN -> {
                         val target = result.target
-                        val zone = java.time.ZoneId.of("Asia/Ho_Chi_Minh")
+                        val zone = LOTOSITime.zoneId
                         val windowStart = target.publicationWindowStartAt.atZone(zone).toLocalTime()
                         val windowEnd = target.publicationWindowEndAt.atZone(zone).toLocalTime()
                         "ĐÃ ĐÓNG BĂNG G3 SHADOW · ${target.sessionKey.productId} · " +

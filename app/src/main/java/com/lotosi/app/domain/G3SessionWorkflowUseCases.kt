@@ -3,10 +3,9 @@ package com.lotosi.app.domain
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-private val LOTOSI_SESSION_ZONE: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
+private val LOTOSI_SESSION_ZONE = LOTOSITime.zoneId
 
 /** User-selected, local-date interval for a new immutable G3 Bank v2 manifest. */
 data class G3SessionBankDeclarationRequest(

@@ -29,6 +29,7 @@ import java.time.LocalDate
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import com.lotosi.app.domain.LOTOSITime
 import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.ThreeDigitTopTenForecastScope
 import com.lotosi.app.domain.TrainingHistoryWindowPolicy
@@ -133,7 +134,7 @@ internal class DashboardScreenRenderer(
     private var pairwiseToDate: LocalDate? = null
     private var pairwisePage: Int = 0
     private val pairwisePageSize = 50
-    private val lotosiZone: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
+    private val lotosiZone: ZoneId = LOTOSITime.zoneId
     private val pairwiseDateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
 
     // LOTOSI reference palette: midnight navy, electric cyan, sapphire and vivid status accents.

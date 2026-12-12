@@ -3,6 +3,7 @@ package com.lotosi.app.data
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.LOTOSITime
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -20,7 +21,7 @@ sealed interface PrimarySourceEndpointResolution {
  * known from a provider-issued record; they are not the primary discovery key.
  */
 object PrimarySourceEndpointResolver {
-    val LOTOSI_ZONE: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
+    val LOTOSI_ZONE: ZoneId = LOTOSITime.zoneId
     private val paddedDate = DateTimeFormatter.ofPattern("dd-MM-uuuu", Locale.ROOT)
 
     fun resolveDiscovery(

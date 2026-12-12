@@ -21,7 +21,7 @@ data class TrainingHistoryWindowDecision(
 
 data class DrawIdInputWindowSelection(
     val ready: Boolean,
-    /** Compatibility name retained: now equals the fixed 161-ID input size, not a calendar-year count. */
+    /** Number of provider-issued natural Draw IDs selected for the input window; never calendar days. */
     val inputWindowDrawCount: Int,
     val requiredDrawCount: Int,
     val availableNaturalDrawCount: Int,

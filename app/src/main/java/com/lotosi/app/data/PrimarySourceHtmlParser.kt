@@ -5,6 +5,7 @@ import com.lotosi.app.domain.DatasetSnapshotScope
 import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.LotteryResultPayload
+import com.lotosi.app.domain.LOTOSITime
 import com.lotosi.app.domain.LotteryResultPayloadValidator
 import com.lotosi.app.domain.PayloadValidation
 import com.lotosi.app.domain.SourceObservation
@@ -960,7 +961,7 @@ class PrimarySourceHtmlParser {
 
     private companion object {
         const val PARSER_VERSION = "approved-html-dom-v2"
-        val LOTOSI_ZONE: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
+        val LOTOSI_ZONE: ZoneId = LOTOSITime.zoneId
         val DRAW_ID = Regex("""#\s*(\d+)""")
         val DRAW_DATE = Regex("""(?<!\d)(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?!\d)""")
         val LOTTO_TIME = Regex("""(?i)(?:lúc\s*)?(13|21)\s*(?::00|h|giờ)""")
