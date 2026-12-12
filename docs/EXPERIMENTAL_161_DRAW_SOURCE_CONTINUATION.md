@@ -2,10 +2,14 @@
 
 ## Branch and safety boundary
 
+- Repository: kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN
+- PR: #30 — https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/pull/30
 - Branch: test/backfill-recovery-2026-12-12
 - Base: main at 9e46d60eae8d9c3aac163af5473b8a16102c64c8
+- Audited PR head: b7416ffbe0b101b2f1bad2130c400e95122e92ac
 - This experiment must not write to main, alter production data, change lottery algorithms, or merge itself.
 - Current active provider set in this repository: XSKT, Minh Chính, Minh Ngọc. Retired Xoso XYZ identities remain compatibility-only.
+- Do not change provider membership, priority, configured endpoints, raw captures, canonical history, parser contracts, or source policy as part of this diagnosis.
 
 ## Required outcome
 
@@ -26,11 +30,17 @@ Lotto 5/35 is one combined 161-draw stream. DAY_13 and NIGHT_21 remain attached 
 9. Backfill from the latest provider-issued natural Draw ID backward in strict descending order, without skipping any ID. Run each retrieval batch with at most 20 draw IDs; persist the cursor/checkpoint so the next run resumes at the first uncompleted ID. Re-read canonical storage after each admitted batch and recompute remaining = 161 - C.
 10. Stop backfilling the current product window when its latest 161 verified natural Draw IDs are consecutive and complete. Calendar time is an estimate only: products drawing around three times weekly may span approximately one year (roughly 376 days at exactly 3/week); Lotto 5/35, with two sessions daily, spans about 81 days for 161 consecutive draws. The configured draw schedule and provider-issued IDs—not a fixed 365-day or 81-day cutoff—determine the actual boundary. If sources are exhausted or older history is unavailable, report the exact shortfall and unresolved IDs; never fabricate data.
 
-## Important limitation found in the base commit
+## Implementation gap verified at PR30 head
 
-The current discovery flow calls all configured adapters in parallel for each product-index discovery. The index parser extracts only IDs visible on the fetched page (currently the routes are named 200-ngay) and chooses the maximum ID or one requested exact ID. The coordinator's backfill batch limit is 20 missing numeric IDs, not itself proof of completing the 161-draw product-wide window. There is no verified provider-page continuation or persisted older-page cursor in the inspected baseline.
+The current branch still does not implement source-aware older-page continuation:
 
-Therefore the implementation must add a source-aware history-page continuation contract (provider-specific page/cursor/older-record locator), persist source progress through the existing evidence/audit store, and integrate it with the canonical-history count. Re-fetching the same first index page repeatedly is not an acceptable substitute for pagination.
+- `PrimarySourceEndpointResolver.resolveDiscovery(..., localDate = null, targetDrawId = ...)` resolves the same product-index route; the target ID is validated but does not select an older provider page.
+- `LatestDrawDiscoveryCoordinator.discoverByDrawId` sends that target ID to the configured adapters. It does not hold or advance a source-specific page cursor.
+- `PrimarySourceHtmlParser.discoverIdentity` selects IDs from the response page already fetched. If the requested ID is absent from that page, there is no verified older-page traversal fallback.
+- `UpdateAllGamesCoordinator` caps a batch at 20 missing IDs. That is a processing limit, not a pagination mechanism.
+- `DrawSyncCheckpointStore` persists date-attempt and confirmed-NOT_PUBLISHED TTL state. It is not a provider-history page cursor and does not persist the next older-page locator.
+
+The currently inspected source code therefore cannot prove that repeated targeted requests will reach older pages. Do not invent page URLs, query parameters, selectors, or cursor tokens. A provider's visible “load more” control or historical navigation must be traced to its actual request/DOM behavior before any implementation is proposed.
 
 ## Acceptance tests required before any merge
 
@@ -45,9 +55,16 @@ Therefore the implementation must add a source-aware history-page continuation c
 - Every execution fetches at most 20 IDs and persists continuation so retries/restarts neither skip IDs nor repeat successful source evidence.
 - Partial runs and app restarts resume from persisted provenance without repeating successful source downloads.
 - Provider pagination reaches older history pages and terminates safely when no older page exists.
-- No Vietlott source, endpoint, fixture, or test is introduced.
+- No unapproved provider/source, endpoint, fixture, or test is introduced.
 - Run Android API 30+ unit and instrumentation tests plus the repository CI workflow. Merge only after all required checks pass and the user approves.
 
-## Status
+## Current status — 2026-12-12
 
-Design/diagnosis only. Production Kotlin files and canonical data have not been changed in this branch yet.
+- PR #30 remains open and Draft; no merge or auto-merge is authorized.
+- The current HEAD `b7416ffbe0b101b2f1bad2130c400e95122e92ac` has green Android CI, Data Pool Validation, Clean Source Guard, and CodeQL workflows (run IDs 48969121405, 48969121328, 48969121325, and 48969121333 respectively).
+- These CI results validate code/build/fixture checks. They do not prove the presence of 161 real canonical verified rows per product.
+- `data-pool/README.md` still reports the real Data Pool as NOT PUBLISHED because no qualifying real SQLite + immutable-evidence staging artifact has been supplied.
+- The branch contains other production Kotlin changes related to the GitHub data-pool/bootstrap and device-sync work. The statement that no production Kotlin files have changed anywhere in the branch would be incorrect. The source-pagination continuation itself remains unimplemented.
+- The current PR diff contains 34 files relative to main. This is the whole PR inventory, not the number of files changed only for source pagination.
+- No canonical result history or provider raw evidence was modified by this audit. No provider roster, endpoint, priority, or quorum change is authorized.
+- Status: CI PASS; real 161-draw history gate NOT MET; source-aware continuation NOT IMPLEMENTED; PR NOT READY TO MERGE.
