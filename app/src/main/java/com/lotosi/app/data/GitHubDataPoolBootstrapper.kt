@@ -18,6 +18,7 @@ data class GitHubDataPoolManifest(
     val minimumDrawsPerStream: Int,
     val totalCanonicalRecords: Int,
     val totalEvidenceReferences: Int,
+    val evidenceMetadataRecordCount: Int,
     val rawEvidenceBlobCount: Int,
     val archiveBytes: Long,
     val archiveSha256: String,
@@ -79,12 +80,15 @@ data class GitHubDataPoolManifest(
 
             val totalRecords = json.optInt("totalCanonicalRecords", -1)
             val totalEvidence = json.optInt("totalEvidenceReferences", -1)
+            val metadataRecords = json.optInt("evidenceMetadataRecordCount", -1)
             val rawBlobs = json.optInt("rawEvidenceBlobCount", -1)
-            require(totalRecords >= REQUIRED_STREAMS.size * 161) {
-                "Data-pool canonical record total is too small."
+            require(totalRecords >= REQUIRED_STREAMS.size * 161 &&
+                counts.values.sum() == totalRecords) {
+                "Data-pool canonical record totals do not match the six stream counts."
             }
-            require(totalEvidence >= totalRecords * 2 && rawBlobs > 0) {
-                "Data-pool immutable evidence inventory is incomplete."
+            require(totalEvidence >= totalRecords * 2 &&
+                metadataRecords >= totalEvidence && rawBlobs > 0) {
+                "Data-pool immutable evidence metadata/raw-blob inventory is incomplete."
             }
 
             return GitHubDataPoolManifest(
@@ -93,6 +97,7 @@ data class GitHubDataPoolManifest(
                 minimumDrawsPerStream = 161,
                 totalCanonicalRecords = totalRecords,
                 totalEvidenceReferences = totalEvidence,
+                evidenceMetadataRecordCount = metadataRecords,
                 rawEvidenceBlobCount = rawBlobs,
                 archiveBytes = archiveBytes,
                 archiveSha256 = archiveSha,
