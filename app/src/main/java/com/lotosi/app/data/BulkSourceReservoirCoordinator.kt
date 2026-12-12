@@ -133,8 +133,11 @@ class BulkSourceReservoirCoordinator(
         val indexOutcomes = linkedMapOf<PrimarySource, String>()
         var pagesFetched = 0
 
-        // The approved provider set and endpoint resolver are reused unchanged.
-        for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+        // First acquisition is anchored on XSKT's published 200-draw
+        // product index. The other two approved providers are queried by the
+        // exact source-derived identity/date below, only until any independent
+        // pair reaches quorum. Their index pages are not downloaded.
+        for (source in listOf(PrimarySource.XSKT_COM_VN)) {
             val route = PrimarySourceEndpointResolver.resolveDiscovery(
                 source = source,
                 productId = product.productId,
