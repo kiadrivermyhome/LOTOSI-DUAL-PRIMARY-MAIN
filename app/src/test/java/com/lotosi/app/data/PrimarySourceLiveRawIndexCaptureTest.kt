@@ -6,6 +6,7 @@ import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LatestDrawDiscoveryStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
@@ -135,13 +136,15 @@ class PrimarySourceLiveRawIndexCaptureTest {
     }
 
     private fun loadFixtures(): List<Fixture> {
-        val stream = requireNotNull(
-            javaClass.classLoader?.getResourceAsStream(
-                "provider-fixtures/LOTOSI_Live_Index_Fixtures_2026-12-12.bin"
-            )
+        val stream = javaClass.classLoader?.getResourceAsStream(
+            "provider-fixtures/LOTOSI_Live_Index_Fixtures_2026-12-12.bin"
+        )
+        assumeTrue(
+            "Live index fixture archive is supplied by PR/main-push CI capture workflow.",
+            stream != null
         )
         val entries = linkedMapOf<String, ByteArray>()
-        ZipInputStream(stream).use { zip ->
+        ZipInputStream(requireNotNull(stream)).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
                 val output = ByteArrayOutputStream()
