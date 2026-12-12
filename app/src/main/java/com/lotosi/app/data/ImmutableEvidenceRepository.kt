@@ -258,9 +258,9 @@ class FileImmutableEvidenceRepository(private val directory: File) :
                 }
             }
 
-            val rawTarget = rawBlobFileFor(stored.observation.sha256)
+            val rawTarget = File(destination, "${stored.observation.sha256}.raw.gz")
             if (rawTarget.exists()) {
-                require(readRawBlob(stored.observation.sha256, stored.rawEvidence.size)
+                require(readGzipBounded(rawTarget, MAX_EVIDENCE_BYTES)
                     .contentEquals(stored.rawEvidence)) {
                     "Raw evidence export collision: ${stored.observation.sha256}"
                 }
