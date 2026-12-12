@@ -27,19 +27,19 @@ data class SyncDatePlan(
 
 class SyncDatePlanner {
     /**
-     * Builds exact-ID lookup targets from (a) IDs visible on approved provider
-     * index pages that are not yet canonical and (b) missing numeric IDs
-     * between canonical records and provider-index observations.
+     * Selects the latest 161-ID product window from a 2-of-3 quorum-confirmed
+     * latest ID, or the newest already-verified canonical ID. Unverified
+     * provider observations can be audited but cannot move the window anchor.
      *
-     * Provider index IDs are observations, not verified canonical rows.
-     * Repeated IDs across providers are expected and deduplicated. Canonical
-     * duplicates remain visible to the canonical audit.
+     * The resulting exact-ID targets are emitted newest-first. The coordinator
+     * processes at most 20 per run and recomputes from canonical storage next time.
      */
     fun plan(
         query: LatestDrawDiscoveryQuery,
         records: List<CanonicalDrawHistoryEntry>,
         @Suppress("UNUSED_PARAMETER") now: Instant,
-        observedProviderDrawIds: Iterable<String> = emptyList()
+        observedProviderDrawIds: Iterable<String> = emptyList(),
+        quorumLatestDrawId: String? = null
     ): SyncDatePlan {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: return SyncDatePlan(status = "INVALID_PRODUCT", reason = "Unknown LOTOSI product.")
@@ -73,11 +73,14 @@ class SyncDatePlanner {
             .filter(DrawIdSequenceAuditor::isNaturalDrawId)
             .map(::BigInteger)
             .toList()
-        val latestKnownId = (canonicalNumericIds + observedNumericIds).maxOrNull()
+        val quorumNumericId = quorumLatestDrawId
+            ?.takeIf(DrawIdSequenceAuditor::isNaturalDrawId)
+            ?.let(::BigInteger)
+        val latestKnownId = (canonicalNumericIds + listOfNotNull(quorumNumericId)).maxOrNull()
         if (latestKnownId == null) {
             return SyncDatePlan(
                 status = "DISCOVER_LATEST_ID",
-                reason = "No natural draw IDs are stored or observed. Query the three approved provider product-index pages.",
+                reason = "No 2-of-3 quorum-confirmed or canonical TRUE natural Draw ID is available. Provider index observations alone cannot anchor the 161-draw window.",
                 sequenceAudit = allCanonicalAudit,
                 sourceIndexAudit = sourceAudit
             )
