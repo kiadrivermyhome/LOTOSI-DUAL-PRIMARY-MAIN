@@ -83,7 +83,7 @@ Publication is permitted only when the workflow is dispatched from canonical mai
 
 ## Current publication status — 2026-12-12
 
-**NOT PUBLISHED / BLOCKED.** The GitHub repository has no Release and no data-pool-current tag. A paginated check of all 607 existing Actions artifacts found no LOTOSI-Canonical-Data-Pool-Staging artifact. The 2026-12-12 raw index capture is useful for lookup discovery only; index observations are not canonical results and do not meet the 2-of-3 evidence requirement for 805 canonical TRUE rows. No seed archive is fabricated or published from fixtures, test data, raw index captures or source-search snippets.
+**NOT PUBLISHED / BLOCKED.** The GitHub repository has no Release and no data-pool-current tag. A paginated check of all 617 existing Actions artifacts found no LOTOSI-Canonical-Data-Pool-Staging artifact (checked 2026-12-12 after PR #30 CI run 48988677715). The 2026-12-12 raw index capture is useful for lookup discovery only; index observations are not canonical results and do not meet the 2-of-3 evidence requirement for 805 canonical TRUE rows. No seed archive is fabricated or published from fixtures, test data, raw index captures or source-search snippets.
 
 ## Hard safety rules
 
