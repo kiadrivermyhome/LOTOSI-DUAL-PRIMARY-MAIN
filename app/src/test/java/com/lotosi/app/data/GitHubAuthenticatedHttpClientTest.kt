@@ -41,9 +41,9 @@ class GitHubAuthenticatedHttpClientTest {
         )
         result.useConnection { assertEquals("pool", it.inputStream.readBytes().decodeToString()) }
 
-        assertEquals("Bearer ghu_test_token", api.requestProperty("Authorization"))
-        assertNull(cdn.requestProperty("Authorization"))
-        assertEquals("application/octet-stream", cdn.requestProperty("Accept"))
+        assertEquals("Bearer ghu_test_token", api.getRequestProperty("Authorization"))
+        assertNull(cdn.getRequestProperty("Authorization"))
+        assertEquals("application/octet-stream", cdn.getRequestProperty("Accept"))
         assertTrue(api.disconnected)
     }
 
@@ -80,9 +80,9 @@ class GitHubAuthenticatedHttpClientTest {
         )
         result.useConnection { assertEquals("pool", it.inputStream.readBytes().decodeToString()) }
 
-        assertEquals("Bearer ghu_test_token", api.requestProperty("Authorization"))
-        assertNull(github.requestProperty("Authorization"))
-        assertNull(cdn.requestProperty("Authorization"))
+        assertEquals("Bearer ghu_test_token", api.getRequestProperty("Authorization"))
+        assertNull(github.getRequestProperty("Authorization"))
+        assertNull(cdn.getRequestProperty("Authorization"))
         assertTrue(api.disconnected)
         assertTrue(github.disconnected)
     }
@@ -103,7 +103,7 @@ class GitHubAuthenticatedHttpClientTest {
         )
         result.useConnection { assertEquals("{}", it.inputStream.readBytes().decodeToString()) }
 
-        assertNull(api.requestProperty("Authorization"))
+        assertNull(api.getRequestProperty("Authorization"))
     }
 
     @Test
