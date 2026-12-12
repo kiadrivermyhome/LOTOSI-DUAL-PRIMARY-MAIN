@@ -102,7 +102,7 @@ class PrimarySourceLiveIndexContractTest {
             drawAt = "2026-12-10T11:00:00Z",
             drawSlot = "EVENING",
             indexUrl = "https://xskt.com.vn/xsmax3dpro/200-ngay",
-            expectedPayload = "FIRST:391,438,497,779|SECOND:291,620,740,777,910,978|SPECIAL:287,378|THIRD:060,119,489,716,810,851,918",
+            expectedPayload = "FIRST:391,438,497,779|SECOND:291,620,740,777,910,978|SPECIAL:287,378|THIRD:060,119,489,716,766,810,851,918",
             // Raw response SHA-256: cccdd7b62ac8fc30e75b39b50faa59e1f0e6c050bdd6422cfe7528c1d8a3cf2c
             html = """
                 <html><body>
