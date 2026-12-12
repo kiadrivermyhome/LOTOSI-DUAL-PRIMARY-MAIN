@@ -56,7 +56,7 @@ data class GitHubDataPoolManifest(
             require(keys == REQUIRED_STREAMS) { "Data-pool manifest must enumerate exactly five product streams." }
             val counts = REQUIRED_STREAMS.associateWith { scope ->
                 countsJson.getInt(scope).also { count ->
-                    require(count == 161) { "Data pool must contain exactly 161 consecutive draws for ${scope}: $count/161." }
+                    require(count >= 161) { "Data pool has fewer than 161 draws for ${scope}: $count/161." }
                 }
             }
 
@@ -81,9 +81,9 @@ data class GitHubDataPoolManifest(
             val totalEvidence = json.optInt("totalEvidenceReferences", -1)
             val metadataRecords = json.optInt("evidenceMetadataRecordCount", -1)
             val rawBlobs = json.optInt("rawEvidenceBlobCount", -1)
-            require(totalRecords == REQUIRED_STREAMS.size * 161 &&
+            require(totalRecords >= REQUIRED_STREAMS.size * 161 &&
                 counts.values.sum() == totalRecords) {
-                "Data-pool canonical record totals do not match exactly five 161-draw product streams."
+                "Data-pool canonical record totals do not match the five product-stream counts."
             }
             require(totalEvidence >= totalRecords * 2 &&
                 metadataRecords >= totalEvidence && rawBlobs > 0) {
