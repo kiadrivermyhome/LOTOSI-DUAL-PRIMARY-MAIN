@@ -129,6 +129,21 @@ def _payload_is_valid(product: str, kind: str, raw: str) -> bool:
     return False
 
 
+def _normalized_payload(product: str, kind: str, raw: str) -> str:
+    """Return the exact canonical normalized-result representation used by Android."""
+    payload = json.loads(raw)
+    if kind == "NUMBER_DRAW":
+        result = ",".join(payload["mainNumbers"])
+        special = payload.get("specialNumber")
+        return result + (f"|S:{special}" if special is not None else "")
+    if kind == "THREE_DIGIT_DRAW":
+        return "|".join(
+            f"{group}:" + ",".join(payload[group])
+            for group in sorted(payload)
+        )
+    raise PoolValidationError(f"Unsupported canonical payload kind: {kind}")
+
+
 def _read_java_utf(data: bytes, offset: int) -> tuple[str, int]:
     require(offset + 2 <= len(data), "Truncated Java evidence UTF field.")
     length = struct.unpack_from(">H", data, offset)[0]
@@ -148,7 +163,7 @@ def _read_java_instant(data: bytes, offset: int) -> tuple[int, int]:
     return seconds * 1000 + nanos // 1_000_000, offset + 12
 
 
-def _parse_evidence_metadata(data: bytes) -> tuple[str, str, str, int, str, str, int]:
+def _parse_evidence_metadata(data: bytes) -> tuple[str, str, str, int, str, str, int, str]:
     require(len(data) >= 8, "Evidence metadata record is too short.")
     magic, version = struct.unpack_from(">ii", data, 0)
     require(magic == 0x4C4F5445, "Evidence metadata magic does not match LOTOSI.")
@@ -164,7 +179,7 @@ def _parse_evidence_metadata(data: bytes) -> tuple[str, str, str, int, str, str,
     else:
         draw_at_ms, offset = _read_java_instant(data, offset)
     slot, offset = _read_java_utf(data, offset)
-    _normalized_result, offset = _read_java_utf(data, offset)
+    normalized_result, offset = _read_java_utf(data, offset)
     if version < 3:
         require(offset + 8 <= len(data), "Truncated legacy evidence retrieval timestamp.")
         offset += 8
@@ -200,7 +215,8 @@ def _parse_evidence_metadata(data: bytes) -> tuple[str, str, str, int, str, str,
         require(offset + raw_length == len(data), "Legacy evidence metadata raw body length is invalid.")
         embedded_raw = data[offset:offset + raw_length]
         require(sha256_bytes(embedded_raw) == raw_sha, "Embedded legacy raw evidence SHA-256 mismatch.")
-    return source, product, draw_id, draw_at_ms, slot, raw_sha, raw_length
+    require(bool(normalized_result), "Evidence metadata normalized result is empty.")
+    return source, product, draw_id, draw_at_ms, slot, raw_sha, raw_length, normalized_result
 
 def _verify_evidence_files(
     zf: zipfile.ZipFile,
@@ -234,12 +250,14 @@ def _verify_evidence_files(
     # canonical_draw_evidence.evidence_sha256 stores the SHA-256 ID of the
     # metadata record (SourceEvidenceStore.append return value), not the raw
     # HTTP body SHA. The body SHA lives inside that metadata record.
-    for record_id, source, product, draw_id, draw_at_ms, slot in canonical_evidence_references:
+    for record_id, source, product, draw_id, draw_at_ms, slot, canonical_normalized in canonical_evidence_references:
         parsed = metadata_by_record_id.get(record_id)
         require(parsed is not None,
                 f"Canonical evidence reference has no metadata file: {record_id}")
         require(parsed[:5] == (source, product, draw_id, draw_at_ms, slot),
                 f"Evidence metadata identity/source does not match SQLite reference: {product}/{draw_id}/{slot}/{source}")
+        require(parsed[7] == canonical_normalized,
+                f"Evidence normalized payload does not match Canonical History: {product}/{draw_id}/{slot}/{source}")
 
     raw_blobs_by_hash = {}
     for name in raw_blob_files:
@@ -361,6 +379,10 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
 
         evidence_by_identity: dict[tuple, set[str]] = defaultdict(set)
         canonical_evidence_references: set[tuple] = set()
+        canonical_payload_by_identity = {
+            (row[0], row[1], row[2], row[3]): _normalized_payload(row[0], row[4], row[5])
+            for row in rows
+        }
         for product, draw_id, draw_at_ms, slot, source_id, digest in evidence_rows:
             scope = _stream_scope(product, slot)
             require(scope in STREAMS, f"Unexpected evidence identity: {product}::{slot}/{draw_id}")
@@ -368,7 +390,12 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
             require(isinstance(digest, str) and SHA256_RE.fullmatch(digest),
                     f"Invalid evidence SHA-256: {scope}/{draw_id}")
             evidence_by_identity[(product, draw_id, draw_at_ms, slot)].add(source_id)
-            canonical_evidence_references.add((digest, source_id, product, draw_id, draw_at_ms, slot))
+            canonical_normalized = canonical_payload_by_identity.get((product, draw_id, draw_at_ms, slot))
+            require(canonical_normalized is not None,
+                    f"Evidence reference has no canonical payload: {scope}/{draw_id}")
+            canonical_evidence_references.add(
+                (digest, source_id, product, draw_id, draw_at_ms, slot, canonical_normalized)
+            )
 
         for row in rows:
             identity = (row[0], row[1], row[2], row[3])
