@@ -1,0 +1,234 @@
+name: LOTOSI Lotto 5/35 Scheduled Raw Capture
+
+on:
+  schedule:
+    # Vietnam UTC+7: 13:10, 13:20, 13:30
+    - cron: '10 6 * * *'
+    - cron: '20 6 * * *'
+    - cron: '30 6 * * *'
+    # Vietnam UTC+7: 21:10, 21:20, 21:30
+    - cron: '10 14 * * *'
+    - cron: '20 14 * * *'
+    - cron: '30 14 * * *'
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: Lotto 5/35 draw session to capture
+        required: true
+        type: choice
+        options:
+          - DAY_13
+          - NIGHT_21
+        default: DAY_13
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lotosi-lotto-session-raw-capture
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout workflow revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Capture the current Vietnam-date Lotto session from all approved sources
+        id: capture
+        env:
+          SCHEDULE_EXPR: ${{ github.event.schedule || '' }}
+          MANUAL_SLOT: ${{ inputs.slot || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          import hashlib
+          import json
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          from datetime import datetime
+          from pathlib import Path
+          from zoneinfo import ZoneInfo
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          schedule_to_slot = {
+              "10 6 * * *": "DAY_13",
+              "20 6 * * *": "DAY_13",
+              "30 6 * * *": "DAY_13",
+              "10 14 * * *": "NIGHT_21",
+              "20 14 * * *": "NIGHT_21",
+              "30 14 * * *": "NIGHT_21",
+          }
+          schedule_expr = __import__("os").environ.get("SCHEDULE_EXPR", "")
+          manual_slot = __import__("os").environ.get("MANUAL_SLOT", "")
+          if schedule_expr:
+              slot = schedule_to_slot.get(schedule_expr)
+              if slot is None:
+                  raise SystemExit(f"Unrecognized scheduled cron expression: {schedule_expr}")
+          else:
+              slot = manual_slot
+          if slot not in {"DAY_13", "NIGHT_21"}:
+              raise SystemExit("A valid DAY_13 or NIGHT_21 session is required.")
+
+          local_now = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
+          ddmmyyyy = local_now.strftime("%d-%m-%Y")
+          day = local_now.day
+          month = local_now.month
+          year = local_now.year
+          session_hour = 13 if slot == "DAY_13" else 21
+
+          targets = [
+              {
+                  "name": "XSKT_COM_VN",
+                  "url": (
+                      f"https://xskt.com.vn/xslotto-{session_hour}h/"
+                      f"ngay-{day}-{month}-{year}"
+                  ),
+              },
+              {
+                  "name": "MINH_CHINH",
+                  "url": f"https://www.minhchinh.com/xo-so-dien-toan/{ddmmyyyy}.html",
+              },
+              {
+                  "name": "MINH_NGOC_NET_VN",
+                  "url": f"https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-{ddmmyyyy}",
+              },
+          ]
+          allowed_hosts = {
+              "xskt.com.vn", "www.xskt.com.vn",
+              "minhchinh.com", "www.minhchinh.com",
+              "xosominhngoc.net.vn", "www.xosominhngoc.net.vn",
+          }
+          output = Path("lotto-session-raw")
+          output.mkdir(parents=True, exist_ok=True)
+
+          class SafeRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  host = (urllib.parse.urlparse(newurl).hostname or "").lower()
+                  if host not in allowed_hosts:
+                      raise urllib.error.HTTPError(
+                          newurl, code, "Redirect host is not allowlisted", headers, fp
+                      )
+                  return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+          opener = urllib.request.build_opener(SafeRedirect)
+          captured = []
+          for target in targets:
+              item = {
+                  "source": target["name"],
+                  "product": "LOTTO_5_35",
+                  "drawSlot": slot,
+                  "requestedUrl": target["url"],
+              }
+              try:
+                  host = (urllib.parse.urlparse(target["url"]).hostname or "").lower()
+                  if host not in allowed_hosts:
+                      raise ValueError("Requested host is not allowlisted.")
+                  request = urllib.request.Request(
+                      target["url"],
+                      headers={
+                          "User-Agent": "LOTOSI-Approved-Provider-Raw-Capture/1.0",
+                          "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.1",
+                      },
+                  )
+                  with opener.open(request, timeout=20) as response:
+                      final_url = response.geturl()
+                      final_host = (urllib.parse.urlparse(final_url).hostname or "").lower()
+                      if final_host not in allowed_hosts:
+                          raise ValueError("Redirect destination is not allowlisted.")
+                      body = response.read(2 * 1024 * 1024 + 1)
+                      if len(body) > 2 * 1024 * 1024:
+                          raise ValueError("Response exceeded the 2 MiB capture limit.")
+                      if response.status != 200 or not body:
+                          raise ValueError("Response was not a non-empty HTTP 200 payload.")
+                      filename = f"{target['name']}.response"
+                      (output / filename).write_bytes(body)
+                      item.update({
+                          "finalUrl": final_url,
+                          "httpStatus": response.status,
+                          "contentType": response.headers.get("Content-Type", ""),
+                          "retrievedAtEpoch": int(time.time()),
+                          "bodyFile": filename,
+                          "bodyBytes": len(body),
+                          "sha256": hashlib.sha256(body).hexdigest(),
+                          "parserVersion": None,
+                          "parserStatus": "NOT_APPLIED_RAW_CAPTURE_ONLY",
+                      })
+                      print(f"CAPTURED {target['name']}: HTTP 200, {len(body)} bytes")
+              except Exception as exc:
+                  item["captureError"] = f"{type(exc).__name__}: {str(exc)[:240]}"
+                  print(f"UNAVAILABLE {target['name']}: {item['captureError']}")
+              captured.append(item)
+
+          available = sum("sha256" in item for item in captured)
+          manifest = {
+              "captureKind": "lotto-5-35-session-raw-http-poll",
+              "status": (
+                  "RAW_CAPTURE_READY_FOR_EXTERNAL_REVIEW"
+                  if available >= 2 else "INSUFFICIENT_HTTP_RESPONSES"
+              ),
+              "warning": (
+                  "HTTP availability is not a result match. No parsing, 2-of-3 result "
+                  "reconciliation, Canonical History write, training admission or "
+                  "Data Pool publication is performed by this workflow."
+              ),
+              "product": "LOTTO_5_35",
+              "drawSlot": slot,
+              "sessionHourVietnam": session_hour,
+              "timezone": "Asia/Ho_Chi_Minh",
+              "localDrawDate": local_now.strftime("%Y-%m-%d"),
+              "captureStartedAtVietnam": local_now.isoformat(),
+              "scheduleExpressionUtc": schedule_expr or None,
+              "capturedSourceCount": available,
+              "requiredProviderCount": 3,
+              "items": captured,
+          }
+          (output / "manifest.json").write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+
+          archive_path = Path("LOTOSI-Lotto-Session-Raw-Capture.zip")
+          with ZipFile(
+              archive_path, "w", compression=ZIP_DEFLATED, compresslevel=9
+          ) as archive:
+              for member in sorted(output.iterdir()):
+                  if member.is_file():
+                      archive.write(member, member.name)
+          print(
+              f"RAW CAPTURE ONLY: {slot}; {local_now.date()}; "
+              f"{available}/3 provider pages available; ZIP DEFLATE level 9."
+          )
+          PY
+
+      - name: Upload compressed raw-capture evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LOTOSI-Lotto-Session-Raw-Capture-${{ github.run_id }}
+          path: LOTOSI-Lotto-Session-Raw-Capture.zip
+          if-no-files-found: error
+          retention-days: 90
+          # The ZIP is already compressed at the highest DEFLATE level.
+          compression-level: 0
+
+      - name: Record scope and result
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '## LOTOSI Lotto 5/35 scheduled source poll'
+            echo
+            echo '- Schedule: 13:10, 13:20, 13:30 and 21:10, 21:20, 21:30 (Asia/Ho_Chi_Minh).'
+            echo '- Sources: XSKT.com.vn, Minh Chính, Xổ Số Minh Ngọc.'
+            echo '- Output: compressed raw HTTP captures plus SHA-256 manifest.'
+            echo '- Raw HTTP availability does not establish result agreement or Canonical TRUE.'
+            echo '- This workflow does not modify Canonical History, training data, or Data Pool Releases.'
+          } >> "$GITHUB_STEP_SUMMARY"

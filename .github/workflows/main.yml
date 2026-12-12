@@ -20,6 +20,8 @@ jobs:
   android-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      LOTOSI_GITHUB_APP_CLIENT_ID: ${{ vars.LOTOSI_GITHUB_APP_CLIENT_ID }}
     steps:
       - name: Checkout canonical main
         uses: actions/checkout@v4

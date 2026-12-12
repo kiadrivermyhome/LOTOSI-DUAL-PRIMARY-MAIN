@@ -353,30 +353,30 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
 
 
     @Test
-    fun sqliteHistoryAndImmutableEvidenceProducePersistentDatasetSnapshot() {
+    fun sqliteHistoryRetainsAllVerifiedRowsWhileSnapshotUsesOnlyLatest161Draws() {
         val cutoffAt = Instant.parse("2026-12-04T12:00:00Z")
         val zone = ZoneId.of("Asia/Ho_Chi_Minh")
         val product = LotteryProduct.POWER_6_55
         val slot = product.drawSlots.single()
 
-        // Build one exact 161-ID provider sequence. These timestamps are
-        // provenance only; snapshot selection is by natural Draw ID.
+        // Keep 180 consecutive canonical records in the long-term history.
+        // Training selects only the newest 161; the 19 older rows remain stored.
         val historyRecord = verifiedRecord(
             identity("POWER_6_55", "01596", slot.slotId, "2026-11-30T11:00:00Z"),
             LotteryResultPayload.NumberDraw(
                 "POWER_6_55", listOf("2", "8", "13", "21", "34", "55"), "30"
             )
         )
-        val record = numberRecord(
+        val newestRecord = numberRecord(
             "01597",
             listOf("1", "2", "3", "4", "5", "6")
         )
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(historyRecord))
-        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(record))
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(newestRecord))
 
-        val firstGeneratedDate = LocalDate.of(2026, 6, 24)
-        (0..158).forEach { offset ->
-            val drawId = (1_437 + offset).toString().padStart(5, '0')
+        val firstGeneratedDate = LocalDate.of(2026, 5, 1)
+        (0..177).forEach { offset ->
+            val drawId = (1_418 + offset).toString().padStart(5, '0')
             val drawDate = firstGeneratedDate.plusDays(offset.toLong())
             val drawAt = drawDate.atTime(slot.windowStart).atZone(zone).toInstant()
             val generated = verifiedRecord(
@@ -387,6 +387,11 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
             )
             assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(generated))
         }
+
+        val fullHistory = repository.readHistory(productId = "POWER_6_55", drawSlot = "EVENING")
+        assertEquals(180, fullHistory.size)
+        assertEquals("01418", fullHistory.first().identity.drawId)
+        assertEquals("01597", fullHistory.last().identity.drawId)
 
         val snapshotDirectory = File(context.cacheDir, "snapshot-integration-${System.nanoTime()}")
         val snapshotStore = FileDatasetSnapshotRepository(snapshotDirectory)
@@ -402,7 +407,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
                     cutoffAt = cutoffAt
                 )
             )
-            assertTrue("An exact 161-draw natural-ID history should create a snapshot: $result",
+            assertTrue("A history larger than 161 should create a latest-161 snapshot: $result",
                 result is DatasetSnapshotCreateResult.CREATED)
             val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
             assertEquals("POWER_POOL", snapshot.poolId)
@@ -410,9 +415,8 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
             assertEquals(161, snapshot.draws.size)
             assertEquals("01437", snapshot.draws.first().identity.drawId)
             assertEquals("01597", snapshot.draws.last().identity.drawId)
-            val snapshotDrawIds = snapshot.draws.map { it.identity.drawId }.toSet()
-            assertTrue(snapshotDrawIds.contains("01596"))
-            assertTrue(snapshotDrawIds.contains("01597"))
+            assertTrue(snapshot.draws.none { it.identity.drawId == "01418" })
+            assertEquals(180, repository.readHistory(productId = "POWER_6_55", drawSlot = "EVENING").size)
             assertEquals(snapshot, snapshotStore.read(snapshot.snapshotId))
         } finally {
             snapshotDirectory.deleteRecursively()

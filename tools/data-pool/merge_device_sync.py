@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""Merge append-only phone snapshots into a verified LOTOSI GitHub data pool."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import shutil
+import sqlite3
+import sys
+import tempfile
+import zipfile
+from collections import Counter
+from pathlib import Path, PurePosixPath
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+import build_data_pool as pool
+
+DATABASE_PATH = pool.DATABASE_PATH
+EVIDENCE_PREFIX = pool.EVIDENCE_PREFIX
+REQUIRED_TABLES = (
+    "canonical_draws",
+    "canonical_draw_evidence",
+    "source_reconciliation_audits",
+    "source_reconciliation_source_audits",
+)
+TABLE_MERGE_ORDER = (
+    "canonical_draws",
+    "canonical_draw_evidence",
+    "source_reconciliation_audits",
+    "source_reconciliation_source_audits",
+)
+
+
+def safe_path(name: str) -> None:
+    parsed = PurePosixPath(name)
+    pool.require(
+        bool(name) and not name.startswith("/") and "\\" not in name
+        and all(part not in ("", ".", "..") for part in parsed.parts),
+        f"Unsafe archive path: {name!r}",
+    )
+
+
+def extract_backup_archive(archive: Path, destination: Path) -> dict[str, Path]:
+    pool.require(archive.is_file() and archive.stat().st_size > 0, f"Phone sync archive is empty: {archive}")
+    destination.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(archive, "r") as zf:
+        infos = zf.infolist()
+        names = [item.filename for item in infos]
+        pool.require(len(names) == len(set(names)), f"Duplicate paths in device archive: {archive.name}")
+        pool.require(len(names) <= pool.MAX_CONTENT_FILES + 1, "Device archive contains too many files.")
+        for name in names:
+            safe_path(name)
+        pool.require("backup-manifest.json" in names, f"Missing backup manifest: {archive.name}")
+        manifest = json.loads(zf.read("backup-manifest.json"))
+        pool.require(manifest.get("format") == pool.FORMAT, "Device archive format is not LOTOSI_BACKUP.")
+        pool.require(manifest.get("formatVersion") == pool.FORMAT_VERSION, "Unsupported device archive manifest version.")
+        entries = manifest.get("contentFiles")
+        pool.require(isinstance(entries, list) and entries, "Device archive content manifest is empty.")
+        expected = {}
+        total = 0
+        for entry in entries:
+            name = entry.get("path")
+            safe_path(name or "")
+            pool.require(
+                name == DATABASE_PATH or name.startswith(EVIDENCE_PREFIX),
+                f"Device sync contains data outside canonical history/evidence: {name}",
+            )
+            size = entry.get("sizeBytes")
+            digest = entry.get("sha256")
+            pool.require(isinstance(size, int) and 0 <= size <= pool.MAX_CONTENT_FILE_BYTES,
+                         f"Invalid device sync file size: {name}")
+            pool.require(isinstance(digest, str) and pool.SHA256_RE.fullmatch(digest),
+                         f"Invalid device sync file hash: {name}")
+            total += size
+            pool.require(total <= pool.MAX_TOTAL_CONTENT_BYTES, "Device sync expanded size exceeds limit.")
+            pool.require(name in names and name not in expected, f"Missing or duplicate device sync path: {name}")
+            body = zf.read(name)
+            pool.require(len(body) == size and pool.sha256_bytes(body) == digest,
+                         f"Device sync file failed size/SHA-256 validation: {name}")
+            expected[name] = (size, digest)
+
+        pool.require(set(names) - {"backup-manifest.json"} == set(expected),
+                     "Device sync archive contents do not match its manifest.")
+        pool.require(DATABASE_PATH in expected, "Device sync is missing canonical SQLite.")
+        for name in expected:
+            output = destination.joinpath(*PurePosixPath(name).parts)
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_bytes(zf.read(name))
+        database = destination / DATABASE_PATH
+        validate_sqlite(database)
+        evidence_dir = destination / EVIDENCE_PREFIX
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+        return {
+            "database": database,
+            "evidence_dir": evidence_dir,
+            "manifest": manifest,
+        }
+
+
+def validate_sqlite(path: Path) -> None:
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        integrity = connection.execute("PRAGMA integrity_check").fetchall()
+        pool.require(integrity == [("ok",)], f"SQLite integrity_check failed in {path.name}.")
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        pool.require(version == pool.DATABASE_VERSION, f"Unsupported SQLite schema version {version}.")
+        tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        pool.require(set(REQUIRED_TABLES) <= tables, "Device SQLite is missing canonical/evidence/audit tables.")
+        fk_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
+        pool.require(not fk_errors, "Device SQLite has foreign-key violations.")
+    finally:
+        connection.close()
+
+
+def merge_table(target: sqlite3.Connection, source: sqlite3.Connection, table: str) -> int:
+    target_info = target.execute(f'PRAGMA table_info("{table}")').fetchall()
+    source_info = source.execute(f'PRAGMA table_info("{table}")').fetchall()
+    target_columns = [row[1] for row in target_info]
+    source_columns = [row[1] for row in source_info]
+    pool.require(target_columns == source_columns, f"SQLite table schema differs for {table}.")
+    primary_key = [row[1] for row in sorted(target_info, key=lambda item: item[5]) if row[5] > 0]
+    pool.require(primary_key, f"SQLite table {table} has no primary key.")
+    columns_sql = ", ".join(f'"{column}"' for column in target_columns)
+    placeholders = ", ".join("?" for _ in target_columns)
+    where_sql = " AND ".join(f'"{column}" = ?' for column in primary_key)
+    inserted = 0
+
+    rows = source.execute(f'SELECT {columns_sql} FROM "{table}"')
+    for row in rows:
+        by_name = dict(zip(target_columns, row))
+        key = tuple(by_name[column] for column in primary_key)
+        existing = target.execute(
+            f'SELECT {columns_sql} FROM "{table}" WHERE {where_sql}',
+            key,
+        ).fetchone()
+        if existing is not None:
+            pool.require(tuple(existing) == tuple(row),
+                         f"Immutable data conflict in {table} for key {key!r}.")
+            continue
+        target.execute(
+            f'INSERT INTO "{table}" ({columns_sql}) VALUES ({placeholders})',
+            tuple(row),
+        )
+        inserted += 1
+    return inserted
+
+
+def merge_sqlite(target_path: Path, incoming_path: Path) -> dict[str, int]:
+    validate_sqlite(target_path)
+    validate_sqlite(incoming_path)
+    target = sqlite3.connect(target_path)
+    source = sqlite3.connect(f"file:{incoming_path}?mode=ro", uri=True)
+    target.execute("PRAGMA foreign_keys=ON")
+    try:
+        target.execute("BEGIN IMMEDIATE")
+        counts = {}
+        for table in TABLE_MERGE_ORDER:
+            counts[table] = merge_table(target, source, table)
+        target.commit()
+        target.execute("PRAGMA foreign_key_check")
+        pool.require(
+            target.execute("PRAGMA foreign_key_check").fetchall() == [],
+            "Merged SQLite contains foreign-key violations.",
+        )
+        return counts
+    except Exception:
+        target.rollback()
+        raise
+    finally:
+        source.close()
+        target.close()
+
+
+def merge_evidence_files(target_dir: Path, incoming_dir: Path) -> int:
+    target_dir.mkdir(parents=True, exist_ok=True)
+    copied = 0
+    for source in sorted(incoming_dir.iterdir()):
+        if not source.is_file():
+            continue
+        if not pool.EVIDENCE_FILE_RE.fullmatch(source.name):
+            raise pool.PoolValidationError(f"Unexpected phone evidence file: {source.name}")
+        destination = target_dir / source.name
+        if destination.exists():
+            pool.require(destination.read_bytes() == source.read_bytes(),
+                         f"Immutable evidence file collision: {source.name}")
+        else:
+            shutil.copyfile(source, destination)
+            copied += 1
+    return copied
+
+
+def stream_counts(database: Path) -> dict[str, int]:
+    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    try:
+        rows = connection.execute(
+            "SELECT product_id, draw_slot, COUNT(*) FROM canonical_draws "
+            "WHERE verification_status='TRUE' GROUP BY product_id, draw_slot"
+        ).fetchall()
+    finally:
+        connection.close()
+    counts = {scope: 0 for scope in pool.STREAMS}
+    for product, slot, count in rows:
+        scope = pool._stream_scope(product, slot)
+        pool.require(scope in counts, f"Unexpected canonical product stream in phone sync: {product}::{slot}")
+        counts[scope] += count
+    return counts
+
+
+def build_latest_pool(
+    base_pool: Path | None,
+    incoming_archives: list[Path],
+    output_dir: Path,
+    source_commit: str,
+) -> dict:
+    pool.require(incoming_archives, "No phone sync snapshots were found in the inbox.")
+    with tempfile.TemporaryDirectory(prefix="lotosi-phone-merge-") as tmp:
+        root = Path(tmp)
+        if base_pool is not None:
+            pool.validate_archive(base_pool)
+            base = extract_backup_archive(base_pool, root / "base")
+            target_db = base["database"]
+            target_evidence = base["evidence_dir"]
+            incoming_to_merge = incoming_archives
+        else:
+            base = extract_backup_archive(incoming_archives[0], root / "initial")
+            target_db = base["database"]
+            target_evidence = base["evidence_dir"]
+            incoming_to_merge = incoming_archives[1:]
+
+        merge_summary = []
+        for index, incoming_archive in enumerate(incoming_to_merge):
+            extracted = extract_backup_archive(incoming_archive, root / f"incoming-{index}")
+            db_counts = merge_sqlite(target_db, extracted["database"])
+            evidence_count = merge_evidence_files(target_evidence, extracted["evidence_dir"])
+            merge_summary.append({
+                "asset": incoming_archive.name,
+                "databaseRowsInserted": db_counts,
+                "evidenceFilesCopied": evidence_count,
+            })
+
+        counts = stream_counts(target_db)
+        shortfalls = {key: 161 - value for key, value in counts.items() if value < 161}
+        if shortfalls:
+            return {
+                "status": "WAITING_FOR_HISTORY",
+                "streamCounts": counts,
+                "shortfalls": shortfalls,
+                "mergedSnapshots": merge_summary,
+            }
+
+        validate_sqlite(target_db)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        archive = output_dir / "LOTOSI_DATA_POOL.zip"
+        manifest_path = output_dir / "LOTOSI_DATA_POOL_MANIFEST.json"
+        pool.build_archive(target_db, target_evidence, archive)
+        manifest = pool.validate_archive(archive)
+        digest = manifest["archiveSha256"]
+        asset_name = f"LOTOSI_DATA_POOL_{digest[:16]}.zip"
+        versioned_archive = output_dir / asset_name
+        shutil.copyfile(archive, versioned_archive)
+        manifest["sourceCommitSha"] = source_commit
+        manifest["archiveName"] = asset_name
+        manifest["downloadUrl"] = (
+            "https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/"
+            f"releases/download/data-pool-current/{asset_name}"
+        )
+        manifest["integrity"] = "HTTPS download + SHA-256 bundle verification + LOTOSI backup manifest verification"
+        manifest["mergedPhoneSnapshots"] = merge_summary
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return {
+            "status": "READY",
+            "archive": str(versioned_archive),
+            "manifest": str(manifest_path),
+            "assetName": asset_name,
+            "archiveSha256": digest,
+            "streamCounts": counts,
+            "mergedSnapshots": merge_summary,
+        }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base-pool", type=Path)
+    parser.add_argument("--incoming-dir", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--source-commit", required=True)
+    parser.add_argument("--result-json", type=Path, required=True)
+    args = parser.parse_args()
+    pool.require(len(args.source_commit) == 40, "source-commit must be a full Git commit SHA.")
+    incoming = sorted(args.incoming_dir.glob("LOTOSI_DEVICE_*.zip"))
+    result = build_latest_pool(
+        args.base_pool,
+        incoming,
+        args.output_dir,
+        args.source_commit,
+    )
+    args.result_json.parent.mkdir(parents=True, exist_ok=True)
+    args.result_json.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except pool.PoolValidationError as error:
+        print(f"DEVICE_SYNC_BLOCKED: {error}", file=sys.stderr)
+        raise SystemExit(2)

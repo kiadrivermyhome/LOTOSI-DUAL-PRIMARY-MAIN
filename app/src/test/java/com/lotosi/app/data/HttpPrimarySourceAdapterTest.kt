@@ -1,6 +1,8 @@
 package com.lotosi.app.data
 
 import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.SourceEvidenceStore
+import com.lotosi.app.domain.StoredSourceEvidence
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -55,8 +57,11 @@ class HttpPrimarySourceAdapterTest {
         MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it) }
 
-    private fun assertProvenance(capture: PrimarySourceCapture) {
-        assertEquals(requestedUrl, capture.requestedUrl)
+    private fun assertProvenance(
+        capture: PrimarySourceCapture,
+        expectedRequestedUrl: String = requestedUrl
+    ) {
+        assertEquals(expectedRequestedUrl, capture.requestedUrl)
         assertEquals(finalUrl, capture.sourceUrl)
         assertEquals(200, capture.httpStatusCode)
         assertEquals(headers, capture.responseHeaders)
@@ -64,6 +69,131 @@ class HttpPrimarySourceAdapterTest {
         assertEquals("approved-html-dom-v2", capture.observation.parserVersion)
         assertEquals(sha256(body), capture.observation.sha256)
         assertArrayEquals(body, capture.rawEvidence)
+    }
+
+    @Test
+    fun exactDrawDiscoveryReusesPersistedEvidenceWithoutAnotherHttpRequest() = runBlocking {
+        val parser = PrimarySourceHtmlParser()
+        val parsed = parser.parse(
+            source = PrimarySource.XSKT_COM_VN,
+            identity = identity,
+            sourceUrl = finalUrl,
+            rawEvidence = body,
+            retrievedAt = retrievedAt,
+            requestedUrl = requestedUrl,
+            httpStatusCode = 200,
+            responseHeaders = headers
+        ) as SourceFetchResult.Found
+        val capture = parsed.capture
+        val stored = StoredSourceEvidence(
+            observation = capture.observation,
+            sourceUrl = capture.sourceUrl,
+            rawEvidence = capture.rawEvidence,
+            requestedUrl = capture.requestedUrl,
+            httpStatusCode = capture.httpStatusCode,
+            responseHeaders = capture.responseHeaders
+        )
+        val store = object : SourceEvidenceStore {
+            override fun append(record: StoredSourceEvidence): String = "persisted"
+            override fun read(recordId: String): StoredSourceEvidence? =
+                if (recordId == "persisted") stored else null
+            override fun listRecordIds(): List<String> = listOf("persisted")
+        }
+        val fetcher = RecordingFetcher(
+            PrimarySourceHttpResponse(
+                requestedUrl = requestedUrl,
+                finalUrl = finalUrl,
+                statusCode = 200,
+                contentType = "text/html; charset=UTF-8",
+                body = body,
+                responseHeaders = headers
+            )
+        )
+        val adapter = HttpPrimarySourceAdapter(
+            source = PrimarySource.XSKT_COM_VN,
+            http = fetcher,
+            parser = parser,
+            clock = { retrievedAt },
+            evidenceStore = store
+        )
+
+        val result = adapter.discover(
+            PrimarySourceDiscoveryQuery(
+                productId = "MEGA_6_45",
+                localDate = null,
+                drawSlot = "EVENING",
+                targetDrawId = identity.drawId
+            )
+        )
+
+        assertTrue("Persisted evidence was not reused: $result", result is SourceFetchResult.Found)
+        val reused = (result as SourceFetchResult.Found).capture
+        assertProvenance(reused)
+        assertEquals(listOf(identity.drawId), reused.visibleDrawIds)
+        assertTrue("A verified persisted capture must not trigger another network request.", fetcher.requests.isEmpty())
+    }
+
+    @Test
+    fun conflictingPersistedEvidenceForSameSourceDrawFailsClosedWithoutNetwork() = runBlocking {
+        val parser = PrimarySourceHtmlParser()
+        val parsed = parser.parse(
+            source = PrimarySource.XSKT_COM_VN,
+            identity = identity,
+            sourceUrl = finalUrl,
+            rawEvidence = body,
+            retrievedAt = retrievedAt,
+            requestedUrl = requestedUrl,
+            httpStatusCode = 200,
+            responseHeaders = headers
+        ) as SourceFetchResult.Found
+        val valid = parsed.capture.let { capture ->
+            StoredSourceEvidence(
+                observation = capture.observation,
+                sourceUrl = capture.sourceUrl,
+                rawEvidence = capture.rawEvidence,
+                requestedUrl = capture.requestedUrl,
+                httpStatusCode = capture.httpStatusCode,
+                responseHeaders = capture.responseHeaders
+            )
+        }
+        val conflicting = valid.copy(
+            observation = valid.observation.copy(normalizedResult = "conflicting-payload")
+        )
+        val records = mapOf("valid" to valid, "conflict" to conflicting)
+        val store = object : SourceEvidenceStore {
+            override fun append(record: StoredSourceEvidence): String = "unused"
+            override fun read(recordId: String): StoredSourceEvidence? = records[recordId]
+            override fun listRecordIds(): List<String> = records.keys.toList()
+        }
+        val fetcher = RecordingFetcher(
+            PrimarySourceHttpResponse(
+                requestedUrl = requestedUrl,
+                finalUrl = finalUrl,
+                statusCode = 200,
+                contentType = "text/html; charset=UTF-8",
+                body = body,
+                responseHeaders = headers
+            )
+        )
+        val adapter = HttpPrimarySourceAdapter(
+            source = PrimarySource.XSKT_COM_VN,
+            http = fetcher,
+            parser = parser,
+            clock = { retrievedAt },
+            evidenceStore = store
+        )
+
+        val result = adapter.discover(
+            PrimarySourceDiscoveryQuery(
+                productId = "MEGA_6_45",
+                localDate = null,
+                drawSlot = "EVENING",
+                targetDrawId = identity.drawId
+            )
+        )
+
+        assertTrue("Conflicting stored evidence must be rejected.", result is SourceFetchResult.Invalid)
+        assertTrue("Conflicting evidence must not trigger a blind network overwrite.", fetcher.requests.isEmpty())
     }
 
     @Test
@@ -98,8 +228,23 @@ class HttpPrimarySourceAdapterTest {
         assertTrue("Discovery failed: $discovered", discovered is SourceFetchResult.Found)
         assertProvenance((discovered as SourceFetchResult.Found).capture)
 
-        assertEquals(2, fetcher.requests.size)
+        val targeted = adapter.discover(
+            PrimarySourceDiscoveryQuery(
+                productId = "MEGA_6_45",
+                localDate = null,
+                drawSlot = "EVENING",
+                targetDrawId = "01596"
+            )
+        )
+        assertTrue("Exact natural-ID discovery failed: $targeted", targeted is SourceFetchResult.Found)
+        val indexUrl = "https://xskt.com.vn/xsmega645/200-ngay"
+        assertProvenance((targeted as SourceFetchResult.Found).capture, indexUrl)
+
+        assertEquals(3, fetcher.requests.size)
         assertTrue(fetcher.requests.all { it.first == PrimarySource.XSKT_COM_VN })
-        assertTrue(fetcher.requests.all { it.second == requestedUrl })
+        assertEquals(
+            listOf(requestedUrl, requestedUrl, "https://xskt.com.vn/xsmega645/200-ngay"),
+            fetcher.requests.map { it.second }
+        )
     }
 }

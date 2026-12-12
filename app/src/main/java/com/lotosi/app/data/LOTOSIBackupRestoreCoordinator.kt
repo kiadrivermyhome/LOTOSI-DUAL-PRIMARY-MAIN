@@ -49,90 +49,140 @@ class LOTOSIBackupRestoreCoordinator(
             source.use { copyBounded(it, encryptedArchive, MAX_ENCRYPTED_ARCHIVE_BYTES) }
             val archive = File(workspace, "selected-backup.zip")
             LOTOSIBackupCipher.decryptFile(encryptedArchive, archive, password)
-            val payloadRoot = File(workspace, "payload")
-            check(payloadRoot.mkdirs()) { "Không tạo được vùng giải nén tạm." }
-
-            val archiveFiles = extractAndVerify(archive, payloadRoot)
-            val databaseSnapshot = requireNotNull(archiveFiles[DATABASE_ARCHIVE_PATH]) {
-                "Bản sao lưu thiếu cơ sở dữ liệu chuẩn."
-            }
-            validateDatabaseSnapshot(databaseSnapshot)
-
-            val current = historyRepository.storageStats()
-            check(
-                current.recordCount == 0 &&
-                    current.evidenceReferenceCount == 0 &&
-                    current.auditAttemptCount == 0
-            ) {
-                "Kho hiện tại không trống. Khôi phục bị từ chối để bảo vệ dữ liệu đang có; không có dữ liệu nào bị ghi đè."
-            }
-
-            val appFiles = archiveFiles
-                .filterKeys { it.startsWith(APP_FILES_PREFIX) }
-                .map { (path, file) -> path.removePrefix(APP_FILES_PREFIX) to file }
-            val fileDestinations = appFiles.map { (relative, sourceFile) ->
-                val destination = resolveInside(context.filesDir, relative)
-                if (destination.exists()) {
-                    check(destination.isFile && sha256(destination) == sha256(sourceFile)) {
-                        "Tệp đích đã tồn tại nhưng khác nội dung: " + relative + ". Khôi phục bị dừng để không ghi đè."
-                    }
-                }
-                Triple(relative, sourceFile, destination)
-            }
-
-            val filesAlreadyPresentBeforeRestore = fileDestinations.count { it.third.exists() }
-            val preferencesFile = archiveFiles[CHECKPOINT_PREFERENCES_ARCHIVE_PATH]
-            val importedPreferences = preferencesFile?.let(::readCheckpointPreferences)
-            val preferences = context.getSharedPreferences(
-                CHECKPOINT_PREFERENCES_NAME,
-                Context.MODE_PRIVATE
-            )
-            val previousPreferences = readCurrentCheckpointPreferences(preferences)
-            if (importedPreferences != null && previousPreferences.isNotEmpty()) {
-                check(previousPreferences == importedPreferences) {
-                    "Checkpoint đồng bộ hiện tại khác bản sao lưu. Khôi phục bị dừng để không ghi đè trạng thái đang có."
-                }
-            }
-
-            val createdFiles = mutableListOf<File>()
-            var preferencesChanged = false
-            try {
-                fileDestinations.forEach { (_, sourceFile, destination) ->
-                    if (!destination.exists() && copyFileAtomically(sourceFile, destination)) {
-                        createdFiles += destination
-                    }
-                }
-
-                if (importedPreferences != null && previousPreferences != importedPreferences) {
-                    check(writeCheckpointPreferences(preferences, importedPreferences)) {
-                        "Không ghi được checkpoint đồng bộ từ bản sao lưu."
-                    }
-                    preferencesChanged = true
-                }
-
-                historyRepository.restoreEmptyDatabaseFromSnapshot(databaseSnapshot)
-                val restored = historyRepository.storageStats()
-                return LOTOSIBackupRestoreSummary(
-                    recordCount = restored.recordCount,
-                    evidenceReferenceCount = restored.evidenceReferenceCount,
-                    auditAttemptCount = restored.auditAttemptCount,
-                    filesRestored = createdFiles.size,
-                    archiveSha256 = sha256(encryptedArchive),
-                    recoverableFileCount = archiveFiles.size,
-                    filesAlreadyPresent = filesAlreadyPresentBeforeRestore,
-                    applicationFileCount = appFiles.size,
-                    databaseRestored = true,
-                    syncCheckpointIncluded = preferencesFile != null
-                )
-            } catch (error: Exception) {
-                if (preferencesChanged) {
-                    writeCheckpointPreferences(preferences, previousPreferences)
-                }
-                createdFiles.asReversed().forEach { it.delete() }
-                throw error
-            }
+            return restoreVerifiedArchive(archive, sha256(encryptedArchive), workspace)
         } finally {
             workspace.deleteRecursively()
+        }
+    }
+
+    /**
+     * Imports the public GitHub bootstrap ZIP. It uses the same strict
+     * LOTOSI_BACKUP manifest, SQLite, path, evidence and empty-store guards
+     * as personal restore, but verifies the HTTPS-delivered bundle SHA-256
+     * instead of requiring a user password.
+     */
+    fun restorePublicDataPoolFrom(
+        source: InputStream,
+        expectedArchiveSha256: String,
+        expectedCanonicalRecordCount: Int,
+        expectedEvidenceReferenceCount: Int
+    ): LOTOSIBackupRestoreSummary {
+        require(expectedArchiveSha256.matches(SHA256_PATTERN)) {
+            "GitHub data-pool SHA-256 is malformed."
+        }
+        require(expectedCanonicalRecordCount >= 805 &&
+            expectedEvidenceReferenceCount >= expectedCanonicalRecordCount * 2) {
+            "GitHub data-pool manifest record/evidence counts are below the five-product-stream minimum."
+        }
+        val workspace = File(context.cacheDir, "lotosi-pool-restore-" + UUID.randomUUID())
+        check(workspace.mkdirs()) { "Cannot create GitHub data-pool validation workspace." }
+        try {
+            val archive = File(workspace, "lotosi-data-pool.zip")
+            source.use { copyBounded(it, archive, MAX_ARCHIVE_BYTES) }
+            check(sha256(archive) == expectedArchiveSha256) {
+                "GitHub data-pool archive SHA-256 does not match the manifest."
+            }
+            return restoreVerifiedArchive(
+                archive,
+                expectedArchiveSha256,
+                workspace,
+                expectedCanonicalRecordCount to expectedEvidenceReferenceCount
+            )
+        } finally {
+            workspace.deleteRecursively()
+        }
+    }
+
+    private fun restoreVerifiedArchive(
+        archive: File,
+        archiveSha256: String,
+        workspace: File,
+        expectedDataPoolCounts: Pair<Int, Int>? = null
+    ): LOTOSIBackupRestoreSummary {
+        val payloadRoot = File(workspace, "payload")
+        check(payloadRoot.mkdirs()) { "Không tạo được vùng giải nén tạm." }
+
+        val archiveFiles = extractAndVerify(archive, payloadRoot)
+        val databaseSnapshot = requireNotNull(archiveFiles[DATABASE_ARCHIVE_PATH]) {
+            "Bản sao lưu thiếu cơ sở dữ liệu chuẩn."
+        }
+        validateDatabaseSnapshot(databaseSnapshot)
+        expectedDataPoolCounts?.let { (expectedRecords, expectedEvidenceReferences) ->
+            validateExpectedDataPoolCounts(databaseSnapshot, expectedRecords, expectedEvidenceReferences)
+        }
+
+        val current = historyRepository.storageStats()
+        check(
+            current.recordCount == 0 &&
+                current.evidenceReferenceCount == 0 &&
+                current.auditAttemptCount == 0
+        ) {
+            "Kho hiện tại không trống. Khôi phục bị từ chối để bảo vệ dữ liệu đang có; không có dữ liệu nào bị ghi đè."
+        }
+
+        val appFiles = archiveFiles
+            .filterKeys { it.startsWith(APP_FILES_PREFIX) }
+            .map { (path, file) -> path.removePrefix(APP_FILES_PREFIX) to file }
+        val fileDestinations = appFiles.map { (relative, sourceFile) ->
+            val destination = resolveInside(context.filesDir, relative)
+            if (destination.exists()) {
+                check(destination.isFile && sha256(destination) == sha256(sourceFile)) {
+                    "Tệp đích đã tồn tại nhưng khác nội dung: " + relative + ". Khôi phục bị dừng để không ghi đè."
+                }
+            }
+            Triple(relative, sourceFile, destination)
+        }
+
+        val filesAlreadyPresentBeforeRestore = fileDestinations.count { it.third.exists() }
+        val preferencesFile = archiveFiles[CHECKPOINT_PREFERENCES_ARCHIVE_PATH]
+        val importedPreferences = preferencesFile?.let(::readCheckpointPreferences)
+        val preferences = context.getSharedPreferences(
+            CHECKPOINT_PREFERENCES_NAME,
+            Context.MODE_PRIVATE
+        )
+        val previousPreferences = readCurrentCheckpointPreferences(preferences)
+        if (importedPreferences != null && previousPreferences.isNotEmpty()) {
+            check(previousPreferences == importedPreferences) {
+                "Checkpoint đồng bộ hiện tại khác bản sao lưu. Khôi phục bị dừng để không ghi đè trạng thái đang có."
+            }
+        }
+
+        val createdFiles = mutableListOf<File>()
+        var preferencesChanged = false
+        try {
+            fileDestinations.forEach { (_, sourceFile, destination) ->
+                if (!destination.exists() && copyFileAtomically(sourceFile, destination)) {
+                    createdFiles += destination
+                }
+            }
+
+            if (importedPreferences != null && previousPreferences != importedPreferences) {
+                check(writeCheckpointPreferences(preferences, importedPreferences)) {
+                    "Không ghi được checkpoint đồng bộ từ bản sao lưu."
+                }
+                preferencesChanged = true
+            }
+
+            historyRepository.restoreEmptyDatabaseFromSnapshot(databaseSnapshot)
+            val restored = historyRepository.storageStats()
+            return LOTOSIBackupRestoreSummary(
+                recordCount = restored.recordCount,
+                evidenceReferenceCount = restored.evidenceReferenceCount,
+                auditAttemptCount = restored.auditAttemptCount,
+                filesRestored = createdFiles.size,
+                archiveSha256 = archiveSha256,
+                recoverableFileCount = archiveFiles.size,
+                filesAlreadyPresent = filesAlreadyPresentBeforeRestore,
+                applicationFileCount = appFiles.size,
+                databaseRestored = true,
+                syncCheckpointIncluded = preferencesFile != null
+            )
+        } catch (error: Exception) {
+            if (preferencesChanged) {
+                writeCheckpointPreferences(preferences, previousPreferences)
+            }
+            createdFiles.asReversed().forEach { it.delete() }
+            throw error
         }
     }
 
@@ -275,6 +325,29 @@ class LOTOSIBackupRestoreCoordinator(
         }
     }
 
+    private fun validateExpectedDataPoolCounts(
+        file: File,
+        expectedCanonicalRecords: Int,
+        expectedEvidenceReferences: Int
+    ) {
+        SQLiteDatabase.openDatabase(
+            file.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        ).use { database ->
+            val actualRecords = database.rawQuery("SELECT COUNT(*) FROM canonical_draws", null).use { cursor ->
+                check(cursor.moveToFirst()) { "GitHub data pool has no canonical draw count." }
+                cursor.getInt(0)
+            }
+            val actualEvidence = database.rawQuery("SELECT COUNT(*) FROM canonical_draw_evidence", null).use { cursor ->
+                check(cursor.moveToFirst()) { "GitHub data pool has no canonical evidence count." }
+                cursor.getInt(0)
+            }
+            check(actualRecords == expectedCanonicalRecords && actualEvidence == expectedEvidenceReferences) {
+                "GitHub data-pool SQLite counts do not match the signed-off manifest; import was blocked before writing local files."
+            }
+        }
+    }
     private fun readCheckpointPreferences(file: File): Map<String, Any> {
         check(file.length() in 1..MAX_PREFERENCES_BYTES.toLong()) {
             "Tệp checkpoint đồng bộ có kích thước không hợp lệ."

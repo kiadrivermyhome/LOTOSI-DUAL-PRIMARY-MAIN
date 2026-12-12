@@ -19,7 +19,7 @@ import com.lotosi.app.data.FileTrainingReceiptRepository
 import com.lotosi.app.data.ApprovedPrimarySourceHttpClient
 import com.lotosi.app.data.HttpPrimarySourceAdapter
 import com.lotosi.app.data.ManualRefreshCoordinator
-import com.lotosi.app.data.UpdateAllGamesCoordinator
+import com.lotosi.app.data.BulkSourceReservoirCoordinator
 import com.lotosi.app.data.LatestDrawDiscoveryCoordinator
 import com.lotosi.app.data.PrimarySource
 import com.lotosi.app.data.PrimarySourceHtmlParser
@@ -95,6 +95,23 @@ class AppContainer(context: Context) {
     val canonicalDrawHistoryRepository = SqliteCanonicalDrawHistoryRepository(context)
     val backupCoordinator = LOTOSIBackupCoordinator(context.applicationContext, canonicalDrawHistoryRepository)
     val backupRestoreCoordinator = LOTOSIBackupRestoreCoordinator(context.applicationContext, canonicalDrawHistoryRepository)
+    val githubDataPoolBootstrapper = com.lotosi.app.data.GitHubDataPoolBootstrapper(
+        context.applicationContext,
+        canonicalDrawHistoryRepository,
+        immutableEvidenceRepository,
+        backupRestoreCoordinator
+    )
+    val githubDeviceAuthRepository =
+        com.lotosi.app.data.GitHubAppDeviceFlowAuthRepository(context.applicationContext)
+    val githubDeviceSyncSnapshotExporter = com.lotosi.app.data.LOTOSIDeviceSyncSnapshotExporter(
+        context.applicationContext,
+        canonicalDrawHistoryRepository,
+        immutableEvidenceRepository
+    )
+    val githubDeviceSyncUploader = com.lotosi.app.data.GitHubDeviceSyncUploader(
+        context.applicationContext,
+        githubDeviceAuthRepository
+    )
     // Immutable forecast/evaluation journals are passive until an approved predictor caller supplies a receipt.
     val forecastReceiptRepository: ForecastReceiptStore = FileForecastReceiptRepository(
         java.io.File(context.filesDir, "forecast-receipts")
@@ -371,7 +388,7 @@ class AppContainer(context: Context) {
     val primarySourceHttpClient = ApprovedPrimarySourceHttpClient()
     val primarySourceHtmlParser = PrimarySourceHtmlParser()
     val primarySourceAdapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
-        HttpPrimarySourceAdapter(source, primarySourceHttpClient, primarySourceHtmlParser)
+        HttpPrimarySourceAdapter(source, primarySourceHttpClient, primarySourceHtmlParser, evidenceStore = immutableEvidenceRepository)
     }
     val drawSyncCheckpointStore = SharedPreferencesDrawSyncCheckpointStore(
         context.getSharedPreferences("lotosi-draw-sync-checkpoints-v1", Context.MODE_PRIVATE)
@@ -381,7 +398,10 @@ class AppContainer(context: Context) {
         evidenceStore = immutableEvidenceRepository,
         createVerifiedPoolRecord = createVerifiedPoolRecord,
         historyRepository = canonicalDrawHistoryRepository,
-        reconciliationAuditStore = canonicalDrawHistoryRepository
+        reconciliationAuditStore = canonicalDrawHistoryRepository,
+        onCanonicalRecordInserted = {
+            com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(context.applicationContext)
+        }
     )
     // Date-scoped discovery shares the approved adapters but never writes history or trains.
     // The ViewModel chooses one exact missing/new date; production discovery must not
@@ -392,12 +412,16 @@ class AppContainer(context: Context) {
         clock = clock
     )
     // One app-scoped updater serializes all six sessions across ViewModel recreation.
-    val updateAllGamesCoordinator = UpdateAllGamesCoordinator(
+    // Bulk acquisition fills the local raw-evidence reservoir before the
+    // unchanged exact 2-of-3 gate admits rows into Canonical History.
+    val updateAllGamesCoordinator = BulkSourceReservoirCoordinator(
         getProductCatalog = getProductCatalog,
-        historyReader = canonicalDrawHistoryRepository,
-        latestDrawDiscovery = latestDrawDiscoveryCoordinator,
+        httpFetcher = primarySourceHttpClient,
+        parser = primarySourceHtmlParser,
+        evidenceStore = immutableEvidenceRepository,
         manualRefresh = manualRefreshCoordinator,
-        drawSyncCheckpoints = drawSyncCheckpointStore,
-        clock = clock
+        historyReader = canonicalDrawHistoryRepository,
+        clock = clock,
+        maxRecordsPerProduct = 200
     )
 }

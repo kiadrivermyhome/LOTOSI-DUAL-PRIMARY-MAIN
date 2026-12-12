@@ -212,6 +212,48 @@ class FileImmutableEvidenceRepository(private val directory: File) :
         }
     }
 
+    override fun findRecords(
+        predicate: (SourceObservation) -> Boolean
+    ): List<StoredSourceEvidence> {
+        if (!directory.isDirectory) return emptyList()
+        val matches = mutableListOf<StoredSourceEvidence>()
+        listRecordIds().forEach { id ->
+            val encoded = readEncodedRecord(id) ?: return@forEach
+            if (sha256(encoded) != id) return@forEach
+            val observation = decodeObservationHeader(encoded) ?: return@forEach
+            if (!predicate(observation)) return@forEach
+            read(id)?.let(matches::add)
+        }
+        return matches
+    }
+
+    /** Reads only the authenticated metadata header; raw blobs are loaded after a match. */
+    private fun decodeObservationHeader(encoded: ByteArray): SourceObservation? =
+        runCatching {
+            DataInputStream(BufferedInputStream(ByteArrayInputStream(encoded))).use { input ->
+                require(input.readInt() == MAGIC)
+                val formatVersion = input.readInt()
+                require(formatVersion in MIN_SUPPORTED_FORMAT_VERSION..FORMAT_VERSION)
+                val source = PrimarySource.valueOf(input.readUTF())
+                val productId = input.readUTF()
+                val drawId = input.readUTF()
+                val drawAt = readInstant(input, formatVersion)
+                val drawSlot = input.readUTF()
+                val normalizedResult = input.readUTF()
+                val retrievedAt = readInstant(input, formatVersion)
+                val parserVersion = input.readUTF()
+                val sourceSha = input.readUTF()
+                SourceObservation(
+                    source = source,
+                    identity = DrawIdentity(productId, drawId, drawAt, drawSlot),
+                    normalizedResult = normalizedResult,
+                    retrievedAt = retrievedAt,
+                    parserVersion = parserVersion,
+                    sha256 = sourceSha
+                )
+            }
+        }.getOrNull()
+
     override fun listRecordIds(): List<String> {
         if (!directory.isDirectory) return emptyList()
         return directory.listFiles().orEmpty()
@@ -228,6 +270,57 @@ class FileImmutableEvidenceRepository(private val directory: File) :
             .sorted()
     }
 
+    /**
+     * Exports an immutable, verified copy of all evidence records for device-to-GitHub sync.
+     * Legacy records are normalized into the current metadata filename layout in the export;
+     * the on-device evidence store is never modified.
+     */
+    fun exportVerifiedFilesTo(destination: File): Int {
+        ensureDirectory()
+        require(destination.isDirectory || destination.mkdirs()) { "Cannot create evidence export directory." }
+        var exported = 0
+        listRecordIds().forEach { id ->
+            val stored = read(id) ?: error("Evidence record failed integrity verification: $id")
+            val sourceMetadata = when {
+                compressedRecordFileFor(id).isFile -> compressedRecordFileFor(id)
+                recordFileFor(id).isFile -> recordFileFor(id)
+                else -> error("Evidence metadata file is missing: $id")
+            }
+            val targetMetadata = File(destination, sourceMetadata.name)
+            if (targetMetadata.exists()) {
+                require(targetMetadata.readBytes().contentEquals(sourceMetadata.readBytes())) {
+                    "Evidence metadata export collision: ${sourceMetadata.name}"
+                }
+            } else {
+                FileInputStream(sourceMetadata).use { input ->
+                    FileOutputStream(targetMetadata).use { output ->
+                        input.copyTo(output, COPY_BUFFER_BYTES)
+                        output.fd.sync()
+                    }
+                }
+            }
+
+            val rawTarget = File(destination, "${stored.observation.sha256}.raw.gz")
+            if (rawTarget.exists()) {
+                require(readGzipBounded(rawTarget, MAX_EVIDENCE_BYTES)
+                    .contentEquals(stored.rawEvidence)) {
+                    "Raw evidence export collision: ${stored.observation.sha256}"
+                }
+            } else {
+                val temporary = File(destination, ".${rawTarget.name}.tmp")
+                try {
+                    GZIPOutputStream(BufferedOutputStream(FileOutputStream(temporary))).use { gzip ->
+                        gzip.write(stored.rawEvidence)
+                    }
+                    check(temporary.renameTo(rawTarget)) { "Could not publish raw evidence export: ${rawTarget.name}" }
+                } finally {
+                    temporary.delete()
+                }
+            }
+            exported++
+        }
+        return exported
+    }
     private fun validate(record: StoredSourceEvidence) {
         require(record.sourceUrl.isNotBlank())
         require(record.requestedUrl.isNotBlank())

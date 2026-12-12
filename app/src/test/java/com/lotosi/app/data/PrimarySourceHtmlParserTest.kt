@@ -148,6 +148,44 @@ class PrimarySourceHtmlParserTest {
         Case("MAX_3D_PRO", "00811", "2026-11-28T11:00:00Z", "EVENING")
     )
 
+    @Test fun bulkIndexParserParsesEveryVisibleDrawForEachProductAndLottoSession() {
+        val fixtures = mapOf(
+            PrimarySource.XSKT_COM_VN to xsktFixture,
+            PrimarySource.MINH_CHINH to minhChinhFixture,
+            PrimarySource.MINH_NGOC_NET_VN to minhNgocFixture
+        )
+        val expectedCounts = mapOf(
+            "MEGA_6_45" to 1,
+            "POWER_6_55" to 1,
+            "MAX_3D" to 1,
+            "MAX_3D_PRO" to 1,
+            "LOTTO_5_35" to 2
+        )
+        fixtures.forEach { (source, html) ->
+            expectedCounts.forEach { (productId, expectedCount) ->
+                val query = PrimarySourceDiscoveryQuery(
+                    productId = productId,
+                    localDate = null,
+                    drawSlot = if (productId == "LOTTO_5_35") {
+                        com.lotosi.app.domain.DatasetSnapshotScope.ALL_SESSIONS
+                    } else {
+                        "EVENING"
+                    }
+                )
+                val captures = parser.parseDiscoveryBatch(
+                    source = source,
+                    query = query,
+                    sourceUrl = sourceUrl(source),
+                    rawEvidence = html.toByteArray(Charsets.UTF_8),
+                    retrievedAt = retrievedAt
+                )
+                assertEquals("$source/$productId candidate count", expectedCount, captures.size)
+                assertEquals(1, captures.map { it.observation.sha256 }.distinct().size)
+                assertTrue(captures.all { it.observation.source == source })
+            }
+        }
+    }
+
     @Test fun everyActiveProviderParsesAllFiveProductsAndBothLottoSlots() {
         val fixtures = mapOf(
             PrimarySource.XSKT_COM_VN to xsktFixture,

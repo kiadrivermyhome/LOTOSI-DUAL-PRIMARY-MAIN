@@ -202,6 +202,57 @@ class LOTOSIBackupRestoreCoordinatorTest {
     }
 
     @Test
+    fun rejectsDataPoolBelowFiveProductStreamMinimumBeforeReadingArchive() {
+        val result = runCatching {
+            LOTOSIBackupRestoreCoordinator(context, repository)
+                .restorePublicDataPoolFrom(
+                    source = java.io.ByteArrayInputStream(byteArrayOf()),
+                    expectedArchiveSha256 = "0".repeat(64),
+                    expectedCanonicalRecordCount = 804,
+                    expectedEvidenceReferenceCount = 1_608
+                )
+        }
+
+        assertTrue(result.isFailure)
+        assertTrue(
+            result.exceptionOrNull()?.message.orEmpty()
+                .contains("five-product-stream minimum")
+        )
+        assertEquals(0, repository.storageStats().recordCount)
+        assertEquals(0, repository.storageStats().evidenceReferenceCount)
+    }
+
+    @Test
+    fun accepts805CanonicalRowsAtDataPoolRestorePreflight() {
+        val emptyZip = java.io.ByteArrayOutputStream().apply {
+            java.util.zip.ZipOutputStream(this).use { }
+        }.toByteArray()
+        val emptyZipSha256 = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(emptyZip)
+            .joinToString("") { "%02x".format(it) }
+
+        val result = runCatching {
+            LOTOSIBackupRestoreCoordinator(context, repository)
+                .restorePublicDataPoolFrom(
+                    source = java.io.ByteArrayInputStream(emptyZip),
+                    expectedArchiveSha256 = emptyZipSha256,
+                    expectedCanonicalRecordCount = 805,
+                    expectedEvidenceReferenceCount = 1_610
+                )
+        }
+
+        // The structurally valid empty ZIP must fail at archive-manifest validation,
+        // not at the five-stream count gate. This proves 805 rows pass preflight.
+        assertTrue(result.isFailure)
+        assertTrue(
+            result.exceptionOrNull()?.message.orEmpty()
+                .contains("Bản sao lưu thiếu backup-manifest.json.")
+        )
+        assertEquals(0, repository.storageStats().recordCount)
+        assertEquals(0, repository.storageStats().evidenceReferenceCount)
+    }
+
+    @Test
     fun wrongPasswordIsRejectedBeforeAnyDatabaseOrPersistentFileIsRestored() {
         val archive = createEmptyStoreBackup()
         val result = runCatching {

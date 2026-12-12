@@ -1,0 +1,491 @@
+package com.lotosi.app.data
+
+import com.lotosi.app.domain.DatasetSnapshotScope
+import com.lotosi.app.domain.DrawIdSequenceAuditor
+import com.lotosi.app.domain.GetProductCatalogUseCase
+import com.lotosi.app.domain.LatestDrawDiscoveryQuery
+import com.lotosi.app.domain.LOTOSITime
+import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.LotteryResultPayload
+import com.lotosi.app.domain.SourceEvidenceStore
+import com.lotosi.app.domain.StoredSourceEvidence
+import com.lotosi.app.domain.TwoOfThreeVerifier
+import com.lotosi.app.domain.VerificationStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
+import java.time.Clock
+
+/**
+ * Local bulk source reservoir acquisition.
+ *
+ * Reads the existing product index once per approved source/product and parses
+ * every visible natural Draw ID (up to 200 distinct IDs per product). For
+ * candidates missing a second source, it queries only the exact date/ID already
+ * observed from an approved provider.
+ *
+ * The existing ManualRefreshCoordinator remains the sole Canonical History
+ * write path. Unverified candidates stay in immutable Raw Evidence + Audit and
+ * are never exposed to forecast/training readers.
+ */
+class BulkSourceReservoirCoordinator(
+    private val getProductCatalog: GetProductCatalogUseCase,
+    private val httpFetcher: PrimarySourceHttpFetcher,
+    private val parser: PrimarySourceHtmlParser,
+    private val evidenceStore: SourceEvidenceStore,
+    private val manualRefresh: ManualRefreshRunner,
+    private val historyReader: ProductSlotCanonicalHistoryReader,
+    private val clock: Clock = LOTOSITime.systemClock(),
+    private val maxRecordsPerProduct: Int = DEFAULT_RECORDS_PER_PRODUCT
+) : UpdateAllGamesRunner {
+    private val runMutex = Mutex()
+
+    init {
+        require(maxRecordsPerProduct in 161..500)
+    }
+
+    override suspend fun run(onEvent: suspend (UpdateAllGamesEvent) -> Unit): UpdateAllGamesRunResult {
+        if (!runMutex.tryLock()) {
+            onEvent(UpdateAllGamesEvent.AlreadyRunning)
+            return UpdateAllGamesRunResult.AlreadyRunning
+        }
+        try {
+            val tasks = getProductCatalog().map { product ->
+                val scope = if (product == LotteryProduct.LOTTO_5_35) {
+                    DatasetSnapshotScope.ALL_SESSIONS
+                } else {
+                    product.drawSlots.singleOrNull()?.slotId
+                        ?: return UpdateAllGamesRunResult.Rejected(
+                            "TỪ CHỐI: ${product.productId} phải có đúng một slot quay đã cấu hình."
+                        )
+                }
+                UpdateAllGamesTask(product.productId, product.displayName, scope)
+            }.distinctBy { it.rowId }
+            if (tasks.size != REQUIRED_PRODUCT_SCOPE_COUNT) {
+                val reason = "TỪ CHỐI: danh mục phải có đúng ${REQUIRED_PRODUCT_SCOPE_COUNT} luồng sản phẩm."
+                onEvent(UpdateAllGamesEvent.Rejected(reason))
+                return UpdateAllGamesRunResult.Rejected(reason)
+            }
+
+            val startedAt = clock.instant()
+            onEvent(UpdateAllGamesEvent.RunStarted(tasks, startedAt))
+            var allCounts = UpdateAllGamesCounts()
+            var completed = 0
+            var allRemaining = 0
+            tasks.forEachIndexed { index, task ->
+                onEvent(UpdateAllGamesEvent.SessionStarted(task, index + 1, tasks.size))
+                val outcome = withContext(Dispatchers.IO) { collectProduct(task, onEvent) }
+                completed++
+                allCounts = allCounts.plus(outcome.backfillCounts)
+                allRemaining += outcome.remainingBackfillDraws
+                onEvent(
+                    UpdateAllGamesEvent.SessionCompleted(
+                        task = task,
+                        outcome = outcome,
+                        completedTasks = completed,
+                        totalTasks = tasks.size,
+                        counts = allCounts
+                    )
+                )
+            }
+            val summary = UpdateAllGamesRunSummary(
+                tasks = tasks,
+                completedTasks = completed,
+                counts = allCounts,
+                startedAt = startedAt,
+                finishedAt = clock.instant(),
+                remainingBackfillDraws = allRemaining
+            )
+            onEvent(UpdateAllGamesEvent.RunCompleted(summary))
+            return UpdateAllGamesRunResult.Completed(summary)
+        } finally {
+            runMutex.unlock()
+        }
+    }
+
+    private suspend fun collectProduct(
+        task: UpdateAllGamesTask,
+        onEvent: suspend (UpdateAllGamesEvent) -> Unit
+    ): UpdateAllGamesSessionOutcome {
+        val product = LotteryProduct.entries.singleOrNull { it.productId == task.productId }
+            ?: return failed("Unknown LOTOSI product: ${task.productId}")
+        val query = LatestDrawDiscoveryQuery(
+            productId = product.productId,
+            drawSlot = if (product == LotteryProduct.LOTTO_5_35) {
+                DatasetSnapshotScope.ALL_SESSIONS
+            } else {
+                task.drawSlot
+            }
+        )
+        var records = try {
+            readProductHistory(product)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return failed("Không đọc được Canonical History: ${error.message ?: error.javaClass.simpleName}")
+        }
+        val initialPlan = SyncDatePlanner().plan(query, records, clock.instant())
+        onEvent(UpdateAllGamesEvent.PlanResolved(task, initialPlan))
+
+        val indexCaptures = mutableListOf<PrimarySourceCapture>()
+        val indexOutcomes = linkedMapOf<PrimarySource, String>()
+        var pagesFetched = 0
+
+        // The approved provider set and endpoint resolver are reused unchanged.
+        for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+            val route = PrimarySourceEndpointResolver.resolveDiscovery(
+                source = source,
+                productId = product.productId,
+                localDate = null,
+                drawSlot = query.drawSlot
+            )
+            val url = when (route) {
+                is PrimarySourceEndpointResolution.Resolved -> route.url
+                is PrimarySourceEndpointResolution.Rejected -> {
+                    indexOutcomes[source] = "INVALID_INDEX_ROUTE: ${route.reason}"
+                    continue
+                }
+            }
+            val fetch = try {
+                httpFetcher.fetch(source, url)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                indexOutcomes[source] = "INDEX_UNAVAILABLE: ${error.message ?: error.javaClass.simpleName}"
+                continue
+            }
+            when (fetch) {
+                is PrimarySourceHttpResult.Success -> {
+                    if (HttpAgeHeaderValidator.inspect(fetch.response.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                        indexOutcomes[source] = "INDEX_INVALID: malformed Age metadata"
+                        continue
+                    }
+                    val batch = parser.parseDiscoveryBatch(
+                        source = source,
+                        query = PrimarySourceDiscoveryQuery(
+                            productId = query.productId,
+                            localDate = null,
+                            drawSlot = query.drawSlot
+                        ),
+                        sourceUrl = fetch.response.finalUrl,
+                        rawEvidence = fetch.response.body,
+                        retrievedAt = clock.instant(),
+                        requestedUrl = fetch.response.requestedUrl,
+                        httpStatusCode = fetch.response.statusCode,
+                        responseHeaders = fetch.response.responseHeaders
+                    )
+                    if (batch.isEmpty()) {
+                        indexOutcomes[source] = "INDEX_NO_PARSEABLE_RECORDS"
+                    } else {
+                        pagesFetched++
+                        indexCaptures += batch
+                        indexOutcomes[source] = "INDEX_BATCH_CAPTURED:${batch.size}"
+                    }
+                }
+                PrimarySourceHttpResult.NotPublished ->
+                    indexOutcomes[source] = "INDEX_NOT_PUBLISHED"
+                is PrimarySourceHttpResult.Unavailable ->
+                    indexOutcomes[source] = "INDEX_UNAVAILABLE: ${fetch.reason}"
+                is PrimarySourceHttpResult.Invalid ->
+                    indexOutcomes[source] = "INDEX_INVALID: ${fetch.reason}"
+            }
+        }
+
+        val drawIdsLatestFirst = indexCaptures
+            .map { it.observation.identity.drawId }
+            .filter(DrawIdSequenceAuditor::isNaturalDrawId)
+            .distinctBy { it.toBigInteger() }
+            .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
+            .asReversed()
+            .take(maxRecordsPerProduct)
+
+        if (drawIdsLatestFirst.isEmpty()) {
+            return UpdateAllGamesSessionOutcome(
+                disposition = UpdateAllGamesDisposition.FAILED,
+                plan = initialPlan,
+                errorMessage = "Không nguồn nào cung cấp được mã kỳ tự nhiên có thể phân tích.",
+                backfillCounts = UpdateAllGamesCounts(failed = 1),
+                summaryMessage = "BỂ DỮ LIỆU DỪNG: không có mã kỳ hợp lệ. " +
+                    indexOutcomes.entries.joinToString { "${it.key.name}=${it.value}" }
+            )
+        }
+
+        val identities = drawIdsLatestFirst.flatMap { drawId ->
+            indexCaptures.asSequence()
+                .filter { it.observation.identity.drawId == drawId }
+                .map { it.observation.identity }
+                .distinct()
+                .toList()
+        }.distinct()
+        val capturesByIdentity = identities.associateWith { identity ->
+            indexCaptures.filter { it.observation.identity == identity }
+                .associateBy { it.observation.source }
+                .toMutableMap()
+        }
+
+        var aggregate = UpdateAllGamesCounts()
+        var lastReport: ManualRefreshReport? = null
+        var latestVerifiedDrawId: String? = null
+        identities.forEachIndexed { index, identity ->
+            val drawDate = identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate()
+            onEvent(
+                UpdateAllGamesEvent.BackfillProgress(
+                    task = task,
+                    currentDate = drawDate,
+                    index = index + 1,
+                    total = identities.size
+                )
+            )
+            val captures = capturesByIdentity.getValue(identity)
+            val outcomes = PrimarySource.ACTIVE_PRIMARY_SOURCES.associateWith { source ->
+                if (source in captures) "CAPTURED_FROM_BULK_INDEX"
+                else indexOutcomes[source] ?: "NOT_PRESENT_IN_BULK_INDEX"
+            }.toMutableMap()
+
+            var verification = TwoOfThreeVerifier().verify(
+                identity,
+                captures.values.map { it.observation }
+            )
+
+            // If not already at quorum, fill missing observations only from the
+            // source-proven draw date, concrete slot and natural Draw ID.
+            for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+                if (verification.status == VerificationStatus.TRUE) break
+                if (source in captures) continue
+                val route = PrimarySourceEndpointResolver.resolveDiscovery(
+                    source = source,
+                    productId = identity.productId,
+                    localDate = drawDate,
+                    drawSlot = identity.drawSlot,
+                    targetDrawId = identity.drawId
+                )
+                val url = when (route) {
+                    is PrimarySourceEndpointResolution.Resolved -> route.url
+                    is PrimarySourceEndpointResolution.Rejected -> {
+                        outcomes[source] = "INVALID_EXACT_ROUTE: ${route.reason}"
+                        continue
+                    }
+                }
+                val fetch = try {
+                    httpFetcher.fetch(source, url)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    outcomes[source] = "EXACT_ID_UNAVAILABLE: ${error.message ?: error.javaClass.simpleName}"
+                    continue
+                }
+                when (fetch) {
+                    is PrimarySourceHttpResult.Success -> {
+                        val parsed = parser.parseDiscovery(
+                            source = source,
+                            query = PrimarySourceDiscoveryQuery(
+                                productId = identity.productId,
+                                localDate = drawDate,
+                                drawSlot = identity.drawSlot,
+                                targetDrawId = identity.drawId
+                            ),
+                            sourceUrl = fetch.response.finalUrl,
+                            rawEvidence = fetch.response.body,
+                            retrievedAt = clock.instant(),
+                            requestedUrl = fetch.response.requestedUrl,
+                            httpStatusCode = fetch.response.statusCode,
+                            responseHeaders = fetch.response.responseHeaders
+                        )
+                        when (parsed) {
+                            is SourceFetchResult.Found -> {
+                                if (parsed.capture.observation.identity == identity &&
+                                    HttpAgeHeaderValidator.inspect(parsed.capture.responseHeaders) !is HttpAgeHeaderStatus.Invalid
+                                ) {
+                                    captures[source] = parsed.capture
+                                    outcomes[source] = "CAPTURED_BY_EXACT_ID"
+                                } else {
+                                    outcomes[source] = "INVALID_EXACT_IDENTITY_OR_METADATA"
+                                }
+                            }
+                            SourceFetchResult.NotPublished ->
+                                outcomes[source] = "EXACT_ID_NOT_PUBLISHED"
+                            is SourceFetchResult.Unavailable ->
+                                outcomes[source] = "EXACT_ID_UNAVAILABLE: ${parsed.reason}"
+                            is SourceFetchResult.Invalid ->
+                                outcomes[source] = "EXACT_ID_INVALID: ${parsed.reason}"
+                        }
+                    }
+                    PrimarySourceHttpResult.NotPublished ->
+                        outcomes[source] = "EXACT_ID_NOT_PUBLISHED"
+                    is PrimarySourceHttpResult.Unavailable ->
+                        outcomes[source] = "EXACT_ID_UNAVAILABLE: ${fetch.reason}"
+                    is PrimarySourceHttpResult.Invalid ->
+                        outcomes[source] = "EXACT_ID_INVALID: ${fetch.reason}"
+                }
+                verification = TwoOfThreeVerifier().verify(
+                    identity,
+                    captures.values.map { it.observation }
+                )
+            }
+
+            val existingCanonical = records.firstOrNull {
+                it.identity == identity && it.verificationStatus == VerificationStatus.TRUE.name
+            }
+            val canonicalPayloadAgrees = existingCanonical != null &&
+                verification.status == VerificationStatus.TRUE &&
+                captures.values.filter { it.observation.source in verification.agreeingSources }
+                    .all { it.observation.normalizedResult == canonicalResult(existingCanonical.payload) }
+
+            if (canonicalPayloadAgrees) {
+                // Existing admitted rows stay immutable; additional captures
+                // enrich the raw reservoir without creating duplicate audits.
+                captures.values.forEach { capture ->
+                    evidenceStore.append(
+                        StoredSourceEvidence(
+                            observation = capture.observation,
+                            sourceUrl = capture.sourceUrl,
+                            rawEvidence = capture.rawEvidence,
+                            requestedUrl = capture.requestedUrl,
+                            httpStatusCode = capture.httpStatusCode,
+                            responseHeaders = capture.responseHeaders
+                        )
+                    )
+                }
+                aggregate = aggregate.include(UpdateAllGamesDisposition.ALREADY_CURRENT)
+                latestVerifiedDrawId = maxDrawId(latestVerifiedDrawId, identity.drawId)
+            } else {
+                val stableCaptures = captures.values.map(::reuseExistingEvidence)
+                val report = try {
+                    manualRefresh.refresh(
+                        identity = identity,
+                        preFetchedCaptures = stableCaptures,
+                        preFetchedOutcomes = outcomes
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (report != null) lastReport = report
+                aggregate = aggregate.include(report.toDisposition())
+                if (report?.verification?.status == VerificationStatus.TRUE &&
+                    report.status in setOf(ManualRefreshStatus.SAVED, ManualRefreshStatus.ALREADY_CURRENT)
+                ) {
+                    latestVerifiedDrawId = maxDrawId(latestVerifiedDrawId, identity.drawId)
+                }
+            }
+            yield()
+        }
+
+        records = try {
+            readProductHistory(product)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return failed("Không đọc lại được Canonical History: ${error.message ?: error.javaClass.simpleName}")
+        }
+        val finalPlan = SyncDatePlanner().plan(
+            query = query,
+            records = records,
+            now = clock.instant(),
+            observedProviderDrawIds = drawIdsLatestFirst,
+            quorumLatestDrawId = latestVerifiedDrawId
+        )
+        val remaining = finalPlan.missingDrawIds.size
+        val disposition = when {
+            aggregate.failed > 0 -> UpdateAllGamesDisposition.FAILED
+            aggregate.conflicts > 0 -> UpdateAllGamesDisposition.CONFLICT
+            aggregate.pending > 0 || !finalPlan.windowComplete -> UpdateAllGamesDisposition.PENDING
+            aggregate.saved > 0 -> UpdateAllGamesDisposition.SAVED
+            aggregate.alreadyCurrent > 0 -> UpdateAllGamesDisposition.ALREADY_CURRENT
+            aggregate.noData > 0 -> UpdateAllGamesDisposition.NO_DATA
+            else -> UpdateAllGamesDisposition.PENDING
+        }
+        val detail = buildString {
+            append("BỂ RAW RESERVOIR: ")
+            append(pagesFetched)
+            append("/3 trang nguồn; ")
+            append(drawIdsLatestFirst.size)
+            append(" mã kỳ duy nhất; ")
+            append(identities.size)
+            append(" định danh đã đưa qua bộ lọc 2/3. ")
+            append("Lưu mới ${aggregate.saved}, đã có ${aggregate.alreadyCurrent}, chờ ${aggregate.pending}, ")
+            append("mâu thuẫn ${aggregate.conflicts}, lỗi ${aggregate.failed}. ")
+            append("Cửa sổ Canonical: ${finalPlan.verifiedWindowDrawCount}/161; còn thiếu $remaining mã kỳ. ")
+            append(finalPlan.reason)
+        }
+        return UpdateAllGamesSessionOutcome(
+            disposition = disposition,
+            plan = finalPlan,
+            refreshReport = lastReport,
+            backfillTargetCount = identities.size,
+            backfillProcessedCount = identities.size,
+            remainingBackfillDraws = remaining,
+            backfillCounts = aggregate,
+            summaryMessage = detail
+        )
+    }
+
+    private fun reuseExistingEvidence(capture: PrimarySourceCapture): PrimarySourceCapture {
+        val existing = evidenceStore.findRecords { observation ->
+            observation.source == capture.observation.source &&
+                observation.identity == capture.observation.identity &&
+                observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
+                observation.normalizedResult == capture.observation.normalizedResult
+        }.maxByOrNull { it.observation.retrievedAt } ?: return capture
+        return capture.copy(
+            observation = existing.observation,
+            sourceUrl = existing.sourceUrl,
+            rawEvidence = existing.rawEvidence,
+            requestedUrl = existing.requestedUrl,
+            httpStatusCode = existing.httpStatusCode,
+            responseHeaders = existing.responseHeaders
+        )
+    }
+
+    private fun readProductHistory(product: LotteryProduct): List<CanonicalDrawHistoryEntry> =
+        product.drawSlots.flatMap { slot ->
+            historyReader.readSessionHistory(product.productId, slot.slotId)
+        }.sortedWith { first, second ->
+            val a = DrawIdSequenceAuditor.isNaturalDrawId(first.identity.drawId)
+            val b = DrawIdSequenceAuditor.isNaturalDrawId(second.identity.drawId)
+            when {
+                a && b -> DrawIdSequenceAuditor.compareNaturalDrawIds(first.identity.drawId, second.identity.drawId)
+                a -> -1
+                b -> 1
+                else -> first.identity.drawId.compareTo(second.identity.drawId)
+            }
+        }
+
+    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
+        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
+            (payload.specialNumber?.let { "|S:$it" } ?: "")
+        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
+            .entries.joinToString("|") { it.key + ":" + it.value.joinToString(",") }
+    }
+
+    private fun maxDrawId(current: String?, candidate: String): String =
+        if (current == null || DrawIdSequenceAuditor.compareNaturalDrawIds(candidate, current) > 0) candidate
+        else current
+
+    private fun ManualRefreshReport?.toDisposition(): UpdateAllGamesDisposition = when (this?.status) {
+        ManualRefreshStatus.SAVED -> UpdateAllGamesDisposition.SAVED
+        ManualRefreshStatus.ALREADY_CURRENT -> UpdateAllGamesDisposition.ALREADY_CURRENT
+        ManualRefreshStatus.PENDING -> UpdateAllGamesDisposition.PENDING
+        ManualRefreshStatus.CONFLICT -> UpdateAllGamesDisposition.CONFLICT
+        ManualRefreshStatus.STORAGE_REJECTED,
+        ManualRefreshStatus.INVALID_SOURCE_SET,
+        ManualRefreshStatus.INVALID_CAPTURE,
+        ManualRefreshStatus.ADMISSION_REJECTED,
+        null -> UpdateAllGamesDisposition.FAILED
+    }
+
+    private fun failed(message: String) = UpdateAllGamesSessionOutcome(
+        disposition = UpdateAllGamesDisposition.FAILED,
+        errorMessage = message,
+        backfillCounts = UpdateAllGamesCounts(failed = 1),
+        summaryMessage = message
+    )
+
+    private companion object {
+        const val REQUIRED_PRODUCT_SCOPE_COUNT = 5
+        const val DEFAULT_RECORDS_PER_PRODUCT = 200
+    }
+}

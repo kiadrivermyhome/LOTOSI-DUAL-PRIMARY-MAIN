@@ -867,7 +867,7 @@ class DashboardUiStateReducer(
                 currentSlotLabel = null,
                 startedAt = formatEpochMillis(event.startedAt.toEpochMilli()),
                 completedAt = null,
-                summary = "BẮT ĐẦU ĐỒNG BỘ TĂNG DẦN 5 TRÒ CHƠI / 6 PHIÊN..."
+                summary = "BẮT ĐẦU TẢI BỂ DỮ LIỆU LỚN · TỐI ĐA 200 KỲ/SẢN PHẨM · LỌC CANONICAL 2/3..."
             )
         )
 
@@ -923,7 +923,7 @@ class DashboardUiStateReducer(
             state.copy(
                 updateAll = state.updateAll.copy(
                     currentSlotLabel = "$label · ${event.currentDate}",
-                    summary = "BACKFILL LỊCH SỬ $windowLabel · ${event.index}/${event.total} · $label · ${event.currentDate}"
+                    summary = "THU THẬP BỂ LỊCH SỬ $windowLabel · ${event.index}/${event.total} · $label · ${event.currentDate}"
                 )
             ).updateRow(event.task.rowId) {
                 it.copy(
@@ -995,7 +995,7 @@ class DashboardUiStateReducer(
                 updateAll = next.updateAll.copy(
                     completedSlots = event.completedTasks,
                     summary = "ĐÃ XỬ LÝ ${event.completedTasks}/${event.totalTasks} PHIÊN · " +
-                        "BACKFILL ${outcome.backfillProcessedCount}/${outcome.backfillTargetCount} · " +
+                        "BULK ${outcome.backfillProcessedCount}/${outcome.backfillTargetCount} · " +
                         "LƯU MỚI ${event.counts.saved} · ĐÃ CÓ SẴN ${event.counts.alreadyCurrent} · " +
                         "CHỜ ${event.counts.pending} · CHƯA CÔNG BỐ ${event.counts.noData} · " +
                         "MÂU THUẪN ${event.counts.conflicts} · LỖI ${event.counts.failed}"
