@@ -39,11 +39,16 @@ jobs:
           set -euo pipefail
           if ! gh release view phone-sync-inbox --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo 'has_inbox=false' >> "$GITHUB_OUTPUT"
+            echo 'inbox_count=0' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           mkdir -p "$RUNNER_TEMP/lotosi-phone-inbox"
-          gh release download phone-sync-inbox --repo "$GITHUB_REPOSITORY" \
-            --pattern 'LOTOSI_DEVICE_*.zip' --dir "$RUNNER_TEMP/lotosi-phone-inbox"
+          if ! gh release download phone-sync-inbox --repo "$GITHUB_REPOSITORY" \
+            --pattern 'LOTOSI_DEVICE_*.zip' --dir "$RUNNER_TEMP/lotosi-phone-inbox"; then
+            echo 'has_inbox=false' >> "$GITHUB_OUTPUT"
+            echo 'inbox_count=0' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           count="$(find "$RUNNER_TEMP/lotosi-phone-inbox" -maxdepth 1 -type f -name 'LOTOSI_DEVICE_*.zip' | wc -l | tr -d ' ')"
           echo "inbox_count=$count" >> "$GITHUB_OUTPUT"
           if [[ "$count" -gt 0 ]]; then echo 'has_inbox=true' >> "$GITHUB_OUTPUT"; else echo 'has_inbox=false' >> "$GITHUB_OUTPUT"; fi
@@ -60,12 +65,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/lotosi-current-pool" "$RUNNER_TEMP/lotosi-merged-pool"
           base_pool=''
           if gh release view data-pool-current --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release download data-pool-current --repo "$GITHUB_REPOSITORY" \
-              --pattern 'LOTOSI_DATA_POOL_MANIFEST.json' --dir "$RUNNER_TEMP/lotosi-current-pool"
-            current_asset="$(jq -r '.archiveName' "$RUNNER_TEMP/lotosi-current-pool/LOTOSI_DATA_POOL_MANIFEST.json")"
-            gh release download data-pool-current --repo "$GITHUB_REPOSITORY" \
-              --pattern "$current_asset" --dir "$RUNNER_TEMP/lotosi-current-pool"
-            base_pool="$RUNNER_TEMP/lotosi-current-pool/$current_asset"
+            if gh release download data-pool-current --repo "$GITHUB_REPOSITORY" \
+              --pattern 'LOTOSI_DATA_POOL_MANIFEST.json' --dir "$RUNNER_TEMP/lotosi-current-pool"; then
+              current_asset="$(jq -r '.archiveName' "$RUNNER_TEMP/lotosi-current-pool/LOTOSI_DATA_POOL_MANIFEST.json")"
+              gh release download data-pool-current --repo "$GITHUB_REPOSITORY" \
+                --pattern "$current_asset" --dir "$RUNNER_TEMP/lotosi-current-pool"
+              base_pool="$RUNNER_TEMP/lotosi-current-pool/$current_asset"
+            fi
           fi
           args=(
             --incoming-dir "$INBOX_DIR"
@@ -78,7 +84,7 @@ jobs:
           status="$(jq -r '.status' "$RUNNER_TEMP/lotosi-merged-pool/result.json")"
           echo "pool_status=$status" >> "$GITHUB_OUTPUT"
           if [[ "$status" != 'READY' ]]; then
-            echo 'Phone data was safely retained in the inbox, but one or more streams are still below 161 verified draws. No data pool was published.'
+            echo 'Phone data remains safely stored in the inbox. History is not complete; no data pool was published.'
             cat "$RUNNER_TEMP/lotosi-merged-pool/result.json"
             exit 0
           fi
@@ -98,10 +104,10 @@ jobs:
             gh release upload "$tag" "$OUT_DIR/$ASSET_NAME" --repo "$GITHUB_REPOSITORY" --clobber
             gh release upload "$tag" "$OUT_DIR/LOTOSI_DATA_POOL_MANIFEST.json" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$tag" "$OUT_DIR/$ASSET_NAME" "$OUT_DIR/LOTOSI_DATA_POOL_MANIFEST.json" \
-              --repo "$GITHUB_REPOSITORY" --target main \
-              --title 'LOTOSI Verified Data Pool' \
+            gh release create "$tag" "$OUT_DIR/$ASSET_NAME" --repo "$GITHUB_REPOSITORY" \
+              --target main --title 'LOTOSI Verified Data Pool' \
               --notes 'Monotonic union of verified canonical history snapshots uploaded by authorized LOTOSI devices.'
+            gh release upload "$tag" "$OUT_DIR/LOTOSI_DATA_POOL_MANIFEST.json" --repo "$GITHUB_REPOSITORY" --clobber
           fi
 
       - name: Remove inbox assets only after successful publication
