@@ -2,7 +2,7 @@
 
 ## What the phone does
 
-- GitHub → phone: first-install bootstrap reads the GitHub Release manifest and verified data-pool ZIP. The database restore guard imports only into an empty local store.
+- GitHub → phone: first-install bootstrap queries the `data-pool-current` Release through the GitHub REST API, finds the manifest and ZIP by Release asset ID, downloads them with `Accept: application/octet-stream`, verifies the bundle SHA-256, then imports only into an empty local store.
 - Phone → GitHub: after a new canonical row is saved, WorkManager exports a full point-in-time SQLite snapshot plus immutable source-evidence metadata/raw bodies and uploads it to the `phone-sync-inbox` Release. One latest full snapshot is kept per device; a newer snapshot is uploaded before the previous asset for that device is removed.
 - GitHub Actions merges phone snapshots as an append-only union. An existing canonical identity with different contents is a hard conflict. The data-pool Release is republished only when all six product/slot streams have at least 161 canonical TRUE rows and their 2-of-3 source evidence passes SHA-256 and metadata checks.
 - If the phone is offline, WorkManager retries. It also resumes periodic sync after an app restart. Identical snapshots are content-addressed and are not uploaded twice.
@@ -22,6 +22,19 @@ The Android APK must not contain a Personal Access Token, App private key or cli
 9. Install the resulting APK. Open CÀI ĐẶT → LIÊN KẾT ĐIỆN THOẠI VỚI GITHUB, tap MỞ GITHUB and enter the displayed one-time code. Approve the app for the repository.
 
 GitHub App user access tokens are limited by both the app's granted permissions and the signed-in user's repository access. The app requests `offline_access`; access tokens and refresh tokens are stored encrypted with the Android Keystore. The APK does not store a GitHub App private key or client secret.
+
+## Private repository download authentication
+
+The APK supports both visibility modes without changing the Data Pool address:
+
+- While the repository is Public, the Release API requests may be anonymous. If the phone has already paired with GitHub, it may use its encrypted user access token.
+- If the repository is later made Private, the phone must first complete GitHub App Device Flow. The bootstrap worker obtains a current user access token (refreshing it when possible), calls `GET /repos/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/releases/tags/data-pool-current`, resolves `LOTOSI_DATA_POOL_MANIFEST.json` and the versioned ZIP by their uploaded Release asset IDs, then downloads each asset through `GET /repos/{owner}/{repo}/releases/assets/{asset_id}` with `Accept: application/octet-stream`.
+- The Bearer token is attached only to `api.github.com`. Redirects are followed manually and restricted to the approved GitHub asset hosts; the Authorization header is never forwarded to a CDN.
+- A 401 requires reconnecting LOTOSI to GitHub. A 403 requires checking the GitHub App installation and repository Contents permission. A 404 may mean that the Release is not published or that the account cannot access the Private repository.
+- After Device Flow succeeds, LOTOSI immediately replaces any unauthenticated pending bootstrap retry and attempts the download again. Existing local Canonical History is never overwritten.
+- For download-only access, the GitHub App needs repository Contents: read. The current phone-to-GitHub inbox upload feature also writes Release assets, so that separate feature needs Contents: write. Do not grant Administration, Actions, Secrets, Workflows or organization permissions.
+
+The repository remains Public at present. Do not switch it to Private until the GitHub App is registered and installed, the Client ID is supplied to the build, and private Release access has been tested successfully on a real phone.
 
 ## Automatic upload and server processing
 
