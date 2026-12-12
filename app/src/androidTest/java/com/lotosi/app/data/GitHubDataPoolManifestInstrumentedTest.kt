@@ -23,6 +23,7 @@ class GitHubDataPoolManifestInstrumentedTest {
           "sourceCommitSha":"0123456789abcdef0123456789abcdef01234567",
           "totalCanonicalRecords":966,
           "totalEvidenceReferences":1932,
+          "evidenceMetadataRecordCount":1932,
           "rawEvidenceBlobCount":1932,
           "archiveBytes":1024,
           "archiveSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
