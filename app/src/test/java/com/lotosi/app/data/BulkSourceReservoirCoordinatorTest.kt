@@ -69,7 +69,18 @@ class BulkSourceReservoirCoordinatorTest {
                 requestedUrl: String,
                 httpStatusCode: Int,
                 responseHeaders: Map<String, String>
-            ): SourceFetchResult = SourceFetchResult.Invalid("Unexpected exact-date lookup in bulk quorum test.")
+            ): SourceFetchResult = SourceFetchResult.Found(
+                capture(
+                    source = source,
+                    identity = identity(query.productId, query.targetDrawId!!, query.drawSlot),
+                    url = sourceUrl,
+                    raw = rawEvidence,
+                    retrievedAt = retrievedAt,
+                    requestedUrl = requestedUrl,
+                    status = httpStatusCode,
+                    headers = responseHeaders
+                )
+            )
         }
         val manual = RecordingManualRefreshRunner()
         val coordinator = BulkSourceReservoirCoordinator(
@@ -87,10 +98,10 @@ class BulkSourceReservoirCoordinatorTest {
         val summary = (result as UpdateAllGamesRunResult.Completed).summary
 
         assertEquals(5, summary.completedTasks)
-        assertEquals(15, requests.size) // 3 approved source indexes x 5 products
+        assertEquals(11, requests.size) // 5 XSKT indexes + one exact second-source check per identity
         assertTrue(requests.all { (_, url) -> url.startsWith("https://") })
         assertEquals(6, manual.calls.size) // four single-draw products plus two Lotto sessions
-        assertTrue(manual.calls.all { it.captures.size == 3 })
+        assertTrue(manual.calls.all { it.captures.size == 2 })
         assertTrue(manual.calls.all {
             TwoOfThreeVerifier().verify(it.identity, it.captures.map { c -> c.observation }).status ==
                 VerificationStatus.TRUE
