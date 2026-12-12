@@ -34,6 +34,16 @@ The released ZIP deliberately reuses the existing LOTOSI_BACKUP v1 archive layou
 
 The external LOTOSI_DATA_POOL manifest contains the source commit, SQLite schema version, five product stream counts, evidence counts, bundle byte length, bundle SHA-256 and an allowlisted GitHub Release download URL.
 
+## Scheduled Lotto 5/35 raw-source polling
+
+The separate workflow `.github/workflows/lotto-session-raw-capture.yml` is configured for six Vietnam-time capture attempts each day: 13:10, 13:20, 13:30 and 21:10, 21:20, 21:30 (UTC+7). Its UTC schedules are 06:10/06:20/06:30 and 14:10/14:20/14:30. Each attempt captures the current Vietnam-date Lotto 5/35 session pages from the same three approved providers and stores the raw response bodies with a SHA-256 manifest. The 13:00 and 21:00 sessions remain separate through the `DAY_13` and `NIGHT_21` slot identities.
+
+**This is raw capture only.** HTTP 200 from two providers does not mean their draw results agree. The workflow does not parse or reconcile results, write Canonical History, create a canonical staging artifact, trigger training, or publish a Release. It is enabled by GitHub Actions only after this workflow is present on the repository's default branch; the Draft PR branch does not run scheduled events.
+
+## Package compression
+
+The production Data Pool builder already uses ZIP `DEFLATE` compression level 9, the maximum level supported by the Android-compatible ZIP restore path. Immutable raw evidence files already stored as `.gz` remain byte-for-byte unchanged inside the bundle; their internal SHA-256 checks continue to apply. The scheduled raw-capture workflow also uses ZIP `DEFLATE` level 9 and disables a second compression pass when uploading the already-compressed ZIP artifact. Do not switch to LZMA/BZIP2 or rewrite canonical/evidence bytes merely to reduce archive size; restore compatibility and source integrity take priority.
+
 ## First-install behavior
 
 1. LOTOSI schedules a network-constrained one-time WorkManager job.
