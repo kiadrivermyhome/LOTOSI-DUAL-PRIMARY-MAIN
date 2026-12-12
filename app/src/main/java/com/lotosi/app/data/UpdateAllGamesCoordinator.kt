@@ -328,7 +328,13 @@ class UpdateAllGamesCoordinator(
             .filter(DrawIdSequenceAuditor::isNaturalDrawId)
             .distinctBy { it.toBigInteger() }
             .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
-        var sequencePlan = syncDatePlanner.plan(query, records, clock.instant(), observedDrawIds)
+        var sequencePlan = syncDatePlanner.plan(
+            query,
+            records,
+            clock.instant(),
+            observedDrawIds,
+            quorumLatestDrawId = candidate?.drawId
+        )
         // The newest candidate is handled by the index-discovery pass above.
         // The independent exact-ID backfill batch then retrieves up to 20 older IDs.
         val targets = sequencePlan.missingDrawIds
@@ -411,7 +417,13 @@ class UpdateAllGamesCoordinator(
             } catch (error: Exception) {
                 return failed("Không đọc lại được dữ liệu sau backfill ID: ${error.message ?: error.javaClass.simpleName}")
             }
-            sequencePlan = syncDatePlanner.plan(query, records, clock.instant(), observedDrawIds)
+            sequencePlan = syncDatePlanner.plan(
+                query,
+                records,
+                clock.instant(),
+                observedDrawIds,
+                quorumLatestDrawId = candidate?.drawId
+            )
             if (sequencePlan.missingDrawIds.isEmpty()) break
         }
 
