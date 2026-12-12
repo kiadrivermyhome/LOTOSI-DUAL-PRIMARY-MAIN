@@ -387,6 +387,7 @@ class UpdateAllGamesCoordinator(
                 ?: targeted.report?.candidateIdentities?.singleOrNull()
             val disposition = when {
                 exact != null &&
+                    targeted.captures.isNotEmpty() &&
                     exact.productId == product.productId &&
                     product.drawSlots.any { it.slotId == exact.drawSlot } &&
                     DrawIdSequenceAuditor.isNaturalDrawId(exact.drawId) &&
