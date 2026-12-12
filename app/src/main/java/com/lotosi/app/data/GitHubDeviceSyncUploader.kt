@@ -152,6 +152,7 @@ class GitHubDeviceSyncUploader(
             val asset = assets.getJSONObject(index)
             val existingName = asset.optString("name")
             if (existingName == assetName) {
+                dispatchIfNeeded(token, deviceId, assetName, snapshot.archiveSha256, snapshot.dataFingerprint)
                 return GitHubDeviceSyncUploadResult(
                     assetName = assetName,
                     assetId = asset.getLong("id"),
@@ -174,7 +175,7 @@ class GitHubDeviceSyncUploader(
         previousDeviceAssets.forEach { oldAsset ->
             runCatching { deleteReleaseAsset(token, oldAsset.getLong("id")) }
         }
-        dispatchSyncEvent(token, deviceId, assetName, snapshot.archiveSha256)
+        dispatchIfNeeded(token, deviceId, assetName, snapshot.archiveSha256, snapshot.dataFingerprint)
         return GitHubDeviceSyncUploadResult(
             assetName = assetName,
             assetId = uploaded.getLong("id"),
@@ -260,25 +261,37 @@ class GitHubDeviceSyncUploader(
             null
         )
     }
+    private fun dispatchIfNeeded(
+        token: String,
+        deviceId: String,
+        assetName: String,
+        archiveSha256: String,
+        dataFingerprint: String
+    ) {
+        val preferences = context.getSharedPreferences(DEVICE_PREFS, Context.MODE_PRIVATE)
+        val dispatchKey = "last_dispatched_fingerprint_$deviceId"
+        if (preferences.getString(dispatchKey, null) == dataFingerprint) return
+        dispatchSyncEvent(token, deviceId, assetName, archiveSha256)
+        check(preferences.edit().putString(dispatchKey, dataFingerprint).commit()) {
+            "Không lưu được dấu xác nhận đồng bộ GitHub."
+        }
+    }
     private fun dispatchSyncEvent(
         token: String,
         deviceId: String,
         assetName: String,
         archiveSha256: String
     ) {
-        // The scheduled inbox processor is the durable fallback if dispatch is unavailable.
-        runCatching {
-            val payload = JSONObject()
-                .put("event_type", "lotosi-device-sync-uploaded")
-                .put(
-                    "client_payload",
-                    JSONObject()
-                        .put("device_id", deviceId)
-                        .put("asset_name", assetName)
-                        .put("archive_sha256", archiveSha256)
-                )
-            apiJson("POST", "$API_BASE/repos/$REPOSITORY/dispatches", token, payload)
-        }
+        val payload = JSONObject()
+            .put("event_type", "lotosi-device-sync-uploaded")
+            .put(
+                "client_payload",
+                JSONObject()
+                    .put("device_id", deviceId)
+                    .put("asset_name", assetName)
+                    .put("archive_sha256", archiveSha256)
+            )
+        apiJson("POST", "$API_BASE/repos/$REPOSITORY/dispatches", token, payload)
     }
 
     private fun apiJson(
