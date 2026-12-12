@@ -1,8 +1,6 @@
 name: LOTOSI Merge Phone Device Sync Inbox
 
 on:
-  schedule:
-    - cron: '*/15 * * * *'
   repository_dispatch:
     types: [lotosi-device-sync-uploaded]
   workflow_dispatch:
@@ -110,19 +108,6 @@ jobs:
             gh release upload "$tag" "$OUT_DIR/LOTOSI_DATA_POOL_MANIFEST.json" --repo "$GITHUB_REPOSITORY" --clobber
           fi
 
-      - name: Remove inbox assets only after successful publication
-        if: steps.merge.outputs.pool_status == 'READY'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          INBOX_DIR: ${{ runner.temp }}/lotosi-phone-inbox
-        shell: bash
-        run: |
-          set -euo pipefail
-          while IFS= read -r asset; do
-            name="$(basename "$asset")"
-            gh release delete-asset phone-sync-inbox "$name" --repo "$GITHUB_REPOSITORY" --yes
-          done < <(find "$INBOX_DIR" -maxdepth 1 -type f -name 'LOTOSI_DEVICE_*.zip' -print | sort)
-
       - name: Report phone sync result
         if: always()
         run: |
@@ -131,8 +116,8 @@ jobs:
             echo
             echo "Inbox assets detected: ${{ steps.inbox.outputs.inbox_count || '0' }}"
             echo "Pool result: ${{ steps.merge.outputs.pool_status || 'NO_PENDING_INBOX' }}"
-            echo '- Inbox uploads are retained if 161-draw or integrity gates are not met.'
-            echo '- Data pool manifest is advanced only after the complete new bundle is uploaded.'
+            echo '- The inbox keeps the latest full snapshot per device; older snapshots are replaced only after the newer upload succeeds.'
+            echo '- Processing is triggered by a new device snapshot or manual workflow dispatch; no repeated cron republishes an unchanged pool.'
           } >> "$GITHUB_STEP_SUMMARY"
 
   reject-non-main:
