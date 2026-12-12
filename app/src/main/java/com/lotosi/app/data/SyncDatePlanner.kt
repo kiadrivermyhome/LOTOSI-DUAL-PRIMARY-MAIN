@@ -18,7 +18,11 @@ data class SyncDatePlan(
     val inspectedDate: java.time.LocalDate? = null,
     val sequenceAudit: DrawIdSequenceAudit? = null,
     val sourceIndexAudit: DrawIdSequenceAudit? = null,
-    val missingDrawIds: List<String> = emptyList()
+    /** Latest-first natural IDs that still need canonical 2-of-3 admission. */
+    val missingDrawIds: List<String> = emptyList(),
+    val requiredWindowDrawCount: Int = 161,
+    val verifiedWindowDrawCount: Int = 0,
+    val windowComplete: Boolean = false
 )
 
 class SyncDatePlanner {
@@ -49,74 +53,98 @@ class SyncDatePlanner {
         val canonicalRecords = records.filter { record ->
             record.identity.productId == product.productId &&
                 product.drawSlots.any { it.slotId == record.identity.drawSlot }
-        }.sortedWith { first, second ->
-            val firstValid = DrawIdSequenceAuditor.isNaturalDrawId(first.identity.drawId)
-            val secondValid = DrawIdSequenceAuditor.isNaturalDrawId(second.identity.drawId)
-            when {
-                firstValid && secondValid ->
-                    DrawIdSequenceAuditor.compareNaturalDrawIds(first.identity.drawId, second.identity.drawId)
-                firstValid -> -1
-                secondValid -> 1
-                else -> first.identity.drawId.compareTo(second.identity.drawId)
-            }
         }
-        // Do not distinct IDs here: repeated numeric codes are an integrity
-        // failure that the canonical sequence audit must expose.
+        // Keep duplicates in the audit. A duplicate provider ID cannot be
+        // counted twice, even when the session slot differs.
         val canonicalIds = canonicalRecords.map { it.identity.drawId }
-        val canonicalAudit = DrawIdSequenceAuditor.audit(product.productId, canonicalIds)
+        val allCanonicalAudit = DrawIdSequenceAuditor.audit(product.productId, canonicalIds)
 
         val observedNumericIds = observedProviderDrawIds
             .filter(DrawIdSequenceAuditor::isNaturalDrawId)
             .map(::BigInteger)
             .distinct()
             .sorted()
-        val canonicalNumericIds = canonicalIds.asSequence()
-            .filter(DrawIdSequenceAuditor::isNaturalDrawId)
-            .map(::BigInteger)
-            .toSet()
         val sourceIds = observedNumericIds.map(::formatNaturalId)
         val sourceAudit = if (sourceIds.isEmpty()) null else
             DrawIdSequenceAuditor.audit(product.productId, sourceIds)
 
-        val notYetCanonical = observedNumericIds
-            .filter { it !in canonicalNumericIds }
-            .map(::formatNaturalId)
-        val sourceGaps = sourceAudit?.missingDrawIdPreview.orEmpty()
-        val canonicalGaps = canonicalAudit.missingDrawIdPreview
-        val targets = (notYetCanonical + sourceGaps + canonicalGaps)
-            .distinctBy(::BigInteger)
-            .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
+        val canonicalNumericIds = canonicalIds.asSequence()
+            .filter(DrawIdSequenceAuditor::isNaturalDrawId)
+            .map(::BigInteger)
+            .toList()
+        val latestKnownId = (canonicalNumericIds + observedNumericIds).maxOrNull()
+        if (latestKnownId == null) {
+            return SyncDatePlan(
+                status = "DISCOVER_LATEST_ID",
+                reason = "No natural draw IDs are stored or observed. Query the three approved provider product-index pages.",
+                sequenceAudit = allCanonicalAudit,
+                sourceIndexAudit = sourceAudit
+            )
+        }
 
-        val canonicalComplete = canonicalRecords.isNotEmpty() &&
-            canonicalAudit.isContiguous
+        // Freeze the current 161-ID input boundary at the largest known
+        // provider/canonical ID. Backfill runs from this ID backwards.
+        val required = com.lotosi.app.domain.TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT
+        val oldestRequiredId = latestKnownId
+            .subtract(BigInteger.valueOf((required - 1).toLong()))
+            .max(BigInteger.ONE)
+        val expectedIdsLatestFirst = mutableListOf<BigInteger>()
+        var currentId = latestKnownId
+        while (currentId >= oldestRequiredId) {
+            expectedIdsLatestFirst += currentId
+            currentId = currentId.subtract(BigInteger.ONE)
+        }
+        val expectedIdSet = expectedIdsLatestFirst.toSet()
+
+        val windowRecords = canonicalRecords.filter { record ->
+            DrawIdSequenceAuditor.isNaturalDrawId(record.identity.drawId) &&
+                BigInteger(record.identity.drawId) in expectedIdSet
+        }
+        val windowAudit = DrawIdSequenceAuditor.audit(
+            product.productId,
+            windowRecords.map { it.identity.drawId }
+        )
+        val canonicalWindowIds = windowRecords
+            .asSequence()
+            .map { BigInteger(it.identity.drawId) }
+            .toSet()
+        val missingIdsLatestFirst = expectedIdsLatestFirst
+            .filter { it !in canonicalWindowIds }
+            .map(::formatNaturalId)
+
+        val windowComplete = expectedIdsLatestFirst.size == required &&
+            windowRecords.size == required &&
+            missingIdsLatestFirst.isEmpty() &&
+            windowAudit.isContiguous
         val status = when {
-            canonicalComplete && targets.isEmpty() -> "ID_SEQUENCE_COMPLETE"
-            canonicalRecords.isEmpty() && observedNumericIds.isEmpty() -> "DISCOVER_LATEST_ID"
+            windowComplete -> "ID_SEQUENCE_COMPLETE"
+            expectedIdsLatestFirst.size < required && missingIdsLatestFirst.isEmpty() ->
+                "INSUFFICIENT_HISTORY"
             else -> "ID_BACKFILL_REQUIRED"
         }
         val reason = when {
-            canonicalComplete && targets.isEmpty() ->
-                canonicalAudit.reason
-            canonicalRecords.isEmpty() && observedNumericIds.isEmpty() ->
-                "No natural draw IDs are stored or observed. Query the three approved provider product-index pages."
+            windowComplete ->
+                "The latest 161 consecutive canonical natural Draw IDs are complete: " +
+                    (expectedIdsLatestFirst.lastOrNull()?.let(::formatNaturalId) ?: "—") +
+                    " → " + (expectedIdsLatestFirst.firstOrNull()?.let(::formatNaturalId) ?: "—") + "."
+            expectedIdsLatestFirst.size < required && missingIdsLatestFirst.isEmpty() ->
+                "Only ${expectedIdsLatestFirst.size} natural Draw IDs exist from the product's first ID to the latest known ID; 161 verified draws are not yet available."
             else -> buildString {
-                append("Canonical IDs: ")
-                append(canonicalAudit.firstDrawId ?: "—")
-                append(" → ")
-                append(canonicalAudit.lastDrawId ?: "—")
-                append("; provider index observed ")
-                append(observedNumericIds.size)
-                append(" distinct IDs; ")
-                append(targets.size)
-                append(" exact natural draw ID(s) require 2-of-3 retrieval and canonical admission.")
-                if (canonicalAudit.missingDrawIdPreview.isNotEmpty()) {
-                    append(" Canonical gap(s): ")
-                    append(canonicalAudit.missingDrawIdPreview.joinToString(", "))
+                append("161-draw product window ends at ")
+                append(formatNaturalId(latestKnownId))
+                append("; ")
+                append(windowRecords.size)
+                append(" canonical row(s) are verified and ")
+                append(missingIdsLatestFirst.size)
+                append(" natural ID(s) remain. Fetch latest-first in batches of at most 20.")
+                if (windowAudit.duplicateDrawIds.isNotEmpty()) {
+                    append(" Duplicate IDs: ")
+                    append(windowAudit.duplicateDrawIds.joinToString(", "))
                     append(".")
                 }
-                if (sourceGaps.isNotEmpty()) {
-                    append(" Provider-index gap(s): ")
-                    append(sourceGaps.joinToString(", "))
+                if (windowAudit.missingDrawIdPreview.isNotEmpty()) {
+                    append(" Internal gap(s): ")
+                    append(windowAudit.missingDrawIdPreview.joinToString(", "))
                     append(".")
                 }
             }
@@ -125,9 +153,12 @@ class SyncDatePlanner {
         return SyncDatePlan(
             status = status,
             reason = reason,
-            sequenceAudit = canonicalAudit,
+            sequenceAudit = windowAudit,
             sourceIndexAudit = sourceAudit,
-            missingDrawIds = targets
+            missingDrawIds = missingIdsLatestFirst,
+            requiredWindowDrawCount = required,
+            verifiedWindowDrawCount = windowRecords.size,
+            windowComplete = windowComplete
         )
     }
 
