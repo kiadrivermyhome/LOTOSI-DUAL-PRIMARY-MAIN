@@ -4,7 +4,7 @@
 
 - GitHub → phone: first-install bootstrap queries the `data-pool-current` Release through the GitHub REST API, finds the manifest and ZIP by Release asset ID, downloads them with `Accept: application/octet-stream`, verifies the bundle SHA-256, then imports only into an empty local store.
 - Phone → GitHub: after a new canonical row is saved, WorkManager exports a full point-in-time SQLite snapshot plus immutable source-evidence metadata/raw bodies and uploads it to the `phone-sync-inbox` Release. One latest full snapshot is kept per device; a newer snapshot is uploaded before the previous asset for that device is removed.
-- GitHub Actions merges phone snapshots as an append-only union. An existing canonical identity with different contents is a hard conflict. The data-pool Release is republished only when all six product/slot streams have at least 161 canonical TRUE rows and their 2-of-3 source evidence passes SHA-256 and metadata checks.
+- GitHub Actions merges phone snapshots as an append-only union. An existing canonical identity with different contents is a hard conflict. The data-pool Release is republished only when each of the five product streams has at least 161 consecutive natural Draw IDs and all canonical TRUE rows pass the existing 2-of-3 source-evidence, SHA-256 and metadata checks. LOTTO_5_35 uses one combined ALL_SESSIONS stream of 161 draws; every row retains its DAY_13 or NIGHT_21 identity. The minimum is 805 canonical TRUE rows total.
 - If the phone is offline, WorkManager retries. It also resumes periodic sync after an app restart. Identical snapshots are content-addressed and are not uploaded twice.
 
 ## Required one-time GitHub App setup
@@ -44,7 +44,7 @@ The repository remains Public at present. Do not switch it to Private until the 
 - A repository-dispatch event requests prompt processing; the workflow can also be started manually from GitHub Actions. It does not reprocess an unchanged inbox on a cron schedule.
 - The server workflow merges only matching or new immutable canonical identities. Conflicting payload, source metadata, raw-body hash or schema blocks the update.
 - The inbox retains one latest full snapshot per device. Old snapshots are removed by the phone only after a newer snapshot for that same device has uploaded successfully.
-- If the current pool does not yet have 161 verified records in all six streams, snapshots remain in the inbox and no incomplete data pool is published.
+- If any of the five product streams does not yet have its required 161 consecutive verified draws, snapshots remain in the inbox and no incomplete data pool is published. LOTTO_5_35 is counted once as the combined ALL_SESSIONS stream, not as 161 draws per session.
 
 ## Data protection
 
@@ -60,4 +60,4 @@ Set `LOTOSI_GITHUB_APP_CLIENT_ID` as a repository Actions variable. GitHub Actio
 
 ## Current limitation
 
-The repository must have a GitHub App installed and the Client ID variable configured before a phone can authorize. In addition, the first `data-pool-current` Release will not exist until trusted source data has populated all six streams to 161 verified draws each. Before that point, an existing phone with local canonical data can upload snapshots to `phone-sync-inbox`; the server keeps them there until a valid complete pool can be published.
+The repository must have a GitHub App installed and the Client ID variable configured before a phone can authorize. In addition, the first `data-pool-current` Release will not exist until trusted source data has populated all five product streams to 161 consecutive verified draws each (at least 805 canonical TRUE rows total). LOTTO_5_35 uses one combined ALL_SESSIONS stream while preserving DAY_13 and NIGHT_21 on each row. Before that point, an existing phone with local canonical data can upload snapshots to `phone-sync-inbox`; the server keeps them there until a valid complete pool can be published.
