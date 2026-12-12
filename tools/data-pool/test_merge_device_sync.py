@@ -12,11 +12,11 @@ sys.path.insert(0, str(ROOT / "tools" / "data-pool"))
 sys.path.insert(0, str(ROOT / "tools" / "data-pool"))
 import build_data_pool as pool
 import merge_device_sync as merge
-from test_build_data_pool import DataPoolBuilderTest
 
 
 class DeviceSyncMergeTest(unittest.TestCase):
     def setUp(self):
+        from test_build_data_pool import DataPoolBuilderTest
         self.fixture = DataPoolBuilderTest()
         self.fixture.setUp()
         self.root = self.fixture.root
