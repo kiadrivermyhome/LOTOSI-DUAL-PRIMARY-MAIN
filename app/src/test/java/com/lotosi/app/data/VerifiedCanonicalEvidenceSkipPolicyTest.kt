@@ -86,6 +86,7 @@ class VerifiedCanonicalEvidenceSkipPolicyTest {
             PrimarySource.XSKT_COM_VN -> "a".repeat(64)
             PrimarySource.MINH_CHINH -> "b".repeat(64)
             PrimarySource.MINH_NGOC_NET_VN -> "c".repeat(64)
+            else -> "d".repeat(64) // Archived enum identities are not active quorum sources.
         }
         return SourceObservation(
             source = source,
