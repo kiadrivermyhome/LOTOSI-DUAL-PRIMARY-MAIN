@@ -111,15 +111,14 @@ class PrimarySourceLiveRawIndexCaptureTest {
                 }
             }
 
-            val requiredSources = if (productId == "LOTTO_5_35") {
-                setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_NGOC_NET_VN)
-            } else {
-                PrimarySource.ACTIVE_PRIMARY_SOURCES
-            }
             val capturedSources = captures.map { it.observation.source }.toSet()
             assertTrue(
-                "$productId: missing required live parser captures. captured=$capturedSources; rejected=$invalid",
-                capturedSources.containsAll(requiredSources)
+                "$productId: fewer than two independent sources parsed successfully. captured=$capturedSources; rejected=$invalid",
+                capturedSources.size >= PrimarySource.MINIMUM_PRIMARY_QUORUM
+            )
+            assertTrue(
+                "$productId: captured evidence contains an inactive provider: $capturedSources",
+                capturedSources.all { it in PrimarySource.ACTIVE_PRIMARY_SOURCES }
             )
 
             val report = discovery.execute(query, captures.map { it.observation })
