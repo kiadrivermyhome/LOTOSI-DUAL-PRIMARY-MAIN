@@ -10,7 +10,6 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
-import java.security.SecureRandom
 import java.util.UUID
 
 data class GitHubDataPoolManifest(
@@ -136,12 +135,6 @@ class GitHubDataPoolBootstrapper(
         val workspace = File(context.cacheDir, "lotosi-data-pool-" + UUID.randomUUID())
         check(workspace.mkdirs()) { "Cannot create data-pool staging directory." }
         val archive = File(workspace, "data-pool.zip")
-        val encrypted = File(workspace, "data-pool-local-restore.lotosi")
-        val localPassword = CharArray(32)
-        SecureRandom().let { random ->
-            for (index in localPassword.indices) localPassword[index] = ('0'.code + random.nextInt(10)).toChar()
-        }
-
         try {
             val manifestBytes = fetchBytes(GitHubDataPoolManifest.MANIFEST_URL, MAX_MANIFEST_BYTES)
             val manifest = GitHubDataPoolManifest.parse(JSONObject(manifestBytes.toString(Charsets.UTF_8)))
@@ -149,8 +142,9 @@ class GitHubDataPoolBootstrapper(
             require(sha256(archive) == manifest.archiveSha256) {
                 "Downloaded GitHub data pool failed SHA-256 verification."
             }
-            LOTOSIBackupCipher.encryptFile(archive, encrypted, localPassword)
-            FileInputStream(encrypted).use { restoreCoordinator.restoreFrom(it, localPassword) }
+            FileInputStream(archive).use {
+                restoreCoordinator.restorePublicDataPoolFrom(it, manifest.archiveSha256)
+            }
 
             val restored = historyRepository.storageStats()
             require(restored.recordCount == manifest.totalCanonicalRecords) {
@@ -164,9 +158,7 @@ class GitHubDataPoolBootstrapper(
                 archiveSha256 = manifest.archiveSha256
             )
         } finally {
-            localPassword.fill('0')
             archive.delete()
-            encrypted.delete()
             workspace.deleteRecursively()
         }
     }
