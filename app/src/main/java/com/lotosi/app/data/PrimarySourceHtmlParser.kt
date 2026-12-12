@@ -390,7 +390,8 @@ class PrimarySourceHtmlParser {
 
     private data class DiscoveredIndexIdentity(
         val identity: DrawIdentity,
-        val visibleDrawIds: List<String>
+        val visibleDrawIds: List<String>,
+        val visibleIdentities: List<DrawIdentity>
     )
 
     private fun discoverIdentity(
@@ -491,22 +492,71 @@ class PrimarySourceHtmlParser {
 
         // Draw date/slot remain source-provenance metadata. They do not select
         // the newest result: the numeric provider-issued draw ID did that above.
-        val canonicalSlotAnchor = selected.drawDate.atTime(
-            product.drawSlots.single { it.slotId == selected.drawSlot }.windowStart
-        )
-            .atZone(LOTOSI_ZONE).toInstant()
+        fun identityFor(candidate: Candidate): DrawIdentity {
+            val canonicalSlotAnchor = candidate.drawDate.atTime(
+                product.drawSlots.single { it.slotId == candidate.drawSlot }.windowStart
+            ).atZone(LOTOSI_ZONE).toInstant()
+            return DrawIdentity(
+                productId = product.productId,
+                drawId = candidate.drawId,
+                drawAt = canonicalSlotAnchor,
+                drawSlot = candidate.drawSlot
+            )
+        }
         val visibleDrawIds = candidates.map { it.drawId }
             .distinct()
             .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
         return DiscoveredIndexIdentity(
-            identity = DrawIdentity(
-                productId = product.productId,
-                drawId = selected.drawId,
-                drawAt = canonicalSlotAnchor,
-                drawSlot = selected.drawSlot
-            ),
-            visibleDrawIds = visibleDrawIds
+            identity = identityFor(selected),
+            visibleDrawIds = visibleDrawIds,
+            visibleIdentities = candidates.map(::identityFor)
         )
+    }
+
+    /**
+     * Parse each exact draw represented on an approved provider history/index page.
+     * Candidates share the response body; evidence storage content-addresses the
+     * raw response once and stores separate immutable identity/provenance records.
+     * This stage never writes Canonical History and never starts training.
+     */
+    fun parseDiscoveryBatch(
+        source: PrimarySource,
+        query: PrimarySourceDiscoveryQuery,
+        sourceUrl: String,
+        rawEvidence: ByteArray,
+        retrievedAt: Instant,
+        requestedUrl: String = sourceUrl,
+        httpStatusCode: Int = 200,
+        responseHeaders: Map<String, String> = emptyMap()
+    ): List<PrimarySourceCapture> {
+        if (rawEvidence.isEmpty() || source !in PrimarySource.ACTIVE_PRIMARY_SOURCES) return emptyList()
+        return runCatching {
+            requireAllowedSourceUrl(source, sourceUrl)
+            val document = Jsoup.parse(String(rawEvidence, StandardCharsets.UTF_8), sourceUrl)
+            val discovered = discoverIdentity(
+                source,
+                query.copy(localDate = null, targetDrawId = null),
+                document
+            )
+            discovered.visibleIdentities.distinct().mapNotNull { identity ->
+                when (val parsed = parse(
+                    source = source,
+                    identity = identity,
+                    sourceUrl = sourceUrl,
+                    rawEvidence = rawEvidence,
+                    retrievedAt = retrievedAt,
+                    requestedUrl = requestedUrl,
+                    httpStatusCode = httpStatusCode,
+                    responseHeaders = responseHeaders,
+                    copyRawEvidence = false
+                )) {
+                    is SourceFetchResult.Found -> parsed.capture
+                    SourceFetchResult.NotPublished,
+                    is SourceFetchResult.Unavailable,
+                    is SourceFetchResult.Invalid -> null
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 
     fun parse(
@@ -517,7 +567,8 @@ class PrimarySourceHtmlParser {
         retrievedAt: Instant,
         requestedUrl: String = sourceUrl,
         httpStatusCode: Int = 200,
-        responseHeaders: Map<String, String> = emptyMap()
+        responseHeaders: Map<String, String> = emptyMap(),
+        copyRawEvidence: Boolean = true
     ): SourceFetchResult {
         if (rawEvidence.isEmpty()) return SourceFetchResult.Invalid("Raw HTML response is empty.")
         if (source !in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
@@ -550,7 +601,7 @@ class PrimarySourceHtmlParser {
                 PrimarySourceCapture(
                     observation = observation,
                     sourceUrl = sourceUrl,
-                    rawEvidence = rawEvidence.copyOf(),
+                    rawEvidence = if (copyRawEvidence) rawEvidence.copyOf() else rawEvidence,
                     payload = parsed.payload,
                     requestedUrl = requestedUrl,
                     httpStatusCode = httpStatusCode,

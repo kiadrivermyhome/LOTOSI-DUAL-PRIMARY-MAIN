@@ -19,7 +19,7 @@ import com.lotosi.app.data.FileTrainingReceiptRepository
 import com.lotosi.app.data.ApprovedPrimarySourceHttpClient
 import com.lotosi.app.data.HttpPrimarySourceAdapter
 import com.lotosi.app.data.ManualRefreshCoordinator
-import com.lotosi.app.data.UpdateAllGamesCoordinator
+import com.lotosi.app.data.BulkSourceReservoirCoordinator
 import com.lotosi.app.data.LatestDrawDiscoveryCoordinator
 import com.lotosi.app.data.PrimarySource
 import com.lotosi.app.data.PrimarySourceHtmlParser
@@ -412,12 +412,16 @@ class AppContainer(context: Context) {
         clock = clock
     )
     // One app-scoped updater serializes all six sessions across ViewModel recreation.
-    val updateAllGamesCoordinator = UpdateAllGamesCoordinator(
+    // Bulk acquisition fills the local raw-evidence reservoir before the
+    // unchanged exact 2-of-3 gate admits rows into Canonical History.
+    val updateAllGamesCoordinator = BulkSourceReservoirCoordinator(
         getProductCatalog = getProductCatalog,
-        historyReader = canonicalDrawHistoryRepository,
-        latestDrawDiscovery = latestDrawDiscoveryCoordinator,
+        httpFetcher = primarySourceHttpClient,
+        parser = primarySourceHtmlParser,
+        evidenceStore = immutableEvidenceRepository,
         manualRefresh = manualRefreshCoordinator,
-        drawSyncCheckpoints = drawSyncCheckpointStore,
-        clock = clock
+        historyReader = canonicalDrawHistoryRepository,
+        clock = clock,
+        maxRecordsPerProduct = 200
     )
 }
