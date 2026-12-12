@@ -97,8 +97,8 @@ class SyncDatePlannerTest {
         assertTrue(plan.windowComplete)
         assertEquals(161, plan.verifiedWindowDrawCount)
         assertEquals(161, plan.sequenceAudit?.observedRecordCount)
-        assertEquals("01529", plan.sequenceAudit?.firstDrawId)
-        assertEquals("01689", plan.sequenceAudit?.lastDrawId)
+        assertEquals("15029", plan.sequenceAudit?.firstDrawId)
+        assertEquals("15189", plan.sequenceAudit?.lastDrawId)
         assertEquals(emptyList<String>(), plan.missingDrawIds)
     }
 
