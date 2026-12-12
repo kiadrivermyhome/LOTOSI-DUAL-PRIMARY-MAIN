@@ -20,6 +20,7 @@ import java.util.UUID
 data class LOTOSIDeviceSyncSnapshot(
     val archiveFile: File,
     val archiveSha256: String,
+    val dataFingerprint: String,
     val canonicalRecordCount: Int,
     val evidenceReferenceCount: Int
 )
@@ -82,9 +83,11 @@ class LOTOSIDeviceSyncSnapshotExporter(
                 sourceFiles = sourceFiles
             )
             require(summary.archiveBytes > 0L && summary.archiveSha256.matches(SHA256_PATTERN))
+            val fingerprint = buildDataFingerprint(database, evidenceFiles)
             return LOTOSIDeviceSyncSnapshot(
                 archiveFile = archive,
                 archiveSha256 = summary.archiveSha256,
+                dataFingerprint = fingerprint,
                 canonicalRecordCount = stats.recordCount,
                 evidenceReferenceCount = stats.evidenceReferenceCount
             )
@@ -95,6 +98,28 @@ class LOTOSIDeviceSyncSnapshotExporter(
             database.delete()
             evidenceDirectory.deleteRecursively()
         }
+    }
+
+    private fun buildDataFingerprint(database: File, evidenceFiles: List<File>): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(("database:" + sha256(database) + "\\n").toByteArray(Charsets.UTF_8))
+        evidenceFiles.sortedBy { it.name }.forEach { file ->
+            digest.update((file.name + ":" + sha256(file) + "\\n").toByteArray(Charsets.UTF_8))
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                if (read > 0) digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private companion object {
