@@ -140,39 +140,60 @@ def _read_java_instant(data: bytes, offset: int) -> tuple[int, int]:
     return seconds * 1000 + nanos // 1_000_000, offset + 12
 
 
-def _parse_v4_evidence_metadata(data: bytes) -> tuple[str, str, str, int, str, str, int]:
+def _parse_evidence_metadata(data: bytes) -> tuple[str, str, str, int, str, str, int]:
     require(len(data) >= 8, "Evidence metadata record is too short.")
     magic, version = struct.unpack_from(">ii", data, 0)
     require(magic == 0x4C4F5445, "Evidence metadata magic does not match LOTOSI.")
-    require(version == 4, f"Evidence metadata format {version} must be compacted to v4 before pool publication.")
+    require(version in (1, 2, 3, 4), f"Unsupported evidence metadata format: {version}.")
     offset = 8
     source, offset = _read_java_utf(data, offset)
     product, offset = _read_java_utf(data, offset)
     draw_id, offset = _read_java_utf(data, offset)
-    draw_at_ms, offset = _read_java_instant(data, offset)
+    if version < 3:
+        require(offset + 8 <= len(data), "Truncated legacy evidence draw timestamp.")
+        draw_at_ms = struct.unpack_from(">q", data, offset)[0]
+        offset += 8
+    else:
+        draw_at_ms, offset = _read_java_instant(data, offset)
     slot, offset = _read_java_utf(data, offset)
     _normalized_result, offset = _read_java_utf(data, offset)
-    _retrieved_at_ms, offset = _read_java_instant(data, offset)
+    if version < 3:
+        require(offset + 8 <= len(data), "Truncated legacy evidence retrieval timestamp.")
+        offset += 8
+    else:
+        _retrieved_at_ms, offset = _read_java_instant(data, offset)
     _parser_version, offset = _read_java_utf(data, offset)
     raw_sha, offset = _read_java_utf(data, offset)
-    _requested_url, offset = _read_java_utf(data, offset)
-    _source_url, offset = _read_java_utf(data, offset)
-    require(offset + 8 <= len(data), "Evidence metadata is truncated before HTTP provenance.")
-    http_status = struct.unpack_from(">i", data, offset)[0]
-    header_count = struct.unpack_from(">i", data, offset + 4)[0]
-    offset += 8
-    require(0 <= header_count <= 32, "Evidence metadata response-header count is invalid.")
-    for _ in range(header_count):
-        _header_name, offset = _read_java_utf(data, offset)
-        _header_value, offset = _read_java_utf(data, offset)
-    require(offset + 4 == len(data), "Evidence metadata has invalid trailing bytes or is truncated.")
+    if version >= 2:
+        _requested_url, offset = _read_java_utf(data, offset)
+        _source_url, offset = _read_java_utf(data, offset)
+        require(offset + 8 <= len(data), "Evidence metadata is truncated before HTTP provenance.")
+        http_status = struct.unpack_from(">i", data, offset)[0]
+        header_count = struct.unpack_from(">i", data, offset + 4)[0]
+        offset += 8
+        require(0 <= header_count <= 32, "Evidence metadata response-header count is invalid.")
+        for _ in range(header_count):
+            _header_name, offset = _read_java_utf(data, offset)
+            _header_value, offset = _read_java_utf(data, offset)
+    else:
+        _source_url, offset = _read_java_utf(data, offset)
+        http_status = 200
+    require(offset + 4 <= len(data), "Evidence metadata is truncated before raw body length.")
     raw_length = struct.unpack_from(">i", data, offset)[0]
+    offset += 4
     require(source in ACTIVE_SOURCES, f"Evidence metadata uses an inactive provider: {source}")
     require(product in {item[0] for item in STREAMS.values()}, f"Evidence metadata uses an unknown LOTOSI product: {product}")
     require(DRAW_ID_RE.fullmatch(draw_id) is not None and int(draw_id) > 0, "Evidence metadata draw ID is invalid.")
     require(SHA256_RE.fullmatch(raw_sha) is not None, "Evidence metadata raw SHA-256 is invalid.")
     require(http_status == 200 and raw_length > 0, "Evidence metadata is not a successful parsed HTTP response.")
+    if version == 4:
+        require(offset == len(data), "V4 evidence metadata has trailing bytes.")
+    else:
+        require(offset + raw_length == len(data), "Legacy evidence metadata raw body length is invalid.")
+        embedded_raw = data[offset:offset + raw_length]
+        require(sha256_bytes(embedded_raw) == raw_sha, "Embedded legacy raw evidence SHA-256 mismatch.")
     return source, product, draw_id, draw_at_ms, slot, raw_sha, raw_length
+
 def _verify_evidence_files(
     zf: zipfile.ZipFile,
     evidence_files: list[str],
@@ -196,7 +217,7 @@ def _verify_evidence_files(
         except (OSError, EOFError) as exc:
             raise PoolValidationError(f"Cannot read evidence metadata record {filename}: {exc}") from exc
         require(sha256_bytes(encoded) == digest, f"Evidence metadata record SHA-256 mismatch: {filename}")
-        parsed = _parse_v4_evidence_metadata(encoded)
+        parsed = _parse_evidence_metadata(encoded)
         metadata_identities.add(parsed[:6])
         prior_length = metadata_raw_lengths.setdefault(parsed[5], parsed[6])
         require(prior_length == parsed[6], f"Conflicting raw evidence lengths for SHA-256 {parsed[5]}.")
