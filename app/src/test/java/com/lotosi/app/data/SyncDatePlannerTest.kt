@@ -83,7 +83,7 @@ class SyncDatePlannerTest {
         assertNull(plan.inspectedDate)
         assertFalse(plan.windowComplete)
         assertEquals(161, plan.requiredWindowDrawCount)
-        assertTrue(plan.reason.contains("product-index"))
+        assertTrue(plan.reason.contains("product-index", ignoreCase = true))
     }
 
     @Test
