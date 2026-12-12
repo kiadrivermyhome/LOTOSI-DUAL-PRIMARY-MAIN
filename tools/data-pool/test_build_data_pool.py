@@ -184,6 +184,14 @@ class DataPoolBuilderTest(unittest.TestCase):
             manifest["streamCounts"]["LOTTO_5_35::ALL_SESSIONS"],
         )
 
+    def test_accepts_additional_history_when_latest161_ids_are_contiguous(self):
+        self.make_database(per_stream=162)
+        pool.build_archive(self.database, self.evidence, self.archive)
+        manifest = pool.validate_archive(self.archive)
+        self.assertEqual("READY", manifest["status"])
+        self.assertEqual(810, manifest["totalCanonicalRecords"])
+        self.assertTrue(all(count == 162 for count in manifest["streamCounts"].values()))
+
     def test_refuses_pool_when_any_stream_has_a_shortfall(self):
         self.make_database(per_stream=160)
         with self.assertRaisesRegex(pool.PoolValidationError, "incomplete"):
