@@ -33,7 +33,8 @@ class LOTOSIDataPoolBootstrapWorker(
 
         return try {
             withContext(Dispatchers.IO) {
-                when (val result = container.githubDataPoolBootstrapper.installIfLocalStoreIsEmpty()) {
+                val accessToken = container.githubDeviceAuthRepository.getValidAccessToken()
+                when (val result = container.githubDataPoolBootstrapper.installIfLocalStoreIsEmpty(accessToken)) {
                     is GitHubDataPoolInstallResult.Installed -> {
                         LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(applicationContext)
                         Result.success(
@@ -66,6 +67,15 @@ object LOTOSIDataPoolBootstrapScheduler {
     const val WORK_TAG = "lotosi-github-data-pool-bootstrap"
 
     fun ensureScheduled(context: Context) {
+        enqueue(context, ExistingWorkPolicy.KEEP)
+    }
+
+    /** Replaces an unauthenticated retry after the user completes GitHub Device Flow. */
+    fun retryAfterAuthorization(context: Context) {
+        enqueue(context, ExistingWorkPolicy.REPLACE)
+    }
+
+    private fun enqueue(context: Context, policy: ExistingWorkPolicy) {
         val request = OneTimeWorkRequestBuilder<LOTOSIDataPoolBootstrapWorker>()
             .setConstraints(
                 Constraints.Builder()
@@ -82,7 +92,7 @@ object LOTOSIDataPoolBootstrapScheduler {
 
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
             UNIQUE_WORK_NAME,
-            ExistingWorkPolicy.KEEP,
+            policy,
             request
         )
     }
