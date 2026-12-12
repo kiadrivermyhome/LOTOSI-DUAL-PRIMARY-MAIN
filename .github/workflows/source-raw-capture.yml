@@ -2,6 +2,10 @@ name: LOTOSI Approved Provider Raw Capture
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/source-raw-capture.yml'
   push:
     branches: [main]
     paths:
@@ -19,10 +23,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout canonical main
+      - name: Checkout exact source-tree base for this run
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.event.pull_request.base.sha || 'main' }}
 
       - name: Capture allowlisted public provider pages
         shell: bash
