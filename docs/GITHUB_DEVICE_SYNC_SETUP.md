@@ -1,0 +1,49 @@
+# LOTOSI GitHub Device Sync — one-time setup
+
+## What the phone does
+
+- GitHub → phone: first-install bootstrap reads the GitHub Release manifest and verified data-pool ZIP. The database restore guard imports only into an empty local store.
+- Phone → GitHub: after a new canonical row is saved, WorkManager exports a full point-in-time SQLite snapshot plus immutable source-evidence metadata/raw bodies and uploads it to the private `phone-sync-inbox` Release.
+- GitHub Actions merges phone snapshots as an append-only union. An existing canonical identity with different contents is a hard conflict. The data-pool Release is republished only when all six product/slot streams have at least 161 canonical TRUE rows and their 2-of-3 source evidence passes SHA-256 and metadata checks.
+- If the phone is offline, WorkManager retries. It also resumes periodic sync after an app restart. Identical snapshots are content-addressed and are not uploaded twice.
+
+## Required one-time GitHub App setup
+
+The Android APK must not contain a Personal Access Token, App private key or client secret. Use a GitHub App Device Flow user token.
+
+1. In the repository owner's GitHub account, open Settings → Developer settings → GitHub Apps → New GitHub App.
+2. Give it a name such as `LOTOSI Device Sync`. Webhook can remain disabled.
+3. Under user authorization, enable **Device Flow**.
+4. Under repository permissions, request **Contents: Read and write**. Leave Metadata at its default read-only permission. Do not grant Administration, Actions, Secrets, Workflows or organization permissions.
+5. Install the GitHub App on only `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`.
+6. Copy the App's **Client ID** (not App ID and not private key).
+7. In repository Settings → Secrets and variables → Actions → Variables, create `LOTOSI_GITHUB_APP_CLIENT_ID` with that Client ID. It is a public identifier, not a secret.
+8. Build LOTOSI with the Actions workflow or locally using `-PlotosiGitHubAppClientId=<CLIENT_ID>` / environment variable `LOTOSI_GITHUB_APP_CLIENT_ID`.
+9. Install the resulting APK. Open CÀI ĐẶT → LIÊN KẾT ĐIỆN THOẠI VỚI GITHUB, tap MỞ GITHUB and enter the displayed one-time code. Approve the app for the repository.
+
+GitHub App user access tokens are limited by both the app's granted permissions and the signed-in user's repository access. The app requests `offline_access`; access tokens and refresh tokens are stored encrypted with the Android Keystore. The APK does not store a GitHub App private key or client secret.
+
+## Automatic upload and server processing
+
+- Inbox Release tag: `phone-sync-inbox`.
+- Data Pool Release tag: `data-pool-current`.
+- Device snapshots are named using a device-specific identifier and the full archive SHA-256 prefix.
+- A repository-dispatch event requests prompt processing; a scheduled GitHub Actions run is the durable fallback.
+- The server workflow merges only matching or new immutable canonical identities. Conflicting payload, source metadata, raw-body hash or schema blocks the update.
+- Inbox assets are deleted only after a complete new data-pool bundle and its manifest have both been published successfully.
+- If the current pool does not yet have 161 verified records in all six streams, snapshots remain in the inbox and no incomplete data pool is published.
+
+## Data protection
+
+- Device upload contains only the canonical SQLite database and the immutable-source-evidence folder. It does not include neural checkpoints, model weights, forecasts, personal files or GitHub credentials.
+- Local history is never replaced by a cloud snapshot. GitHub merging is append-only and rejects immutable identity conflicts.
+- The local bootstrap also skips if any canonical history, evidence or audit rows already exist.
+- Disconnecting the GitHub App in Android removes the encrypted local token. The user can also revoke the App authorization from GitHub Settings → Applications.
+
+## CI/build configuration
+
+Set `LOTOSI_GITHUB_APP_CLIENT_ID` as a repository Actions variable. GitHub Actions injects it into Gradle as a BuildConfig public identifier. If the variable is absent, the APK still builds but the GitHub pairing button remains disabled and device upload stays off.
+
+## Current limitation
+
+The repository must have a GitHub App installed and the Client ID variable configured before a phone can authorize. In addition, the first `data-pool-current` Release will not exist until trusted source data has populated all six streams to 161 verified draws each. Before that point, an existing phone with local canonical data can upload snapshots to `phone-sync-inbox`; the server keeps them there until a valid complete pool can be published.
