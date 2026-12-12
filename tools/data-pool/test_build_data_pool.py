@@ -7,6 +7,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -183,6 +184,30 @@ class DataPoolBuilderTest(unittest.TestCase):
             161,
             manifest["streamCounts"]["LOTTO_5_35::ALL_SESSIONS"],
         )
+
+    def test_uses_maximum_gzip_compression_without_changing_evidence_payload_bytes(self):
+        self.make_database()
+        original_payloads = {
+            path.name: gzip.decompress(path.read_bytes())
+            for path in self.evidence.glob("*.gz")
+        }
+
+        pool.build_archive(self.database, self.evidence, self.archive)
+
+        with zipfile.ZipFile(self.archive, "r") as archive:
+            gzip_members = [
+                info for info in archive.infolist()
+                if info.filename.endswith(".gz")
+            ]
+            self.assertTrue(gzip_members)
+            for info in gzip_members:
+                self.assertEqual(zipfile.ZIP_STORED, info.compress_type)
+                normalized_gzip = archive.read(info.filename)
+                self.assertEqual(0, int.from_bytes(normalized_gzip[4:8], "little"))
+                self.assertEqual(
+                    original_payloads[Path(info.filename).name],
+                    gzip.decompress(normalized_gzip),
+                )
 
     def test_preserves_all_history_well_beyond_the_latest161_training_window(self):
         self.make_database(per_stream=190)
