@@ -125,9 +125,9 @@ class UpdateAllGamesCoordinatorTest {
         val power = history.readSessionHistory("POWER_6_55", "EVENING")
         val requestedIds = exactIdRequests.map { it.second }
 
-        assertEquals(19, requestedIds.size) // latest candidate + 19 older IDs = max 20
+        assertEquals(20, requestedIds.size) // exact-ID backfill batch is capped at 20
         assertEquals("01431", requestedIds.first())
-        assertEquals("01412", requestedIds.last())
+        assertEquals("01411", requestedIds.last())
         assertTrue(requestedIds.zipWithNext().all { (newer, older) ->
             com.lotosi.app.domain.DrawIdSequenceAuditor.compareNaturalDrawIds(newer, older) > 0
         })
@@ -137,8 +137,8 @@ class UpdateAllGamesCoordinatorTest {
         assertTrue(summary.counts.saved >= 1)
         assertEquals(1, completedSessions.size)
         val powerOutcome = completedSessions.single().outcome
-        assertEquals(19, powerOutcome.backfillTargetCount)
-        assertEquals(19, powerOutcome.backfillProcessedCount)
+        assertEquals(20, powerOutcome.backfillTargetCount)
+        assertEquals(20, powerOutcome.backfillProcessedCount)
         assertEquals(158, powerOutcome.remainingBackfillDraws)
         assertFalse(powerOutcome.plan?.windowComplete == true)
         val powerEvent = summary.tasks.first { it.productId == "POWER_6_55" }
