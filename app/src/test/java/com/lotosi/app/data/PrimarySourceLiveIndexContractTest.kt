@@ -163,6 +163,51 @@ class PrimarySourceLiveIndexContractTest {
     }
 
     @Test
+    fun liveXsktLottoIndexKeepsDayAndNightSlotsSeparate() {
+        val html = """
+            <html><body><section id="center-content">
+              <div class="box-kq-toanquoc"><h1>Xổ số Lotto 5/35 200 ngày</h1></div>
+              <div class="box-ketqua">
+                <h2>1. Xổ số Lotto 5/35 ngày 12/12 (Thứ Bảy)</h2>
+                <table class="result">
+                  <tr><td class="kmt"><span>Kỳ mở thưởng:</span><a href="/xslotto-13h/ngay-12-12-2026"><b>#01063 (13h)</b></a></td></tr>
+                  <tr><td class="megaresult"><em>07 17 20 27 34 <span>03</span></em></td></tr>
+                </table>
+              </div>
+              <div class="box-ketqua">
+                <h2>2. Xổ số Lotto Vietlott ngày 11/12 (Thứ Sáu)</h2>
+                <table class="result">
+                  <tr><td class="kmt"><span>Kỳ mở thưởng:</span><a href="/xslotto-21h/ngay-11-12-2026"><b>#01062 (21h)</b></a></td></tr>
+                  <tr><td class="megaresult"><em>02 03 06 16 26 <span>11</span></em></td></tr>
+                </table>
+              </div>
+            </section></body></html>
+        """.trimIndent()
+        val expectations = listOf(
+            Triple("DAY_13", "01063", "2026-12-12T06:00:00Z"),
+            Triple("NIGHT_21", "01062", "2026-12-11T14:00:00Z")
+        )
+        expectations.forEach { (slot, drawId, drawAt) ->
+            val result = parser.parseDiscovery(
+                source = PrimarySource.XSKT_COM_VN,
+                query = PrimarySourceDiscoveryQuery(
+                    productId = "LOTTO_5_35",
+                    localDate = null,
+                    drawSlot = slot
+                ),
+                sourceUrl = "https://xskt.com.vn/xslotto-5-35/200-ngay",
+                rawEvidence = html.toByteArray(Charsets.UTF_8),
+                retrievedAt = retrievedAt
+            )
+            assertTrue("XSKT Lotto index $slot: $result", result is SourceFetchResult.Found)
+            val capture = (result as SourceFetchResult.Found).capture
+            assertEquals(drawId, capture.observation.identity.drawId)
+            assertEquals(Instant.parse(drawAt), capture.observation.identity.drawAt)
+            assertEquals(slot, capture.observation.identity.drawSlot)
+        }
+    }
+
+    @Test
     fun liveXsktIndexHeadingCannotBeUsedForAnotherProduct() {
         val mega = cases.first()
         val result = parser.parseDiscovery(
