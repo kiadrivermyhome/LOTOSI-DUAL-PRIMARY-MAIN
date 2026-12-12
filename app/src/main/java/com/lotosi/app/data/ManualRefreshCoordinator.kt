@@ -49,7 +49,8 @@ class ManualRefreshCoordinator(
     private val createVerifiedPoolRecord: VerifiedPoolRecordCreator,
     private val historyRepository: CanonicalDrawHistoryWriter,
     private val reconciliationAuditStore: SourceReconciliationAuditStore,
-    private val clock: () -> Instant = Instant::now
+    private val clock: () -> Instant = Instant::now,
+    private val onCanonicalRecordInserted: () -> Unit = {}
 ) : ManualRefreshRunner {
     private val adapters = adapters.toList()
 
@@ -245,10 +246,13 @@ class ManualRefreshCoordinator(
                 )
             is PoolRecordCreationResult.Accepted -> {
                 when (historyRepository.save(admitted.record)) {
-                    CanonicalDrawWriteResult.INSERTED ->
+                    CanonicalDrawWriteResult.INSERTED -> {
+                        // Sync scheduling is best-effort and cannot roll back or alter the canonical write.
+                        runCatching { onCanonicalRecordInserted() }
                         report(identity, ManualRefreshStatus.SAVED, verification, outcomes, evidenceIds,
                             "Exact-draw 2-of-3 quorum, raw evidence, schema and chronology passed; canonical history updated.",
                             auditId)
+                    }
                     CanonicalDrawWriteResult.ALREADY_IDENTICAL ->
                         report(identity, ManualRefreshStatus.ALREADY_CURRENT, verification, outcomes, evidenceIds,
                             "The exact verified draw already exists unchanged in canonical history.",
