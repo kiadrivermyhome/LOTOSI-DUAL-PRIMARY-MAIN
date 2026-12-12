@@ -166,8 +166,8 @@ class UpdateAllGamesCoordinatorTest {
         coordinator.run()
 
         assertEquals(1, refresh.calls.size)
-        assertEquals(latest, refresh.calls.single().identity)
-        assertEquals(listOf(PrimarySource.XSKT_COM_VN), refresh.calls.single().sources)
+        assertEquals(latest, refresh.calls.single().first)
+        assertEquals(listOf(PrimarySource.XSKT_COM_VN), refresh.calls.single().second)
         assertTrue("A PENDING source capture must not create Canonical History.", 
             history.readSessionHistory("POWER_6_55", "EVENING").isEmpty())
     }
@@ -212,8 +212,8 @@ class UpdateAllGamesCoordinatorTest {
         assertEquals(20, requestedIds.size)
         assertEquals("01431", requestedIds.first())
         assertEquals(1, refresh.calls.size)
-        assertEquals(target, refresh.calls.single().identity)
-        assertEquals(listOf(PrimarySource.XSKT_COM_VN), refresh.calls.single().sources)
+        assertEquals(target, refresh.calls.single().first)
+        assertEquals(listOf(PrimarySource.XSKT_COM_VN), refresh.calls.single().second)
         assertEquals(
             listOf("01430", "01432"),
             history.readSessionHistory("POWER_6_55", "EVENING").map { it.identity.drawId }.sorted()
@@ -399,15 +399,14 @@ class UpdateAllGamesCoordinatorTest {
     }
 
     private inner class RecordingPendingManualRunner : ManualRefreshRunner {
-        data class Call(val identity: DrawIdentity, val sources: List<PrimarySource>)
-        val calls = mutableListOf<Call>()
+        val calls = mutableListOf<Pair<DrawIdentity, List<PrimarySource>>>()
 
         override suspend fun refresh(
             identity: DrawIdentity,
             preFetchedCaptures: List<PrimarySourceCapture>,
             preFetchedOutcomes: Map<PrimarySource, String>
         ): ManualRefreshReport {
-            calls += Call(identity, preFetchedCaptures.map { it.observation.source })
+            calls += identity to preFetchedCaptures.map { it.observation.source }
             return ManualRefreshReport(
                 identity = identity,
                 status = ManualRefreshStatus.PENDING,
