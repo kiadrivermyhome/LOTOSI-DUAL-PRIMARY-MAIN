@@ -95,6 +95,12 @@ class AppContainer(context: Context) {
     val canonicalDrawHistoryRepository = SqliteCanonicalDrawHistoryRepository(context)
     val backupCoordinator = LOTOSIBackupCoordinator(context.applicationContext, canonicalDrawHistoryRepository)
     val backupRestoreCoordinator = LOTOSIBackupRestoreCoordinator(context.applicationContext, canonicalDrawHistoryRepository)
+    val githubDataPoolBootstrapper = com.lotosi.app.data.GitHubDataPoolBootstrapper(
+        context.applicationContext,
+        canonicalDrawHistoryRepository,
+        immutableEvidenceRepository,
+        backupRestoreCoordinator
+    )
     // Immutable forecast/evaluation journals are passive until an approved predictor caller supplies a receipt.
     val forecastReceiptRepository: ForecastReceiptStore = FileForecastReceiptRepository(
         java.io.File(context.filesDir, "forecast-receipts")
