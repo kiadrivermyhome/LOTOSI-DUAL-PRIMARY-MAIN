@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import gzip
+import json
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "data-pool"))
+import build_data_pool as pool
+
+
+class DataPoolBuilderTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="lotosi-data-pool-test-")
+        self.root = Path(self.temp.name)
+        self.database = self.root / "lotosi-canonical-history.db"
+        self.evidence = self.root / "immutable-source-evidence"
+        self.evidence.mkdir()
+        self.archive = self.root / "LOTOSI_DATA_POOL.zip"
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def make_database(self, per_stream=161):
+        source_bodies = {
+            "XSKT_COM_VN": b"raw-provider-body-xskt-test",
+            "MINH_CHINH": b"raw-provider-body-minhchinh-test",
+        }
+        source_hashes = {source: pool.sha256_bytes(body) for source, body in source_bodies.items()}
+        for source, body in source_bodies.items():
+            (self.evidence / f"{source_hashes[source]}.raw.gz").write_bytes(gzip.compress(body))
+
+        db = sqlite3.connect(self.database)
+        db.executescript("""
+            CREATE TABLE canonical_draws (
+                product_id TEXT NOT NULL,
+                draw_id TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL,
+                pool_id TEXT NOT NULL,
+                payload_kind TEXT NOT NULL,
+                payload_data TEXT NOT NULL,
+                verification_status TEXT NOT NULL,
+                saved_at_epoch_ms INTEGER,
+                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+            );
+            CREATE TABLE canonical_draw_evidence (
+                product_id TEXT NOT NULL,
+                draw_id TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                evidence_sha256 TEXT NOT NULL,
+                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id),
+                FOREIGN KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                    REFERENCES canonical_draws(product_id, draw_id, draw_at_epoch_ms, draw_slot)
+            );
+            CREATE TABLE source_reconciliation_audits (attempt_id TEXT PRIMARY KEY);
+            CREATE TABLE source_reconciliation_source_audits (attempt_id TEXT, source_id TEXT);
+        """)
+        db.execute("PRAGMA user_version=3")
+
+        all_index = 0
+        for scope, (product, slot) in pool.STREAMS.items():
+            for index in range(per_stream):
+                all_index += 1
+                if product == "LOTTO_5_35":
+                    draw_number = index + 1 if slot == "DAY_13" else index + 162
+                else:
+                    draw_number = index + 1
+                draw_id = f"{draw_number:05d}"
+                draw_at = 1_790_000_000_000 + all_index * 86_400_000
+                if product in {"MEGA_6_45", "POWER_6_55"}:
+                    maximum = 45 if product == "MEGA_6_45" else 55
+                    main = [str(value) for value in range(1, 7)]
+                    payload = {"mainNumbers": main, "specialNumber": None if product == "MEGA_6_45" else "30"}
+                    kind = "NUMBER_DRAW"
+                elif product == "LOTTO_5_35":
+                    payload = {"mainNumbers": ["1", "2", "3", "4", "5"], "specialNumber": "12"}
+                    kind = "NUMBER_DRAW"
+                else:
+                    payload = {
+                        "SPECIAL": ["000", "001"],
+                        "FIRST": ["002", "003", "004", "005"],
+                        "SECOND": ["006", "007", "008", "009", "010", "011"],
+                        "THIRD": ["012", "013", "014", "015", "016", "017", "018", "019"],
+                    }
+                    kind = "THREE_DIGIT_DRAW"
+
+                db.execute("""
+                    INSERT INTO canonical_draws (
+                        product_id, draw_id, draw_at_epoch_ms, draw_slot, pool_id,
+                        payload_kind, payload_data, verification_status, saved_at_epoch_ms
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'TRUE', ?)
+                """, (product, draw_id, draw_at, slot, product, kind, json.dumps(payload), draw_at))
+                for source, digest in source_hashes.items():
+                    db.execute("""
+                        INSERT INTO canonical_draw_evidence (
+                            product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id, evidence_sha256
+                        ) VALUES (?, ?, ?, ?, ?, ?)
+                    """, (product, draw_id, draw_at, slot, source, digest))
+        db.commit()
+        db.close()
+
+    def test_builds_pool_when_all_six_streams_have_161_verified_draws(self):
+        self.make_database()
+        pool.build_archive(self.database, self.evidence, self.archive)
+        manifest = pool.validate_archive(self.archive)
+        self.assertEqual("READY", manifest["status"])
+        self.assertEqual(966, manifest["totalCanonicalRecords"])
+        self.assertEqual(6, len(manifest["streamCounts"]))
+        self.assertTrue(all(count == 161 for count in manifest["streamCounts"].values()))
+
+    def test_refuses_pool_when_any_stream_has_a_shortfall(self):
+        self.make_database(per_stream=160)
+        with self.assertRaisesRegex(pool.PoolValidationError, "incomplete"):
+            pool.build_archive(self.database, self.evidence, self.archive)
+        self.assertFalse(self.archive.exists())
+
+    def test_refuses_pool_if_evidence_blob_hash_does_not_match_canonical_reference(self):
+        self.make_database()
+        blob = next(self.evidence.glob("*.raw.gz"))
+        blob.write_bytes(gzip.compress(b"tampered raw body"))
+        with self.assertRaisesRegex(pool.PoolValidationError, "SHA-256 mismatch"):
+            pool.build_archive(self.database, self.evidence, self.archive)
+        self.assertFalse(self.archive.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
