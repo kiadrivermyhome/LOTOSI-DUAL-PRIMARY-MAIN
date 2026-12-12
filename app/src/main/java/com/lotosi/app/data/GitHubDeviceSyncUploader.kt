@@ -60,13 +60,13 @@ class LOTOSIDeviceSyncSnapshotExporter(
                 .sortedBy { it.name }
             val sourceFiles = mutableListOf(
                 LOTOSIBackupSourceFile(
-                    archivePath = LOTOSIBackupRestoreCoordinator.DATABASE_ARCHIVE_PATH,
+                    archivePath = "database/lotosi-canonical-history.db",
                     sourceFile = database
                 )
             )
             sourceFiles += evidenceFiles.map { file ->
                 LOTOSIBackupSourceFile(
-                    archivePath = LOTOSIBackupRestoreCoordinator.APP_FILES_PREFIX +
+                    archivePath = "app_files/" +
                         "immutable-source-evidence/\${file.name}",
                     sourceFile = file
                 )
