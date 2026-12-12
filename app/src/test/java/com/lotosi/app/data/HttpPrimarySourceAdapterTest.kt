@@ -55,8 +55,11 @@ class HttpPrimarySourceAdapterTest {
         MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it) }
 
-    private fun assertProvenance(capture: PrimarySourceCapture) {
-        assertEquals(requestedUrl, capture.requestedUrl)
+    private fun assertProvenance(
+        capture: PrimarySourceCapture,
+        expectedRequestedUrl: String = requestedUrl
+    ) {
+        assertEquals(expectedRequestedUrl, capture.requestedUrl)
         assertEquals(finalUrl, capture.sourceUrl)
         assertEquals(200, capture.httpStatusCode)
         assertEquals(headers, capture.responseHeaders)
@@ -107,10 +110,14 @@ class HttpPrimarySourceAdapterTest {
             )
         )
         assertTrue("Exact natural-ID discovery failed: $targeted", targeted is SourceFetchResult.Found)
-        assertProvenance((targeted as SourceFetchResult.Found).capture)
+        val indexUrl = "https://xskt.com.vn/xsmega645/200-ngay"
+        assertProvenance((targeted as SourceFetchResult.Found).capture, indexUrl)
 
         assertEquals(3, fetcher.requests.size)
         assertTrue(fetcher.requests.all { it.first == PrimarySource.XSKT_COM_VN })
-        assertTrue(fetcher.requests.all { it.second == requestedUrl })
+        assertEquals(
+            listOf(requestedUrl, requestedUrl, "https://xskt.com.vn/xsmega645/200-ngay"),
+            fetcher.requests.map { it.second }
+        )
     }
 }
