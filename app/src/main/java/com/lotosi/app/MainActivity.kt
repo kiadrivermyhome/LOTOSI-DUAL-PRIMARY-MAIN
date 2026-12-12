@@ -231,6 +231,7 @@ class MainActivity : ComponentActivity() {
                 panel.addView(status)
 
                 var pollJob: kotlinx.coroutines.Job? = null
+                var authorizationFinished = false
                 val dialog = AlertDialog.Builder(this@MainActivity)
                     .setTitle("Liên kết LOTOSI với GitHub")
                     .setMessage("Mã có hiệu lực khoảng ${authorization.expiresInSeconds / 60} phút.")
@@ -253,7 +254,12 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                dialog.setOnCancelListener { pollJob?.cancel() }
+                dialog.setOnCancelListener {
+                    if (!authorizationFinished) pollJob?.cancel()
+                }
+                dialog.setOnDismissListener {
+                    if (!authorizationFinished) pollJob?.cancel()
+                }
                 dialog.show()
 
                 pollJob = lifecycleScope.launch {
@@ -261,6 +267,7 @@ class MainActivity : ComponentActivity() {
                         auth.waitForDeviceAuthorization(authorization) { message ->
                             runOnUiThread { status.text = message }
                         }
+                        authorizationFinished = true
                         status.text = "GitHub đã xác nhận. Đang bật đồng bộ tự động…"
                         com.lotosi.app.data.LOTOSIDeviceSyncScheduler.ensurePeriodic(this@MainActivity)
                         com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(this@MainActivity)
@@ -273,6 +280,7 @@ class MainActivity : ComponentActivity() {
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
+                        authorizationFinished = true
                         dialog.dismiss()
                         Toast.makeText(
                             this@MainActivity,
