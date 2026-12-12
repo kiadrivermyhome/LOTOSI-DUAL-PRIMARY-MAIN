@@ -5,7 +5,7 @@
 - Repository: kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN
 - Experiment branch: test/backfill-recovery-2026-12-12
 - Baseline commit: 9e46d60eae8d9c3aac163af5473b8a16102c64c8
-- Scope: source-aware continuation until 161 verified canonical draws per product/concrete slot
+- Scope: source-aware continuation until 161 verified consecutive canonical draws per product; Lotto sessions are pooled
 - Main branch: protected from experimental edits; no merge authorized by this log
 
 ## Non-negotiable data controls
@@ -15,7 +15,7 @@
 - Continue with the next source not yet successfully captured for that exact identity.
 - Failed, unavailable, invalid, or conflicting attempts remain auditable and retryable; they do not count as successful source captures.
 - Only the existing two-of-three active-provider agreement can admit a canonical TRUE record.
-- Count 161 distinct canonical TRUE identities independently for every product and concrete draw slot. Lotto DAY_13 and NIGHT_21 are separate scopes.
+- Count exactly 161 consecutive canonical TRUE natural Draw IDs independently for each of the five products. Lotto DAY_13 and NIGHT_21 form one chronological product stream, preserving each row's actual slot.
 - Never fabricate draw IDs or dates to fill a shortfall.
 
 ## Continuous reporting protocol
@@ -43,7 +43,8 @@ An experimental pull request must remain draft until all acceptance tests pass. 
 - [ ] Duplicate/overlapping provider pages do not inflate draw counts.
 - [ ] Two independent matching active sources are required for canonical TRUE.
 - [ ] Conflicts and unverified evidence never count toward 161.
-- [ ] Every product and concrete slot reaches 161 independently, or reports a precise shortfall without fabrication.
+- [ ] Each product reaches exactly 161 consecutive verified draws; Lotto has 161 total across both daily sessions, not 161 per session.
+- [ ] Each retrieval batch contains at most 20 IDs and continuation resumes from the first unresolved ID.
 - [ ] No Vietlott source, endpoint, fixture, or test is introduced.
 - [ ] Android API 30+ minimum-platform verification, Kotlin compile, unit tests, APK build, emulator instrumentation and repository policy checks all PASS.
 - [ ] Final diff and raw-data integrity reviewed; user approval obtained.
@@ -54,11 +55,11 @@ An experimental pull request must remain draft until all acceptance tests pass. 
 Current experimental HEAD: `1a84908d8146301be8e0b8f6bb75c0bd0c8a4f9b`.
 
 Implemented on the experiment branch:
-- Python package builder validates the SQLite v3 schema, exact six product/slot streams, 161 distinct TRUE rows per stream, source quorum evidence, each referenced raw-body SHA-256, payload structures and archive safety limits.
-- Python test suite covers a complete six-stream fixture, a 160/161 shortfall, and tampered raw evidence.
+- Python package builder validates the SQLite v3 schema, exact five product streams, 161 distinct TRUE rows per stream; Lotto DAY_13 + NIGHT_21 pooled, source quorum evidence, each referenced raw-body SHA-256, payload structures and archive safety limits.
+- Python test suite covers a complete five-product fixture, a 160/161 shortfall, and tampered raw evidence.
 - A GitHub-hosted validation workflow runs those tests on PR/push.
 - A main-only GitHub Release publisher accepts a successful main-branch staging artifact, validates it, uploads a hash-versioned ZIP first and advances the stable manifest last.
-- Android first-install WorkManager bootstrap reads the GitHub Release manifest, validates six stream counts and source policy, downloads the allowlisted asset, verifies byte count/SHA-256 and imports through the existing empty-store-only restore path.
+- Android first-install WorkManager bootstrap reads the GitHub Release manifest, validates five product stream counts and source policy, downloads the allowlisted asset, verifies byte count/SHA-256 and imports through the existing empty-store-only restore path.
 - Existing history/evidence causes bootstrap to skip. No local data is overwritten.
 - The bootstrap worker itself does not access provider websites.
 
@@ -71,13 +72,13 @@ Implemented on the experiment branch:
 | LOTOSI Android CI | 48951882073 | IN_PROGRESS |
 | LOTOSI CodeQL | 48951882049 | PENDING |
 
-Data Pool Validation includes three Python tests: full 161-per-stream fixture PASS; shortfall rejection PASS; raw-evidence hash tamper rejection PASS.
+Data Pool Validation includes three Python tests: full five-product/161-draw fixture PASS; shortfall rejection PASS; raw-evidence hash tamper rejection PASS.
 
 ### Data publication gate
 
-**NOT PUBLISHED / BLOCKED:** No staging artifact containing a real canonical SQLite database plus immutable evidence has been supplied. The last reviewed project handoff showed only five canonical records and did not prove 161 records for each of the six streams. Therefore no GitHub Release asset or seed database is being fabricated or published. APK bootstrap is wired but will retry until a valid Release manifest exists.
+**NOT PUBLISHED / BLOCKED:** No staging artifact containing a real canonical SQLite database plus immutable evidence has been supplied. The last reviewed project handoff showed only five canonical records and did not prove exactly 161 consecutive records for each of the five products. Therefore no GitHub Release asset or seed database is being fabricated or published. APK bootstrap is wired but will retry until a valid Release manifest exists.
 
-The staging artifact required by `.github/workflows/publish-data-pool.yml` must contain exactly one `lotosi-canonical-history.db` and one `immutable-source-evidence/` directory. Its source workflow must have completed successfully on `main` (not a pull request). Publication is blocked unless every stream meets the 161-row/2-of-3 gates.
+The staging artifact required by `.github/workflows/publish-data-pool.yml` must contain exactly one `lotosi-canonical-history.db` and one `immutable-source-evidence/` directory. Its source workflow must have completed successfully on `main` (not a pull request). Publication is blocked unless every product stream meets the exact 161-consecutive-row/2-of-3 gates.
 
 ### Changed-file inventory for this experiment
 
