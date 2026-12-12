@@ -47,12 +47,17 @@ The production Data Pool builder uses ZIP `DEFLATE` level 9 for the SQLite datab
 ## First-install behavior
 
 1. LOTOSI schedules a network-constrained one-time WorkManager job.
-2. It downloads LOTOSI_DATA_POOL_MANIFEST.json from the fixed GitHub Release tag data-pool-current.
-3. It rejects a manifest that does not list exactly five product streams, at least 161 rows each, with the latest 161 consecutive, the active three-provider set, quorum 2 and SQLite schema version 3.
-4. It downloads the versioned ZIP asset and verifies exact byte length and SHA-256.
-5. It reuses the existing encrypted-backup restore path by locally wrapping the downloaded public ZIP with a random one-use numeric password. That password is not sent or persisted.
-6. The restore path accepts only an empty canonical store and verifies the internal manifest, every file hash, SQLite integrity, schema and foreign keys.
-7. Existing local history/evidence causes the bootstrap to skip; it never overwrites or merges with local data.
+2. It queries the fixed GitHub REST endpoint for Release tag data-pool-current and resolves the uploaded manifest asset by exact name and asset ID.
+3. It downloads that asset through the Release asset API, parses the manifest and verifies the exact five product streams, at least 161 rows each, the latest 161 consecutive IDs, the active three-provider set, quorum 2 and SQLite schema version 3.
+4. It resolves the versioned ZIP asset by the filename in the validated manifest, downloads it through the Release asset API and verifies exact byte length and SHA-256.
+5. If the repository is Public, requests may be anonymous. For a Private repository, LOTOSI obtains a GitHub App user access token through Device Flow. It uses the token only on api.github.com and strips authorization before following allowlisted asset-CDN redirects.
+6. It reuses the existing encrypted-backup restore path by locally wrapping the downloaded Data Pool ZIP with a random one-use numeric password. That password is not sent or persisted.
+7. The restore path accepts only an empty canonical store and verifies the internal manifest, every file hash, SQLite integrity, schema and foreign keys.
+8. Existing local history/evidence causes the bootstrap to skip; it never overwrites or merges with local data.
+
+### Public-to-Private transition
+
+The repository is currently kept Public. The APK already supports the authenticated Release API route, but changing visibility must wait until the GitHub App is registered, Device Flow is enabled, the Client ID is injected into the APK build, and authenticated Release access has passed a real-device test. Never embed a PAT, App private key or client secret in the APK.
 
 ## APK runtime network boundary — mandatory
 
