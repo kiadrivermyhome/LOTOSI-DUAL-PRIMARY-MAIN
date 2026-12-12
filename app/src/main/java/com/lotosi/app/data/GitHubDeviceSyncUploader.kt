@@ -143,7 +143,7 @@ class GitHubDeviceSyncUploader(
             "Chưa kết nối GitHub hoặc phiên xác thực đã hết hạn."
         }
         val deviceId = getOrCreateDeviceId()
-        val assetName = "LOTOSI_DEVICE_${deviceId}_${snapshot.archiveSha256.take(20)}.zip"
+        val assetName = "LOTOSI_DEVICE_${deviceId}_${snapshot.dataFingerprint.take(20)}.zip"
         val release = getOrCreateInboxRelease(token)
         val assets = release.optJSONArray("assets") ?: JSONArray()
         for (index in 0 until assets.length()) {
