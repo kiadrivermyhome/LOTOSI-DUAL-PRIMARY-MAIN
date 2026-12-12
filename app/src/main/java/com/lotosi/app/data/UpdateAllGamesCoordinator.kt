@@ -329,18 +329,15 @@ class UpdateAllGamesCoordinator(
             .distinctBy { it.toBigInteger() }
             .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
         var sequencePlan = syncDatePlanner.plan(query, records, clock.instant(), observedDrawIds)
-        // Latest-index discovery already inspected the newest candidate. Count it
-        // toward this run's 20-ID cap and resume below it in descending order.
-        val discoveryConsumedOneId = candidate != null
-        val remainingBatchSize = (maxBackfillDatesPerSession -
-            if (discoveryConsumedOneId) 1 else 0).coerceAtLeast(0)
+        // The newest candidate is handled by the index-discovery pass above.
+        // The independent exact-ID backfill batch then retrieves up to 20 older IDs.
         val targets = sequencePlan.missingDrawIds
             .asSequence()
             .filterNot { targetId ->
                 candidate != null &&
                     DrawIdSequenceAuditor.compareNaturalDrawIds(targetId, candidate.drawId) == 0
             }
-            .take(remainingBatchSize)
+            .take(maxBackfillDatesPerSession)
             .toList()
         var processed = 0
 
