@@ -92,6 +92,7 @@ class GitHubAuthenticatedHttpClient(
         val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
         val ALLOWED_HOSTS = setOf(
             "api.github.com",
+            "github.com",
             "release-assets.githubusercontent.com",
             "objects.githubusercontent.com"
         )
