@@ -146,9 +146,12 @@ class GitHubDeviceSyncUploader(
         val assetName = "LOTOSI_DEVICE_${deviceId}_${snapshot.dataFingerprint.take(20)}.zip"
         val release = getOrCreateInboxRelease(token)
         val assets = release.optJSONArray("assets") ?: JSONArray()
+        val devicePrefix = "LOTOSI_DEVICE_${deviceId}_"
+        val previousDeviceAssets = mutableListOf<JSONObject>()
         for (index in 0 until assets.length()) {
             val asset = assets.getJSONObject(index)
-            if (asset.optString("name") == assetName) {
+            val existingName = asset.optString("name")
+            if (existingName == assetName) {
                 return GitHubDeviceSyncUploadResult(
                     assetName = assetName,
                     assetId = asset.getLong("id"),
@@ -156,6 +159,7 @@ class GitHubDeviceSyncUploader(
                     alreadyUploaded = true
                 )
             }
+            if (existingName.startsWith(devicePrefix)) previousDeviceAssets += asset
         }
 
         val uploaded = uploadReleaseAsset(
@@ -164,6 +168,12 @@ class GitHubDeviceSyncUploader(
             assetName = assetName,
             file = snapshot.archiveFile
         )
+        // The new full snapshot is durably uploaded before old snapshots from
+        // this device are removed. If cleanup fails, server merge remains
+        // idempotent because snapshots are monotonic full-history copies.
+        previousDeviceAssets.forEach { oldAsset ->
+            runCatching { deleteReleaseAsset(token, oldAsset.getLong("id")) }
+        }
         dispatchSyncEvent(token, deviceId, assetName, snapshot.archiveSha256)
         return GitHubDeviceSyncUploadResult(
             assetName = assetName,
@@ -241,6 +251,15 @@ class GitHubDeviceSyncUploader(
         }
     }
 
+    private fun deleteReleaseAsset(token: String, assetId: Long) {
+        require(assetId > 0L) { "Invalid GitHub inbox asset ID." }
+        apiJson(
+            "DELETE",
+            "$API_BASE/repos/$REPOSITORY/releases/assets/$assetId",
+            token,
+            null
+        )
+    }
     private fun dispatchSyncEvent(
         token: String,
         deviceId: String,
