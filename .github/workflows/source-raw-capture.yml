@@ -1,11 +1,8 @@
 name: LOTOSI Approved Provider Raw Capture
 
 on:
+  workflow_call:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/source-raw-capture.yml'
 
 permissions:
   contents: read
@@ -19,10 +16,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout canonical main
+      - name: Checkout exact source-tree base for this run
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.event.pull_request.base.sha || 'main' }}
 
       - name: Capture allowlisted public provider pages
         shell: bash
@@ -56,6 +53,7 @@ jobs:
           # Capture the exact date-scoped routes used by the Android adapter,
           # plus each product's previous scheduled draw for a control sample.
           targets = []
+          target_metadata = {}
           for suffix, value in (("today", local_date), ("previous_day", local_date - timedelta(days=1))):
               dmy = source_date(value)
               padded = padded_date(value)
@@ -81,9 +79,34 @@ jobs:
                       f"https://xosominhngoc.net.vn/{route}-ngay-{padded_date(value)}"
                   ))
 
+          # Exact product-index URLs consumed by PrimarySourceEndpointResolver.indexPath().
+          # Minh Chinh has one shared index; XSKT and Minh Ngoc have product-specific indexes.
+          index_targets = [
+              ("xskt_index_mega", "https://xskt.com.vn/xsmega645/200-ngay", "XSKT_COM_VN", ["MEGA_6_45"]),
+              ("xskt_index_power", "https://xskt.com.vn/xspower/200-ngay", "XSKT_COM_VN", ["POWER_6_55"]),
+              ("xskt_index_max3d", "https://xskt.com.vn/xsmax3d/200-ngay", "XSKT_COM_VN", ["MAX_3D"]),
+              ("xskt_index_max3dpro", "https://xskt.com.vn/xsmax3dpro/200-ngay", "XSKT_COM_VN", ["MAX_3D_PRO"]),
+              ("xskt_index_lotto535", "https://xskt.com.vn/xslotto-5-35/200-ngay", "XSKT_COM_VN", ["LOTTO_5_35"]),
+              ("minhchinh_index_shared", "https://www.minhchinh.com/tra-cuu-ket-qua-xo-so.html", "MINH_CHINH", ["MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35"]),
+              ("minhngoc_index_mega", "https://xosominhngoc.net.vn/kqxs-mega-645", "MINH_NGOC_NET_VN", ["MEGA_6_45"]),
+              ("minhngoc_index_power", "https://xosominhngoc.net.vn/kqxs-power-655", "MINH_NGOC_NET_VN", ["POWER_6_55"]),
+              ("minhngoc_index_max3d", "https://xosominhngoc.net.vn/kqxs-max3d", "MINH_NGOC_NET_VN", ["MAX_3D"]),
+              ("minhngoc_index_max3dpro", "https://xosominhngoc.net.vn/kqxs-max3d-pro", "MINH_NGOC_NET_VN", ["MAX_3D_PRO"]),
+              ("minhngoc_index_lotto535", "https://xosominhngoc.net.vn/kqxs-lotto-535", "MINH_NGOC_NET_VN", ["LOTTO_5_35"]),
+          ]
+          for name, url, source, product_ids in index_targets:
+              targets.append((name, url))
+              target_metadata[name] = {
+                  "endpointRole": "DISCOVERY_INDEX",
+                  "source": source,
+                  "productIds": product_ids,
+              }
+
+          # production_app matches USER_AGENT in ApprovedPrimarySourceHttpClient.kt.
+          # research_android is an alternate test profile, not the current app User-Agent.
           user_agents = [
-              ("android", "LOTOSI-Android/1.0 (approved-source-refresh)"),
-              ("desktop_chrome", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
+              ("production_app", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
+              ("research_android", "LOTOSI-Android/1.0 (approved-source-refresh)"),
           ]
           allowed_hosts = {
               "xskt.com.vn", "www.xskt.com.vn",
@@ -141,6 +164,16 @@ jobs:
           }
 
           for name, url in targets:
+              target_meta = target_metadata.get(name, {
+                  "endpointRole": "DATED_EVIDENCE",
+                  "source": (
+                      "XSKT_COM_VN" if name.startswith("xskt_") else
+                      "MINH_CHINH" if name.startswith("minhchinh_") else
+                      "MINH_NGOC_NET_VN" if name.startswith("minhngoc_") else
+                      "UNKNOWN"
+                  ),
+                  "productIds": [],
+              })
               parsed = urllib.parse.urlparse(url)
               if parsed.scheme != "https" or (parsed.hostname or "").lower() not in allowed_hosts:
                   raise SystemExit(f"Rejected non-allowlisted URL: {url}")
@@ -172,6 +205,9 @@ jobs:
                           manifest["items"].append({
                               "name": item_name,
                               "baseTarget": name,
+                              "endpointRole": target_meta["endpointRole"],
+                              "source": target_meta["source"],
+                              "productIds": target_meta["productIds"],
                               "userAgentProfile": profile,
                               "userAgent": user_agent,
                               "requestedUrl": url,
@@ -192,6 +228,9 @@ jobs:
                       manifest["items"].append({
                           "name": item_name,
                           "baseTarget": name,
+                          "endpointRole": target_meta["endpointRole"],
+                          "source": target_meta["source"],
+                          "productIds": target_meta["productIds"],
                           "userAgentProfile": profile,
                           "userAgent": user_agent,
                           "requestedUrl": url,
@@ -205,7 +244,35 @@ jobs:
           )
           expected = len(targets) * len(user_agents)
           successes = sum("sha256" in item for item in manifest["items"])
-          print(f"Capture completed: {successes}/{expected} responses captured across research and Android request profiles.")
+          expected_index_items = {
+              f"{name}_{profile}" for name, _, _, _ in index_targets
+              for profile, _ in user_agents
+          }
+          captured_index_items = {
+              item["name"] for item in manifest["items"]
+              if item.get("endpointRole") == "DISCOVERY_INDEX" and "sha256" in item
+          }
+          missing_index_items = sorted(expected_index_items - captured_index_items)
+          if missing_index_items:
+              raise SystemExit("Missing raw Discovery index responses: " + ", ".join(missing_index_items))
+
+          for item in manifest["items"]:
+              if item.get("endpointRole") != "DISCOVERY_INDEX":
+                  continue
+              if item.get("httpStatus") != 200:
+                  raise SystemExit(f"Discovery index is not HTTP 200: {item['name']}")
+              if "text/html" not in item.get("contentType", "").lower():
+                  raise SystemExit(f"Discovery index is not HTML: {item['name']}")
+              for field in ("requestedUrl", "finalUrl"):
+                  endpoint = urllib.parse.urlparse(item.get(field, ""))
+                  if endpoint.scheme != "https" or (endpoint.hostname or "").lower() not in allowed_hosts:
+                      raise SystemExit(f"Discovery index has unapproved {field}: {item['name']}")
+              if item.get("parserStatus") != "NOT_APPLIED_RAW_CAPTURE_ONLY":
+                  raise SystemExit(f"Discovery index must remain raw-only: {item['name']}")
+              if item.get("bodyBytes", 0) <= 0 or not item.get("sha256"):
+                  raise SystemExit(f"Discovery index has no verifiable raw body: {item['name']}")
+
+          print(f"Capture completed: {successes}/{expected} responses across production-app and alternate research Android profiles, including {len(expected_index_items)} verified raw Discovery-index observations.")
           if successes != expected:
               raise SystemExit(f"Incomplete provider capture: {successes}/{expected} responses. Review the manifest and rerun after resolving unavailable routes.")
           PY

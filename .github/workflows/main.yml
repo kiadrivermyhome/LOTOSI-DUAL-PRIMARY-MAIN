@@ -17,7 +17,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  capture-live-index:
+    name: Capture approved-provider live Discovery Index responses
+    uses: ./.github/workflows/source-raw-capture.yml
+    permissions:
+      contents: read
+
   android-tests:
+    needs: capture-live-index
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -107,6 +114,15 @@ jobs:
 
       - name: Verify Kotlin compilation
         run: gradle --no-daemon :app:compileDebugKotlin
+
+      - name: Download live Discovery Index responses from the capture job
+        uses: actions/download-artifact@v4
+        with:
+          name: LOTOSI-Approved-Provider-Raw-Capture
+          path: live-index-capture
+
+      - name: Extract SHA-256-verified live Discovery Index fixtures
+        run: python tools/source-audit/extract_live_index_fixtures.py live-index-capture app/src/test/resources/provider-fixtures/LOTOSI_Live_Index_Fixtures_2026-12-12.bin
 
       - name: Run unit tests including captured provider DOM contracts
         run: gradle --no-daemon :app:testDebugUnitTest
