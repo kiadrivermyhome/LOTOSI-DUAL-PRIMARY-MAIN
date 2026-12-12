@@ -224,18 +224,25 @@ class LOTOSIBackupRestoreCoordinatorTest {
 
     @Test
     fun accepts805CanonicalRowsAtDataPoolRestorePreflight() {
+        val emptyZip = java.io.ByteArrayOutputStream().apply {
+            java.util.zip.ZipOutputStream(this).use { }
+        }.toByteArray()
+        val emptyZipSha256 = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(emptyZip)
+            .joinToString("") { "%02x".format(it) }
+
         val result = runCatching {
             LOTOSIBackupRestoreCoordinator(context, repository)
                 .restorePublicDataPoolFrom(
-                    source = java.io.ByteArrayInputStream(byteArrayOf()),
-                    expectedArchiveSha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                    source = java.io.ByteArrayInputStream(emptyZip),
+                    expectedArchiveSha256 = emptyZipSha256,
                     expectedCanonicalRecordCount = 805,
                     expectedEvidenceReferenceCount = 1_610
                 )
         }
 
-        // The empty archive must fail at archive-manifest validation, not at the
-        // five-stream count gate. This proves 805 records pass the preflight.
+        // The structurally valid empty ZIP must fail at archive-manifest validation,
+        // not at the five-stream count gate. This proves 805 rows pass preflight.
         assertTrue(result.isFailure)
         assertTrue(
             result.exceptionOrNull()?.message.orEmpty()
