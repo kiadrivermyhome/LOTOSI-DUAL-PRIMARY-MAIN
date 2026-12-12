@@ -1,0 +1,131 @@
+name: LOTOSI Publish Verified Data Pool
+
+on:
+  workflow_dispatch:
+    inputs:
+      pool_artifact_run_id:
+        description: Successful workflow run ID containing LOTOSI-Canonical-Data-Pool-Staging
+        required: true
+        type: string
+      pool_artifact_name:
+        description: Artifact name containing the canonical SQLite snapshot and immutable-source-evidence directory
+        required: true
+        default: LOTOSI-Canonical-Data-Pool-Staging
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: lotosi-publish-data-pool
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout canonical main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate source artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.pool_artifact_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          run_json="$(gh run view "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --json conclusion,headSha,headBranch,workflowName)"
+          conclusion="$(jq -r '.conclusion' <<<"$run_json")"
+          [[ "$conclusion" == "success" ]]
+          echo "Source artifact run: $run_json"
+
+      - name: Download canonical pool staging artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.pool_artifact_run_id }}
+          ARTIFACT_NAME: ${{ inputs.pool_artifact_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lotosi-pool-staging"
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "$ARTIFACT_NAME" --dir "$RUNNER_TEMP/lotosi-pool-staging"
+
+      - name: Build and validate the immutable 161-draw pool
+        id: pool
+        shell: bash
+        env:
+          STAGING_DIR: ${{ runner.temp }}/lotosi-pool-staging
+        run: |
+          set -euo pipefail
+          mapfile -t databases < <(find "$STAGING_DIR" -type f -name 'lotosi-canonical-history.db' -print)
+          mapfile -t evidence_dirs < <(find "$STAGING_DIR" -type d -name 'immutable-source-evidence' -print)
+          [[ ${#databases[@]} -eq 1 ]] || { echo 'Expected exactly one canonical SQLite database.'; exit 1; }
+          [[ ${#evidence_dirs[@]} -eq 1 ]] || { echo 'Expected exactly one immutable-source-evidence directory.'; exit 1; }
+          mkdir -p dist
+          python tools/data-pool/build_data_pool.py \
+            --database "${databases[0]}" \
+            --evidence-dir "${evidence_dirs[0]}" \
+            --archive dist/LOTOSI_DATA_POOL.zip \
+            --manifest dist/LOTOSI_DATA_POOL_MANIFEST.json \
+            --source-commit "$GITHUB_SHA"
+          digest="$(sha256sum dist/LOTOSI_DATA_POOL.zip | awk '{print $1}')"
+          asset="LOTOSI_DATA_POOL_${digest:0:16}.zip"
+          cp dist/LOTOSI_DATA_POOL.zip "dist/$asset"
+          jq --arg asset "$asset" \
+             --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/data-pool-current/$asset" \
+             '.archiveName=$asset | .downloadUrl=$url' \
+             dist/LOTOSI_DATA_POOL_MANIFEST.json > dist/manifest.tmp
+          mv dist/manifest.tmp dist/LOTOSI_DATA_POOL_MANIFEST.json
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Publish versioned bundle, then atomically advance the manifest pointer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ steps.pool.outputs.asset }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag='data-pool-current'
+          title='LOTOSI Verified Data Pool — 161 draws per stream'
+          notes='Generated only from verified canonical SQLite history and immutable raw-source evidence. The manifest is uploaded after the versioned bundle so clients never receive a pointer to an asset that has not finished uploading.'
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "dist/$ASSET" --repo "$GITHUB_REPOSITORY"
+            gh release upload "$tag" dist/LOTOSI_DATA_POOL_MANIFEST.json --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "$title" --notes "$notes"
+          else
+            gh release create "$tag" "dist/$ASSET" dist/LOTOSI_DATA_POOL_MANIFEST.json \
+              --repo "$GITHUB_REPOSITORY" --target main --title "$title" --notes "$notes"
+          fi
+          echo "Published LOTOSI data pool asset: $ASSET"
+          echo "Manifest: https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/LOTOSI_DATA_POOL_MANIFEST.json"
+
+      - name: Retain publication summary
+        if: always()
+        run: |
+          {
+            echo '## LOTOSI Data Pool publication'
+            echo
+            echo '- Required history: at least 161 TRUE verified draws for each of six streams.'
+            echo '- Required quorum: 2 of 3 active approved providers.'
+            echo '- SQLite schema: version 3.'
+            echo '- APK must verify manifest SHA-256 before importing into an empty local database.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+    
+  reject-non-main:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Publication is disabled outside canonical main. Validation can run on test branches; Release publishing cannot.'
