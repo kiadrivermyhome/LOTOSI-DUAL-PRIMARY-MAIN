@@ -120,15 +120,42 @@ def _payload_is_valid(product: str, kind: str, raw: str) -> bool:
     return False
 
 
-def _verify_raw_blobs(zf: zipfile.ZipFile, names: set[str], evidence_hashes: set[str]) -> None:
-    for digest in sorted(evidence_hashes):
-        blob_path = EVIDENCE_PREFIX + digest + ".raw.gz"
-        require(blob_path in names, f"Missing raw evidence blob for SHA-256 {digest}")
+def _verify_evidence_files(
+    zf: zipfile.ZipFile,
+    evidence_files: list[str],
+    evidence_hashes: set[str],
+    minimum_metadata_records: int,
+) -> tuple[int, int]:
+    metadata_files = [name for name in evidence_files if name.endswith(".evidence") or name.endswith(".evidence.gz")]
+    raw_blob_files = [name for name in evidence_files if name.endswith(".raw.gz")]
+    require(len(metadata_files) >= minimum_metadata_records,
+            f"Evidence metadata files ({len(metadata_files)}) are fewer than canonical evidence references ({minimum_metadata_records}).")
+
+    for name in metadata_files:
+        filename = name.removeprefix(EVIDENCE_PREFIX)
+        digest = filename.removesuffix(".evidence.gz").removesuffix(".evidence")
         try:
-            raw = gzip.decompress(zf.read(blob_path))
+            stored = zf.read(name)
+            encoded = gzip.decompress(stored) if name.endswith(".gz") else stored
+        except (OSError, EOFError) as exc:
+            raise PoolValidationError(f"Cannot read evidence metadata record {filename}: {exc}") from exc
+        require(sha256_bytes(encoded) == digest, f"Evidence metadata record SHA-256 mismatch: {filename}")
+
+    raw_blobs_by_hash = {}
+    for name in raw_blob_files:
+        filename = name.removeprefix(EVIDENCE_PREFIX)
+        digest = filename.removesuffix(".raw.gz")
+        try:
+            raw = gzip.decompress(zf.read(name))
         except (OSError, EOFError) as exc:
             raise PoolValidationError(f"Cannot decompress raw evidence blob {digest}: {exc}") from exc
         require(sha256_bytes(raw) == digest, f"Raw evidence SHA-256 mismatch: {digest}")
+        raw_blobs_by_hash[digest] = name
+
+    for digest in sorted(evidence_hashes):
+        require(digest in raw_blobs_by_hash, f"Missing raw evidence blob for referenced SHA-256 {digest}")
+
+    return len(metadata_files), len(raw_blob_files)
 
 
 def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -> dict:
@@ -248,7 +275,9 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
                     f"Canonical record does not have 2-of-3 evidence: {row[0]}::{row[3]}/{row[1]}")
             require(len(sources) <= 3, f"Too many source identities for {identity}")
 
-        _verify_raw_blobs(zf, set(names), evidence_hashes)
+        metadata_record_count, raw_blob_count = _verify_evidence_files(
+            zf, evidence_files, evidence_hashes, len(evidence_rows)
+        )
 
         counts = {scope: len(by_scope.get(scope, [])) for scope in STREAMS}
         shortfalls = {
@@ -275,7 +304,8 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
         "minimumDrawsPerStream": min_draws,
         "totalCanonicalRecords": len(rows),
         "totalEvidenceReferences": len(evidence_rows),
-        "rawEvidenceBlobCount": len(evidence_hashes),
+        "evidenceMetadataRecordCount": metadata_record_count,
+        "rawEvidenceBlobCount": raw_blob_count,
         "activeSources": sorted(ACTIVE_SOURCES),
         "requiredQuorum": 2,
         "streamCounts": counts,
