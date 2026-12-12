@@ -12,7 +12,7 @@ GitHub Releases is the immutable distribution point for a versioned SQLite canon
 - MAX_3D::EVENING
 - LOTTO_5_35::ALL_SESSIONS
 
-Each product stream must contain exactly 161 distinct, consecutive natural Draw IDs with verification_status TRUE. Lotto 5/35 counts both daily sessions together; each row retains its actual DAY_13 or NIGHT_21 slot. Do not require 161 per Lotto session. Each canonical record must have at least two independent active-source evidence references and matching SHA-256-addressed raw blobs.
+Each product stream must contain at least 161 distinct canonical records with verification_status TRUE, and its latest 161 natural Draw IDs must be consecutive without gaps. Lotto 5/35 counts both daily sessions together; each row retains its actual DAY_13 or NIGHT_21 slot. Do not require 161 per Lotto session. Each canonical record must have at least two independent active-source evidence references and matching SHA-256-addressed raw blobs.
 
 ## Package format
 
@@ -28,7 +28,7 @@ The external LOTOSI_DATA_POOL manifest contains the source commit, SQLite schema
 
 1. LOTOSI schedules a network-constrained one-time WorkManager job.
 2. It downloads LOTOSI_DATA_POOL_MANIFEST.json from the fixed GitHub Release tag data-pool-current.
-3. It rejects a manifest that does not list exactly the five product streams, exactly 161 consecutive rows per stream, the active three-provider set, quorum 2 and SQLite schema version 3.
+3. It rejects a manifest that does not list exactly five product streams, at least 161 rows each, with the latest 161 consecutive, the active three-provider set, quorum 2 and SQLite schema version 3.
 4. It downloads the versioned ZIP asset and verifies exact byte length and SHA-256.
 5. It reuses the existing encrypted-backup restore path by locally wrapping the downloaded public ZIP with a random one-use numeric password. That password is not sent or persisted.
 6. The restore path accepts only an empty canonical store and verifies the internal manifest, every file hash, SQLite integrity, schema and foreign keys.
@@ -40,13 +40,13 @@ Subsequent manual refresh and scheduled sync retain the existing source-verifica
 
 GitHub Actions workflow: .github/workflows/publish-data-pool.yml
 
-Manual input requires a successful workflow run containing an artifact named LOTOSI-Canonical-Data-Pool-Staging. The artifact must contain exactly one `lotosi-canonical-history.db` and one `immutable-source-evidence/` directory. The builder validates the SQLite database, 2-of-3 evidence, payload schemas, raw blob hashes and exactly 161 consecutive records per product before creating any Release asset.
+Manual input requires a successful workflow run containing an artifact named LOTOSI-Canonical-Data-Pool-Staging. The artifact must contain exactly one `lotosi-canonical-history.db` and one `immutable-source-evidence/` directory. The builder validates the SQLite database, 2-of-3 evidence, payload schemas, raw blob hashes and latest 161 consecutive records per product before creating any Release asset.
 
 Publication is permitted only when the workflow is dispatched from canonical main. The versioned ZIP is uploaded first; the stable manifest pointer is uploaded last. The release tag is data-pool-current.
 
 ## Current publication status
 
-NOT PUBLISHED. The last reviewed handoff reported only five canonical records and did not demonstrate exactly 161 consecutive records for each of the five products. No seed archive is fabricated or published from fixtures, test data, or raw captures alone. The GitHub Release remains absent until a complete, verified staging artifact is available.
+NOT PUBLISHED. The last reviewed handoff reported only five canonical records and did not demonstrate at least 161 canonical records and a gap-free latest 161 for each of the five products. No seed archive is fabricated or published from fixtures, test data, or raw captures alone. The GitHub Release remains absent until a complete, verified staging artifact is available.
 
 ## Hard safety rules
 
