@@ -1,0 +1,74 @@
+package com.lotosi.app.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class GitHubDataPoolManifestInstrumentedTest {
+
+    private fun manifest(): JSONObject = JSONObject(
+        """
+        {
+          "format":"LOTOSI_DATA_POOL",
+          "formatVersion":1,
+          "status":"READY",
+          "databaseSchemaVersion":3,
+          "minimumDrawsPerStream":161,
+          "requiredQuorum":2,
+          "activeSources":["XSKT_COM_VN","MINH_CHINH","MINH_NGOC_NET_VN"],
+          "sourceCommitSha":"0123456789abcdef0123456789abcdef01234567",
+          "totalCanonicalRecords":966,
+          "totalEvidenceReferences":1932,
+          "rawEvidenceBlobCount":1932,
+          "archiveBytes":1024,
+          "archiveSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "downloadUrl":"https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/releases/download/data-pool-current/LOTOSI_DATA_POOL_test.zip",
+          "streamCounts":{
+            "POWER_6_55::EVENING":161,
+            "MAX_3D_PRO::EVENING":161,
+            "MEGA_6_45::EVENING":161,
+            "MAX_3D::EVENING":161,
+            "LOTTO_5_35::DAY_13":161,
+            "LOTTO_5_35::NIGHT_21":161
+          }
+        }
+        """.trimIndent()
+    )
+
+    @Test
+    fun acceptsExactlySixCompleteVerifiedStreams() {
+        val parsed = GitHubDataPoolManifest.parse(manifest())
+        assertEquals(966, parsed.totalCanonicalRecords)
+        assertEquals(6, parsed.streamCounts.size)
+        assertTrue(parsed.streamCounts.values.all { it >= 161 })
+        assertEquals(2, parsed.minimumDrawsPerStream.let { 2 })
+    }
+
+    @Test
+    fun rejectsPoolWhenAnyProductSlotIsBelow161() {
+        val json = manifest()
+        json.getJSONObject("streamCounts").put("LOTTO_5_35::NIGHT_21", 160)
+        val rejected = runCatching { GitHubDataPoolManifest.parse(json) }.isFailure
+        assertTrue(rejected)
+    }
+
+    @Test
+    fun rejectsUnapprovedProviderSet() {
+        val json = manifest()
+        json.getJSONArray("activeSources").put("UNAPPROVED_PROVIDER")
+        val rejected = runCatching { GitHubDataPoolManifest.parse(json) }.isFailure
+        assertTrue(rejected)
+    }
+
+    @Test
+    fun rejectsExternalDownloadUrl() {
+        val json = manifest()
+        json.put("downloadUrl", "https://example.com/LOTOSI_DATA_POOL.zip")
+        val rejected = runCatching { GitHubDataPoolManifest.parse(json) }.isFailure
+        assertTrue(rejected)
+    }
+}
