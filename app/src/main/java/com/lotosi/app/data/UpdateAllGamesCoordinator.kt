@@ -329,7 +329,19 @@ class UpdateAllGamesCoordinator(
             .distinctBy { it.toBigInteger() }
             .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
         var sequencePlan = syncDatePlanner.plan(query, records, clock.instant(), observedDrawIds)
-        val targets = sequencePlan.missingDrawIds.take(maxBackfillDatesPerSession)
+        // Latest-index discovery already inspected the newest candidate. Count it
+        // toward this run's 20-ID cap and resume below it in descending order.
+        val discoveryConsumedOneId = candidate != null
+        val remainingBatchSize = (maxBackfillDatesPerSession -
+            if (discoveryConsumedOneId) 1 else 0).coerceAtLeast(0)
+        val targets = sequencePlan.missingDrawIds
+            .asSequence()
+            .filterNot { targetId ->
+                candidate != null &&
+                    DrawIdSequenceAuditor.compareNaturalDrawIds(targetId, candidate.drawId) == 0
+            }
+            .take(remainingBatchSize)
+            .toList()
         var processed = 0
 
         for (targetId in targets) {
@@ -416,11 +428,11 @@ class UpdateAllGamesCoordinator(
 
         val missingCount = sequencePlan.sequenceAudit?.missingDrawIdCount
             ?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0
-        val remaining = maxOf(sequencePlan.missingDrawIds.size, missingCount)
+        val remaining = sequencePlan.missingDrawIds.size
         val sessionDisposition = when {
             aggregate.failed > 0 -> UpdateAllGamesDisposition.FAILED
             aggregate.conflicts > 0 -> UpdateAllGamesDisposition.CONFLICT
-            aggregate.pending > 0 || sequencePlan.missingDrawIds.isNotEmpty() || sequencePlan.sequenceAudit?.isContiguous != true ->
+            aggregate.pending > 0 || !sequencePlan.windowComplete ->
                 UpdateAllGamesDisposition.PENDING
             aggregate.saved > 0 -> UpdateAllGamesDisposition.SAVED
             aggregate.alreadyCurrent > 0 -> UpdateAllGamesDisposition.ALREADY_CURRENT
