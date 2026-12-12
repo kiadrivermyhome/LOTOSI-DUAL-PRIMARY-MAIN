@@ -36,8 +36,8 @@ STREAMS = {
     "MAX_3D_PRO::EVENING": ("MAX_3D_PRO", "EVENING"),
     "MEGA_6_45::EVENING": ("MEGA_6_45", "EVENING"),
     "MAX_3D::EVENING": ("MAX_3D", "EVENING"),
-    "LOTTO_5_35::DAY_13": ("LOTTO_5_35", "DAY_13"),
-    "LOTTO_5_35::NIGHT_21": ("LOTTO_5_35", "NIGHT_21"),
+    # The two daily Lotto sessions are one chronological product-wide stream.
+    "LOTTO_5_35::ALL_SESSIONS": ("LOTTO_5_35", "ALL_SESSIONS"),
 }
 SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 DRAW_ID_RE = re.compile(r"^[0-9]+$")
@@ -72,6 +72,14 @@ def _safe_archive_path(path: str) -> None:
         and all(part not in ("", ".", "..") for part in parsed.parts),
         f"Unsafe archive path: {path!r}",
     )
+
+
+def _stream_scope(product: str, slot: str) -> str:
+    if product == "LOTTO_5_35":
+        require(slot in {"DAY_13", "NIGHT_21"},
+                f"Invalid Lotto 5/35 session slot: {slot}")
+        return "LOTTO_5_35::ALL_SESSIONS"
+    return f"{product}::{slot}"
 
 
 def _payload_is_valid(product: str, kind: str, raw: str) -> bool:
@@ -338,8 +346,8 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
         seen_numeric_ids: set[tuple[str, int]] = set()
         for row in rows:
             product, draw_id, draw_at_ms, slot, kind, payload, status = row
-            scope = f"{product}::{slot}"
-            require(scope in STREAMS, f"Unexpected product/slot in canonical history: {scope}")
+            scope = _stream_scope(product, slot)
+            require(scope in STREAMS, f"Unexpected product/slot in canonical history: {product}::{slot}")
             require(status == "TRUE", f"Non-TRUE canonical record found: {scope}/{draw_id}")
             require(isinstance(draw_id, str) and DRAW_ID_RE.fullmatch(draw_id) and int(draw_id) > 0,
                     f"Invalid natural draw ID: {scope}/{draw_id}")
@@ -354,8 +362,8 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
         evidence_by_identity: dict[tuple, set[str]] = defaultdict(set)
         canonical_evidence_references: set[tuple] = set()
         for product, draw_id, draw_at_ms, slot, source_id, digest in evidence_rows:
-            scope = f"{product}::{slot}"
-            require(scope in STREAMS, f"Unexpected evidence identity: {scope}/{draw_id}")
+            scope = _stream_scope(product, slot)
+            require(scope in STREAMS, f"Unexpected evidence identity: {product}::{slot}/{draw_id}")
             require(source_id in ACTIVE_SOURCES, f"Inactive source evidence found: {source_id}")
             require(isinstance(digest, str) and SHA256_RE.fullmatch(digest),
                     f"Invalid evidence SHA-256: {scope}/{draw_id}")
@@ -378,8 +386,21 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
             scope: max(0, min_draws - count)
             for scope, count in counts.items() if count < min_draws
         }
-        require(not shortfalls, "Data pool is incomplete; draws still required per stream: " +
+        require(not shortfalls, "Data pool is incomplete; draws still required per product stream: " +
                 ", ".join(f"{scope}={missing}" for scope, missing in shortfalls.items()))
+        overfilled = {scope: count for scope, count in counts.items() if count > min_draws}
+        require(not overfilled, "Data pool must contain exactly 161 latest draws per product stream: " +
+                ", ".join(f"{scope}={count}" for scope, count in overfilled.items()))
+
+        for scope, scope_rows in by_scope.items():
+            ordered_ids = sorted(int(row[1]) for row in scope_rows)
+            require(all(right == left + 1 for left, right in zip(ordered_ids, ordered_ids[1:])),
+                    f"Data pool has a missing natural draw ID in {scope}; the 161-draw window must be continuous.")
+            chronological_ids = [
+                int(row[1]) for row in sorted(scope_rows, key=lambda row: row[2])
+            ]
+            require(chronological_ids == ordered_ids,
+                    f"Draw ID order conflicts with chronological order in {scope}.")
 
         date_ranges = {}
         for scope, scope_rows in by_scope.items():
