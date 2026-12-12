@@ -63,10 +63,16 @@ class LOTOSIBackupRestoreCoordinator(
      */
     fun restorePublicDataPoolFrom(
         source: InputStream,
-        expectedArchiveSha256: String
+        expectedArchiveSha256: String,
+        expectedCanonicalRecordCount: Int,
+        expectedEvidenceReferenceCount: Int
     ): LOTOSIBackupRestoreSummary {
         require(expectedArchiveSha256.matches(SHA256_PATTERN)) {
             "GitHub data-pool SHA-256 is malformed."
+        }
+        require(expectedCanonicalRecordCount >= 966 &&
+            expectedEvidenceReferenceCount >= expectedCanonicalRecordCount * 2) {
+            "GitHub data-pool manifest record/evidence counts are below the six-stream minimum."
         }
         val workspace = File(context.cacheDir, "lotosi-pool-restore-" + UUID.randomUUID())
         check(workspace.mkdirs()) { "Cannot create GitHub data-pool validation workspace." }
@@ -76,7 +82,12 @@ class LOTOSIBackupRestoreCoordinator(
             check(sha256(archive) == expectedArchiveSha256) {
                 "GitHub data-pool archive SHA-256 does not match the manifest."
             }
-            return restoreVerifiedArchive(archive, expectedArchiveSha256, workspace)
+            return restoreVerifiedArchive(
+                archive,
+                expectedArchiveSha256,
+                workspace,
+                expectedCanonicalRecordCount to expectedEvidenceReferenceCount
+            )
         } finally {
             workspace.deleteRecursively()
         }
@@ -85,7 +96,8 @@ class LOTOSIBackupRestoreCoordinator(
     private fun restoreVerifiedArchive(
         archive: File,
         archiveSha256: String,
-        workspace: File
+        workspace: File,
+        expectedDataPoolCounts: Pair<Int, Int>? = null
     ): LOTOSIBackupRestoreSummary {
         val payloadRoot = File(workspace, "payload")
         check(payloadRoot.mkdirs()) { "Không tạo được vùng giải nén tạm." }
@@ -95,6 +107,9 @@ class LOTOSIBackupRestoreCoordinator(
             "Bản sao lưu thiếu cơ sở dữ liệu chuẩn."
         }
         validateDatabaseSnapshot(databaseSnapshot)
+        expectedDataPoolCounts?.let { (expectedRecords, expectedEvidenceReferences) ->
+            validateExpectedDataPoolCounts(databaseSnapshot, expectedRecords, expectedEvidenceReferences)
+        }
 
         val current = historyRepository.storageStats()
         check(
@@ -310,6 +325,29 @@ class LOTOSIBackupRestoreCoordinator(
         }
     }
 
+    private fun validateExpectedDataPoolCounts(
+        file: File,
+        expectedCanonicalRecords: Int,
+        expectedEvidenceReferences: Int
+    ) {
+        SQLiteDatabase.openDatabase(
+            file.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        ).use { database ->
+            val actualRecords = database.rawQuery("SELECT COUNT(*) FROM canonical_draws", null).use { cursor ->
+                check(cursor.moveToFirst()) { "GitHub data pool has no canonical draw count." }
+                cursor.getInt(0)
+            }
+            val actualEvidence = database.rawQuery("SELECT COUNT(*) FROM canonical_draw_evidence", null).use { cursor ->
+                check(cursor.moveToFirst()) { "GitHub data pool has no canonical evidence count." }
+                cursor.getInt(0)
+            }
+            check(actualRecords == expectedCanonicalRecords && actualEvidence == expectedEvidenceReferences) {
+                "GitHub data-pool SQLite counts do not match the signed-off manifest; import was blocked before writing local files."
+            }
+        }
+    }
     private fun readCheckpointPreferences(file: File): Map<String, Any> {
         check(file.length() in 1..MAX_PREFERENCES_BYTES.toLong()) {
             "Tệp checkpoint đồng bộ có kích thước không hợp lệ."
