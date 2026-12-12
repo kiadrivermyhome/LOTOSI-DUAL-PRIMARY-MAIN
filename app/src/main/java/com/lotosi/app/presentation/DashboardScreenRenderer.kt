@@ -125,7 +125,10 @@ internal class DashboardScreenRenderer(
     private val onRequestG3Forecast: (String, ThreeDigitTopTenForecastScope) -> Unit = { _, _ -> },
     private val onAuditCanonicalHistoryCoverage: () -> Unit = {},
     private val onExportPairwiseCsv: (String) -> Unit = {},
-    private val onInspectBackupFile: () -> Unit = {}
+    private val onInspectBackupFile: () -> Unit = {},
+    private val githubSyncConfigured: Boolean = false,
+    private val githubSyncAuthorized: Boolean = false,
+    private val onConnectGitHubSync: () -> Unit = {}
 ) {
     private enum class Destination { HOME, ARCHIVE, STATISTICS, REPORTS, SETTINGS }
 
@@ -2304,6 +2307,52 @@ internal class DashboardScreenRenderer(
             dp(48)
         ).apply { topMargin = dp(10) })
         addCard(backupCard)
+
+        val githubSyncCard = card()
+        githubSyncCard.addView(styledText("ĐỒNG BỘ ĐIỆN THOẠI ↔ GITHUB", 13f, cyanColor, true))
+        val githubSyncMessage = when {
+            !githubSyncConfigured ->
+                "Chưa cấu hình GitHub App Client ID. Cần đăng ký GitHub App, bật Device Flow và cài app vào repository LOTOSI."
+            githubSyncAuthorized ->
+                "Đã có phiên GitHub được mã hóa trong Android Keystore. Dữ liệu canonical và immutable evidence sẽ tự tải lên kho riêng của LOTOSI."
+            else ->
+                "Chưa liên kết thiết bị. Kết nối một lần bằng mã GitHub Device Flow để cho phép đồng bộ tự động."
+        }
+        githubSyncCard.addView(
+            styledText(githubSyncMessage, 11f, secondaryTextColor),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(8); bottomMargin = dp(10) }
+        )
+        val githubSyncButton = Button(context).apply {
+            text = when {
+                !githubSyncConfigured -> "CHỜ CẤU HÌNH GITHUB APP"
+                githubSyncAuthorized -> "ĐỒNG BỘ GITHUB NGAY"
+                else -> "LIÊN KẾT ĐIỆN THOẠI VỚI GITHUB"
+            }
+            isAllCaps = false
+            isEnabled = githubSyncConfigured
+            setTextColor(primaryTextColor)
+            background = roundedGradientDrawable(
+                intArrayOf(Color.rgb(0, 137, 212), Color.rgb(0, 90, 190)),
+                cyanColor,
+                13
+            )
+            setOnClickListener { onConnectGitHubSync() }
+        }
+        githubSyncCard.addView(
+            githubSyncButton,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50))
+        )
+        githubSyncCard.addView(
+            styledText(
+                "Chu kỳ tự đồng bộ: tối đa 15 phút khi có mạng. Gói gửi chỉ gồm SQLite canonical và bằng chứng nguồn; không gửi GitHub token hoặc AI weights.",
+                10f,
+                mutedTextColor
+            ),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(8) }
+        )
+        addCard(githubSyncCard)
 
         val storageCard = card()
         storageCard.addView(styledText("TÌNH TRẠNG KHO TRÊN THIẾT BỊ", 12f, cyanColor, true))

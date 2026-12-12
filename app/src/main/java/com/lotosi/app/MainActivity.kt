@@ -1,6 +1,8 @@
 package com.lotosi.app
 
 import android.app.AlertDialog
+import android.content.Intent
+import android.net.Uri
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
@@ -144,7 +146,10 @@ class MainActivity : ComponentActivity() {
             onRunP6PairedComparison = { championId, challengerIds ->
                 viewModel.onEvent(DashboardUiEvent.RunP6PairedComparison(championId, challengerIds))
             },
-            onInspectBackupFile = { inspectBackupFileOnDevice() }
+            onInspectBackupFile = { inspectBackupFileOnDevice() },
+            githubSyncConfigured = app.container.githubDeviceAuthRepository.isConfigured,
+            githubSyncAuthorized = app.container.githubDeviceAuthRepository.isAuthorized(),
+            onConnectGitHubSync = { connectGitHubSync() }
         )
         setContentView(screen.root)
         ViewCompat.setOnApplyWindowInsetsListener(screen.root) { view, insets ->
@@ -169,6 +174,131 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         pendingPairwiseCsvPath?.let { outState.putString(STATE_PENDING_PAIRWISE_CSV_PATH, it) }
         super.onSaveInstanceState(outState)
+    }
+
+    private fun connectGitHubSync() {
+        val application = application as LOTOSIApplication
+        val auth = application.container.githubDeviceAuthRepository
+        if (!auth.isConfigured) {
+            Toast.makeText(
+                this,
+                "Chưa cấu hình LOTOSI_GITHUB_APP_CLIENT_ID trong bản build. Xem docs/GITHUB_DEVICE_SYNC_SETUP.md.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        if (auth.isAuthorized()) {
+            com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.retryAfterAuthorization(this)
+            com.lotosi.app.data.LOTOSIDeviceSyncScheduler.ensurePeriodic(this)
+            com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(this)
+            Toast.makeText(this, "Đã xác thực GitHub. LOTOSI đang kiểm tra Data Pool và đồng bộ thiết bị.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        lifecycleScope.launch {
+            try {
+                val authorization = auth.startDeviceAuthorization()
+                val panel = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(24), dp(8), dp(24), dp(8))
+                }
+                panel.addView(
+                    TextView(this@MainActivity).apply {
+                        text = "Mở GitHub và nhập mã xác nhận sau:"
+                        textSize = 14f
+                    }
+                )
+                panel.addView(
+                    TextView(this@MainActivity).apply {
+                        text = authorization.userCode
+                        textSize = 28f
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        gravity = Gravity.CENTER
+                        setPadding(0, dp(14), 0, dp(14))
+                    }
+                )
+                panel.addView(
+                    TextView(this@MainActivity).apply {
+                        text = authorization.verificationUri
+                        textSize = 13f
+                    }
+                )
+                val status = TextView(this@MainActivity).apply {
+                    text = "Đang chờ xác nhận…"
+                    textSize = 12f
+                    setPadding(0, dp(12), 0, 0)
+                }
+                panel.addView(status)
+
+                var pollJob: kotlinx.coroutines.Job? = null
+                var authorizationFinished = false
+                val dialog = AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Liên kết LOTOSI với GitHub")
+                    .setMessage("Mã có hiệu lực khoảng ${authorization.expiresInSeconds / 60} phút.")
+                    .setView(panel)
+                    .setPositiveButton("MỞ GITHUB", null)
+                    .setNegativeButton("HỦY", null)
+                    .create()
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        runCatching {
+                            startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(authorization.verificationUri))
+                            )
+                        }.onFailure {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Không mở được trình duyệt. Hãy mở GitHub và nhập mã bằng tay.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+                dialog.setOnCancelListener {
+                    if (!authorizationFinished) pollJob?.cancel()
+                }
+                dialog.setOnDismissListener {
+                    if (!authorizationFinished) pollJob?.cancel()
+                }
+                dialog.show()
+
+                pollJob = lifecycleScope.launch {
+                    try {
+                        auth.waitForDeviceAuthorization(authorization) { message ->
+                            runOnUiThread { status.text = message }
+                        }
+                        authorizationFinished = true
+                        status.text = "GitHub đã xác nhận. Đang xác thực Data Pool và bật đồng bộ tự động…"
+                        com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.retryAfterAuthorization(this@MainActivity)
+                        com.lotosi.app.data.LOTOSIDeviceSyncScheduler.ensurePeriodic(this@MainActivity)
+                        com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(this@MainActivity)
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Liên kết GitHub thành công. LOTOSI sẽ tự đồng bộ khi có dữ liệu và mạng.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        dialog.dismiss()
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        authorizationFinished = true
+                        dialog.dismiss()
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Kết nối GitHub thất bại: ${error.message ?: "Không rõ nguyên nhân"}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            } catch (error: Exception) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Không khởi tạo được GitHub Device Flow: ${error.message ?: "Không rõ nguyên nhân"}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     private fun requestPairwiseCsvExport(csv: String) {

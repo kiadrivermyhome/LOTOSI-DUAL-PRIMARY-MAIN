@@ -183,14 +183,20 @@ class UpdateAllGamesCoordinator(
             return UpdateAllGamesRunResult.AlreadyRunning
         }
         try {
-            val tasks = getProductCatalog().flatMap { product ->
-                product.drawSlots.map { slot ->
-                    UpdateAllGamesTask(product.productId, product.displayName, slot.slotId)
+            val tasks = getProductCatalog().map { product ->
+                val scope = if (product == LotteryProduct.LOTTO_5_35) {
+                    DatasetSnapshotScope.ALL_SESSIONS
+                } else {
+                    product.drawSlots.singleOrNull()?.slotId
+                        ?: return UpdateAllGamesRunResult.Rejected(
+                            "TỪ CHỐI: ${product.productId} phải có đúng một slot quay đã cấu hình."
+                        )
                 }
+                UpdateAllGamesTask(product.productId, product.displayName, scope)
             }.distinctBy { it.rowId }
 
-            if (tasks.size != REQUIRED_SESSION_COUNT) {
-                val reason = "TỪ CHỐI: danh mục phải có đúng ${REQUIRED_SESSION_COUNT} slot độc lập."
+            if (tasks.size != REQUIRED_PRODUCT_SCOPE_COUNT) {
+                val reason = "TỪ CHỐI: danh mục phải có đúng ${REQUIRED_PRODUCT_SCOPE_COUNT} luồng sản phẩm."
                 onEvent(UpdateAllGamesEvent.Rejected(reason))
                 return UpdateAllGamesRunResult.Rejected(reason)
             }
@@ -276,27 +282,38 @@ class UpdateAllGamesCoordinator(
         var lastDiscovery = discovery
         var lastReport: ManualRefreshReport? = null
         val candidate = discovery.refreshCandidate
-        if (candidate != null) {
-            val candidateSlotValid = product.drawSlots.any { it.slotId == candidate.drawSlot }
-            if (candidate.productId != task.productId || !candidateSlotValid ||
-                !DrawIdSequenceAuditor.isNaturalDrawId(candidate.drawId)
+        // Persist any unambiguous source captures even before quorum is reached.
+        // ManualRefreshCoordinator writes immutable evidence/audit records but
+        // never writes Canonical History unless its own exact 2-of-3 gate passes.
+        val evidenceCandidate = candidate
+            ?: discovery.report?.candidateIdentities?.singleOrNull()
+        if (evidenceCandidate != null && discovery.captures.isNotEmpty()) {
+            val candidateSlotValid = product.drawSlots.any { it.slotId == evidenceCandidate.drawSlot }
+            if (evidenceCandidate.productId != task.productId || !candidateSlotValid ||
+                !DrawIdSequenceAuditor.isNaturalDrawId(evidenceCandidate.drawId)
             ) {
                 aggregate = aggregate.include(UpdateAllGamesDisposition.CONFLICT)
             } else {
                 val sameNumericId = records.filter {
-                    it.identity.productId == candidate.productId &&
+                    it.identity.productId == evidenceCandidate.productId &&
                         DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) &&
-                        DrawIdSequenceAuditor.compareNaturalDrawIds(it.identity.drawId, candidate.drawId) == 0
+                        DrawIdSequenceAuditor.compareNaturalDrawIds(
+                            it.identity.drawId, evidenceCandidate.drawId
+                        ) == 0
                 }
                 when {
-                    sameNumericId.any { it.identity.drawSlot == candidate.drawSlot } ->
+                    sameNumericId.any { it.identity.drawSlot == evidenceCandidate.drawSlot } ->
                         aggregate = aggregate.include(UpdateAllGamesDisposition.ALREADY_CURRENT)
                     sameNumericId.isNotEmpty() ->
                         aggregate = aggregate.include(UpdateAllGamesDisposition.CONFLICT)
                     else -> {
                         onEvent(UpdateAllGamesEvent.VerificationStarted(task, discovery))
                         val report = try {
-                            manualRefresh.refresh(candidate, discovery.captures, discovery.sourceOutcomes)
+                            manualRefresh.refresh(
+                                evidenceCandidate,
+                                discovery.captures,
+                                discovery.sourceOutcomes
+                            )
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
@@ -322,8 +339,23 @@ class UpdateAllGamesCoordinator(
             .filter(DrawIdSequenceAuditor::isNaturalDrawId)
             .distinctBy { it.toBigInteger() }
             .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
-        var sequencePlan = syncDatePlanner.plan(query, records, clock.instant(), observedDrawIds)
-        val targets = sequencePlan.missingDrawIds.take(maxBackfillDatesPerSession)
+        var sequencePlan = syncDatePlanner.plan(
+            query,
+            records,
+            clock.instant(),
+            observedDrawIds,
+            quorumLatestDrawId = candidate?.drawId
+        )
+        // The newest candidate is handled by the index-discovery pass above.
+        // The independent exact-ID backfill batch then retrieves up to 20 older IDs.
+        val targets = sequencePlan.missingDrawIds
+            .asSequence()
+            .filterNot { targetId ->
+                candidate != null &&
+                    DrawIdSequenceAuditor.compareNaturalDrawIds(targetId, candidate.drawId) == 0
+            }
+            .take(maxBackfillDatesPerSession)
+            .toList()
         var processed = 0
 
         for (targetId in targets) {
@@ -349,9 +381,13 @@ class UpdateAllGamesCoordinator(
                 .filter(DrawIdSequenceAuditor::isNaturalDrawId)
                 .distinctBy { it.toBigInteger() }
                 .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
+            // A single unambiguous exact identity is sufficient to persist
+            // successful raw captures/audit while the 2-of-3 result is pending.
             val exact = targeted.refreshCandidate
+                ?: targeted.report?.candidateIdentities?.singleOrNull()
             val disposition = when {
                 exact != null &&
+                    targeted.captures.isNotEmpty() &&
                     exact.productId == product.productId &&
                     product.drawSlots.any { it.slotId == exact.drawSlot } &&
                     DrawIdSequenceAuditor.isNaturalDrawId(exact.drawId) &&
@@ -396,7 +432,13 @@ class UpdateAllGamesCoordinator(
             } catch (error: Exception) {
                 return failed("Không đọc lại được dữ liệu sau backfill ID: ${error.message ?: error.javaClass.simpleName}")
             }
-            sequencePlan = syncDatePlanner.plan(query, records, clock.instant(), observedDrawIds)
+            sequencePlan = syncDatePlanner.plan(
+                query,
+                records,
+                clock.instant(),
+                observedDrawIds,
+                quorumLatestDrawId = candidate?.drawId
+            )
             if (sequencePlan.missingDrawIds.isEmpty()) break
         }
 
@@ -410,11 +452,11 @@ class UpdateAllGamesCoordinator(
 
         val missingCount = sequencePlan.sequenceAudit?.missingDrawIdCount
             ?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0
-        val remaining = maxOf(sequencePlan.missingDrawIds.size, missingCount)
+        val remaining = sequencePlan.missingDrawIds.size
         val sessionDisposition = when {
             aggregate.failed > 0 -> UpdateAllGamesDisposition.FAILED
             aggregate.conflicts > 0 -> UpdateAllGamesDisposition.CONFLICT
-            aggregate.pending > 0 || sequencePlan.missingDrawIds.isNotEmpty() || sequencePlan.sequenceAudit?.isContiguous != true ->
+            aggregate.pending > 0 || !sequencePlan.windowComplete ->
                 UpdateAllGamesDisposition.PENDING
             aggregate.saved > 0 -> UpdateAllGamesDisposition.SAVED
             aggregate.alreadyCurrent > 0 -> UpdateAllGamesDisposition.ALREADY_CURRENT
@@ -477,7 +519,7 @@ class UpdateAllGamesCoordinator(
     )
 
     private companion object {
-        const val REQUIRED_SESSION_COUNT = 6
+        const val REQUIRED_PRODUCT_SCOPE_COUNT = 5
         const val DEFAULT_MISSING_ID_BATCH_SIZE = 20
         val LOTOSI_ZONE = LOTOSITime.zoneId
     }

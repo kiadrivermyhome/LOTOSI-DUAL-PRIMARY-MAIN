@@ -213,6 +213,30 @@ class ManualRefreshCoordinatorTest {
     }
 
     @Test
+    fun everyPossiblePairAmongThreeApprovedSourcesCanPassAdmissionAndPersistCanonicalHistory() {
+        val pairs = listOf(
+            listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
+            listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_NGOC_NET_VN),
+            listOf(PrimarySource.MINH_CHINH, PrimarySource.MINH_NGOC_NET_VN)
+        )
+
+        pairs.forEach { pair ->
+            val fixture = fixture(
+                responses = pair.associateWith { source -> found(source) },
+                adapterSources = pair
+            )
+            val report = refresh(fixture)
+
+            assertEquals("$pair must be accepted", ManualRefreshStatus.SAVED, report.status)
+            assertEquals("$pair must verify TRUE", VerificationStatus.TRUE, report.verification?.status)
+            assertEquals(pair.toSet(), report.verification?.agreeingSources)
+            assertEquals(pair.toSet(), fixture.history.savedRecords.single().evidenceRecordIds.keys)
+            assertEquals(1, fixture.history.calls)
+            assertEquals(1, fixture.history.savedRecords.size)
+        }
+    }
+
+    @Test
     fun oneMatchingSourceRemainsPendingAndNeverWritesCanonicalHistory() {
         val fixture = fixture(
             mapOf(

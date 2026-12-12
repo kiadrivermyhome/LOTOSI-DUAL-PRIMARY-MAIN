@@ -53,6 +53,36 @@ class FileImmutableEvidenceRepositoryTest {
         assertEquals(original.responseHeaders, restored.responseHeaders)
     }
 
+    @Test
+    fun metadataLookupFindsExactDrawAfterRepositoryReopen() {
+        val directory = temporaryFolder.newFolder()
+        val firstRepository = FileImmutableEvidenceRepository(directory)
+        val template = record()
+        val targetIdentity = template.observation.identity.copy(drawId = "01596")
+        val unrelatedIdentity = template.observation.identity.copy(drawId = "01595")
+        firstRepository.append(
+            template.copy(
+                observation = template.observation.copy(identity = targetIdentity)
+            )
+        )
+        firstRepository.append(
+            template.copy(
+                observation = template.observation.copy(identity = unrelatedIdentity)
+            )
+        )
+
+        val reopened = FileImmutableEvidenceRepository(directory)
+        val matches = reopened.findRecords { observation ->
+            observation.source == PrimarySource.XSKT_COM_VN &&
+                observation.identity.productId == "MEGA_6_45" &&
+                observation.identity.drawId == "01596"
+        }
+
+        assertEquals(1, matches.size)
+        assertEquals(targetIdentity, matches.single().observation.identity)
+        assertArrayEquals(template.rawEvidence, matches.single().rawEvidence)
+    }
+
     @Test fun identicalAppendIsIdempotent() {
         val repository = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
         val first = repository.append(record())

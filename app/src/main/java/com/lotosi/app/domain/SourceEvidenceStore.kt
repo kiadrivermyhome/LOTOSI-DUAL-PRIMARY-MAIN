@@ -20,4 +20,12 @@ interface SourceEvidenceStore {
     fun append(record: StoredSourceEvidence): String
     fun read(recordId: String): StoredSourceEvidence?
     fun listRecordIds(): List<String>
+
+    /**
+     * Find verified records by their small observation metadata before loading
+     * raw bodies. Stores should override this when they can filter metadata
+     * without inflating every persisted evidence blob.
+     */
+    fun findRecords(predicate: (SourceObservation) -> Boolean): List<StoredSourceEvidence> =
+        listRecordIds().mapNotNull(::read).filter { predicate(it.observation) }
 }

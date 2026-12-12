@@ -8,6 +8,13 @@ val lotosiSourceCommit = providers.gradleProperty("lotosiSourceCommit").orNull
     ?: System.getenv("GITHUB_SHA")
     ?: "UNAVAILABLE"
 
+val lotosiGitHubAppClientId = providers.gradleProperty("lotosiGitHubAppClientId").orNull
+    ?: System.getenv("LOTOSI_GITHUB_APP_CLIENT_ID")
+    ?: ""
+require(lotosiGitHubAppClientId.isBlank() || lotosiGitHubAppClientId.matches(Regex("[A-Za-z0-9]+"))) {
+    "LOTOSI GitHub App Client ID must contain only letters and digits."
+}
+
 // Shared CI signing is enabled only when all four values are present.
 // Local builds without these variables continue to use Android's local debug key.
 val sharedDebugKeystorePath =
@@ -130,6 +137,7 @@ android {
         versionCode = 3
         versionName = "1.0.2"
         buildConfigField("String", "SOURCE_COMMIT_SHA", "\"$lotosiSourceCommit\"")
+        buildConfigField("String", "GITHUB_APP_CLIENT_ID", "\"$lotosiGitHubAppClientId\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

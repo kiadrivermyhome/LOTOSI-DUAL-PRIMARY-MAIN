@@ -3,6 +3,7 @@ package com.lotosi.app.data
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceObservation
+import java.time.Instant
 
 /**
  * A complete raw capture from one approved provider. The raw bytes must be the
@@ -47,4 +48,34 @@ interface PrimarySourceHttpFetcher {
 interface PrimarySourceAdapter {
     val source: PrimarySource
     suspend fun fetch(identity: DrawIdentity): SourceFetchResult
+}
+
+
+/**
+ * Parses every source-proven natural draw identity visible on one approved
+ * provider history/index response. Implementations must not write Canonical
+ * History or promote unverified records.
+ */
+interface PrimarySourceBatchParser {
+    fun parseDiscoveryBatch(
+        source: PrimarySource,
+        query: PrimarySourceDiscoveryQuery,
+        sourceUrl: String,
+        rawEvidence: ByteArray,
+        retrievedAt: Instant,
+        requestedUrl: String = sourceUrl,
+        httpStatusCode: Int = 200,
+        responseHeaders: Map<String, String> = emptyMap()
+    ): List<PrimarySourceCapture>
+
+    fun parseDiscovery(
+        source: PrimarySource,
+        query: PrimarySourceDiscoveryQuery,
+        sourceUrl: String,
+        rawEvidence: ByteArray,
+        retrievedAt: Instant,
+        requestedUrl: String = sourceUrl,
+        httpStatusCode: Int = 200,
+        responseHeaders: Map<String, String> = emptyMap()
+    ): SourceFetchResult
 }

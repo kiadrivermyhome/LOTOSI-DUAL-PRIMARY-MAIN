@@ -151,7 +151,8 @@ class DashboardArchiveRefreshInstrumentationTest {
         assertTrue("Power 6/55 archive count must be one.", "Power 6/55: 1" in finalState.archive.productCounts)
         assertEquals(2, finalState.archive.evidenceRecordCount)
         assertEquals(1, finalState.archive.auditAttemptCount)
-        assertEquals(6, finalState.updateAll.completedSlots)
+        // The coordinator completes five product scopes; Lotto 5/35 is one ALL_SESSIONS scope covering both draw slots.
+        assertEquals(5, finalState.updateAll.completedSlots)
         assertTrue(
             "The final update summary must report one newly saved backfill draw.",
             finalState.updateAll.summary.contains("LƯU MỚI 1")

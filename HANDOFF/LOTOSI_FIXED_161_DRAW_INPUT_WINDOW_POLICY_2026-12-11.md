@@ -22,6 +22,16 @@ Selection is by provider-issued natural Draw ID, not elapsed days or calendar co
 
 For LOTTO 5/35, the 161 records form one product-wide stream. Each row retains its actual `DAY_13` or `NIGHT_21` identity. Do not build 161 records per session or 322 records total. The exact target session remains attached to its forecast and evaluation receipt.
 
+## 1A. Canonical History retention is not capped at 161
+
+The canonical database and GitHub Data Pool retain the full verified history available for each product. The 161-draw value is not a storage cap and must never be used to trim older canonical rows or their immutable evidence.
+
+The canonical layer accepts only records that pass the existing exact-draw 2-of-3 verification and independent raw-evidence/provenance admission. Any two of the three approved active providers may form the matching quorum; the third provider is not mandatory and cannot veto an otherwise valid matching pair. A dissenting third response remains attached to the reconciliation audit/evidence layer.
+
+Each training or prospective-forecast snapshot is a separate immutable view containing exactly the latest 161 consecutive natural provider Draw IDs at its cutoff. When a newly verified draw advances the upper boundary, the next snapshot slides forward by natural Draw ID. The oldest draw leaves that snapshot only; it remains in Canonical History, backups and subsequent full-history Data Pool exports.
+
+Unverified or conflicting observations do not become canonical rows and do not enter training snapshots. The 161-draw readiness requirement does not activate neural training, alter model weights or bypass feature, lineage, OOS or approval gates.
+
 ## 2. Feature lookbacks remain subordinate to the 161-draw snapshot
 
 The snapshot is the maximum source-history boundary. Registered feature lookbacks operate only inside that snapshot and never fetch extra history:

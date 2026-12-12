@@ -16,6 +16,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -31,7 +32,7 @@ class UpdateAllGamesCoordinatorTest {
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
 
     @Test
-    fun processesSixProductSlotsUsingProductIndexAndNeverCreatesDateTargets() = runBlocking {
+    fun processesFiveProductStreamsAndCombinesLottoSessionsWithoutDateTargets() = runBlocking {
         val history = MutableHistoryReader()
         val discoveries = mutableListOf<LatestDrawDiscoveryQuery>()
         val runner = object : LatestDrawDiscoveryRunner {
@@ -55,8 +56,7 @@ class UpdateAllGamesCoordinatorTest {
             "MAX_3D_PRO::EVENING",
             "MEGA_6_45::EVENING",
             "MAX_3D::EVENING",
-            "LOTTO_5_35::DAY_13",
-            "LOTTO_5_35::NIGHT_21"
+            "LOTTO_5_35::ALL_SESSIONS"
         )
         assertEquals(expected, summary.tasks.map { it.rowId })
         val expectedDiscoveryQueries = listOf(
@@ -64,14 +64,13 @@ class UpdateAllGamesCoordinatorTest {
             "MAX_3D_PRO::EVENING",
             "MEGA_6_45::EVENING",
             "MAX_3D::EVENING",
-            "LOTTO_5_35::ALL_SESSIONS",
             "LOTTO_5_35::ALL_SESSIONS"
         )
         assertEquals(expectedDiscoveryQueries, discoveries.map { "${it.productId}::${it.drawSlot}" })
-        assertEquals(6, summary.completedTasks)
-        assertEquals(6, summary.counts.pending)
+        assertEquals(5, summary.completedTasks)
+        assertEquals(5, summary.counts.pending)
         assertEquals(0, summary.counts.failed)
-        assertEquals(6, events.filterIsInstance<UpdateAllGamesEvent.PlanResolved>().size)
+        assertEquals(5, events.filterIsInstance<UpdateAllGamesEvent.PlanResolved>().size)
         events.filterIsInstance<UpdateAllGamesEvent.PlanResolved>().forEach { event ->
             assertNull("A sync plan must never contain a calendar draw target.", event.plan.date)
             assertNull(event.plan.inspectedDate)
@@ -113,18 +112,112 @@ class UpdateAllGamesCoordinatorTest {
         }
         val refresh = SavingManualRunner(history)
         val coordinator = coordinator(history, runner, refresh)
+        val completedSessions = mutableListOf<UpdateAllGamesEvent.SessionCompleted>()
 
-        val result = coordinator.run()
+        val result = coordinator.run { event ->
+            if (event is UpdateAllGamesEvent.SessionCompleted &&
+                event.task.productId == "POWER_6_55"
+            ) {
+                completedSessions += event
+            }
+        }
         val summary = (result as UpdateAllGamesRunResult.Completed).summary
         val power = history.readSessionHistory("POWER_6_55", "EVENING")
+        val requestedIds = exactIdRequests.map { it.second }
 
-        assertTrue(exactIdRequests.any { it.second == "01431" })
+        assertEquals(20, requestedIds.size) // exact-ID backfill batch is capped at 20
+        assertEquals("01431", requestedIds.first())
+        assertEquals("01411", requestedIds.last())
+        assertTrue(requestedIds.zipWithNext().all { (newer, older) ->
+            com.lotosi.app.domain.DrawIdSequenceAuditor.compareNaturalDrawIds(newer, older) > 0
+        })
         assertEquals(listOf("01430", "01431", "01432"), power.map { it.identity.drawId }.sorted())
         assertEquals(listOf("01431"), refresh.savedIds)
-        assertEquals(0, summary.remainingBackfillDraws)
+        assertTrue(summary.remainingBackfillDraws > 0)
         assertTrue(summary.counts.saved >= 1)
+        assertEquals(1, completedSessions.size)
+        val powerOutcome = completedSessions.single().outcome
+        assertEquals(20, powerOutcome.backfillTargetCount)
+        assertEquals(20, powerOutcome.backfillProcessedCount)
+        assertEquals(158, powerOutcome.remainingBackfillDraws)
+        assertFalse(powerOutcome.plan?.windowComplete == true)
         val powerEvent = summary.tasks.first { it.productId == "POWER_6_55" }
         assertEquals("POWER_6_55::EVENING", powerEvent.rowId)
+    }
+
+    @Test
+    fun pendingLatestCaptureIsPersistedForRetryWithoutCanonicalWrite() = runBlocking {
+        val history = MutableHistoryReader()
+        val latest = identity("POWER_6_55", "EVENING", "01432", "2026-12-06T11:00:00Z")
+        val runner = object : LatestDrawDiscoveryRunner {
+            override suspend fun discover(
+                query: LatestDrawDiscoveryQuery,
+                fromDate: LocalDate,
+                now: Instant
+            ): LatestDrawDiscoveryRun = if (query.productId == "POWER_6_55") {
+                pending(query, latest)
+            } else {
+                noData(query)
+            }
+        }
+        val refresh = RecordingPendingManualRunner()
+        val coordinator = coordinator(history, runner, refresh)
+
+        coordinator.run()
+
+        assertEquals(1, refresh.calls.size)
+        assertEquals(latest, refresh.calls.single().first)
+        assertEquals(listOf(PrimarySource.XSKT_COM_VN), refresh.calls.single().second)
+        assertTrue("A PENDING source capture must not create Canonical History.", 
+            history.readSessionHistory("POWER_6_55", "EVENING").isEmpty())
+    }
+
+    @Test
+    fun pendingHistoricalTargetCaptureIsPersistedBeforeTheNextBatchRun() = runBlocking {
+        val history = MutableHistoryReader()
+        history.add(record("POWER_6_55", "EVENING", "01430", "2026-11-27T11:00:00Z"))
+        history.add(record("POWER_6_55", "EVENING", "01432", "2026-12-06T11:00:00Z"))
+        val latest = identity("POWER_6_55", "EVENING", "01432", "2026-12-06T11:00:00Z")
+        val target = identity("POWER_6_55", "EVENING", "01431", "2026-12-02T11:00:00Z")
+        val requestedIds = mutableListOf<String>()
+        val runner = object : LatestDrawDiscoveryRunner {
+            override suspend fun discover(
+                query: LatestDrawDiscoveryQuery,
+                fromDate: LocalDate,
+                now: Instant
+            ): LatestDrawDiscoveryRun = if (query.productId == "POWER_6_55") {
+                quorum(query, latest)
+            } else {
+                noData(query)
+            }
+
+            override suspend fun discoverByDrawId(
+                query: LatestDrawDiscoveryQuery,
+                targetDrawId: String,
+                now: Instant
+            ): LatestDrawDiscoveryRun {
+                requestedIds += targetDrawId
+                return if (query.productId == "POWER_6_55" && targetDrawId == "01431") {
+                    pending(query, target)
+                } else {
+                    noData(query)
+                }
+            }
+        }
+        val refresh = RecordingPendingManualRunner()
+        val coordinator = coordinator(history, runner, refresh)
+
+        coordinator.run()
+
+        assertEquals(20, requestedIds.size)
+        assertEquals("01431", requestedIds.first())
+        assertEquals(1, refresh.calls.size)
+        assertEquals(target, refresh.calls.single().first)
+        assertEquals(listOf(PrimarySource.XSKT_COM_VN), refresh.calls.single().second)
+        assertEquals(
+            listOf("01430", "01432"),
+            history.readSessionHistory("POWER_6_55", "EVENING").map { it.identity.drawId }.sorted()
+        )
     }
 
     @Test
@@ -302,6 +395,57 @@ class UpdateAllGamesCoordinatorTest {
             sourceOutcomes = outcomes,
             reason = report.reason,
             captures = captures
+        )
+    }
+
+    private inner class RecordingPendingManualRunner : ManualRefreshRunner {
+        val calls = mutableListOf<Pair<DrawIdentity, List<PrimarySource>>>()
+
+        override suspend fun refresh(
+            identity: DrawIdentity,
+            preFetchedCaptures: List<PrimarySourceCapture>,
+            preFetchedOutcomes: Map<PrimarySource, String>
+        ): ManualRefreshReport {
+            calls += identity to preFetchedCaptures.map { it.observation.source }
+            return ManualRefreshReport(
+                identity = identity,
+                status = ManualRefreshStatus.PENDING,
+                verification = null,
+                sourceOutcomes = preFetchedOutcomes,
+                evidenceRecordIds = emptyMap(),
+                detail = "PENDING test: immutable evidence captured; canonical admission is blocked."
+            )
+        }
+    }
+
+    private fun pending(
+        query: LatestDrawDiscoveryQuery,
+        identity: DrawIdentity
+    ): LatestDrawDiscoveryRun {
+        val capture = capture(identity, PrimarySource.XSKT_COM_VN)
+        val report = LatestDrawDiscoveryReport(
+            query = query,
+            status = LatestDrawDiscoveryStatus.PENDING,
+            latestDrawAt = identity.drawAt,
+            candidateIdentities = listOf(identity),
+            latestObservations = listOf(capture.observation),
+            verification = null,
+            ignoredObservationCount = 0,
+            reason = "Only one source capture is available; exact 2-of-3 admission remains PENDING."
+        )
+        return LatestDrawDiscoveryRun(
+            query = query,
+            status = LatestDrawDiscoveryStatus.PENDING,
+            inspectedDate = identity.drawAt.atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate(),
+            report = report,
+            sourceOutcomes = mapOf(
+                PrimarySource.XSKT_COM_VN to "CAPTURED",
+                PrimarySource.MINH_CHINH to "UNAVAILABLE: test",
+                PrimarySource.MINH_NGOC_NET_VN to "UNAVAILABLE: test"
+            ),
+            reason = report.reason,
+            captures = listOf(capture),
+            observedDrawIds = listOf(identity.drawId)
         )
     }
 

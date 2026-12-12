@@ -1,0 +1,246 @@
+from __future__ import annotations
+
+import gzip
+import json
+import sqlite3
+import struct
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "data-pool"))
+import build_data_pool as pool
+
+
+class DataPoolBuilderTest(unittest.TestCase):
+    @staticmethod
+    def write_java_utf(output, value):
+        encoded = value.encode("utf-8")
+        output.extend(struct.pack(">H", len(encoded)))
+        output.extend(encoded)
+
+    @classmethod
+    def encode_evidence_metadata(cls, source, product, draw_id, draw_at_ms, slot, raw_sha, raw_length):
+        output = bytearray(struct.pack(">ii", 0x4C4F5445, 4))
+        cls.write_java_utf(output, source)
+        cls.write_java_utf(output, product)
+        cls.write_java_utf(output, draw_id)
+        seconds, millis = divmod(draw_at_ms, 1000)
+        output.extend(struct.pack(">qi", seconds, millis * 1_000_000))
+        cls.write_java_utf(output, slot)
+        cls.write_java_utf(output, "fixture-normalized-result")
+        retrieved_seconds, retrieved_millis = divmod(draw_at_ms + 60_000, 1000)
+        output.extend(struct.pack(">qi", retrieved_seconds, retrieved_millis * 1_000_000))
+        cls.write_java_utf(output, "approved-html-dom-v2")
+        cls.write_java_utf(output, raw_sha)
+        cls.write_java_utf(output, "https://fixture.invalid/requested")
+        cls.write_java_utf(output, "https://fixture.invalid/final")
+        output.extend(struct.pack(">ii", 200, 0))
+        output.extend(struct.pack(">i", raw_length))
+        return bytes(output)
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="lotosi-data-pool-test-")
+        self.root = Path(self.temp.name)
+        self.database = self.root / "lotosi-canonical-history.db"
+        self.evidence = self.root / "immutable-source-evidence"
+        self.evidence.mkdir()
+        self.archive = self.root / "LOTOSI_DATA_POOL.zip"
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def make_database(self, per_stream=161):
+        source_bodies = {
+            "XSKT_COM_VN": b"raw-provider-body-xskt-test",
+            "MINH_CHINH": b"raw-provider-body-minhchinh-test",
+        }
+        source_hashes = {source: pool.sha256_bytes(body) for source, body in source_bodies.items()}
+        for source, body in source_bodies.items():
+            (self.evidence / f"{source_hashes[source]}.raw.gz").write_bytes(gzip.compress(body))
+
+        db = sqlite3.connect(self.database)
+        db.executescript("""
+            CREATE TABLE canonical_draws (
+                product_id TEXT NOT NULL,
+                draw_id TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL,
+                pool_id TEXT NOT NULL,
+                payload_kind TEXT NOT NULL,
+                payload_data TEXT NOT NULL,
+                verification_status TEXT NOT NULL,
+                saved_at_epoch_ms INTEGER,
+                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+            );
+            CREATE TABLE canonical_draw_evidence (
+                product_id TEXT NOT NULL,
+                draw_id TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                evidence_sha256 TEXT NOT NULL,
+                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id),
+                FOREIGN KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                    REFERENCES canonical_draws(product_id, draw_id, draw_at_epoch_ms, draw_slot)
+            );
+            CREATE TABLE source_reconciliation_audits (
+                attempt_id TEXT PRIMARY KEY NOT NULL,
+                product_id TEXT NOT NULL,
+                draw_id TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL,
+                evaluated_at_iso TEXT NOT NULL,
+                verification_status TEXT,
+                training_eligible INTEGER NOT NULL,
+                agreeing_sources TEXT NOT NULL,
+                dissenting_sources TEXT NOT NULL,
+                unusable_sources TEXT NOT NULL,
+                verification_reason TEXT NOT NULL,
+                detail TEXT NOT NULL
+            );
+            CREATE TABLE source_reconciliation_source_audits (
+                attempt_id TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                outcome TEXT NOT NULL,
+                evidence_record_id TEXT,
+                normalized_result TEXT,
+                retrieved_at_iso TEXT,
+                parser_version TEXT,
+                raw_sha256 TEXT,
+                PRIMARY KEY (attempt_id, source_id),
+                FOREIGN KEY (attempt_id) REFERENCES source_reconciliation_audits(attempt_id)
+                    ON DELETE RESTRICT
+            );
+        """)
+        db.execute("PRAGMA user_version=3")
+
+        all_index = 0
+        metadata_counter = 0
+        for scope, (product, configured_slot) in pool.STREAMS.items():
+            for index in range(per_stream):
+                all_index += 1
+                if product == "LOTTO_5_35":
+                    # One provider-issued ID sequence alternates DAY_13 / NIGHT_21.
+                    draw_number = index + 1
+                    slot = "DAY_13" if index % 2 == 0 else "NIGHT_21"
+                    day_offset = index // 2
+                    session_hour = 13 if index % 2 == 0 else 21
+                    draw_at = 1_790_000_000_000 + day_offset * 86_400_000 + session_hour * 3_600_000
+                else:
+                    draw_number = index + 1
+                    slot = configured_slot
+                    draw_at = 1_790_000_000_000 + all_index * 86_400_000
+                draw_id = f"{draw_number:05d}"
+                if product in {"MEGA_6_45", "POWER_6_55"}:
+                    maximum = 45 if product == "MEGA_6_45" else 55
+                    main = [str(value) for value in range(1, 7)]
+                    payload = {"mainNumbers": main, "specialNumber": None if product == "MEGA_6_45" else "30"}
+                    kind = "NUMBER_DRAW"
+                elif product == "LOTTO_5_35":
+                    payload = {"mainNumbers": ["1", "2", "3", "4", "5"], "specialNumber": "12"}
+                    kind = "NUMBER_DRAW"
+                else:
+                    payload = {
+                        "SPECIAL": ["000", "001"],
+                        "FIRST": ["002", "003", "004", "005"],
+                        "SECOND": ["006", "007", "008", "009", "010", "011"],
+                        "THIRD": ["012", "013", "014", "015", "016", "017", "018", "019"],
+                    }
+                    kind = "THREE_DIGIT_DRAW"
+
+                db.execute("""
+                    INSERT INTO canonical_draws (
+                        product_id, draw_id, draw_at_epoch_ms, draw_slot, pool_id,
+                        payload_kind, payload_data, verification_status, saved_at_epoch_ms
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'TRUE', ?)
+                """, (product, draw_id, draw_at, slot, product, kind, json.dumps(payload), draw_at))
+                for source, raw_sha in source_hashes.items():
+                    metadata_counter += 1
+                    metadata = self.encode_evidence_metadata(
+                        source, product, draw_id, draw_at, slot, raw_sha, len(source_bodies[source])
+                    )
+                    metadata_id = pool.sha256_bytes(metadata)
+                    (self.evidence / f"{metadata_id}.evidence.gz").write_bytes(gzip.compress(metadata))
+                    db.execute("""
+                        INSERT INTO canonical_draw_evidence (
+                            product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id, evidence_sha256
+                        ) VALUES (?, ?, ?, ?, ?, ?)
+                    """, (product, draw_id, draw_at, slot, source, metadata_id))
+        db.commit()
+        db.close()
+
+    def test_builds_pool_when_all_five_product_streams_have_161_verified_draws(self):
+        self.make_database()
+        pool.build_archive(self.database, self.evidence, self.archive)
+        manifest = pool.validate_archive(self.archive)
+        self.assertEqual("READY", manifest["status"])
+        self.assertEqual(805, manifest["totalCanonicalRecords"])
+        self.assertEqual(5, len(manifest["streamCounts"]))
+        self.assertTrue(all(count == 161 for count in manifest["streamCounts"].values()))
+        self.assertEqual(
+            161,
+            manifest["streamCounts"]["LOTTO_5_35::ALL_SESSIONS"],
+        )
+
+    def test_uses_maximum_gzip_compression_without_changing_evidence_payload_bytes(self):
+        self.make_database()
+        original_payloads = {
+            path.name: gzip.decompress(path.read_bytes())
+            for path in self.evidence.glob("*.gz")
+        }
+
+        pool.build_archive(self.database, self.evidence, self.archive)
+
+        with zipfile.ZipFile(self.archive, "r") as archive:
+            gzip_members = [
+                info for info in archive.infolist()
+                if info.filename.endswith(".gz")
+            ]
+            self.assertTrue(gzip_members)
+            for info in gzip_members:
+                self.assertEqual(zipfile.ZIP_STORED, info.compress_type)
+                normalized_gzip = archive.read(info.filename)
+                self.assertEqual(0, int.from_bytes(normalized_gzip[4:8], "little"))
+                self.assertEqual(
+                    original_payloads[Path(info.filename).name],
+                    gzip.decompress(normalized_gzip),
+                )
+
+    def test_preserves_all_history_well_beyond_the_latest161_training_window(self):
+        self.make_database(per_stream=190)
+        pool.build_archive(self.database, self.evidence, self.archive)
+        manifest = pool.validate_archive(self.archive)
+        self.assertEqual("READY", manifest["status"])
+        self.assertEqual(950, manifest["totalCanonicalRecords"])
+        self.assertTrue(all(count == 190 for count in manifest["streamCounts"].values()))
+        self.assertEqual(190, manifest["streamCounts"]["POWER_6_55::EVENING"])
+        self.assertEqual(190, manifest["streamCounts"]["LOTTO_5_35::ALL_SESSIONS"])
+
+    def test_refuses_pool_when_any_stream_has_a_shortfall(self):
+        self.make_database(per_stream=160)
+        with self.assertRaisesRegex(pool.PoolValidationError, "incomplete"):
+            pool.build_archive(self.database, self.evidence, self.archive)
+        self.assertFalse(self.archive.exists())
+
+    def test_refuses_pool_if_evidence_metadata_record_is_missing(self):
+        self.make_database()
+        metadata = next(self.evidence.glob("*.evidence.gz"))
+        metadata.unlink()
+        with self.assertRaisesRegex(pool.PoolValidationError, "metadata files"):
+            pool.build_archive(self.database, self.evidence, self.archive)
+        self.assertFalse(self.archive.exists())
+
+    def test_refuses_pool_if_evidence_blob_hash_does_not_match_canonical_reference(self):
+        self.make_database()
+        blob = next(self.evidence.glob("*.raw.gz"))
+        blob.write_bytes(gzip.compress(b"tampered raw body"))
+        with self.assertRaisesRegex(pool.PoolValidationError, "SHA-256 mismatch"):
+            pool.build_archive(self.database, self.evidence, self.archive)
+        self.assertFalse(self.archive.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

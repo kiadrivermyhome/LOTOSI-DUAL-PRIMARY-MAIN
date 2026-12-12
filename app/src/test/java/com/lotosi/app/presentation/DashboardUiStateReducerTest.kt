@@ -233,7 +233,8 @@ class DashboardUiStateReducerTest {
                         failed = 1
                     ),
                     startedAt = now,
-                    finishedAt = now.plusSeconds(90)
+                    finishedAt = now.plusSeconds(90),
+                    remainingBackfillDraws = 640
                 )
             )
         )
@@ -246,6 +247,8 @@ class DashboardUiStateReducerTest {
         assertTrue(state.updateAll.summary.contains("CHƯA CÔNG BỐ 3"))
         assertTrue(state.updateAll.summary.contains("MÂU THUẪN 2"))
         assertTrue(state.updateAll.summary.contains("LỖI 1"))
+        assertTrue(state.updateAll.summary.contains("CÒN THIẾU 640 MÃ KỲ"))
+        assertFalse(state.updateAll.summary.contains("640 NGÀY"))
         assertTrue(state.updateAll.completedAt != null)
     }
 
