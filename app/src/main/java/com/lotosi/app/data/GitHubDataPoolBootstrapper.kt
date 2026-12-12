@@ -6,9 +6,7 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
 import java.net.URI
-import java.net.URL
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -107,8 +105,6 @@ data class GitHubDataPoolManifest(
 
         private const val RELEASE_ASSET_PATH_PREFIX =
             "/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/releases/download/data-pool-current/"
-        const val MANIFEST_URL =
-            "https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/releases/download/data-pool-current/LOTOSI_DATA_POOL_MANIFEST.json"
         const val MAX_ARCHIVE_BYTES = 256L * 1024L * 1024L
     }
 }
