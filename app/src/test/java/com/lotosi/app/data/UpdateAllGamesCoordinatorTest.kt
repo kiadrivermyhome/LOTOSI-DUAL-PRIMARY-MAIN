@@ -16,6 +16,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -111,16 +112,35 @@ class UpdateAllGamesCoordinatorTest {
         }
         val refresh = SavingManualRunner(history)
         val coordinator = coordinator(history, runner, refresh)
+        val completedSessions = mutableListOf<UpdateAllGamesEvent.SessionCompleted>()
 
-        val result = coordinator.run()
+        val result = coordinator.run { event ->
+            if (event is UpdateAllGamesEvent.SessionCompleted &&
+                event.task.productId == "POWER_6_55"
+            ) {
+                completedSessions += event
+            }
+        }
         val summary = (result as UpdateAllGamesRunResult.Completed).summary
         val power = history.readSessionHistory("POWER_6_55", "EVENING")
+        val requestedIds = exactIdRequests.map { it.second }
 
-        assertTrue(exactIdRequests.any { it.second == "01431" })
+        assertEquals(19, requestedIds.size) // latest candidate + 19 older IDs = max 20
+        assertEquals("01431", requestedIds.first())
+        assertEquals("01412", requestedIds.last())
+        assertTrue(requestedIds.zipWithNext().all { (newer, older) ->
+            com.lotosi.app.domain.DrawIdSequenceAuditor.compareNaturalDrawIds(newer, older) > 0
+        })
         assertEquals(listOf("01430", "01431", "01432"), power.map { it.identity.drawId }.sorted())
         assertEquals(listOf("01431"), refresh.savedIds)
-        assertEquals(0, summary.remainingBackfillDraws)
+        assertTrue(summary.remainingBackfillDraws > 0)
         assertTrue(summary.counts.saved >= 1)
+        assertEquals(1, completedSessions.size)
+        val powerOutcome = completedSessions.single().outcome
+        assertEquals(19, powerOutcome.backfillTargetCount)
+        assertEquals(19, powerOutcome.backfillProcessedCount)
+        assertEquals(158, powerOutcome.remainingBackfillDraws)
+        assertFalse(powerOutcome.plan?.windowComplete == true)
         val powerEvent = summary.tasks.first { it.productId == "POWER_6_55" }
         assertEquals("POWER_6_55::EVENING", powerEvent.rowId)
     }
