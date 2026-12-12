@@ -1,0 +1,301 @@
+package com.lotosi.app.data
+
+import android.content.Context
+import android.os.Build
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+data class LOTOSIDeviceSyncSnapshot(
+    val archiveFile: File,
+    val archiveSha256: String,
+    val canonicalRecordCount: Int,
+    val evidenceReferenceCount: Int
+)
+
+class LOTOSIDeviceSyncSnapshotExporter(
+    private val context: Context,
+    private val historyRepository: SqliteCanonicalDrawHistoryRepository,
+    private val evidenceRepository: FileImmutableEvidenceRepository
+) {
+    fun createSnapshot(): LOTOSIDeviceSyncSnapshot {
+        val stats = historyRepository.storageStats()
+        require(stats.recordCount > 0 && stats.evidenceReferenceCount > 0) {
+            "Chưa có lịch sử canonical và evidence để đồng bộ."
+        }
+
+        val token = UUID.randomUUID().toString()
+        val database = File(context.cacheDir, "lotosi-device-sync-$token.db")
+        val evidenceDirectory = File(context.cacheDir, "lotosi-device-sync-evidence-$token")
+        val archive = File(context.cacheDir, "lotosi-device-sync-$token.zip")
+
+        try {
+            historyRepository.createBackupSnapshot(database)
+            check(evidenceDirectory.mkdirs()) { "Không tạo được vùng export evidence." }
+            val exportedEvidenceCount = evidenceRepository.exportVerifiedFilesTo(evidenceDirectory)
+            require(exportedEvidenceCount >= stats.evidenceReferenceCount) {
+                "Không export đủ immutable evidence records cho đồng bộ."
+            }
+
+            val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            val versionCode = if (Build.VERSION.SDK_INT >= 28) {
+                packageInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                packageInfo.versionCode.toLong()
+            }
+            val evidenceFiles = evidenceDirectory.listFiles().orEmpty()
+                .filter { it.isFile }
+                .sortedBy { it.name }
+            val sourceFiles = mutableListOf(
+                LOTOSIBackupSourceFile(
+                    archivePath = LOTOSIBackupRestoreCoordinator.DATABASE_ARCHIVE_PATH,
+                    sourceFile = database
+                )
+            )
+            sourceFiles += evidenceFiles.map { file ->
+                LOTOSIBackupSourceFile(
+                    archivePath = LOTOSIBackupRestoreCoordinator.APP_FILES_PREFIX +
+                        "immutable-source-evidence/\${file.name}",
+                    sourceFile = file
+                )
+            }
+
+            val summary = LOTOSIBackupArchiveBuilder().build(
+                outputFile = archive,
+                metadata = LOTOSIBackupArchiveMetadata(
+                    createdAtUtc = DateTimeFormatter.ISO_INSTANT.format(Instant.now()),
+                    appVersionName = packageInfo.versionName ?: "unknown",
+                    appVersionCode = versionCode
+                ),
+                sourceFiles = sourceFiles
+            )
+            require(summary.archiveBytes > 0L && summary.archiveSha256.matches(SHA256_PATTERN))
+            return LOTOSIDeviceSyncSnapshot(
+                archiveFile = archive,
+                archiveSha256 = summary.archiveSha256,
+                canonicalRecordCount = stats.recordCount,
+                evidenceReferenceCount = stats.evidenceReferenceCount
+            )
+        } catch (error: Throwable) {
+            archive.delete()
+            throw error
+        } finally {
+            database.delete()
+            evidenceDirectory.deleteRecursively()
+        }
+    }
+
+    private companion object {
+        val SHA256_PATTERN = Regex("[a-f0-9]{64}")
+    }
+}
+
+data class GitHubDeviceSyncUploadResult(
+    val assetName: String,
+    val assetId: Long,
+    val archiveSha256: String,
+    val alreadyUploaded: Boolean
+)
+
+class GitHubDeviceSyncUploader(
+    private val context: Context,
+    private val authRepository: GitHubAppDeviceFlowAuthRepository
+) {
+    suspend fun upload(snapshot: LOTOSIDeviceSyncSnapshot): GitHubDeviceSyncUploadResult {
+        val token = requireNotNull(authRepository.getValidAccessToken()) {
+            "Chưa kết nối GitHub hoặc phiên xác thực đã hết hạn."
+        }
+        val deviceId = getOrCreateDeviceId()
+        val assetName = "LOTOSI_DEVICE_\${deviceId}_\${snapshot.archiveSha256.take(20)}.zip"
+        val release = getOrCreateInboxRelease(token)
+        val assets = release.optJSONArray("assets") ?: JSONArray()
+        for (index in 0 until assets.length()) {
+            val asset = assets.getJSONObject(index)
+            if (asset.optString("name") == assetName) {
+                return GitHubDeviceSyncUploadResult(
+                    assetName = assetName,
+                    assetId = asset.getLong("id"),
+                    archiveSha256 = snapshot.archiveSha256,
+                    alreadyUploaded = true
+                )
+            }
+        }
+
+        val uploaded = uploadReleaseAsset(
+            token = token,
+            uploadUrlTemplate = release.getString("upload_url"),
+            assetName = assetName,
+            file = snapshot.archiveFile
+        )
+        dispatchSyncEvent(token, deviceId, assetName, snapshot.archiveSha256)
+        return GitHubDeviceSyncUploadResult(
+            assetName = assetName,
+            assetId = uploaded.getLong("id"),
+            archiveSha256 = snapshot.archiveSha256,
+            alreadyUploaded = false
+        )
+    }
+
+    private fun getOrCreateInboxRelease(token: String): JSONObject {
+        val url = "$API_BASE/repos/$REPOSITORY/releases/tags/$INBOX_TAG"
+        val existing = apiJson("GET", url, token, null, allowNotFound = true)
+        if (existing != null) return existing
+
+        val body = JSONObject()
+            .put("tag_name", INBOX_TAG)
+            .put("name", "LOTOSI Device Sync Inbox")
+            .put(
+                "body",
+                "Append-only uploads from user-authorized LOTOSI Android devices. " +
+                    "Assets are validated by GitHub Actions before entering the canonical data pool."
+            )
+            .put("draft", false)
+            .put("prerelease", true)
+            .put("make_latest", "false")
+        return requireNotNull(
+            apiJson("POST", "$API_BASE/repos/$REPOSITORY/releases", token, body)
+        ) { "Không tạo được GitHub Device Sync Inbox Release." }
+    }
+
+    private fun uploadReleaseAsset(
+        token: String,
+        uploadUrlTemplate: String,
+        assetName: String,
+        file: File
+    ): JSONObject {
+        val base = uploadUrlTemplate.substringBefore("{")
+        val uri = URI(base)
+        require(uri.scheme == "https" && uri.host == "uploads.github.com" &&
+            uri.path.startsWith("/repos/$REPOSITORY/releases/")) {
+            "GitHub Release asset upload URL is not allowlisted."
+        }
+        val uploadUrl = base + "?name=" + encode(assetName)
+        val connection = (URL(uploadUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = UPLOAD_TIMEOUT_MS
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("Content-Type", "application/zip")
+            setRequestProperty("User-Agent", "LOTOSI-Android")
+            setFixedLengthStreamingMode(file.length())
+        }
+        try {
+            FileInputStream(file).use { input ->
+                connection.outputStream.use { output ->
+                    val buffer = ByteArray(COPY_BUFFER_BYTES)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read > 0) output.write(buffer, 0, read)
+                    }
+                }
+            }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+            check(status == HttpURLConnection.HTTP_CREATED) {
+                "GitHub nhận gói đồng bộ thất bại: HTTP $status $body"
+            }
+            return JSONObject(body)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun dispatchSyncEvent(
+        token: String,
+        deviceId: String,
+        assetName: String,
+        archiveSha256: String
+    ) {
+        // The scheduled inbox processor is the durable fallback if dispatch is unavailable.
+        runCatching {
+            val payload = JSONObject()
+                .put("event_type", "lotosi-device-sync-uploaded")
+                .put(
+                    "client_payload",
+                    JSONObject()
+                        .put("device_id", deviceId)
+                        .put("asset_name", assetName)
+                        .put("archive_sha256", archiveSha256)
+                )
+            apiJson("POST", "$API_BASE/repos/$REPOSITORY/dispatches", token, payload)
+        }
+    }
+
+    private fun apiJson(
+        method: String,
+        url: String,
+        token: String,
+        body: JSONObject?,
+        allowNotFound: Boolean = false
+    ): JSONObject? {
+        val uri = URI(url)
+        require(uri.scheme == "https" && uri.host == "api.github.com" &&
+            uri.path.startsWith("/repos/$REPOSITORY/")) {
+            "GitHub API endpoint is outside the LOTOSI repository allowlist."
+        }
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            doOutput = body != null
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("User-Agent", "LOTOSI-Android")
+            if (body != null) setRequestProperty("Content-Type", "application/json")
+        }
+        try {
+            if (body != null) {
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+            val status = connection.responseCode
+            if (allowNotFound && status == HttpURLConnection.HTTP_NOT_FOUND) return null
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+            check(status in 200..299) { "GitHub API request failed: HTTP $status $response" }
+            return if (response.isBlank()) JSONObject() else JSONObject(response)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun getOrCreateDeviceId(): String {
+        val prefs = context.getSharedPreferences(DEVICE_PREFS, Context.MODE_PRIVATE)
+        prefs.getString(DEVICE_ID_KEY, null)?.let { return it }
+        val created = UUID.randomUUID().toString().replace("-", "")
+        check(prefs.edit().putString(DEVICE_ID_KEY, created).commit()) {
+            "Không lưu được định danh thiết bị."
+        }
+        return created
+    }
+
+    private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
+
+    private companion object {
+        const val REPOSITORY = "kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN"
+        const val INBOX_TAG = "phone-sync-inbox"
+        const val API_BASE = "https://api.github.com"
+        const val DEVICE_PREFS = "lotosi-github-device-sync-v1"
+        const val DEVICE_ID_KEY = "device_id"
+        const val CONNECT_TIMEOUT_MS = 15_000
+        const val READ_TIMEOUT_MS = 30_000
+        const val UPLOAD_TIMEOUT_MS = 180_000
+        const val COPY_BUFFER_BYTES = 64 * 1024
+    }
+}
