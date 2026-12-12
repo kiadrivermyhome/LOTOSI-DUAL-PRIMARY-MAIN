@@ -24,7 +24,8 @@ class HttpPrimarySourceAdapter(
             source = source,
             productId = query.productId,
             localDate = query.localDate,
-            drawSlot = query.drawSlot
+            drawSlot = query.drawSlot,
+            targetDrawId = query.targetDrawId
         )) {
             is PrimarySourceEndpointResolution.Resolved -> resolution.url
             is PrimarySourceEndpointResolution.Rejected -> return SourceFetchResult.Invalid(resolution.reason)
