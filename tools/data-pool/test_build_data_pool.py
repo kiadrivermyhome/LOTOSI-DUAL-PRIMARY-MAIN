@@ -85,8 +85,34 @@ class DataPoolBuilderTest(unittest.TestCase):
                 FOREIGN KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
                     REFERENCES canonical_draws(product_id, draw_id, draw_at_epoch_ms, draw_slot)
             );
-            CREATE TABLE source_reconciliation_audits (attempt_id TEXT PRIMARY KEY);
-            CREATE TABLE source_reconciliation_source_audits (attempt_id TEXT, source_id TEXT);
+            CREATE TABLE source_reconciliation_audits (
+                attempt_id TEXT PRIMARY KEY NOT NULL,
+                product_id TEXT NOT NULL,
+                draw_id TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL,
+                evaluated_at_iso TEXT NOT NULL,
+                verification_status TEXT,
+                training_eligible INTEGER NOT NULL,
+                agreeing_sources TEXT NOT NULL,
+                dissenting_sources TEXT NOT NULL,
+                unusable_sources TEXT NOT NULL,
+                verification_reason TEXT NOT NULL,
+                detail TEXT NOT NULL
+            );
+            CREATE TABLE source_reconciliation_source_audits (
+                attempt_id TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                outcome TEXT NOT NULL,
+                evidence_record_id TEXT,
+                normalized_result TEXT,
+                retrieved_at_iso TEXT,
+                parser_version TEXT,
+                raw_sha256 TEXT,
+                PRIMARY KEY (attempt_id, source_id),
+                FOREIGN KEY (attempt_id) REFERENCES source_reconciliation_audits(attempt_id)
+                    ON DELETE RESTRICT
+            );
         """)
         db.execute("PRAGMA user_version=3")
 
