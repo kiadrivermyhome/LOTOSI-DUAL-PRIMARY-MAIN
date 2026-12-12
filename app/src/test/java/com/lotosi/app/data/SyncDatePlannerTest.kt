@@ -128,13 +128,32 @@ class SyncDatePlannerTest {
     }
 
     @Test
-    fun providerObservedLatestIDCreates161DescendingTargetsButDoesNotCountAsCanonical() {
+    fun singleProviderObservationCannotAnchorThe161DrawWindow() {
         val query = LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
         val plan = SyncDatePlanner().plan(
             query,
             emptyList(),
             now,
             observedProviderDrawIds = listOf("01430", "01432", "01430")
+        )
+
+        assertEquals("DISCOVER_LATEST_ID", plan.status)
+        assertEquals(0, plan.verifiedWindowDrawCount)
+        assertTrue(plan.missingDrawIds.isEmpty())
+        assertFalse(plan.windowComplete)
+        assertEquals(1L, plan.sourceIndexAudit?.missingDrawIdCount)
+        assertTrue(plan.reason.contains("cannot anchor"))
+    }
+
+    @Test
+    fun quorumConfirmedLatestIDCreates161DescendingTargets() {
+        val query = LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
+        val plan = SyncDatePlanner().plan(
+            query,
+            emptyList(),
+            now,
+            observedProviderDrawIds = listOf("01430", "01432", "01430"),
+            quorumLatestDrawId = "01432"
         )
 
         assertEquals("ID_BACKFILL_REQUIRED", plan.status)
@@ -145,6 +164,23 @@ class SyncDatePlannerTest {
         assertEquals("01272", plan.missingDrawIds.last())
         assertFalse(plan.windowComplete)
         assertEquals(1L, plan.sourceIndexAudit?.missingDrawIdCount)
+    }
+
+    @Test
+    fun oneProviderOutlierCannotMoveWindowBeyondLatestCanonicalTrueID() {
+        val query = LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
+        val rows = sequentialRecords("POWER_6_55", 1_272, 161)
+        val plan = SyncDatePlanner().plan(
+            query,
+            rows,
+            now,
+            observedProviderDrawIds = listOf("01500")
+        )
+
+        assertEquals("ID_SEQUENCE_COMPLETE", plan.status)
+        assertTrue(plan.windowComplete)
+        assertEquals(161, plan.verifiedWindowDrawCount)
+        assertEquals(emptyList<String>(), plan.missingDrawIds)
     }
 
     @Test
