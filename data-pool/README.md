@@ -2,7 +2,7 @@
 
 ## Purpose
 
-GitHub Releases is the immutable distribution point for a versioned SQLite canonical-history snapshot plus its immutable source-evidence files. A first-install APK requests the Release manifest and bundle from GitHub only; the bootstrap worker itself never calls XSKT, Minh Chính, or Minh Ngọc.
+GitHub Releases is the dedicated, versioned distribution point for the LOTOSI canonical SQLite history and its immutable raw-source evidence. The app runtime must consume lottery history from this GitHub Data Pool only. The three approved provider websites are upstream evidence inputs; they are not runtime data endpoints for the distributed APK.
 
 ## Required five product streams (161 consecutive draws each)
 
@@ -44,19 +44,31 @@ The external LOTOSI_DATA_POOL manifest contains the source commit, SQLite schema
 6. The restore path accepts only an empty canonical store and verifies the internal manifest, every file hash, SQLite integrity, schema and foreign keys.
 7. Existing local history/evidence causes the bootstrap to skip; it never overwrites or merges with local data.
 
-Subsequent manual refresh and scheduled sync retain the existing source-verification policy. This first-install bootstrap is specifically the route for seeding history from GitHub rather than making the APK fetch historical pages from provider websites.
+## APK runtime network boundary — mandatory
+
+The distributed APK must use the GitHub Data Pool as its sole lottery-history source.
+
+- Allowed runtime data host: the LOTOSI repository's GitHub Release manifest and the release-asset hosts reached through GitHub's verified redirects.
+- The APK must not request lottery result pages, indexes, APIs or HTML from XSKT.com.vn, Minh Chính or xosominhngoc.net.vn.
+- No fallback to a provider website is permitted when GitHub is unavailable, stale, incomplete or fails hash verification. The app must keep its last verified local history and report the GitHub sync failure.
+- Manual Refresh and scheduled sync must check the latest GitHub manifest and consume a verified GitHub Data Pool update. They must not use the three provider adapters from the APK.
+- Provider acquisition and 2-of-3 reconciliation belong upstream of the Release publication boundary, in a controlled ingestion pipeline. That pipeline must preserve raw responses, source identity, request/final URLs, HTTP status, retrieval time, parser version and SHA-256 evidence.
+- Updating the pool must be append-only with respect to admitted history: matching existing records remain unchanged, missing verified records may be appended, and any identity/payload/evidence conflict blocks the update. A new GitHub snapshot must never overwrite a non-empty local history through the first-install restore path.
+- Prediction algorithms, model weights, feature definitions and training controls are not changed by this data-distribution boundary.
+
+**Implementation status:** NOT YET ENFORCED in PR #30. The current branch still wires the provider HTTP adapters into ManualRefreshCoordinator and LatestDrawDiscoveryCoordinator; the GitHub bootstrap is currently first-install-only and skips a non-empty local store. Both gaps must be closed and tested before PR #30 can be accepted as the APK's GitHub-only data-source implementation.
 
 ## Building and publishing
 
 GitHub Actions workflow: .github/workflows/publish-data-pool.yml
 
-Manual input requires a successful workflow run containing an artifact named LOTOSI-Canonical-Data-Pool-Staging. The artifact must contain exactly one `lotosi-canonical-history.db` and one `immutable-source-evidence/` directory. The builder validates the SQLite database, 2-of-3 evidence, payload schemas, raw blob hashes and latest 161 consecutive records per product before creating any Release asset.
+Manual input requires a successful workflow run containing an artifact named LOTOSI-Canonical-Data-Pool-Staging. The artifact must contain exactly one lotosi-canonical-history.db and one immutable-source-evidence/ directory. The builder validates the SQLite database, 2-of-3 evidence, payload schemas, raw blob hashes and latest 161 consecutive records per product before creating any Release asset.
 
 Publication is permitted only when the workflow is dispatched from canonical main. The versioned ZIP is uploaded first; the stable manifest pointer is uploaded last. The release tag is data-pool-current.
 
-## Current publication status
+## Current publication status — 2026-12-12
 
-NOT PUBLISHED. The last reviewed handoff reported only five canonical records and did not demonstrate at least 161 canonical records and a gap-free latest 161 for each of the five products. No seed archive is fabricated or published from fixtures, test data, or raw captures alone. The GitHub Release remains absent until a complete, verified staging artifact is available.
+**NOT PUBLISHED / BLOCKED.** The GitHub repository has no Release and no data-pool-current tag. A paginated check of all 607 existing Actions artifacts found no LOTOSI-Canonical-Data-Pool-Staging artifact. The 2026-12-12 raw index capture is useful for lookup discovery only; index observations are not canonical results and do not meet the 2-of-3 evidence requirement for 805 canonical TRUE rows. No seed archive is fabricated or published from fixtures, test data, raw index captures or source-search snippets.
 
 ## Hard safety rules
 
