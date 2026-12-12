@@ -33,7 +33,7 @@ class GitHubDataPoolManifestInstrumentedTest {
             "MAX_3D_PRO::EVENING":161,
             "MEGA_6_45::EVENING":161,
             "MAX_3D::EVENING":161,
-"LOTTO_5_35::ALL_SESSIONS":161
+            "LOTTO_5_35::ALL_SESSIONS":161
           }
         }
         """.trimIndent()
@@ -49,18 +49,21 @@ class GitHubDataPoolManifestInstrumentedTest {
     }
 
     @Test
-    fun rejectsPoolWhenCombinedLottoStreamIsBelow161() {
-        val json = manifest()
-        json.getJSONObject("streamCounts").put("LOTTO_5_35::ALL_SESSIONS", 160)
-        val rejected = runCatching { GitHubDataPoolManifest.parse(json) }.isFailure
-        assertTrue(rejected)
-    }
-
-    @Test
-    fun rejectsPoolWhenAProductStreamContainsMoreThan161Draws() {
+    fun acceptsRetainedHistoryBeyondThe161DrawInputWindow() {
         val json = manifest()
         json.getJSONObject("streamCounts").put("LOTTO_5_35::ALL_SESSIONS", 162)
         json.put("totalCanonicalRecords", 806)
+        json.put("totalEvidenceReferences", 1612)
+        json.put("evidenceMetadataRecordCount", 1612)
+        val parsed = GitHubDataPoolManifest.parse(json)
+        assertEquals(806, parsed.totalCanonicalRecords)
+        assertEquals(162, parsed.streamCounts["LOTTO_5_35::ALL_SESSIONS"])
+    }
+
+    @Test
+    fun rejectsPoolWhenCombinedLottoStreamIsBelow161() {
+        val json = manifest()
+        json.getJSONObject("streamCounts").put("LOTTO_5_35::ALL_SESSIONS", 160)
         val rejected = runCatching { GitHubDataPoolManifest.parse(json) }.isFailure
         assertTrue(rejected)
     }
