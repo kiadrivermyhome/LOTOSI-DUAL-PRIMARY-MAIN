@@ -413,11 +413,17 @@ class PrimarySourceHtmlParser {
             val drawSlot: String
         )
 
-        fun candidate(header: String, requiredProductId: String): Candidate? {
+        fun candidate(
+            header: String,
+            requiredProductId: String,
+            linkedDate: LocalDate? = null
+        ): Candidate? {
             if (requiredProductId != product.productId) return null
             val parsed = runCatching {
                 val id = drawId(header)
-                val date = drawDate(header)
+                // XSKT index cards show dd/MM without a year. Their .kmt issue
+                // link carries the provider-issued full date and is authoritative.
+                val date = linkedDate ?: drawDate(header)
                 val actualSlot = if (product.productId == "LOTTO_5_35") lottoSlot(header) else "EVENING"
                 Candidate(header, id, date, actualSlot)
             }.getOrNull() ?: return null
@@ -429,18 +435,32 @@ class PrimarySourceHtmlParser {
 
         val candidates = when (source) {
             PrimarySource.XSKT_COM_VN -> {
+                val pageProductId = productFromText(document.selectFirst("h1")?.text().orEmpty())
+                if (pageProductId != null && pageProductId != product.productId) {
+                    reject("XSKT index heading identifies " + pageProductId + ", not " + product.productId + ".")
+                }
                 if (product.productId == "LOTTO_5_35") {
                     document.select("table.result").mapNotNull { table ->
                         val meta = table.selectFirst(".kmt")?.text().orEmpty()
                         val context = candidateContext(table, document)
-                        candidate(meta + " " + context, productFromText(context).orEmpty())
+                        val cardProductId = pageProductId ?: productFromText(context)
+                        candidate(
+                            meta + " " + context,
+                            cardProductId.orEmpty(),
+                            xsktIssueDate(table, document.location())
+                        )
                     }
                 } else {
                     document.select("div.box-ketqua").mapNotNull { container ->
                         val context = candidateContext(container.selectFirst("table") ?: container, document)
                         val header = container.selectFirst(".kmt")?.text().orEmpty() + " " +
                             container.selectFirst("h2")?.text().orEmpty() + " " + container.text()
-                        candidate(header, productFromText(context + " " + container.text()).orEmpty())
+                        val cardProductId = pageProductId ?: productFromText(context + " " + container.text())
+                        candidate(
+                            header,
+                            cardProductId.orEmpty(),
+                            xsktIssueDate(container, document.location())
+                        )
                     }
                 }
             }
@@ -573,6 +593,11 @@ class PrimarySourceHtmlParser {
 
     private fun parseXskt(identity: DrawIdentity, document: Document): ParsedDraw {
         val product = identity.productId
+        val pageProductId = productFromText(document.selectFirst("h1")?.text().orEmpty())
+        if (pageProductId != null && pageProductId != product) {
+            reject("XSKT page heading identifies " + pageProductId + ", not " + product + ".")
+        }
+
         if (product == "LOTTO_5_35") {
             val expectedId = normalizeDrawId(identity.drawId)
             val table = document.select("table.result").firstOrNull { candidate ->
@@ -580,15 +605,16 @@ class PrimarySourceHtmlParser {
                 val candidateId = DRAW_ID.find(candidateMeta)?.groupValues?.get(1)
                     ?.let { runCatching { normalizeDrawId(it) }.getOrNull() }
                 val context = candidateContext(candidate, document)
+                val cardProductId = pageProductId ?: productFromText(context)
                 val candidateSlot = runCatching { lottoSlot(candidateMeta + " " + context) }.getOrNull()
-                productFromText(context) == product &&
+                cardProductId == product &&
                     candidateId == expectedId &&
                     candidateSlot == identity.drawSlot
             } ?: reject("XSKT Lotto has no result table for the requested draw ID and slot.")
             val meta = table.selectFirst(".kmt")?.text().orEmpty()
             val context = candidateContext(table, document)
             val id = drawId(meta)
-            val date = drawDate(context)
+            val date = xsktIssueDate(table, document.location()) ?: drawDate(context)
             val slot = lottoSlot(meta + " " + context)
             val numbers = twoDigitTokens(table.selectFirst("td.megaresult")?.text().orEmpty())
             requireData(numbers.size == 6, "XSKT Lotto requires five main numbers and one special number.")
@@ -598,7 +624,8 @@ class PrimarySourceHtmlParser {
         val expectedId = normalizeDrawId(identity.drawId)
         val container = document.select("div.box-ketqua")
             .firstOrNull { candidate ->
-                productFromText(candidate.text()) == product &&
+                val cardProductId = pageProductId ?: productFromText(candidate.text())
+                cardProductId == product &&
                     runCatching {
                         drawId(candidate.selectFirst(".kmt")?.text().orEmpty()) == expectedId
                     }.getOrDefault(false)
@@ -609,7 +636,7 @@ class PrimarySourceHtmlParser {
             else -> container.selectFirst("table.result")
         } ?: reject("XSKT result table is missing.")
         val id = drawId(table.selectFirst(".kmt")?.text().orEmpty())
-        val date = drawDate(container.text())
+        val date = xsktIssueDate(container, document.location()) ?: drawDate(container.text())
         val payload = when (product) {
             "MEGA_6_45" -> {
                 val cell = table.select("td.megaresult")
@@ -632,6 +659,33 @@ class PrimarySourceHtmlParser {
             else -> reject("Unsupported XSKT product.")
         }
         return ParsedDraw(id, date, "EVENING", payload)
+    }
+
+    /**
+     * XSKT index cards display a short dd/MM heading, but their issue link
+     * carries the full provider date. Never infer the missing year from the
+     * device clock; resolve and validate the link against the approved host.
+     */
+    private fun xsktIssueDate(element: Element, sourceUrl: String): LocalDate? {
+        val href = element.selectFirst(".kmt a[href]")?.attr("href")?.takeIf { it.isNotBlank() }
+            ?: return null
+        val base = runCatching { URI(sourceUrl) }.getOrNull() ?: return null
+        val target = runCatching { base.resolve(URI(href)) }.getOrNull() ?: return null
+        val host = target.host?.lowercase(Locale.ROOT) ?: return null
+        if (!target.scheme.equals("https", true) ||
+            target.rawUserInfo != null ||
+            (target.port != -1 && target.port != 443) ||
+            (host != "xskt.com.vn" && !host.endsWith(".xskt.com.vn"))
+        ) return null
+        val match = Regex("""(?:^|/)ngay-(\d{1,2})-(\d{1,2})-(\d{4})$""")
+            .find(target.path ?: "") ?: return null
+        return runCatching {
+            LocalDate.of(
+                match.groupValues[3].toInt(),
+                match.groupValues[2].toInt(),
+                match.groupValues[1].toInt()
+            )
+        }.getOrNull()
     }
 
     private fun candidateContext(table: Element, document: Document): String {
