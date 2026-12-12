@@ -435,7 +435,7 @@ class PrimarySourceHtmlParser {
 
         val candidates = when (source) {
             PrimarySource.XSKT_COM_VN -> {
-                val pageProductId = productFromText(document.selectFirst("h1")?.text().orEmpty())
+                val pageProductId = productFromText(document.selectFirst("body > h1")?.text().orEmpty())
                 if (pageProductId != null && pageProductId != product.productId) {
                     reject("XSKT index heading identifies " + pageProductId + ", not " + product.productId + ".")
                 }
@@ -593,7 +593,7 @@ class PrimarySourceHtmlParser {
 
     private fun parseXskt(identity: DrawIdentity, document: Document): ParsedDraw {
         val product = identity.productId
-        val pageProductId = productFromText(document.selectFirst("h1")?.text().orEmpty())
+        val pageProductId = productFromText(document.selectFirst("body > h1")?.text().orEmpty())
         if (pageProductId != null && pageProductId != product) {
             reject("XSKT page heading identifies " + pageProductId + ", not " + product + ".")
         }
