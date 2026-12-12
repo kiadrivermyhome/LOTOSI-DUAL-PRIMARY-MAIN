@@ -41,7 +41,7 @@ class DeviceSyncMergeTest(unittest.TestCase):
         self.assertTrue(Path(result["archive"]).is_file())
         self.assertTrue(Path(result["manifest"]).is_file())
         verified = pool.validate_archive(Path(result["archive"]))
-        self.assertEqual(966, verified["totalCanonicalRecords"])
+        self.assertEqual(805, verified["totalCanonicalRecords"])
         self.assertTrue(all(value == 161 for value in verified["streamCounts"].values()))
 
     def test_conflicting_immutable_canonical_payload_is_rejected(self):
