@@ -197,7 +197,6 @@ def _parse_evidence_metadata(data: bytes) -> tuple[str, str, str, int, str, str,
 def _verify_evidence_files(
     zf: zipfile.ZipFile,
     evidence_files: list[str],
-    evidence_hashes: set[str],
     minimum_metadata_records: int,
     canonical_evidence_references: set[tuple],
 ) -> tuple[int, int]:
@@ -206,24 +205,33 @@ def _verify_evidence_files(
     require(len(metadata_files) >= minimum_metadata_records,
             f"Evidence metadata files ({len(metadata_files)}) are fewer than canonical evidence references ({minimum_metadata_records}).")
 
-    metadata_identities = set()
+    metadata_by_record_id: dict[str, tuple] = {}
     metadata_raw_lengths: dict[str, int] = {}
     for name in metadata_files:
         filename = name.removeprefix(EVIDENCE_PREFIX)
-        digest = filename.removesuffix(".evidence.gz").removesuffix(".evidence")
+        record_id = filename.removesuffix(".evidence.gz").removesuffix(".evidence")
         try:
             stored = zf.read(name)
             encoded = gzip.decompress(stored) if name.endswith(".gz") else stored
         except (OSError, EOFError) as exc:
             raise PoolValidationError(f"Cannot read evidence metadata record {filename}: {exc}") from exc
-        require(sha256_bytes(encoded) == digest, f"Evidence metadata record SHA-256 mismatch: {filename}")
+        require(sha256_bytes(encoded) == record_id, f"Evidence metadata record SHA-256 mismatch: {filename}")
         parsed = _parse_evidence_metadata(encoded)
-        metadata_identities.add(parsed[:6])
-        prior_length = metadata_raw_lengths.setdefault(parsed[5], parsed[6])
-        require(prior_length == parsed[6], f"Conflicting raw evidence lengths for SHA-256 {parsed[5]}.")
+        require(record_id not in metadata_by_record_id, f"Duplicate evidence record ID: {record_id}")
+        metadata_by_record_id[record_id] = parsed
+        raw_sha = parsed[5]
+        prior_length = metadata_raw_lengths.setdefault(raw_sha, parsed[6])
+        require(prior_length == parsed[6], f"Conflicting raw evidence lengths for SHA-256 {raw_sha}.")
 
-    require(canonical_evidence_references <= metadata_identities,
-            "One or more canonical evidence references have no matching immutable metadata record.")
+    # canonical_draw_evidence.evidence_sha256 stores the SHA-256 ID of the
+    # metadata record (SourceEvidenceStore.append return value), not the raw
+    # HTTP body SHA. The body SHA lives inside that metadata record.
+    for record_id, source, product, draw_id, draw_at_ms, slot in canonical_evidence_references:
+        parsed = metadata_by_record_id.get(record_id)
+        require(parsed is not None,
+                f"Canonical evidence reference has no metadata file: {record_id}")
+        require(parsed[:5] == (source, product, draw_id, draw_at_ms, slot),
+                f"Evidence metadata identity/source does not match SQLite reference: {product}/{draw_id}/{slot}/{source}")
 
     raw_blobs_by_hash = {}
     for name in raw_blob_files:
@@ -236,8 +244,6 @@ def _verify_evidence_files(
         require(sha256_bytes(raw) == digest, f"Raw evidence SHA-256 mismatch: {digest}")
         raw_blobs_by_hash[digest] = len(raw)
 
-    for digest in sorted(evidence_hashes):
-        require(digest in raw_blobs_by_hash, f"Missing raw evidence blob for referenced SHA-256 {digest}")
     for digest, expected_length in metadata_raw_lengths.items():
         require(digest in raw_blobs_by_hash,
                 f"Missing raw evidence blob referenced by metadata SHA-256 {digest}")
@@ -245,7 +251,6 @@ def _verify_evidence_files(
                 f"Raw evidence length does not match its metadata record: {digest}")
 
     return len(metadata_files), len(raw_blob_files)
-
 
 def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -> dict:
     require(archive.is_file() and archive.stat().st_size in range(1, MAX_ARCHIVE_BYTES + 1), "Data-pool archive is missing or exceeds the Android restore limit.")
@@ -347,7 +352,6 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
             by_scope[scope].append(row)
 
         evidence_by_identity: dict[tuple, set[str]] = defaultdict(set)
-        evidence_hashes: set[str] = set()
         canonical_evidence_references: set[tuple] = set()
         for product, draw_id, draw_at_ms, slot, source_id, digest in evidence_rows:
             scope = f"{product}::{slot}"
@@ -356,8 +360,7 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
             require(isinstance(digest, str) and SHA256_RE.fullmatch(digest),
                     f"Invalid evidence SHA-256: {scope}/{draw_id}")
             evidence_by_identity[(product, draw_id, draw_at_ms, slot)].add(source_id)
-            evidence_hashes.add(digest)
-            canonical_evidence_references.add((source_id, product, draw_id, draw_at_ms, slot, digest))
+            canonical_evidence_references.add((digest, source_id, product, draw_id, draw_at_ms, slot))
 
         for row in rows:
             identity = (row[0], row[1], row[2], row[3])
@@ -367,7 +370,7 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
             require(len(sources) <= 3, f"Too many source identities for {identity}")
 
         metadata_record_count, raw_blob_count = _verify_evidence_files(
-            zf, evidence_files, evidence_hashes, len(evidence_rows), canonical_evidence_references
+            zf, evidence_files, len(evidence_rows), canonical_evidence_references
         )
 
         counts = {scope: len(by_scope.get(scope, [])) for scope in STREAMS}
