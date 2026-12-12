@@ -1,6 +1,11 @@
 name: LOTOSI Merge Phone Device Sync Inbox
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/process-device-sync-inbox.yml'
+      - 'tools/data-pool/**'
   repository_dispatch:
     types: [lotosi-device-sync-uploaded]
   workflow_dispatch:
