@@ -1,7 +1,6 @@
 package com.lotosi.app
 
 import android.app.Application
-import com.lotosi.app.data.LOTOSIAutomaticDrawSyncScheduler
 import com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler
 
 class LOTOSIApplication : Application() {
@@ -12,6 +11,5 @@ class LOTOSIApplication : Application() {
         super.onCreate()
         container = AppContainer(this)
         LOTOSIDataPoolBootstrapScheduler.ensureScheduled(this)
-        LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(this)
     }
 }
