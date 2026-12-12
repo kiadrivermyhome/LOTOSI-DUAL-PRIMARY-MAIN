@@ -44,7 +44,7 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
 
     suspend fun startDeviceAuthorization(): GitHubDeviceAuthorization = withContext(Dispatchers.IO) {
         requireConfigured()
-        val response = postForm(
+        val response = postQuery(
             DEVICE_CODE_URL,
             linkedMapOf(
                 "client_id" to BuildConfig.GITHUB_APP_CLIENT_ID,
@@ -70,12 +70,13 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
 
         while (System.currentTimeMillis() < deadline) {
             delay(intervalSeconds * 1_000L)
-            val response = postForm(
+            val response = postQuery(
                 ACCESS_TOKEN_URL,
                 linkedMapOf(
                     "client_id" to BuildConfig.GITHUB_APP_CLIENT_ID,
                     "device_code" to authorization.deviceCode,
-                    "grant_type" to DEVICE_GRANT_TYPE
+                    "grant_type" to DEVICE_GRANT_TYPE,
+                    "repository_id" to REPOSITORY_ID
                 )
             )
             when (response.optString("error")) {
@@ -84,7 +85,7 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
                     intervalSeconds += 5L
                     onWaiting("GitHub yêu cầu giãn thời gian kiểm tra. Đang tiếp tục…")
                 }
-                "expired_token" -> error("Mã xác nhận GitHub đã hết hạn. Hãy bắt đầu kết nối lại.")
+                "expired_token", "token_expired" -> error("Mã xác nhận GitHub đã hết hạn. Hãy bắt đầu kết nối lại.")
                 "access_denied" -> error("Bạn đã từ chối cấp quyền GitHub cho LOTOSI.")
                 "incorrect_client_credentials" -> error("GitHub App Client ID không hợp lệ.")
                 else -> {
@@ -116,7 +117,7 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
         }
 
         val response = runCatching {
-            postForm(
+            postQuery(
                 ACCESS_TOKEN_URL,
                 linkedMapOf(
                     "client_id" to BuildConfig.GITHUB_APP_CLIENT_ID,
@@ -159,25 +160,29 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
         }
     }
 
-    private fun postForm(url: String, values: Map<String, String>): JSONObject {
+    private fun postQuery(url: String, values: Map<String, String>): JSONObject {
         val encoded = values.entries.joinToString("&") { (key, value) ->
             encode(key) + "=" + encode(value)
         }
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        val requestUrl = "$url?$encoded"
+        val requestUri = java.net.URI(requestUrl)
+        require(requestUri.scheme == "https" && requestUri.host == "github.com") {
+            "GitHub authorization requests must use the official HTTPS host."
+        }
+        val connection = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
-            doOutput = true
+            doOutput = false
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
             setRequestProperty("User-Agent", "LOTOSI-Android")
         }
         try {
-            connection.outputStream.use { it.write(encoded.toByteArray(Charsets.UTF_8)) }
-            val stream = if (connection.responseCode in 200..299) {
+            val status = connection.responseCode
+            val stream = if (status in 200..299) {
                 connection.inputStream
             } else {
-                connection.errorStream ?: error("GitHub authorization request failed: HTTP ${connection.responseCode}.")
+                connection.errorStream ?: error("GitHub authorization request failed: HTTP $status.")
             }
             val body = stream.use { it.readBytes().toString(Charsets.UTF_8) }
             return JSONObject(body)
@@ -185,7 +190,6 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
             connection.disconnect()
         }
     }
-
     private fun encode(value: String): String =
         URLEncoder.encode(value, Charsets.UTF_8.name())
 
@@ -193,6 +197,7 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
         const val DEVICE_CODE_URL = "https://github.com/login/device/code"
         const val ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token"
         const val DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code"
+        const val REPOSITORY_ID = "1482182295"
         const val CONNECT_TIMEOUT_MS = 15_000
         const val READ_TIMEOUT_MS = 30_000
         const val TOKEN_REFRESH_SKEW_MS = 60_000L
