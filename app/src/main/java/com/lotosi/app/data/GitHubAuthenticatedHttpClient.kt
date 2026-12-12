@@ -9,7 +9,7 @@ import java.net.URL
  * Performs authenticated GitHub API GETs without forwarding credentials to
  * the release-asset CDN. Redirects are followed manually and host-allowlisted.
  */
-internal class GitHubAuthenticatedHttpClient(
+class GitHubAuthenticatedHttpClient(
     private val connectionFactory: (URL) -> HttpURLConnection = {
         it.openConnection() as HttpURLConnection
     }
@@ -78,7 +78,7 @@ internal class GitHubAuthenticatedHttpClient(
             "GitHub Data Pool redirect contains an unsafe URI component."
         }
         val host = uri.host?.lowercase()
-        require(host in ALLOWED_HOSTS) {
+        require(host != null && host in ALLOWED_HOSTS) {
             "GitHub redirected the Data Pool request to an unapproved host."
         }
     }
