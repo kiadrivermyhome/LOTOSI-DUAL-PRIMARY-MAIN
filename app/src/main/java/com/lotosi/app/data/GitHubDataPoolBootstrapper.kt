@@ -148,7 +148,12 @@ class GitHubDataPoolBootstrapper(
                 "Downloaded GitHub data pool failed SHA-256 verification."
             }
             FileInputStream(archive).use {
-                restoreCoordinator.restorePublicDataPoolFrom(it, manifest.archiveSha256)
+                restoreCoordinator.restorePublicDataPoolFrom(
+                    it,
+                    manifest.archiveSha256,
+                    manifest.totalCanonicalRecords,
+                    manifest.totalEvidenceReferences
+                )
             }
 
             val restored = historyRepository.storageStats()
