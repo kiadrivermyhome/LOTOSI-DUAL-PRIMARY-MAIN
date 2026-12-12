@@ -276,6 +276,120 @@ class LatestDrawDiscoveryCoordinatorTest {
         assertTrue(calls.all { it == null })
     }
 
+    @Test
+    fun olderTargetUsesIndexDateThenQueriesOnlySourcesWithoutIndexCapture() = runBlocking {
+        val target = identity("01431", "2026-12-02T11:00:00Z")
+        val calls = mutableListOf<Triple<PrimarySource, LocalDate?, String?>>()
+        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+            FakeAdapter(source) { request ->
+                calls += Triple(source, request.localDate, request.targetDrawId)
+                when {
+                    request.localDate == null && source == PrimarySource.XSKT_COM_VN ->
+                        found(source, target)
+                    request.localDate == null ->
+                        SourceFetchResult.Invalid("Target ID is outside this provider's current index.")
+                    request.localDate == olderDate ->
+                        found(source, target)
+                    else -> SourceFetchResult.Invalid("Unexpected exact-date route.")
+                }
+            }
+        }
+        val now = LocalDate.of(2026, 12, 4).atTime(12, 0)
+            .atZone(vietnamZone).toInstant()
+
+        val result = LatestDrawDiscoveryCoordinator(
+            adapters,
+            clock = fixedClock(LocalDate.of(2026, 12, 4), LocalTime.NOON)
+        ).discoverByDrawId(query, "01431", now)
+
+        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
+        assertEquals(target, result.refreshCandidate)
+        assertEquals(3, result.captures.size)
+        assertEquals(1, calls.count { it.first == PrimarySource.XSKT_COM_VN })
+        assertEquals(2, calls.count { it.first == PrimarySource.MINH_CHINH })
+        assertEquals(2, calls.count { it.first == PrimarySource.MINH_NGOC_NET_VN })
+        assertTrue(calls.filter { it.first == PrimarySource.XSKT_COM_VN }
+            .all { it.second == null })
+        assertEquals(
+            1,
+            calls.count { it.first == PrimarySource.MINH_CHINH && it.second == olderDate }
+        )
+        assertEquals(
+            1,
+            calls.count { it.first == PrimarySource.MINH_NGOC_NET_VN && it.second == olderDate }
+        )
+        assertTrue(calls.all { it.third == "01431" })
+    }
+
+    @Test
+    fun lottoAllSessionsExactDateFallbackUsesSeedConcreteSession() = runBlocking {
+        val lottoDate = LocalDate.of(2026, 12, 2)
+        val target = DrawIdentity(
+            productId = "LOTTO_5_35",
+            drawId = "01060",
+            drawAt = lottoDate.atTime(13, 0).atZone(vietnamZone).toInstant(),
+            drawSlot = "DAY_13"
+        )
+        val calls = mutableListOf<Triple<PrimarySource, LocalDate?, String>>()
+        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+            FakeAdapter(source) { request ->
+                calls += Triple(source, request.localDate, request.drawSlot)
+                when {
+                    request.localDate == null && source == PrimarySource.XSKT_COM_VN ->
+                        found(source, target)
+                    request.localDate == null ->
+                        SourceFetchResult.Invalid("Target ID is outside this provider's current index.")
+                    else -> found(source, target)
+                }
+            }
+        }
+        val lottoQuery = LatestDrawDiscoveryQuery(
+            "LOTTO_5_35",
+            com.lotosi.app.domain.DatasetSnapshotScope.ALL_SESSIONS
+        )
+        val now = LocalDate.of(2026, 12, 4).atTime(12, 0)
+            .atZone(vietnamZone).toInstant()
+
+        val result = LatestDrawDiscoveryCoordinator(
+            adapters,
+            clock = fixedClock(LocalDate.of(2026, 12, 4), LocalTime.NOON)
+        ).discoverByDrawId(lottoQuery, "01060", now)
+
+        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
+        assertEquals(target, result.refreshCandidate)
+        assertTrue(calls.filter { it.second == lottoDate }.all { it.third == "DAY_13" })
+        assertEquals(1, calls.count { it.first == PrimarySource.XSKT_COM_VN })
+        assertEquals(1, calls.count {
+            it.first == PrimarySource.MINH_CHINH && it.second == lottoDate
+        })
+        assertEquals(1, calls.count {
+            it.first == PrimarySource.MINH_NGOC_NET_VN && it.second == lottoDate
+        })
+    }
+
+    @Test
+    fun missingIndexCaptureDoesNotGuessDateForHistoricalFallback() = runBlocking {
+        val calls = mutableListOf<LocalDate?>()
+        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+            FakeAdapter(source) { request ->
+                calls += request.localDate
+                SourceFetchResult.Unavailable("No source-proven target date.")
+            }
+        }
+        val now = LocalDate.of(2026, 12, 4).atTime(12, 0)
+            .atZone(vietnamZone).toInstant()
+
+        val result = LatestDrawDiscoveryCoordinator(
+            adapters,
+            clock = fixedClock(LocalDate.of(2026, 12, 4), LocalTime.NOON)
+        ).discoverByDrawId(query, "01431", now)
+
+        assertEquals(LatestDrawDiscoveryStatus.PENDING, result.status)
+        assertEquals(3, calls.size)
+        assertTrue(calls.all { it == null })
+        assertTrue(result.captures.isEmpty())
+    }
+
     private fun fixedClock(date: LocalDate, time: LocalTime): Clock =
         Clock.fixed(date.atTime(time).atZone(vietnamZone).toInstant(), vietnamZone)
 
