@@ -17,7 +17,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  capture-live-index:
+    name: Capture approved-provider live Discovery Index responses
+    uses: ./.github/workflows/source-raw-capture.yml
+    permissions:
+      contents: read
+
   android-tests:
+    needs: capture-live-index
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -108,45 +115,13 @@ jobs:
       - name: Verify Kotlin compilation
         run: gradle --no-daemon :app:compileDebugKotlin
 
-      - name: Locate latest successful live Discovery Index capture for this PR/main commit
-        id: live_index_capture
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CAPTURE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          CAPTURE_BRANCH: ${{ github.head_ref || github.ref_name }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          for attempt in $(seq 1 60); do
-            response="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs" \
-              -f branch="$CAPTURE_BRANCH" -F per_page=100)"
-            run_id="$(printf '%s' "$response" | jq -r --arg sha "$CAPTURE_HEAD_SHA" \
-              --arg workflow ".github/workflows/source-raw-capture.yml" \
-              '.workflow_runs // [] | map(select(.head_sha == $sha and .path == $workflow and .conclusion == "success")) | first | .id // empty')"
-            if [[ -n "$run_id" ]]; then
-              echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-              echo "Using live Discovery Index capture run $run_id for source commit $CAPTURE_HEAD_SHA"
-              exit 0
-            fi
-            echo "Waiting for successful live Discovery Index capture for $CAPTURE_HEAD_SHA on $CAPTURE_BRANCH ($attempt/60)"
-            sleep 10
-          done
-          echo "::error::No successful live Discovery Index capture exists for this exact source commit."
-          exit 1
-
-      - name: Download current-head live Discovery Index responses
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      - name: Download live Discovery Index responses from the capture job
         uses: actions/download-artifact@v4
         with:
           name: LOTOSI-Approved-Provider-Raw-Capture
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          repository: ${{ github.repository }}
-          run-id: ${{ steps.live_index_capture.outputs.run_id }}
           path: live-index-capture
 
       - name: Extract SHA-256-verified live Discovery Index fixtures
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: python tools/source-audit/extract_live_index_fixtures.py live-index-capture app/src/test/resources/provider-fixtures/LOTOSI_Live_Index_Fixtures_2026-12-12.bin
 
       - name: Run unit tests including captured provider DOM contracts
