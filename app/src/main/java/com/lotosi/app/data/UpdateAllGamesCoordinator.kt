@@ -183,14 +183,20 @@ class UpdateAllGamesCoordinator(
             return UpdateAllGamesRunResult.AlreadyRunning
         }
         try {
-            val tasks = getProductCatalog().flatMap { product ->
-                product.drawSlots.map { slot ->
-                    UpdateAllGamesTask(product.productId, product.displayName, slot.slotId)
+            val tasks = getProductCatalog().map { product ->
+                val scope = if (product == LotteryProduct.LOTTO_5_35) {
+                    DatasetSnapshotScope.ALL_SESSIONS
+                } else {
+                    product.drawSlots.singleOrNull()?.slotId
+                        ?: return UpdateAllGamesRunResult.Rejected(
+                            "TỪ CHỐI: ${product.productId} phải có đúng một slot quay đã cấu hình."
+                        )
                 }
+                UpdateAllGamesTask(product.productId, product.displayName, scope)
             }.distinctBy { it.rowId }
 
-            if (tasks.size != REQUIRED_SESSION_COUNT) {
-                val reason = "TỪ CHỐI: danh mục phải có đúng ${REQUIRED_SESSION_COUNT} slot độc lập."
+            if (tasks.size != REQUIRED_PRODUCT_SCOPE_COUNT) {
+                val reason = "TỪ CHỐI: danh mục phải có đúng ${REQUIRED_PRODUCT_SCOPE_COUNT} luồng sản phẩm."
                 onEvent(UpdateAllGamesEvent.Rejected(reason))
                 return UpdateAllGamesRunResult.Rejected(reason)
             }
@@ -477,7 +483,7 @@ class UpdateAllGamesCoordinator(
     )
 
     private companion object {
-        const val REQUIRED_SESSION_COUNT = 6
+        const val REQUIRED_PRODUCT_SCOPE_COUNT = 5
         const val DEFAULT_MISSING_ID_BATCH_SIZE = 20
         val LOTOSI_ZONE = LOTOSITime.zoneId
     }
