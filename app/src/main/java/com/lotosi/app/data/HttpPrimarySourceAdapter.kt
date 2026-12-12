@@ -3,6 +3,8 @@ package com.lotosi.app.data
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.SourceEvidenceStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Instant
 
 /**
@@ -23,7 +25,7 @@ class HttpPrimarySourceAdapter(
     }
 
     override suspend fun discover(query: PrimarySourceDiscoveryQuery): SourceFetchResult {
-        persistedTargetCapture(query)?.let { return it }
+        withContext(Dispatchers.IO) { persistedTargetCapture(query) }?.let { return it }
         val endpoint = when (val resolution = PrimarySourceEndpointResolver.resolveDiscovery(
             source = source,
             productId = query.productId,
