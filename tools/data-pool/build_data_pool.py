@@ -239,9 +239,10 @@ def _verify_evidence_files(
     for digest in sorted(evidence_hashes):
         require(digest in raw_blobs_by_hash, f"Missing raw evidence blob for referenced SHA-256 {digest}")
     for digest, expected_length in metadata_raw_lengths.items():
-        if digest in evidence_hashes:
-            require(raw_blobs_by_hash[digest] == expected_length,
-                    f"Raw evidence length does not match its metadata record: {digest}")
+        require(digest in raw_blobs_by_hash,
+                f"Missing raw evidence blob referenced by metadata SHA-256 {digest}")
+        require(raw_blobs_by_hash[digest] == expected_length,
+                f"Raw evidence length does not match its metadata record: {digest}")
 
     return len(metadata_files), len(raw_blob_files)
 
