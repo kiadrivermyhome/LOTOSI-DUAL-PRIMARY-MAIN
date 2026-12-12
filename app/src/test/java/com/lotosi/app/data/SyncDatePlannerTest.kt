@@ -4,8 +4,9 @@ import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LotteryDataPool
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.LatestDrawDiscoveryQuery
-import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.DatasetSnapshotScope
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,80 +15,120 @@ import java.time.Instant
 class SyncDatePlannerTest {
     private val now = Instant.parse("2026-12-11T00:00:00Z")
 
-    private fun record(productId: String, slot: String, id: String, drawAt: String) =
-        CanonicalDrawHistoryEntry(
-            identity = DrawIdentity(productId, id, Instant.parse(drawAt), slot),
-            poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId,
-            payload = when (productId) {
-                "MEGA_6_45" -> LotteryResultPayload.NumberDraw(
-                    productId, listOf("1", "2", "3", "4", "5", "6")
+    private fun record(
+        productId: String,
+        slot: String,
+        id: String,
+        drawAt: Instant
+    ) = CanonicalDrawHistoryEntry(
+        identity = DrawIdentity(productId, id, drawAt, slot),
+        poolId = requireNotNull(LotteryDataPool.forProduct(productId)).poolId,
+        payload = when (productId) {
+            "MEGA_6_45" -> LotteryResultPayload.NumberDraw(
+                productId, listOf("1", "2", "3", "4", "5", "6")
+            )
+            "POWER_6_55" -> LotteryResultPayload.NumberDraw(
+                productId, listOf("1", "2", "3", "4", "5", "6"), "30"
+            )
+            "LOTTO_5_35" -> LotteryResultPayload.NumberDraw(
+                productId, listOf("1", "2", "3", "4", "5"), "12"
+            )
+            else -> LotteryResultPayload.ThreeDigitDraw(
+                productId,
+                mapOf(
+                    "SPECIAL" to listOf("000", "001"),
+                    "FIRST" to listOf("002", "003", "004", "005"),
+                    "SECOND" to listOf("006", "007", "008", "009", "010", "011"),
+                    "THIRD" to listOf("012", "013", "014", "015", "016", "017", "018", "019")
                 )
-                "POWER_6_55" -> LotteryResultPayload.NumberDraw(
-                    productId, listOf("1", "2", "3", "4", "5", "6"), "30"
-                )
-                "LOTTO_5_35" -> LotteryResultPayload.NumberDraw(
-                    productId, listOf("1", "2", "3", "4", "5"), "12"
-                )
-                else -> LotteryResultPayload.ThreeDigitDraw(
-                    productId,
-                    mapOf(
-                        "SPECIAL" to listOf("000", "001"),
-                        "FIRST" to listOf("002", "003", "004", "005"),
-                        "SECOND" to listOf("006", "007", "008", "009", "010", "011"),
-                        "THIRD" to listOf("012", "013", "014", "015", "016", "017", "018", "019")
-                    )
-                )
-            },
-            verificationStatus = "TRUE",
-            evidenceSha256BySource = emptyMap()
-        )
+            )
+        },
+        verificationStatus = "TRUE",
+        evidenceSha256BySource = emptyMap()
+    )
+
+    private fun sequentialRecords(
+        productId: String,
+        firstId: Int,
+        count: Int,
+        missingIndexes: Set<Int> = emptySet()
+    ): List<CanonicalDrawHistoryEntry> =
+        (0 until count).filterNot { it in missingIndexes }.map { index ->
+            val lotto = productId == "LOTTO_5_35"
+            val slot = if (lotto) {
+                if (index % 2 == 0) "DAY_13" else "NIGHT_21"
+            } else {
+                "EVENING"
+            }
+            val drawAt = if (lotto) {
+                Instant.parse("2026-09-01T06:00:00Z")
+                    .plusSeconds((index / 2) * 86_400L + (index % 2) * 8 * 3_600L)
+            } else {
+                // Irregular multi-day intervals are allowed; natural IDs define the sequence.
+                Instant.parse("2025-12-01T11:00:00Z")
+                    .plusSeconds(index * 3L * 86_400L)
+            }
+            record(productId, slot, (firstId + index).toString().padStart(5, '0'), drawAt)
+        }
 
     @Test
     fun emptyHistoryRequestsProductIndexDiscoveryAndDoesNotInventDateTargets() {
-        val query = LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
-        val plan = SyncDatePlanner().plan(query, emptyList(), now)
-
+        val plan = SyncDatePlanner().plan(
+            LatestDrawDiscoveryQuery("POWER_6_55", "EVENING"),
+            emptyList(),
+            now
+        )
         assertEquals("DISCOVER_LATEST_ID", plan.status)
         assertNull(plan.date)
         assertNull(plan.inspectedDate)
-        assertEquals(0, plan.sequenceAudit?.observedRecordCount)
+        assertFalse(plan.windowComplete)
+        assertEquals(161, plan.requiredWindowDrawCount)
         assertTrue(plan.reason.contains("product-index"))
     }
 
     @Test
-    fun consecutiveIDsPassAcrossIrregularCalendarIntervals() {
+    fun selectsExactlyTheLatest161ConsecutiveIDsAcrossIrregularCalendarIntervals() {
         val query = LatestDrawDiscoveryQuery("MEGA_6_45", "EVENING")
-        val records = listOf(
-            record("MEGA_6_45", "EVENING", "01594", "2026-11-27T11:00:00Z"),
-            record("MEGA_6_45", "EVENING", "01595", "2026-12-02T11:00:00Z"),
-            record("MEGA_6_45", "EVENING", "01596", "2026-12-06T11:00:00Z")
-        )
-        val plan = SyncDatePlanner().plan(query, records, now)
+        val rows = sequentialRecords("MEGA_6_45", 15_000, 190)
+        val plan = SyncDatePlanner().plan(query, rows, now)
 
         assertEquals("ID_SEQUENCE_COMPLETE", plan.status)
         assertNull(plan.date)
-        assertTrue(plan.sequenceAudit?.isContiguous == true)
+        assertTrue(plan.windowComplete)
+        assertEquals(161, plan.verifiedWindowDrawCount)
+        assertEquals(161, plan.sequenceAudit?.observedRecordCount)
+        assertEquals("01529", plan.sequenceAudit?.firstDrawId)
+        assertEquals("01689", plan.sequenceAudit?.lastDrawId)
         assertEquals(emptyList<String>(), plan.missingDrawIds)
     }
 
     @Test
-    fun gapPlanExposesOnlyTheMissingNaturalDrawID() {
+    fun missingNaturalIDIsQueuedLatestFirstInsideTheFixed161Window() {
         val query = LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
-        val records = listOf(
-            record("POWER_6_55", "EVENING", "01430", "2026-11-28T11:00:00Z"),
-            record("POWER_6_55", "EVENING", "01432", "2026-12-03T11:00:00Z")
+        // Range 01272..01432, with exactly 01431 absent.
+        val rows = sequentialRecords(
+            productId = "POWER_6_55",
+            firstId = 1_272,
+            count = 161,
+            missingIndexes = setOf(159)
         )
-        val plan = SyncDatePlanner().plan(query, records, now)
+        val plan = SyncDatePlanner().plan(
+            query,
+            rows,
+            now,
+            observedProviderDrawIds = listOf("01432")
+        )
 
         assertEquals("ID_BACKFILL_REQUIRED", plan.status)
-        assertNull(plan.date)
+        assertFalse(plan.windowComplete)
+        assertEquals(160, plan.verifiedWindowDrawCount)
         assertEquals(listOf("01431"), plan.missingDrawIds)
         assertEquals(1L, plan.sequenceAudit?.missingDrawIdCount)
         assertTrue(plan.reason.contains("01431"))
     }
 
     @Test
-    fun providerObservedIdsAreFetchTargetsButDoNotCountAsCanonicalCoverage() {
+    fun providerObservedLatestIDCreates161DescendingTargetsButDoesNotCountAsCanonical() {
         val query = LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
         val plan = SyncDatePlanner().plan(
             query,
@@ -97,44 +138,48 @@ class SyncDatePlannerTest {
         )
 
         assertEquals("ID_BACKFILL_REQUIRED", plan.status)
-        assertEquals(0, plan.sequenceAudit?.observedRecordCount)
+        assertEquals(0, plan.verifiedWindowDrawCount)
+        assertEquals(161, plan.missingDrawIds.size)
+        assertEquals("01432", plan.missingDrawIds.first())
+        assertEquals("01431", plan.missingDrawIds[1])
+        assertEquals("01272", plan.missingDrawIds.last())
+        assertFalse(plan.windowComplete)
         assertEquals(1L, plan.sourceIndexAudit?.missingDrawIdCount)
-        assertEquals(listOf("01430", "01431", "01432"), plan.missingDrawIds)
-        assertEquals(0L, plan.sequenceAudit?.missingDrawIdCount)
     }
 
     @Test
-    fun providerObservedIDsAlreadyInCanonicalHistoryAreNotQueuedAgain() {
+    fun alreadyCanonicalIDsAreNotQueuedAgainAndWindowIsComplete() {
         val query = LatestDrawDiscoveryQuery("MEGA_6_45", "EVENING")
-        val records = listOf(
-            record("MEGA_6_45", "EVENING", "01594", "2026-11-27T11:00:00Z"),
-            record("MEGA_6_45", "EVENING", "01595", "2026-12-02T11:00:00Z"),
-            record("MEGA_6_45", "EVENING", "01596", "2026-12-06T11:00:00Z")
-        )
+        val rows = sequentialRecords("MEGA_6_45", 15_000, 161)
+        val latestId = rows.last().identity.drawId
         val plan = SyncDatePlanner().plan(
-            query, records, now, observedProviderDrawIds = listOf("01594", "01595", "01596")
+            query,
+            rows,
+            now,
+            observedProviderDrawIds = listOf("01500", latestId)
         )
 
         assertEquals("ID_SEQUENCE_COMPLETE", plan.status)
-        assertTrue(plan.sequenceAudit?.isContiguous == true)
+        assertTrue(plan.windowComplete)
+        assertEquals(161, plan.verifiedWindowDrawCount)
         assertEquals(emptyList<String>(), plan.missingDrawIds)
     }
 
     @Test
-    fun lottoUsesOneNaturalIDSequenceAcrossBothDistinctSessions() {
-        val query = LatestDrawDiscoveryQuery("LOTTO_5_35", "DAY_13")
-        val records = listOf(
-            record("LOTTO_5_35", "DAY_13", "01041", "2026-12-01T06:00:00Z"),
-            record("LOTTO_5_35", "NIGHT_21", "01042", "2026-12-01T14:00:00Z"),
-            record("LOTTO_5_35", "DAY_13", "01043", "2026-12-03T06:00:00Z"),
-            record("LOTTO_5_35", "NIGHT_21", "01044", "2026-12-03T14:00:00Z")
+    fun lottoCountsDayAndNightTogetherAsOne161DrawWindow() {
+        val query = LatestDrawDiscoveryQuery(
+            "LOTTO_5_35",
+            DatasetSnapshotScope.ALL_SESSIONS
         )
-        val plan = SyncDatePlanner().plan(query, records, now)
+        val rows = sequentialRecords("LOTTO_5_35", 10_000, 161)
+        val plan = SyncDatePlanner().plan(query, rows, now)
 
         assertEquals("ID_SEQUENCE_COMPLETE", plan.status)
-        assertEquals(4, plan.sequenceAudit?.observedRecordCount)
-        assertEquals("01041", plan.sequenceAudit?.firstDrawId)
-        assertEquals("01044", plan.sequenceAudit?.lastDrawId)
-        assertTrue(plan.sequenceAudit?.isContiguous == true)
+        assertTrue(plan.windowComplete)
+        assertEquals(161, plan.verifiedWindowDrawCount)
+        assertEquals(161, plan.sequenceAudit?.observedRecordCount)
+        assertEquals(setOf("DAY_13", "NIGHT_21"), rows.map { it.identity.drawSlot }.toSet())
+        assertEquals(81, rows.count { it.identity.drawSlot == "DAY_13" })
+        assertEquals(80, rows.count { it.identity.drawSlot == "NIGHT_21" })
     }
 }
