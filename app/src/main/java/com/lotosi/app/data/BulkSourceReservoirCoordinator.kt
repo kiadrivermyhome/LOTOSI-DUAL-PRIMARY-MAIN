@@ -164,7 +164,11 @@ class BulkSourceReservoirCoordinator(
                     }
                     val batch = parser.parseDiscoveryBatch(
                         source = source,
-                        query = query,
+                        query = PrimarySourceDiscoveryQuery(
+                            productId = query.productId,
+                            localDate = null,
+                            drawSlot = query.drawSlot
+                        ),
                         sourceUrl = fetch.response.finalUrl,
                         rawEvidence = fetch.response.body,
                         retrievedAt = clock.instant(),
