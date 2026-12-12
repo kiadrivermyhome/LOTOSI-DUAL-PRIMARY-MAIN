@@ -34,16 +34,22 @@ class LOTOSIDataPoolBootstrapWorker(
         return try {
             withContext(Dispatchers.IO) {
                 when (val result = container.githubDataPoolBootstrapper.installIfLocalStoreIsEmpty()) {
-                    is GitHubDataPoolInstallResult.Installed -> Result.success(
+                    is GitHubDataPoolInstallResult.Installed -> {
+                        LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(applicationContext)
+                        Result.success(
                         workDataOf(
                             "data_pool_status" to "INSTALLED",
                             "canonical_record_count" to result.recordCount,
                             "archive_sha256" to result.archiveSha256
                         )
-                    )
-                    GitHubDataPoolInstallResult.AlreadyHasLocalData -> Result.success(
-                        workDataOf("data_pool_status" to "SKIPPED_LOCAL_DATA_EXISTS")
-                    )
+                        )
+                    }
+                    GitHubDataPoolInstallResult.AlreadyHasLocalData -> {
+                        LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(applicationContext)
+                        Result.success(
+                            workDataOf("data_pool_status" to "SKIPPED_LOCAL_DATA_EXISTS")
+                        )
+                    }
                 }
             }
         } catch (cancelled: CancellationException) {
