@@ -3,6 +3,7 @@ from __future__ import annotations
 import gzip
 import json
 import sqlite3
+import struct
 import sys
 import tempfile
 import unittest
@@ -14,6 +15,31 @@ import build_data_pool as pool
 
 
 class DataPoolBuilderTest(unittest.TestCase):
+    @staticmethod
+    def write_java_utf(output, value):
+        encoded = value.encode("utf-8")
+        output.extend(struct.pack(">H", len(encoded)))
+        output.extend(encoded)
+
+    @classmethod
+    def encode_evidence_metadata(cls, source, product, draw_id, draw_at_ms, slot, raw_sha, raw_length):
+        output = bytearray(struct.pack(">ii", 0x4C4F5445, 4))
+        cls.write_java_utf(output, source)
+        cls.write_java_utf(output, product)
+        cls.write_java_utf(output, draw_id)
+        seconds, millis = divmod(draw_at_ms, 1000)
+        output.extend(struct.pack(">qi", seconds, millis * 1_000_000))
+        cls.write_java_utf(output, slot)
+        cls.write_java_utf(output, "fixture-normalized-result")
+        retrieved_seconds, retrieved_millis = divmod(draw_at_ms + 60_000, 1000)
+        output.extend(struct.pack(">qi", retrieved_seconds, retrieved_millis * 1_000_000))
+        cls.write_java_utf(output, "approved-html-dom-v2")
+        cls.write_java_utf(output, raw_sha)
+        cls.write_java_utf(output, "https://fixture.invalid/requested")
+        cls.write_java_utf(output, "https://fixture.invalid/final")
+        output.extend(struct.pack(">ii", 200, 0))
+        output.extend(struct.pack(">i", raw_length))
+        return bytes(output)
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="lotosi-data-pool-test-")
         self.root = Path(self.temp.name)
@@ -105,9 +131,9 @@ class DataPoolBuilderTest(unittest.TestCase):
                         ) VALUES (?, ?, ?, ?, ?, ?)
                     """, (product, draw_id, draw_at, slot, source, digest))
                     metadata_counter += 1
-                    metadata = (
-                        f"evidence-record|{metadata_counter}|{product}|{draw_id}|{slot}|{source}|{digest}"
-                    ).encode("utf-8")
+                    metadata = self.encode_evidence_metadata(
+                        source, product, draw_id, draw_at, slot, digest, len(source_bodies[source])
+                    )
                     metadata_id = pool.sha256_bytes(metadata)
                     (self.evidence / f"{metadata_id}.evidence.gz").write_bytes(gzip.compress(metadata))
         db.commit()
