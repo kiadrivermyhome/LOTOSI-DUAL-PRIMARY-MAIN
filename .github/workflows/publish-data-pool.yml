@@ -126,7 +126,7 @@ jobs:
           {
             echo '## LOTOSI Data Pool publication'
             echo
-            echo '- Required history: at least 161 TRUE verified draws for each of six streams.'
+            echo '- Required history: at least 161 TRUE verified draws for each of the five product streams.'
             echo '- Required quorum: 2 of 3 active approved providers.'
             echo '- SQLite schema: version 3.'
             echo '- APK must verify manifest SHA-256 before importing into an empty local database.'
