@@ -46,18 +46,19 @@ class SyncDatePlannerTest {
 
     @Test
     fun consecutiveIDsPassDespiteIrregularCalendarSpacing() {
-        val plan = planner().plan(
-            query,
-            listOf(
-                record("01594", "2026-11-27T11:00:00Z"),
-                record("01595", "2026-12-02T11:00:00Z"),
-                record("01596", "2026-12-06T11:00:00Z")
-            ),
-            now
-        )
+        val rows = (1_436..1_596).mapIndexed { index, id ->
+            val irregularDays = index * (2L + (index % 3))
+            record(
+                id.toString().padStart(5, '0'),
+                Instant.parse("2025-01-01T11:00:00Z").plusSeconds(irregularDays * 86_400L).toString()
+            )
+        }
+        val plan = planner().plan(query, rows, now)
 
         assertEquals("ID_SEQUENCE_COMPLETE", plan.status)
+        assertTrue(plan.windowComplete)
         assertTrue(plan.sequenceAudit?.isContiguous == true)
+        assertEquals(161, plan.verifiedWindowDrawCount)
         assertEquals(emptyList<String>(), plan.missingDrawIds)
         assertNull(plan.date)
     }
@@ -71,10 +72,11 @@ class SyncDatePlannerTest {
             observedProviderDrawIds = listOf("01594", "01596")
         )
 
-        assertEquals("ID_BACKFILL_REQUIRED", plan.status)
+        assertEquals("DISCOVER_LATEST_ID", plan.status)
         assertEquals(0, plan.sequenceAudit?.observedRecordCount)
         assertEquals(1L, plan.sourceIndexAudit?.missingDrawIdCount)
-        assertEquals(listOf("01594", "01595", "01596"), plan.missingDrawIds)
+        assertTrue(plan.missingDrawIds.isEmpty())
+        assertEquals(false, plan.windowComplete)
     }
 
     @Test
@@ -89,8 +91,10 @@ class SyncDatePlannerTest {
         )
 
         assertEquals("ID_BACKFILL_REQUIRED", plan.status)
-        assertEquals(listOf("01595"), plan.missingDrawIds)
-        assertEquals(1L, plan.sequenceAudit?.missingDrawIdCount)
+        assertEquals(159, plan.missingDrawIds.size)
+        assertEquals("01595", plan.missingDrawIds.first())
+        assertEquals("01436", plan.missingDrawIds.last())
+        assertEquals(159L, plan.sequenceAudit?.missingDrawIdCount)
         assertNull(plan.date)
         assertNull(plan.inspectedDate)
     }
