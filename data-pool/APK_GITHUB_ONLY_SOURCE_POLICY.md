@@ -33,13 +33,23 @@ LOTTO 5/35 is one combined 161-draw stream across both sessions. Every row retai
 
 ## APK runtime rules
 
-1. The APK may request the fixed GitHub Release manifest and the versioned bundle referenced by that manifest.
+1. The APK resolves the fixed `data-pool-current` Release through the GitHub REST API, finds the manifest and versioned ZIP by exact asset name/ID, and downloads each through the Release asset API. Public repositories may be read anonymously; Private repositories require a GitHub App user access token obtained through Device Flow.
 2. The APK must verify source commit format, SQLite schema, exact five-stream set, 2-of-3 policy, required counts, archive byte length and SHA-256 before import.
 3. The APK must not issue HTTP requests to XSKT.com.vn, Minh Chính or xosominhngoc.net.vn for indexes, draw pages, APIs or HTML.
 4. There is no provider-site fallback. A failed GitHub request or invalid bundle must leave the current verified local history untouched.
 5. Manual Refresh and scheduled update must refresh from GitHub only.
 6. A non-empty local store must never be overwritten by the first-install restore operation. Incremental update/merge needs a separate validated, append-only path with conflict detection and transactional rollback.
 7. No draw history is created from fixtures, screenshots, OCR, search snippets, index-only observations or synthesized IDs/payloads.
+
+## GitHub Private Release authentication
+
+- Repository visibility is currently Public and must remain unchanged until an authenticated real-device test is completed.
+- A paired APK obtains its current GitHub App user access token from the encrypted Android Keystore-backed token store, refreshing when possible.
+- Release metadata is requested from `api.github.com/repos/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/releases/tags/data-pool-current`.
+- Manifest and ZIP assets are downloaded by asset ID through `api.github.com/repos/{owner}/{repo}/releases/assets/{asset_id}` using `Accept: application/octet-stream`.
+- The Bearer token is attached only to `api.github.com`. Redirects are manually followed with an HTTPS/host allowlist; the Authorization header is never forwarded to release asset CDN hosts.
+- Missing authorization for a Private repository fails closed with a reconnect instruction. There is no provider website fallback and no embedded PAT, App private key or client secret.
+- Download-only GitHub App access requires repository Contents: read. The current device-to-GitHub Release inbox upload feature also requires Contents: write; do not grant unrelated permissions.
 
 ## Scheduled raw acquisition windows
 
