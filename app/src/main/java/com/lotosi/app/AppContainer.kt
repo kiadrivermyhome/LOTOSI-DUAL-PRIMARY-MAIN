@@ -101,6 +101,17 @@ class AppContainer(context: Context) {
         immutableEvidenceRepository,
         backupRestoreCoordinator
     )
+    val githubDeviceAuthRepository =
+        com.lotosi.app.data.GitHubAppDeviceFlowAuthRepository(context.applicationContext)
+    val githubDeviceSyncSnapshotExporter = com.lotosi.app.data.LOTOSIDeviceSyncSnapshotExporter(
+        context.applicationContext,
+        canonicalDrawHistoryRepository,
+        immutableEvidenceRepository
+    )
+    val githubDeviceSyncUploader = com.lotosi.app.data.GitHubDeviceSyncUploader(
+        context.applicationContext,
+        githubDeviceAuthRepository
+    )
     // Immutable forecast/evaluation journals are passive until an approved predictor caller supplies a receipt.
     val forecastReceiptRepository: ForecastReceiptStore = FileForecastReceiptRepository(
         java.io.File(context.filesDir, "forecast-receipts")
@@ -387,7 +398,10 @@ class AppContainer(context: Context) {
         evidenceStore = immutableEvidenceRepository,
         createVerifiedPoolRecord = createVerifiedPoolRecord,
         historyRepository = canonicalDrawHistoryRepository,
-        reconciliationAuditStore = canonicalDrawHistoryRepository
+        reconciliationAuditStore = canonicalDrawHistoryRepository,
+        onCanonicalRecordInserted = {
+            com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(context.applicationContext)
+        }
     )
     // Date-scoped discovery shares the approved adapters but never writes history or trains.
     // The ViewModel chooses one exact missing/new date; production discovery must not
