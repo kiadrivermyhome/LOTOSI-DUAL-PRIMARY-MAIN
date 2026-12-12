@@ -451,7 +451,23 @@ def build_archive(database: Path, evidence_dir: Path, archive: Path) -> None:
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
             for archive_path, source in sources:
                 body = source.read_bytes()
-                zf.writestr(archive_path, body)
+                if archive_path.endswith(".gz"):
+                    # Evidence payloads are already gzip streams. Re-encode only the
+                    # gzip container at level 9 (mtime=0), preserve decompressed bytes,
+                    # then store the stream directly instead of DEFLATE-compressing it
+                    # a second time inside ZIP.
+                    try:
+                        body = gzip.compress(gzip.decompress(body), compresslevel=9, mtime=0)
+                    except (OSError, EOFError) as exc:
+                        raise PoolValidationError(
+                            f"Cannot normalize gzip evidence member {archive_path}: {exc}"
+                        ) from exc
+                    zf.writestr(archive_path, body, compress_type=zipfile.ZIP_STORED)
+                else:
+                    zf.writestr(
+                        archive_path, body,
+                        compress_type=zipfile.ZIP_DEFLATED, compresslevel=9,
+                    )
                 content_entries.append({
                     "path": archive_path,
                     "sizeBytes": len(body),
