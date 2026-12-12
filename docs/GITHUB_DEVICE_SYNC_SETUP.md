@@ -3,7 +3,7 @@
 ## What the phone does
 
 - GitHub → phone: first-install bootstrap reads the GitHub Release manifest and verified data-pool ZIP. The database restore guard imports only into an empty local store.
-- Phone → GitHub: after a new canonical row is saved, WorkManager exports a full point-in-time SQLite snapshot plus immutable source-evidence metadata/raw bodies and uploads it to the private `phone-sync-inbox` Release.
+- Phone → GitHub: after a new canonical row is saved, WorkManager exports a full point-in-time SQLite snapshot plus immutable source-evidence metadata/raw bodies and uploads it to the `phone-sync-inbox` Release. One latest full snapshot is kept per device; a newer snapshot is uploaded before the previous asset for that device is removed.
 - GitHub Actions merges phone snapshots as an append-only union. An existing canonical identity with different contents is a hard conflict. The data-pool Release is republished only when all six product/slot streams have at least 161 canonical TRUE rows and their 2-of-3 source evidence passes SHA-256 and metadata checks.
 - If the phone is offline, WorkManager retries. It also resumes periodic sync after an app restart. Identical snapshots are content-addressed and are not uploaded twice.
 
@@ -28,16 +28,17 @@ GitHub App user access tokens are limited by both the app's granted permissions 
 - Inbox Release tag: `phone-sync-inbox`.
 - Data Pool Release tag: `data-pool-current`.
 - Device snapshots are named using a device-specific identifier and the full archive SHA-256 prefix.
-- A repository-dispatch event requests prompt processing; a scheduled GitHub Actions run is the durable fallback.
+- A repository-dispatch event requests prompt processing; the workflow can also be started manually from GitHub Actions. It does not reprocess an unchanged inbox on a cron schedule.
 - The server workflow merges only matching or new immutable canonical identities. Conflicting payload, source metadata, raw-body hash or schema blocks the update.
-- Inbox assets are deleted only after a complete new data-pool bundle and its manifest have both been published successfully.
+- The inbox retains one latest full snapshot per device. Old snapshots are removed by the phone only after a newer snapshot for that same device has uploaded successfully.
 - If the current pool does not yet have 161 verified records in all six streams, snapshots remain in the inbox and no incomplete data pool is published.
 
 ## Data protection
 
+- The repository is currently **Public**. Release assets in `phone-sync-inbox` and `data-pool-current` are therefore publicly downloadable. The upload package contains lottery history and public-source evidence only, but do not use this sync path for private or personal files. Repository visibility has not been changed.
 - Device upload contains only the canonical SQLite database and the immutable-source-evidence folder. It does not include neural checkpoints, model weights, forecasts, personal files or GitHub credentials.
 - Local history is never replaced by a cloud snapshot. GitHub merging is append-only and rejects immutable identity conflicts.
-- The local bootstrap also skips if any canonical history, evidence or audit rows already exist.
+- The local bootstrap also skips if any canonical history, evidence or audit rows already exist. Existing phones upload to GitHub; the existing-install automatic pull of newly merged remote records has not yet been implemented (GitHub → phone currently seeds first installs only).
 - Disconnecting the GitHub App in Android removes the encrypted local token. The user can also revoke the App authorization from GitHub Settings → Applications.
 
 ## CI/build configuration
