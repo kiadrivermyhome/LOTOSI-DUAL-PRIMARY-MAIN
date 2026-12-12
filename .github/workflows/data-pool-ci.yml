@@ -8,6 +8,7 @@ on:
       - 'data-pool/**'
       - '.github/workflows/data-pool-ci.yml'
       - '.github/workflows/publish-data-pool.yml'
+      - '.github/workflows/process-device-sync-inbox.yml'
   push:
     branches: [main]
     paths:
