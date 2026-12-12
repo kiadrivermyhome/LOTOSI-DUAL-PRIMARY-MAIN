@@ -23,7 +23,7 @@ class DataPoolBuilderTest(unittest.TestCase):
         output.extend(encoded)
 
     @classmethod
-    def encode_evidence_metadata(cls, source, product, draw_id, draw_at_ms, slot, raw_sha, raw_length):
+    def encode_evidence_metadata(cls, source, product, draw_id, draw_at_ms, slot, raw_sha, raw_length, normalized_result):
         output = bytearray(struct.pack(">ii", 0x4C4F5445, 4))
         cls.write_java_utf(output, source)
         cls.write_java_utf(output, product)
@@ -31,7 +31,7 @@ class DataPoolBuilderTest(unittest.TestCase):
         seconds, millis = divmod(draw_at_ms, 1000)
         output.extend(struct.pack(">qi", seconds, millis * 1_000_000))
         cls.write_java_utf(output, slot)
-        cls.write_java_utf(output, "fixture-normalized-result")
+        cls.write_java_utf(output, normalized_result)
         retrieved_seconds, retrieved_millis = divmod(draw_at_ms + 60_000, 1000)
         output.extend(struct.pack(">qi", retrieved_seconds, retrieved_millis * 1_000_000))
         cls.write_java_utf(output, "approved-html-dom-v2")
@@ -159,8 +159,10 @@ class DataPoolBuilderTest(unittest.TestCase):
                 """, (product, draw_id, draw_at, slot, product, kind, json.dumps(payload), draw_at))
                 for source, raw_sha in source_hashes.items():
                     metadata_counter += 1
+                    normalized_result = pool._normalized_payload(product, kind, json.dumps(payload))
                     metadata = self.encode_evidence_metadata(
-                        source, product, draw_id, draw_at, slot, raw_sha, len(source_bodies[source])
+                        source, product, draw_id, draw_at, slot, raw_sha,
+                        len(source_bodies[source]), normalized_result
                     )
                     metadata_id = pool.sha256_bytes(metadata)
                     (self.evidence / f"{metadata_id}.evidence.gz").write_bytes(gzip.compress(metadata))
@@ -171,6 +173,28 @@ class DataPoolBuilderTest(unittest.TestCase):
                     """, (product, draw_id, draw_at, slot, source, metadata_id))
         db.commit()
         db.close()
+
+    def test_rejects_evidence_normalized_payload_that_differs_from_canonical_history(self):
+        self.make_database()
+        metadata = next(self.evidence.glob("*.evidence.gz"))
+        encoded = gzip.decompress(metadata.read_bytes())
+        marker = b"1,2,3,4,5,6"
+        self.assertIn(marker, encoded)
+        tampered = encoded.replace(marker, b"1,2,3,4,5,7", 1)
+        metadata_id = pool.sha256_bytes(tampered)
+        metadata.unlink()
+        (self.evidence / f"{metadata_id}.evidence.gz").write_bytes(gzip.compress(tampered))
+        db = sqlite3.connect(self.database)
+        old_id = metadata.stem.removesuffix(".evidence")
+        db.execute(
+            "UPDATE canonical_draw_evidence SET evidence_sha256=? WHERE evidence_sha256=?",
+            (metadata_id, old_id),
+        )
+        db.commit()
+        db.close()
+        with self.assertRaisesRegex(pool.PoolValidationError, "normalized payload does not match Canonical History"):
+            pool.build_archive(self.database, self.evidence, self.archive)
+        self.assertFalse(self.archive.exists())
 
     def test_builds_pool_when_all_five_product_streams_have_161_verified_draws(self):
         self.make_database()
