@@ -70,9 +70,9 @@ class LOTOSIBackupRestoreCoordinator(
         require(expectedArchiveSha256.matches(SHA256_PATTERN)) {
             "GitHub data-pool SHA-256 is malformed."
         }
-        require(expectedCanonicalRecordCount >= 966 &&
+        require(expectedCanonicalRecordCount >= 805 &&
             expectedEvidenceReferenceCount >= expectedCanonicalRecordCount * 2) {
-            "GitHub data-pool manifest record/evidence counts are below the six-stream minimum."
+            "GitHub data-pool manifest record/evidence counts are below the five-product-stream minimum."
         }
         val workspace = File(context.cacheDir, "lotosi-pool-restore-" + UUID.randomUUID())
         check(workspace.mkdirs()) { "Cannot create GitHub data-pool validation workspace." }
