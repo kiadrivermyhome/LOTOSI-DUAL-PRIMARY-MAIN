@@ -140,7 +140,7 @@ def _read_java_instant(data: bytes, offset: int) -> tuple[int, int]:
     return seconds * 1000 + nanos // 1_000_000, offset + 12
 
 
-def _parse_v4_evidence_metadata(data: bytes) -> tuple[str, str, str, int, str, str]:
+def _parse_v4_evidence_metadata(data: bytes) -> tuple[str, str, str, int, str, str, int]:
     require(len(data) >= 8, "Evidence metadata record is too short.")
     magic, version = struct.unpack_from(">ii", data, 0)
     require(magic == 0x4C4F5445, "Evidence metadata magic does not match LOTOSI.")
@@ -172,7 +172,7 @@ def _parse_v4_evidence_metadata(data: bytes) -> tuple[str, str, str, int, str, s
     require(DRAW_ID_RE.fullmatch(draw_id) is not None and int(draw_id) > 0, "Evidence metadata draw ID is invalid.")
     require(SHA256_RE.fullmatch(raw_sha) is not None, "Evidence metadata raw SHA-256 is invalid.")
     require(http_status == 200 and raw_length > 0, "Evidence metadata is not a successful parsed HTTP response.")
-    return source, product, draw_id, draw_at_ms, slot, raw_sha
+    return source, product, draw_id, draw_at_ms, slot, raw_sha, raw_length
 def _verify_evidence_files(
     zf: zipfile.ZipFile,
     evidence_files: list[str],
@@ -186,6 +186,7 @@ def _verify_evidence_files(
             f"Evidence metadata files ({len(metadata_files)}) are fewer than canonical evidence references ({minimum_metadata_records}).")
 
     metadata_identities = set()
+    metadata_raw_lengths: dict[str, int] = {}
     for name in metadata_files:
         filename = name.removeprefix(EVIDENCE_PREFIX)
         digest = filename.removesuffix(".evidence.gz").removesuffix(".evidence")
@@ -195,7 +196,10 @@ def _verify_evidence_files(
         except (OSError, EOFError) as exc:
             raise PoolValidationError(f"Cannot read evidence metadata record {filename}: {exc}") from exc
         require(sha256_bytes(encoded) == digest, f"Evidence metadata record SHA-256 mismatch: {filename}")
-        metadata_identities.add(_parse_v4_evidence_metadata(encoded))
+        parsed = _parse_v4_evidence_metadata(encoded)
+        metadata_identities.add(parsed[:6])
+        prior_length = metadata_raw_lengths.setdefault(parsed[5], parsed[6])
+        require(prior_length == parsed[6], f"Conflicting raw evidence lengths for SHA-256 {parsed[5]}.")
 
     require(canonical_evidence_references <= metadata_identities,
             "One or more canonical evidence references have no matching immutable metadata record.")
@@ -209,10 +213,14 @@ def _verify_evidence_files(
         except (OSError, EOFError) as exc:
             raise PoolValidationError(f"Cannot decompress raw evidence blob {digest}: {exc}") from exc
         require(sha256_bytes(raw) == digest, f"Raw evidence SHA-256 mismatch: {digest}")
-        raw_blobs_by_hash[digest] = name
+        raw_blobs_by_hash[digest] = len(raw)
 
     for digest in sorted(evidence_hashes):
         require(digest in raw_blobs_by_hash, f"Missing raw evidence blob for referenced SHA-256 {digest}")
+    for digest, expected_length in metadata_raw_lengths.items():
+        if digest in evidence_hashes:
+            require(raw_blobs_by_hash[digest] == expected_length,
+                    f"Raw evidence length does not match its metadata record: {digest}")
 
     return len(metadata_files), len(raw_blob_files)
 
