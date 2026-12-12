@@ -322,6 +322,42 @@ class LatestDrawDiscoveryCoordinatorTest {
     }
 
     @Test
+    fun alternateProviderCanSeedExactDateWhenXsktIndexHasTheTargetGap() = runBlocking {
+        val target = identity("01597", "2026-12-04T11:00:00Z")
+        val calls = mutableListOf<Triple<PrimarySource, LocalDate?, String?>>()
+        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+            FakeAdapter(source) { request ->
+                calls += Triple(source, request.localDate, request.targetDrawId)
+                when {
+                    request.localDate == null && source == PrimarySource.MINH_NGOC_NET_VN ->
+                        found(source, target)
+                    request.localDate == null ->
+                        SourceFetchResult.Invalid("Target ID is not available on this index.")
+                    request.localDate == LocalDate.of(2026, 12, 4) ->
+                        found(source, target)
+                    else -> SourceFetchResult.Invalid("Unexpected exact-date request.")
+                }
+            }
+        }
+        val now = LocalDate.of(2026, 12, 4).atTime(12, 0)
+            .atZone(vietnamZone).toInstant()
+
+        val result = LatestDrawDiscoveryCoordinator(
+            adapters,
+            clock = fixedClock(LocalDate.of(2026, 12, 4), LocalTime.NOON)
+        ).discoverByDrawId(query, "01597", now)
+
+        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
+        assertEquals(target, result.refreshCandidate)
+        assertEquals(1, calls.count { it.first == PrimarySource.MINH_NGOC_NET_VN })
+        assertEquals(2, calls.count { it.first == PrimarySource.XSKT_COM_VN })
+        assertEquals(2, calls.count { it.first == PrimarySource.MINH_CHINH })
+        assertTrue(calls.filter { it.first != PrimarySource.MINH_NGOC_NET_VN }
+            .any { it.second == LocalDate.of(2026, 12, 4) })
+        assertEquals(3, result.captures.size)
+    }
+
+    @Test
     fun lottoAllSessionsExactDateFallbackUsesSeedConcreteSession() = runBlocking {
         val lottoDate = LocalDate.of(2026, 12, 2)
         val target = DrawIdentity(
