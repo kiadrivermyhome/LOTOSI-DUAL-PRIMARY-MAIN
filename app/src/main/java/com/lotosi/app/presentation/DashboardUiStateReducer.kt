@@ -1016,7 +1016,7 @@ class DashboardUiStateReducer(
                         "LƯU MỚI ${counts.saved} · ĐÃ CÓ SẴN ${counts.alreadyCurrent} · " +
                         "CHỜ ${counts.pending} · CHƯA CÔNG BỐ ${counts.noData} · " +
                         "MÂU THUẪN ${counts.conflicts} · LỖI ${counts.failed} · " +
-                        "CÒN BACKFILL ${summary.remainingBackfillDraws} NGÀY"
+                        "CÒN THIẾU ${summary.remainingBackfillDraws} MÃ KỲ"
                 )
             )
         }
