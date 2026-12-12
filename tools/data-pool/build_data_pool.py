@@ -13,6 +13,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import struct
 import sys
 import zipfile
 from collections import Counter, defaultdict
@@ -120,17 +121,71 @@ def _payload_is_valid(product: str, kind: str, raw: str) -> bool:
     return False
 
 
+def _read_java_utf(data: bytes, offset: int) -> tuple[str, int]:
+    require(offset + 2 <= len(data), "Truncated Java evidence UTF field.")
+    length = struct.unpack_from(">H", data, offset)[0]
+    offset += 2
+    require(offset + length <= len(data), "Truncated Java evidence UTF payload.")
+    try:
+        value = data[offset:offset + length].decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise PoolValidationError(f"Evidence metadata contains invalid UTF-8: {exc}") from exc
+    return value, offset + length
+
+
+def _read_java_instant(data: bytes, offset: int) -> tuple[int, int]:
+    require(offset + 12 <= len(data), "Truncated Java evidence Instant.")
+    seconds, nanos = struct.unpack_from(">qi", data, offset)
+    require(0 <= nanos <= 999_999_999, "Evidence metadata contains invalid Instant nanoseconds.")
+    return seconds * 1000 + nanos // 1_000_000, offset + 12
+
+
+def _parse_v4_evidence_metadata(data: bytes) -> tuple[str, str, str, int, str, str]:
+    require(len(data) >= 8, "Evidence metadata record is too short.")
+    magic, version = struct.unpack_from(">ii", data, 0)
+    require(magic == 0x4C4F5445, "Evidence metadata magic does not match LOTOSI.")
+    require(version == 4, f"Evidence metadata format {version} must be compacted to v4 before pool publication.")
+    offset = 8
+    source, offset = _read_java_utf(data, offset)
+    product, offset = _read_java_utf(data, offset)
+    draw_id, offset = _read_java_utf(data, offset)
+    draw_at_ms, offset = _read_java_instant(data, offset)
+    slot, offset = _read_java_utf(data, offset)
+    _normalized_result, offset = _read_java_utf(data, offset)
+    _retrieved_at_ms, offset = _read_java_instant(data, offset)
+    _parser_version, offset = _read_java_utf(data, offset)
+    raw_sha, offset = _read_java_utf(data, offset)
+    _requested_url, offset = _read_java_utf(data, offset)
+    _source_url, offset = _read_java_utf(data, offset)
+    require(offset + 8 <= len(data), "Evidence metadata is truncated before HTTP provenance.")
+    http_status = struct.unpack_from(">i", data, offset)[0]
+    header_count = struct.unpack_from(">i", data, offset + 4)[0]
+    offset += 8
+    require(0 <= header_count <= 32, "Evidence metadata response-header count is invalid.")
+    for _ in range(header_count):
+        _header_name, offset = _read_java_utf(data, offset)
+        _header_value, offset = _read_java_utf(data, offset)
+    require(offset + 4 == len(data), "Evidence metadata has invalid trailing bytes or is truncated.")
+    raw_length = struct.unpack_from(">i", data, offset)[0]
+    require(source in ACTIVE_SOURCES, f"Evidence metadata uses an inactive provider: {source}")
+    require(product in {item[0] for item in STREAMS.values()}, f"Evidence metadata uses an unknown LOTOSI product: {product}")
+    require(DRAW_ID_RE.fullmatch(draw_id) is not None and int(draw_id) > 0, "Evidence metadata draw ID is invalid.")
+    require(SHA256_RE.fullmatch(raw_sha) is not None, "Evidence metadata raw SHA-256 is invalid.")
+    require(http_status == 200 and raw_length > 0, "Evidence metadata is not a successful parsed HTTP response.")
+    return source, product, draw_id, draw_at_ms, slot, raw_sha
 def _verify_evidence_files(
     zf: zipfile.ZipFile,
     evidence_files: list[str],
     evidence_hashes: set[str],
     minimum_metadata_records: int,
+    canonical_evidence_references: set[tuple],
 ) -> tuple[int, int]:
     metadata_files = [name for name in evidence_files if name.endswith(".evidence") or name.endswith(".evidence.gz")]
     raw_blob_files = [name for name in evidence_files if name.endswith(".raw.gz")]
     require(len(metadata_files) >= minimum_metadata_records,
             f"Evidence metadata files ({len(metadata_files)}) are fewer than canonical evidence references ({minimum_metadata_records}).")
 
+    metadata_identities = set()
     for name in metadata_files:
         filename = name.removeprefix(EVIDENCE_PREFIX)
         digest = filename.removesuffix(".evidence.gz").removesuffix(".evidence")
@@ -140,6 +195,10 @@ def _verify_evidence_files(
         except (OSError, EOFError) as exc:
             raise PoolValidationError(f"Cannot read evidence metadata record {filename}: {exc}") from exc
         require(sha256_bytes(encoded) == digest, f"Evidence metadata record SHA-256 mismatch: {filename}")
+        metadata_identities.add(_parse_v4_evidence_metadata(encoded))
+
+    require(canonical_evidence_references <= metadata_identities,
+            "One or more canonical evidence references have no matching immutable metadata record.")
 
     raw_blobs_by_hash = {}
     for name in raw_blob_files:
@@ -259,6 +318,7 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
 
         evidence_by_identity: dict[tuple, set[str]] = defaultdict(set)
         evidence_hashes: set[str] = set()
+        canonical_evidence_references: set[tuple] = set()
         for product, draw_id, draw_at_ms, slot, source_id, digest in evidence_rows:
             scope = f"{product}::{slot}"
             require(scope in STREAMS, f"Unexpected evidence identity: {scope}/{draw_id}")
@@ -267,6 +327,7 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
                     f"Invalid evidence SHA-256: {scope}/{draw_id}")
             evidence_by_identity[(product, draw_id, draw_at_ms, slot)].add(source_id)
             evidence_hashes.add(digest)
+            canonical_evidence_references.add((source_id, product, draw_id, draw_at_ms, slot, digest))
 
         for row in rows:
             identity = (row[0], row[1], row[2], row[3])
@@ -276,7 +337,7 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
             require(len(sources) <= 3, f"Too many source identities for {identity}")
 
         metadata_record_count, raw_blob_count = _verify_evidence_files(
-            zf, evidence_files, evidence_hashes, len(evidence_rows)
+            zf, evidence_files, evidence_hashes, len(evidence_rows), canonical_evidence_references
         )
 
         counts = {scope: len(by_scope.get(scope, [])) for scope in STREAMS}
