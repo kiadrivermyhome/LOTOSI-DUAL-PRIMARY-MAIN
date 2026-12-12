@@ -228,6 +228,57 @@ class FileImmutableEvidenceRepository(private val directory: File) :
             .sorted()
     }
 
+    /**
+     * Exports an immutable, verified copy of all evidence records for device-to-GitHub sync.
+     * Legacy records are normalized into the current metadata filename layout in the export;
+     * the on-device evidence store is never modified.
+     */
+    fun exportVerifiedFilesTo(destination: File): Int {
+        ensureDirectory()
+        require(destination.isDirectory || destination.mkdirs()) { "Cannot create evidence export directory." }
+        var exported = 0
+        listRecordIds().forEach { id ->
+            val stored = read(id) ?: error("Evidence record failed integrity verification: $id")
+            val sourceMetadata = when {
+                compressedRecordFileFor(id).isFile -> compressedRecordFileFor(id)
+                recordFileFor(id).isFile -> recordFileFor(id)
+                else -> error("Evidence metadata file is missing: $id")
+            }
+            val targetMetadata = File(destination, sourceMetadata.name)
+            if (targetMetadata.exists()) {
+                require(targetMetadata.readBytes().contentEquals(sourceMetadata.readBytes())) {
+                    "Evidence metadata export collision: ${sourceMetadata.name}"
+                }
+            } else {
+                FileInputStream(sourceMetadata).use { input ->
+                    FileOutputStream(targetMetadata).use { output ->
+                        input.copyTo(output, COPY_BUFFER_BYTES)
+                        output.fd.sync()
+                    }
+                }
+            }
+
+            val rawTarget = rawBlobFileFor(stored.observation.sha256)
+            if (rawTarget.exists()) {
+                require(readRawBlob(stored.observation.sha256, stored.rawEvidence.size)
+                    .contentEquals(stored.rawEvidence)) {
+                    "Raw evidence export collision: ${stored.observation.sha256}"
+                }
+            } else {
+                val temporary = File(destination, ".${rawTarget.name}.tmp")
+                try {
+                    GZIPOutputStream(BufferedOutputStream(FileOutputStream(temporary))).use { gzip ->
+                        gzip.write(stored.rawEvidence)
+                    }
+                    check(temporary.renameTo(rawTarget)) { "Could not publish raw evidence export: ${rawTarget.name}" }
+                } finally {
+                    temporary.delete()
+                }
+            }
+            exported++
+        }
+        return exported
+    }
     private fun validate(record: StoredSourceEvidence) {
         require(record.sourceUrl.isNotBlank())
         require(record.requestedUrl.isNotBlank())
