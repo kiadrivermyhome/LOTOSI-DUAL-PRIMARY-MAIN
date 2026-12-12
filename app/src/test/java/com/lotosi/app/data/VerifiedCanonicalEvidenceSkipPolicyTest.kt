@@ -81,12 +81,19 @@ class VerifiedCanonicalEvidenceSkipPolicyTest {
         )
     }
 
-    private fun observation(source: PrimarySource) = SourceObservation(
-        source = source,
-        identity = identity,
-        normalizedResult = normalized,
-        retrievedAt = Instant.parse("2026-12-12T00:00:00Z"),
-        parserVersion = "incremental-skip-test-v1",
-        sha256 = source.name.lowercase().padEnd(64, '0').take(64)
-    )
+    private fun observation(source: PrimarySource): SourceObservation {
+        val validSha256 = when (source) {
+            PrimarySource.XSKT_COM_VN -> "a".repeat(64)
+            PrimarySource.MINH_CHINH -> "b".repeat(64)
+            PrimarySource.MINH_NGOC_NET_VN -> "c".repeat(64)
+        }
+        return SourceObservation(
+            source = source,
+            identity = identity,
+            normalizedResult = normalized,
+            retrievedAt = Instant.parse("2026-12-12T00:00:00Z"),
+            parserVersion = "incremental-skip-test-v1",
+            sha256 = validSha256
+        )
+    }
 }
