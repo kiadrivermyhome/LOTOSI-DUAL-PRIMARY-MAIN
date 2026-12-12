@@ -65,6 +65,7 @@ class DataPoolBuilderTest(unittest.TestCase):
         db.execute("PRAGMA user_version=3")
 
         all_index = 0
+        metadata_counter = 0
         for scope, (product, slot) in pool.STREAMS.items():
             for index in range(per_stream):
                 all_index += 1
@@ -103,6 +104,12 @@ class DataPoolBuilderTest(unittest.TestCase):
                             product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id, evidence_sha256
                         ) VALUES (?, ?, ?, ?, ?, ?)
                     """, (product, draw_id, draw_at, slot, source, digest))
+                    metadata_counter += 1
+                    metadata = (
+                        f"evidence-record|{metadata_counter}|{product}|{draw_id}|{slot}|{source}|{digest}"
+                    ).encode("utf-8")
+                    metadata_id = pool.sha256_bytes(metadata)
+                    (self.evidence / f"{metadata_id}.evidence.gz").write_bytes(gzip.compress(metadata))
         db.commit()
         db.close()
 
@@ -118,6 +125,14 @@ class DataPoolBuilderTest(unittest.TestCase):
     def test_refuses_pool_when_any_stream_has_a_shortfall(self):
         self.make_database(per_stream=160)
         with self.assertRaisesRegex(pool.PoolValidationError, "incomplete"):
+            pool.build_archive(self.database, self.evidence, self.archive)
+        self.assertFalse(self.archive.exists())
+
+    def test_refuses_pool_if_evidence_metadata_record_is_missing(self):
+        self.make_database()
+        metadata = next(self.evidence.glob("*.evidence.gz"))
+        metadata.unlink()
+        with self.assertRaisesRegex(pool.PoolValidationError, "metadata files"):
             pool.build_archive(self.database, self.evidence, self.archive)
         self.assertFalse(self.archive.exists())
 
