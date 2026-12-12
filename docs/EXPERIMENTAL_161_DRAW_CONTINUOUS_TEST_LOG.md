@@ -48,3 +48,37 @@ An experimental pull request must remain draft until all acceptance tests pass. 
 - [ ] Android API 30+ minimum-platform verification, Kotlin compile, unit tests, APK build, emulator instrumentation and repository policy checks all PASS.
 - [ ] Final diff and raw-data integrity reviewed; user approval obtained.
 - [ ] Only then merge the reviewed PR into main.
+
+## Data Pool bootstrap implementation — 2026-12-12
+
+Current experimental HEAD: `1a84908d8146301be8e0b8f6bb75c0bd0c8a4f9b`.
+
+Implemented on the experiment branch:
+- Python package builder validates the SQLite v3 schema, exact six product/slot streams, 161 distinct TRUE rows per stream, source quorum evidence, each referenced raw-body SHA-256, payload structures and archive safety limits.
+- Python test suite covers a complete six-stream fixture, a 160/161 shortfall, and tampered raw evidence.
+- A GitHub-hosted validation workflow runs those tests on PR/push.
+- A main-only GitHub Release publisher accepts a successful main-branch staging artifact, validates it, uploads a hash-versioned ZIP first and advances the stable manifest last.
+- Android first-install WorkManager bootstrap reads the GitHub Release manifest, validates six stream counts and source policy, downloads the allowlisted asset, verifies byte count/SHA-256 and imports through the existing empty-store-only restore path.
+- Existing history/evidence causes bootstrap to skip. No local data is overwritten.
+- The bootstrap worker itself does not access provider websites.
+
+### CI at HEAD 1a84908
+
+| Workflow | Run ID | Status |
+|---|---:|---|
+| LOTOSI Data Pool Validation | 48951882050 | SUCCESS |
+| LOTOSI Clean Source Guard | 48951882063 | SUCCESS |
+| LOTOSI Android CI | 48951882073 | IN_PROGRESS |
+| LOTOSI CodeQL | 48951882049 | PENDING |
+
+Data Pool Validation includes three Python tests: full 161-per-stream fixture PASS; shortfall rejection PASS; raw-evidence hash tamper rejection PASS.
+
+### Data publication gate
+
+**NOT PUBLISHED / BLOCKED:** No staging artifact containing a real canonical SQLite database plus immutable evidence has been supplied. The last reviewed project handoff showed only five canonical records and did not prove 161 records for each of the six streams. Therefore no GitHub Release asset or seed database is being fabricated or published. APK bootstrap is wired but will retry until a valid Release manifest exists.
+
+The staging artifact required by `.github/workflows/publish-data-pool.yml` must contain exactly one `lotosi-canonical-history.db` and one `immutable-source-evidence/` directory. Its source workflow must have completed successfully on `main` (not a pull request). Publication is blocked unless every stream meets the 161-row/2-of-3 gates.
+
+### Changed-file inventory for this experiment
+
+13 files changed relative to main. Production Kotlin change is limited to the first-install data-pool client, WorkManager scheduler, AppContainer wiring, Application schedule hook and a shared restore entry point for a verified public bundle. No prediction algorithm, AI weights, training pipeline, provider set or existing canonical data was changed.
