@@ -52,7 +52,8 @@ class SyncDatePlanner {
 
         val canonicalRecords = records.filter { record ->
             record.identity.productId == product.productId &&
-                product.drawSlots.any { it.slotId == record.identity.drawSlot }
+                product.drawSlots.any { it.slotId == record.identity.drawSlot } &&
+                record.verificationStatus == com.lotosi.app.domain.VerificationStatus.TRUE.name
         }
         // Keep duplicates in the audit. A duplicate provider ID cannot be
         // counted twice, even when the session slot differs.
