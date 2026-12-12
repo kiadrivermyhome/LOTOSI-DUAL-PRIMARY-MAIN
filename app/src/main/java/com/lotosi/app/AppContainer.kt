@@ -388,7 +388,7 @@ class AppContainer(context: Context) {
     val primarySourceHttpClient = ApprovedPrimarySourceHttpClient()
     val primarySourceHtmlParser = PrimarySourceHtmlParser()
     val primarySourceAdapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
-        HttpPrimarySourceAdapter(source, primarySourceHttpClient, primarySourceHtmlParser)
+        HttpPrimarySourceAdapter(source, primarySourceHttpClient, primarySourceHtmlParser, evidenceStore = immutableEvidenceRepository)
     }
     val drawSyncCheckpointStore = SharedPreferencesDrawSyncCheckpointStore(
         context.getSharedPreferences("lotosi-draw-sync-checkpoints-v1", Context.MODE_PRIVATE)
