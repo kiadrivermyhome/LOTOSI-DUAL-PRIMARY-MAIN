@@ -109,9 +109,11 @@ jobs:
                   "productIds": product_ids,
               }
 
+          # production_app matches USER_AGENT in ApprovedPrimarySourceHttpClient.kt.
+          # research_android is an alternate test profile, not the current app User-Agent.
           user_agents = [
-              ("android", "LOTOSI-Android/1.0 (approved-source-refresh)"),
-              ("desktop_chrome", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
+              ("production_app", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
+              ("research_android", "LOTOSI-Android/1.0 (approved-source-refresh)"),
           ]
           allowed_hosts = {
               "xskt.com.vn", "www.xskt.com.vn",
@@ -277,7 +279,7 @@ jobs:
               if item.get("bodyBytes", 0) <= 0 or not item.get("sha256"):
                   raise SystemExit(f"Discovery index has no verifiable raw body: {item['name']}")
 
-          print(f"Capture completed: {successes}/{expected} responses, including {len(expected_index_items)} verified raw Discovery-index observations.")
+          print(f"Capture completed: {successes}/{expected} responses across production-app and alternate research Android profiles, including {len(expected_index_items)} verified raw Discovery-index observations.")
           if successes != expected:
               raise SystemExit(f"Incomplete provider capture: {successes}/{expected} responses. Review the manifest and rerun after resolving unavailable routes.")
           PY
