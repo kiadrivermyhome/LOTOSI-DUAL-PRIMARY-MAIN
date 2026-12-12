@@ -1,5 +1,6 @@
 package com.lotosi.app.data
 
+import kotlinx.coroutines.CancellationException
 import com.lotosi.app.domain.DiscoverLatestDrawUseCase
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LatestDrawDiscoveryQuery
@@ -150,16 +151,23 @@ class LatestDrawDiscoveryCoordinator(
             val results = coroutineScope {
                 adapters.map { adapter ->
                     async {
-                        adapter.source to runCatching {
-                            adapter.discover(
-                                PrimarySourceDiscoveryQuery(
-                                    productId = product.productId,
-                                    localDate = if (exactDateOnly) date else null,
-                                    drawSlot = query.drawSlot,
-                                    targetDrawId = targetDrawId
+                        val result: Result<SourceFetchResult> = try {
+                            Result.success(
+                                adapter.discover(
+                                    PrimarySourceDiscoveryQuery(
+                                        productId = product.productId,
+                                        localDate = if (exactDateOnly) date else null,
+                                        drawSlot = query.drawSlot,
+                                        targetDrawId = targetDrawId
+                                    )
                                 )
                             )
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            Result.failure(error)
                         }
+                        adapter.source to result
                     }
                 }.awaitAll()
             }
