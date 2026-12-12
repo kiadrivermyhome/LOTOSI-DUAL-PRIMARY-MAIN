@@ -16,7 +16,7 @@ Status: implementation in progress; this policy does not claim a populated produ
 
 ## First acquisition
 
-- Read each approved source/product discovery index once per initial run.
+- Read the XSKT `/200-ngay` discovery index once per product for the initial seed; do not download the other providers' index pages in this flow.
 - Extract natural provider-issued Draw IDs and exact date/session identities.
 - Fetch only exact source pages required to establish raw evidence and 2-of-3 agreement.
 - Never synthesize IDs, dates, results, or pagination URLs.
@@ -24,7 +24,7 @@ Status: implementation in progress; this policy does not claim a populated produ
 
 ## Daily incremental mode
 
-- Poll the approved discovery index once per source/product to discover newly published natural Draw IDs.
+- Poll the XSKT discovery index once per product to discover newly published natural Draw IDs. Use Minh Chính and Minh Ngọc only for exact-identity corroboration, stopping when any independent pair reaches the existing 2-of-3 quorum.
 - Do not re-fetch dated result pages for an identity already present as Canonical TRUE with at least two distinct, matching approved-source immutable evidence records.
 - Keep retrying identities that are pending, conflicting, missing a second source, or missing valid raw evidence.
 - Preserve raw captures and all old Canonical records. No overwrite or deletion.

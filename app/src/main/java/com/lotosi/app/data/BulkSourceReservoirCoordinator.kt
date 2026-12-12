@@ -427,7 +427,7 @@ class BulkSourceReservoirCoordinator(
         val detail = buildString {
             append("BỂ RAW RESERVOIR: ")
             append(pagesFetched)
-            append("/3 trang nguồn; ")
+            append(" trang index XSKT; ")
             append(drawIdsLatestFirst.size)
             append(" mã kỳ duy nhất; ")
             append(identities.size)
