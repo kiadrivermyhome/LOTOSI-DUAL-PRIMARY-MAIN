@@ -98,7 +98,18 @@ class HttpPrimarySourceAdapterTest {
         assertTrue("Discovery failed: $discovered", discovered is SourceFetchResult.Found)
         assertProvenance((discovered as SourceFetchResult.Found).capture)
 
-        assertEquals(2, fetcher.requests.size)
+        val targeted = adapter.discover(
+            PrimarySourceDiscoveryQuery(
+                productId = "MEGA_6_45",
+                localDate = null,
+                drawSlot = "EVENING",
+                targetDrawId = "01596"
+            )
+        )
+        assertTrue("Exact natural-ID discovery failed: $targeted", targeted is SourceFetchResult.Found)
+        assertProvenance((targeted as SourceFetchResult.Found).capture)
+
+        assertEquals(3, fetcher.requests.size)
         assertTrue(fetcher.requests.all { it.first == PrimarySource.XSKT_COM_VN })
         assertTrue(fetcher.requests.all { it.second == requestedUrl })
     }
