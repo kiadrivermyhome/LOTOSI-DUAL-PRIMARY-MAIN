@@ -163,64 +163,72 @@ def main(archive_path):
 
             got = {slot: (draw_id, result) for slot, draw_id, result in blocks}
             if date == "28-11-2026":
-                # The current raw capture returns HTTP 200 for the XSKT daily
-                # and dedicated routes but no Lotto result blocks. Treat this
-                # as missing evidence for this capture; never reconstruct it
-                # from another provider or an older artifact.
+                # The daily route may omit Lotto blocks while the dedicated
+                # 13h/21h routes still provide the source's dated observations.
+                # Missing daily content is acceptable only when both dedicated
+                # routes independently match the expected ID and payload.
                 if not blocks:
-                    for slot in ("13h", "21h"):
-                        check(got.get(slot) is None,
-                              f"28/11 XSKT daily {slot} evidence is absent in this capture")
-                        direct_name = f"xskt_lotto_{slot}_{date}.response"
-                        direct = BeautifulSoup(archive.read(direct_name), "html.parser")
-                        direct_blocks = [
-                            table for table in direct.select("table.result")
-                            if f"({slot})" in node_text(table)
-                        ]
-                        check(not direct_blocks,
-                              f"28/11 XSKT dedicated {slot} has no result block in this capture")
+                    check(not got,
+                          "28/11 XSKT daily route has no Lotto blocks in this capture")
                 else:
-                    # Partial availability or changed identity is a hard failure.
+                    check(len(blocks) == 2 and set(got) == {"13h", "21h"},
+                          "28/11 XSKT daily route contains exactly both Lotto slots")
                     for slot, expected_id, expected_numbers in (
                         ("13h", id13, nums13), ("21h", id21, nums21)
                     ):
                         check(got.get(slot) == (expected_id, expected_numbers),
                               f"28/11 XSKT daily {slot} identity/result binding")
-                        direct_name = f"xskt_lotto_{slot}_{date}.response"
-                        direct = BeautifulSoup(archive.read(direct_name), "html.parser")
-                        direct_blocks = [
-                            table for table in direct.select("table.result")
-                            if f"({slot})" in node_text(table)
-                        ]
-                        direct_records = []
-                        for table in direct_blocks:
-                            label = node_text(table.select_one(".kmt") or table)
-                            draw_match = re.search(r"#(\d{5})", label)
-                            result_match = re.search(
-                                r"Kết quả\s+((?:\d{2}\s+){5}\d{2})",
-                                node_text(table), re.IGNORECASE
-                            )
-                            direct_records.append((
-                                draw_match.group(1) if draw_match else None,
-                                result_match.group(1).split() if result_match else []
-                            ))
-                        check(direct_records == [(expected_id, expected_numbers)],
-                              f"28/11 XSKT dedicated {slot} identity/result binding")
-            elif date == "29-11-2026":
-                # The current capture has no XSKT Lotto blocks. A prior capture
-                # exposed transient #01037/#01038 values; retain that artifact
-                # as quarantined evidence, not as a current result.
-                check(not blocks,
-                      "29/11 XSKT daily page currently has no Lotto blocks; retain missing status")
-                for slot in ("13h", "21h"):
+                for slot, expected_id, expected_numbers in (
+                    ("13h", id13, nums13), ("21h", id21, nums21)
+                ):
                     direct_name = f"xskt_lotto_{slot}_{date}.response"
                     direct = BeautifulSoup(archive.read(direct_name), "html.parser")
-                    direct_blocks = [
-                        table for table in direct.select("table.result")
-                        if f"({slot})" in node_text(table)
-                    ]
-                    check(not direct_blocks,
-                          f"29/11 XSKT dedicated {slot} page currently has no Lotto block")
+                    direct_records = []
+                    for table in direct.select("table.result"):
+                        label = node_text(table.select_one(".kmt") or table)
+                        if f"({slot})" not in label:
+                            continue
+                        draw_match = re.search(r"#(\d{5})", label)
+                        result_match = re.search(
+                            r"Kết quả\s+((?:\d{2}\s+){5}\d{2})",
+                            node_text(table), re.IGNORECASE
+                        )
+                        direct_records.append((
+                            draw_match.group(1) if draw_match else None,
+                            result_match.group(1).split() if result_match else []
+                        ))
+                    check(direct_records == [(expected_id, expected_numbers)],
+                          f"28/11 XSKT dedicated {slot} identity/result binding")
+            elif date == "29-11-2026":
+                # The current immutable capture contains both historical slots.
+                # Validate exact identity and payload on the daily page and each
+                # dedicated slot page; do not treat the earlier missing-status
+                # assumption as authoritative.
+                check(len(blocks) == 2 and set(got) == {"13h", "21h"},
+                      "29/11 XSKT daily page contains exactly both Lotto slots")
+                for slot, expected_id, expected_numbers in (
+                    ("13h", id13, nums13), ("21h", id21, nums21)
+                ):
+                    check(got.get(slot) == (expected_id, expected_numbers),
+                          f"29/11 XSKT daily {slot} identity/result binding")
+                    direct_name = f"xskt_lotto_{slot}_{date}.response"
+                    direct = BeautifulSoup(archive.read(direct_name), "html.parser")
+                    direct_records = []
+                    for table in direct.select("table.result"):
+                        label = node_text(table.select_one(".kmt") or table)
+                        if f"({slot})" not in label:
+                            continue
+                        draw_match = re.search(r"#(\d{5})", label)
+                        result_match = re.search(
+                            r"Kết quả\s+((?:\d{2}\s+){5}\d{2})",
+                            node_text(table), re.IGNORECASE
+                        )
+                        direct_records.append((
+                            draw_match.group(1) if draw_match else None,
+                            result_match.group(1).split() if result_match else []
+                        ))
+                    check(direct_records == [(expected_id, expected_numbers)],
+                          f"29/11 XSKT dedicated {slot} identity/result binding")
             elif date == "01-12-2026":
                 check(got.get("13h") == (id13, nums13),
                       "01/12 XSKT 13h current identity/result binding")
