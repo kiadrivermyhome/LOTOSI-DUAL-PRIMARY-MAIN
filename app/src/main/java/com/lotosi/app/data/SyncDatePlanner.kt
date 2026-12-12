@@ -85,14 +85,15 @@ class SyncDatePlanner {
 
         // Freeze the current 161-ID input boundary at the largest known
         // provider/canonical ID. Backfill runs from this ID backwards.
+        val newestDrawId: BigInteger = requireNotNull(latestKnownId)
         val required = com.lotosi.app.domain.TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT
-        val oldestRequiredId = latestKnownId
-            .subtract(BigInteger.valueOf((required - 1).toLong()))
-            .max(BigInteger.ONE)
+        val proposedOldestId = newestDrawId.subtract(BigInteger.valueOf((required - 1).toLong()))
+        val oldestRequiredId: BigInteger =
+            if (proposedOldestId < BigInteger.ONE) BigInteger.ONE else proposedOldestId
         val expectedIdsLatestFirst = mutableListOf<BigInteger>()
-        var currentId = latestKnownId
-        while (currentId >= oldestRequiredId) {
-            expectedIdsLatestFirst += currentId
+        var currentId: BigInteger = newestDrawId
+        while (currentId.compareTo(oldestRequiredId) >= 0) {
+            expectedIdsLatestFirst.add(currentId)
             currentId = currentId.subtract(BigInteger.ONE)
         }
         val expectedIdSet = expectedIdsLatestFirst.toSet()
