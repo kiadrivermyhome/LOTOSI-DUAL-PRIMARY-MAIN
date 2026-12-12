@@ -282,27 +282,38 @@ class UpdateAllGamesCoordinator(
         var lastDiscovery = discovery
         var lastReport: ManualRefreshReport? = null
         val candidate = discovery.refreshCandidate
-        if (candidate != null) {
-            val candidateSlotValid = product.drawSlots.any { it.slotId == candidate.drawSlot }
-            if (candidate.productId != task.productId || !candidateSlotValid ||
-                !DrawIdSequenceAuditor.isNaturalDrawId(candidate.drawId)
+        // Persist any unambiguous source captures even before quorum is reached.
+        // ManualRefreshCoordinator writes immutable evidence/audit records but
+        // never writes Canonical History unless its own exact 2-of-3 gate passes.
+        val evidenceCandidate = candidate
+            ?: discovery.report?.candidateIdentities?.singleOrNull()
+        if (evidenceCandidate != null && discovery.captures.isNotEmpty()) {
+            val candidateSlotValid = product.drawSlots.any { it.slotId == evidenceCandidate.drawSlot }
+            if (evidenceCandidate.productId != task.productId || !candidateSlotValid ||
+                !DrawIdSequenceAuditor.isNaturalDrawId(evidenceCandidate.drawId)
             ) {
                 aggregate = aggregate.include(UpdateAllGamesDisposition.CONFLICT)
             } else {
                 val sameNumericId = records.filter {
-                    it.identity.productId == candidate.productId &&
+                    it.identity.productId == evidenceCandidate.productId &&
                         DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) &&
-                        DrawIdSequenceAuditor.compareNaturalDrawIds(it.identity.drawId, candidate.drawId) == 0
+                        DrawIdSequenceAuditor.compareNaturalDrawIds(
+                            it.identity.drawId, evidenceCandidate.drawId
+                        ) == 0
                 }
                 when {
-                    sameNumericId.any { it.identity.drawSlot == candidate.drawSlot } ->
+                    sameNumericId.any { it.identity.drawSlot == evidenceCandidate.drawSlot } ->
                         aggregate = aggregate.include(UpdateAllGamesDisposition.ALREADY_CURRENT)
                     sameNumericId.isNotEmpty() ->
                         aggregate = aggregate.include(UpdateAllGamesDisposition.CONFLICT)
                     else -> {
                         onEvent(UpdateAllGamesEvent.VerificationStarted(task, discovery))
                         val report = try {
-                            manualRefresh.refresh(candidate, discovery.captures, discovery.sourceOutcomes)
+                            manualRefresh.refresh(
+                                evidenceCandidate,
+                                discovery.captures,
+                                discovery.sourceOutcomes
+                            )
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
@@ -370,7 +381,10 @@ class UpdateAllGamesCoordinator(
                 .filter(DrawIdSequenceAuditor::isNaturalDrawId)
                 .distinctBy { it.toBigInteger() }
                 .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
+            // A single unambiguous exact identity is sufficient to persist
+            // successful raw captures/audit while the 2-of-3 result is pending.
             val exact = targeted.refreshCandidate
+                ?: targeted.report?.candidateIdentities?.singleOrNull()
             val disposition = when {
                 exact != null &&
                     exact.productId == product.productId &&
