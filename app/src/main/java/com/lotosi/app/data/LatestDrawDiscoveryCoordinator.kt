@@ -108,16 +108,17 @@ class LatestDrawDiscoveryCoordinator(
             exactDateOnly = false,
             targetDrawId = targetDrawId
         )
-        if (indexed.status == LatestDrawDiscoveryStatus.QUORUM_TRUE ||
-            indexed.status == LatestDrawDiscoveryStatus.CONFLICT ||
-            indexed.status == LatestDrawDiscoveryStatus.AMBIGUOUS
-        ) return indexed
+        if (indexed.status == LatestDrawDiscoveryStatus.QUORUM_TRUE) return indexed
 
         val seedCaptures = indexed.captures.distinctBy { it.observation.source }
-        if (seedCaptures.size != 1) return indexed
+        if (seedCaptures.isEmpty()) return indexed
 
-        val seed = seedCaptures.single()
-        val seedIdentity = seed.observation.identity
+        // Multiple index captures may disagree on payload while agreeing on
+        // the exact draw identity. In that case the one remaining provider can
+        // still establish or reject a 2-of-3 majority on the source-proven date.
+        // Different dates/slots for the same natural ID remain fail-closed.
+        val seedIdentity = seedCaptures.first().observation.identity
+        if (seedCaptures.any { it.observation.identity != seedIdentity }) return indexed
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: return indexed
         val lottoAllSessions = product.productId == LotteryProduct.LOTTO_5_35.productId &&
