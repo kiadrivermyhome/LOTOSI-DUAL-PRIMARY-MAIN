@@ -322,6 +322,44 @@ class LatestDrawDiscoveryCoordinatorTest {
     }
 
     @Test
+    fun remainingProviderCanResolveSameIdentityIndexPayloadDissent() = runBlocking {
+        val target = identity("01597", "2026-12-04T11:00:00Z")
+        val calls = mutableListOf<Triple<PrimarySource, LocalDate?, String?>>()
+        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+            FakeAdapter(source) { request ->
+                calls += Triple(source, request.localDate, request.targetDrawId)
+                when {
+                    request.localDate == null && source == PrimarySource.XSKT_COM_VN ->
+                        found(source, target)
+                    request.localDate == null && source == PrimarySource.MINH_NGOC_NET_VN ->
+                        found(source, target, normalizedResult = "02,03,04,05,06,07")
+                    request.localDate == null ->
+                        SourceFetchResult.Invalid("Target ID is outside this index.")
+                    request.localDate == LocalDate.of(2026, 12, 4) ->
+                        found(source, target)
+                    else -> SourceFetchResult.Invalid("Unexpected exact-date request.")
+                }
+            }
+        }
+        val now = LocalDate.of(2026, 12, 4).atTime(12, 0)
+            .atZone(vietnamZone).toInstant()
+
+        val result = LatestDrawDiscoveryCoordinator(
+            adapters,
+            clock = fixedClock(LocalDate.of(2026, 12, 4), LocalTime.NOON)
+        ).discoverByDrawId(query, "01597", now)
+
+        assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
+        assertEquals(target, result.refreshCandidate)
+        assertEquals(1, calls.count { it.first == PrimarySource.XSKT_COM_VN })
+        assertEquals(2, calls.count { it.first == PrimarySource.MINH_CHINH })
+        assertEquals(1, calls.count { it.first == PrimarySource.MINH_NGOC_NET_VN })
+        assertEquals(3, result.captures.size)
+        assertEquals("CAPTURED", result.sourceOutcomes[PrimarySource.XSKT_COM_VN])
+        assertEquals("CAPTURED", result.sourceOutcomes[PrimarySource.MINH_CHINH])
+    }
+
+    @Test
     fun alternateProviderCanSeedExactDateWhenXsktIndexHasTheTargetGap() = runBlocking {
         val target = identity("01597", "2026-12-04T11:00:00Z")
         val calls = mutableListOf<Triple<PrimarySource, LocalDate?, String?>>()
@@ -447,7 +485,8 @@ class LatestDrawDiscoveryCoordinatorTest {
     private fun found(
         source: PrimarySource,
         identity: DrawIdentity,
-        responseHeaders: Map<String, String> = emptyMap()
+        responseHeaders: Map<String, String> = emptyMap(),
+        normalizedResult: String = "1,2,3,4,5,6"
     ): SourceFetchResult {
         val payload = LotteryResultPayload.NumberDraw(
             productId = identity.productId,
@@ -459,7 +498,7 @@ class LatestDrawDiscoveryCoordinatorTest {
         val observation = SourceObservation(
             source = source,
             identity = identity,
-            normalizedResult = "1,2,3,4,5,6",
+            normalizedResult = normalizedResult,
             retrievedAt = identity.drawAt.plusSeconds(60),
             parserVersion = "discovery-test-v2",
             sha256 = digest
