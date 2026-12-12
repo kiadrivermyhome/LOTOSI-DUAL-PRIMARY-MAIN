@@ -150,18 +150,18 @@ class DataPoolBuilderTest(unittest.TestCase):
                         payload_kind, payload_data, verification_status, saved_at_epoch_ms
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, 'TRUE', ?)
                 """, (product, draw_id, draw_at, slot, product, kind, json.dumps(payload), draw_at))
-                for source, digest in source_hashes.items():
+                for source, raw_sha in source_hashes.items():
+                    metadata_counter += 1
+                    metadata = self.encode_evidence_metadata(
+                        source, product, draw_id, draw_at, slot, raw_sha, len(source_bodies[source])
+                    )
+                    metadata_id = pool.sha256_bytes(metadata)
+                    (self.evidence / f"{metadata_id}.evidence.gz").write_bytes(gzip.compress(metadata))
                     db.execute("""
                         INSERT INTO canonical_draw_evidence (
                             product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id, evidence_sha256
                         ) VALUES (?, ?, ?, ?, ?, ?)
-                    """, (product, draw_id, draw_at, slot, source, digest))
-                    metadata_counter += 1
-                    metadata = self.encode_evidence_metadata(
-                        source, product, draw_id, draw_at, slot, digest, len(source_bodies[source])
-                    )
-                    metadata_id = pool.sha256_bytes(metadata)
-                    (self.evidence / f"{metadata_id}.evidence.gz").write_bytes(gzip.compress(metadata))
+                    """, (product, draw_id, draw_at, slot, source, metadata_id))
         db.commit()
         db.close()
 
