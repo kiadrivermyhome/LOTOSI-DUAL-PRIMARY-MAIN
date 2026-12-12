@@ -31,7 +31,7 @@ class UpdateAllGamesCoordinatorTest {
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
 
     @Test
-    fun processesSixProductSlotsUsingProductIndexAndNeverCreatesDateTargets() = runBlocking {
+    fun processesFiveProductStreamsAndCombinesLottoSessionsWithoutDateTargets() = runBlocking {
         val history = MutableHistoryReader()
         val discoveries = mutableListOf<LatestDrawDiscoveryQuery>()
         val runner = object : LatestDrawDiscoveryRunner {
@@ -55,8 +55,7 @@ class UpdateAllGamesCoordinatorTest {
             "MAX_3D_PRO::EVENING",
             "MEGA_6_45::EVENING",
             "MAX_3D::EVENING",
-            "LOTTO_5_35::DAY_13",
-            "LOTTO_5_35::NIGHT_21"
+            "LOTTO_5_35::ALL_SESSIONS"
         )
         assertEquals(expected, summary.tasks.map { it.rowId })
         val expectedDiscoveryQueries = listOf(
@@ -64,14 +63,13 @@ class UpdateAllGamesCoordinatorTest {
             "MAX_3D_PRO::EVENING",
             "MEGA_6_45::EVENING",
             "MAX_3D::EVENING",
-            "LOTTO_5_35::ALL_SESSIONS",
             "LOTTO_5_35::ALL_SESSIONS"
         )
         assertEquals(expectedDiscoveryQueries, discoveries.map { "${it.productId}::${it.drawSlot}" })
-        assertEquals(6, summary.completedTasks)
-        assertEquals(6, summary.counts.pending)
+        assertEquals(5, summary.completedTasks)
+        assertEquals(5, summary.counts.pending)
         assertEquals(0, summary.counts.failed)
-        assertEquals(6, events.filterIsInstance<UpdateAllGamesEvent.PlanResolved>().size)
+        assertEquals(5, events.filterIsInstance<UpdateAllGamesEvent.PlanResolved>().size)
         events.filterIsInstance<UpdateAllGamesEvent.PlanResolved>().forEach { event ->
             assertNull("A sync plan must never contain a calendar draw target.", event.plan.date)
             assertNull(event.plan.inspectedDate)
