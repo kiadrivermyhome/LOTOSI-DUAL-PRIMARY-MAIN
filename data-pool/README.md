@@ -14,6 +14,16 @@ GitHub Releases is the immutable distribution point for a versioned SQLite canon
 
 Each product stream must contain at least 161 distinct canonical records with verification_status TRUE, and its latest 161 natural Draw IDs must be consecutive without gaps. Lotto 5/35 counts both daily sessions together; each row retains its actual DAY_13 or NIGHT_21 slot. Do not require 161 per Lotto session. Each canonical record must have at least two independent active-source evidence references and matching SHA-256-addressed raw blobs.
 
+## Long-term history retention vs. training window
+
+Canonical History is the long-term verified history store, not a 161-row cache. Keep every canonical TRUE record that passes the existing identity, schema, exact 2-of-3 evidence, raw SHA-256 and chronology checks. Do not delete or trim older verified records when a new draw arrives.
+
+The 161-draw requirement is a minimum readiness threshold for publishing a stream and the exact size of each training snapshot; it is not a maximum size for Canonical History or the Data Pool bundle. The bundle must preserve all admitted canonical rows and their immutable evidence. Manifest streamCounts report the full retained history count, which may be greater than 161.
+
+For each training or prospective-forecast snapshot, select exactly the latest 161 consecutive natural provider Draw IDs at that snapshot's cutoff. When a new draw is verified and committed, a newly created snapshot slides forward: it includes the new draw and excludes only the oldest draw from that snapshot. The old draw remains in Canonical History and in future audit/backup bundles. LOTTO_5_35 continues to use one combined ALL_SESSIONS sequence, preserving each row's DAY_13 or NIGHT_21 slot.
+
+Only verified TRUE canonical rows with the matching immutable evidence may enter a training snapshot. Pending, conflicting, malformed or evidence-incomplete source captures remain in the evidence/audit layer and do not count toward the 161-draw input. This policy does not automatically enable or start neural training; the existing feature, snapshot, training and approval gates remain in force.
+
 ## Package format
 
 The released ZIP deliberately reuses the existing LOTOSI_BACKUP v1 archive layout:

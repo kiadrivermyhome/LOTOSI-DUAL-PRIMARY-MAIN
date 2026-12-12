@@ -209,4 +209,46 @@ class TrainingAdmissionPolicyTest {
         )))
         assertFalse(decision.eligible)
     }
+
+    @Test
+    fun everyPossiblePairAmongThreeApprovedSourcesPassesTrainingAdmissionWithItsOwnEvidence() {
+        val pairs = listOf(
+            listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
+            listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_NGOC_NET_VN),
+            listOf(PrimarySource.MINH_CHINH, PrimarySource.MINH_NGOC_NET_VN)
+        )
+
+        pairs.forEach { pair ->
+            val observations = pair.map { source -> observation(source) }
+            val verification = TwoOfThreeVerifier().verify(identity, observations)
+            val proofs = pair.map { source ->
+                val url = when (source) {
+                    PrimarySource.XSKT_COM_VN -> "https://xskt.com.vn/result"
+                    PrimarySource.MINH_CHINH -> "https://www.minhchinh.com/result"
+                    PrimarySource.MINH_NGOC_NET_VN -> "https://xosominhngoc.net.vn/result"
+                    else -> error("Inactive source is not permitted in training evidence.")
+                }
+                evidence(source, url)
+            }
+
+            val decision = policy.evaluate(
+                TrainingAdmissionRequest(
+                    expectedIdentity = identity,
+                    expectedNormalizedResult = "1,2,3,4,5,6",
+                    payload = LotteryResultPayload.NumberDraw(
+                        "MEGA_6_45", listOf("1", "2", "3", "4", "5", "6")
+                    ),
+                    verification = verification,
+                    observations = observations,
+                    evidence = proofs,
+                    evaluatedAt = evaluatedAt
+                )
+            )
+
+            assertTrue("$pair: ${decision.reason}", decision.eligible)
+            assertEquals(pair.toSet(), decision.acceptedSources)
+            assertTrue(decision.rejectedSources.isEmpty())
+        }
+    }
+
 }
