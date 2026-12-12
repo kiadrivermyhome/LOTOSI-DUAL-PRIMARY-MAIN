@@ -38,6 +38,7 @@ jobs:
           python-version: '3.12'
 
       - name: Validate source artifact provenance
+        id: provenance
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.pool_artifact_run_id }}
@@ -45,10 +46,17 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
-          run_json="$(gh run view "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --json conclusion,headSha,headBranch,workflowName)"
+          run_json="$(gh run view "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --json conclusion,headSha,headBranch,event,workflowName)"
           conclusion="$(jq -r '.conclusion' <<<"$run_json")"
+          source_branch="$(jq -r '.headBranch' <<<"$run_json")"
+          source_event="$(jq -r '.event' <<<"$run_json")"
+          source_commit="$(jq -r '.headSha' <<<"$run_json")"
           [[ "$conclusion" == "success" ]]
-          echo "Source artifact run: $run_json"
+          [[ "$source_branch" == "main" ]]
+          [[ "$source_event" != "pull_request" ]]
+          [[ "$source_commit" =~ ^[0-9a-f]{40}$ ]]
+          echo "source_commit_sha=$source_commit" >> "$GITHUB_OUTPUT"
+          echo "Trusted source artifact run: $run_json"
 
       - name: Download canonical pool staging artifact
         env:
@@ -66,6 +74,7 @@ jobs:
         shell: bash
         env:
           STAGING_DIR: ${{ runner.temp }}/lotosi-pool-staging
+          SOURCE_COMMIT_SHA: ${{ steps.provenance.outputs.source_commit_sha }}
         run: |
           set -euo pipefail
           mapfile -t databases < <(find "$STAGING_DIR" -type f -name 'lotosi-canonical-history.db' -print)
@@ -78,7 +87,7 @@ jobs:
             --evidence-dir "${evidence_dirs[0]}" \
             --archive dist/LOTOSI_DATA_POOL.zip \
             --manifest dist/LOTOSI_DATA_POOL_MANIFEST.json \
-            --source-commit "$GITHUB_SHA"
+            --source-commit "$SOURCE_COMMIT_SHA"
           digest="$(sha256sum dist/LOTOSI_DATA_POOL.zip | awk '{print $1}')"
           asset="LOTOSI_DATA_POOL_${digest:0:16}.zip"
           cp dist/LOTOSI_DATA_POOL.zip "dist/$asset"
