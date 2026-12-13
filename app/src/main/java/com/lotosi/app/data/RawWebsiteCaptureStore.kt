@@ -85,7 +85,13 @@ class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteC
         directory.listFiles().orEmpty().filter { it.isFile && it.name.matches(CAPTURE_FILE) }
             .map { it.name.removeSuffix(".capture") }.sorted()
 
-    private fun RawWebsiteCapture.sameCapture(other: RawWebsiteCapture): Boolean =\n        requestedUrl == other.requestedUrl && finalUrl == other.finalUrl &&\n            retrievedAt == other.retrievedAt && httpStatus == other.httpStatus &&\n            contentType == other.contentType && responseHeaders == other.responseHeaders &&\n            body.contentEquals(other.body) && sha256 == other.sha256\n\n    private fun metadataBytes(c: RawWebsiteCapture): ByteArray {
+    private fun RawWebsiteCapture.sameCapture(other: RawWebsiteCapture): Boolean =
+        requestedUrl == other.requestedUrl && finalUrl == other.finalUrl &&
+            retrievedAt == other.retrievedAt && httpStatus == other.httpStatus &&
+            contentType == other.contentType && responseHeaders == other.responseHeaders &&
+            body.contentEquals(other.body) && sha256 == other.sha256
+
+    private fun metadataBytes(c: RawWebsiteCapture): ByteArray {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
             out.writeInt(MAGIC); out.writeInt(VERSION)
