@@ -18,7 +18,12 @@ class FileRawWebsiteCaptureRepositoryTest {
             val capture = sample(body)
             val store = FileRawWebsiteCaptureRepository(root)
             val id = store.append(capture)
-            val restored = store.read(id)\n            assertNotNull(restored)\n            assertEquals(capture.requestedUrl, restored!!.requestedUrl)\n            assertEquals(capture.finalUrl, restored.finalUrl)\n            assertEquals(capture.sha256, restored.sha256)\n            assertTrue(capture.body.contentEquals(restored.body))
+            val restored = store.read(id)
+            assertNotNull(restored)
+            assertEquals(capture.requestedUrl, restored!!.requestedUrl)
+            assertEquals(capture.finalUrl, restored.finalUrl)
+            assertEquals(capture.sha256, restored.sha256)
+            assertTrue(capture.body.contentEquals(restored.body))
             assertEquals(listOf(id), store.listCaptureIds())
         } finally { root.deleteRecursively() }
     }
