@@ -36,14 +36,14 @@ class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteC
         val id = sha256(metadataBytes(capture))
         val metadataFile = File(directory, "$id.capture")
         if (metadataFile.exists()) {
-            check(read(id) == capture) { "Existing raw capture ID contains different or corrupt data." }
+            check(read(id)?.sameCapture(capture) == true) { "Existing raw capture ID contains different or corrupt data." }
             return id
         }
         val bodyFile = File(directory, "${capture.sha256}.body.gz")
         if (!bodyFile.exists()) writeBodyAtomically(capture.body, bodyFile)
         check(readBody(bodyFile, capture.body.size).contentEquals(capture.body))
         writeAtomically(metadataBytes(capture), metadataFile)
-        check(read(id) == capture) { "Raw capture failed persisted read-back verification." }
+        check(read(id)?.sameCapture(capture) == true) { "Raw capture failed persisted read-back verification." }
         return id
     }
 
@@ -85,7 +85,7 @@ class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteC
         directory.listFiles().orEmpty().filter { it.isFile && it.name.matches(CAPTURE_FILE) }
             .map { it.name.removeSuffix(".capture") }.sorted()
 
-    private fun metadataBytes(c: RawWebsiteCapture): ByteArray {
+    private fun RawWebsiteCapture.sameCapture(other: RawWebsiteCapture): Boolean =\n        requestedUrl == other.requestedUrl && finalUrl == other.finalUrl &&\n            retrievedAt == other.retrievedAt && httpStatus == other.httpStatus &&\n            contentType == other.contentType && responseHeaders == other.responseHeaders &&\n            body.contentEquals(other.body) && sha256 == other.sha256\n\n    private fun metadataBytes(c: RawWebsiteCapture): ByteArray {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
             out.writeInt(MAGIC); out.writeInt(VERSION)
