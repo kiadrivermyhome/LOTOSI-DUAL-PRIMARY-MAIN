@@ -114,8 +114,11 @@ def _payload_is_valid(product: str, kind: str, raw: str) -> bool:
     if product in {"MAX_3D", "MAX_3D_PRO"}:
         if kind != "THREE_DIGIT_DRAW" or not isinstance(payload, dict):
             return False
+        # Repeated three-digit values are valid lots; validate structure/count only.
         expected = {"SPECIAL": 2, "FIRST": 4, "SECOND": 6, "THIRD": 8}
         if set(payload) != set(expected):
+            return False
+        if sum(len(values) for values in payload.values() if isinstance(values, list)) != 20:
             return False
         for group, count in expected.items():
             values = payload[group]
