@@ -150,6 +150,6 @@ class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteC
         const val MAX_HEADER_VALUE = 4096
         val HASH = Regex("[a-f0-9]{64}")
         val CAPTURE_FILE = Regex("[a-f0-9]{64}\\.capture")
-        val SENSITIVE_HEADERS = setOf("set-cookie", "set-cookie2", "cookie", "authorization", "proxy-authorization")
+        val SENSITIVE_HEADERS = setOf("set-cookie", "set-cookie2", "cookie", "authorization", "proxy-authorization", "www-authenticate", "proxy-authenticate")
     }
 }
