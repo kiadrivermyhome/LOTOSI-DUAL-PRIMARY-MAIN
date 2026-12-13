@@ -16,15 +16,16 @@ Status: implementation in progress; this policy does not claim a populated produ
 
 ## First acquisition
 
-- Read the XSKT `/200-ngay` discovery index once per product for the initial seed; do not download the other providers' index pages in this flow.
-- Extract natural provider-issued Draw IDs and exact date/session identities.
-- Fetch only exact source pages required to establish raw evidence and 2-of-3 agreement.
+- Run one source-specific discovery collector for each approved provider/product index: XSKT, Minh Chính, and Minh Ngọc. Each collector preserves its own source identity, requested/final URL, retrieval time, parser version, and raw SHA-256.
+- Route parsed observations into the same five logical product reservoirs; never create a source-specific Canonical writer or a second canonical schema.
+- Union natural provider-issued Draw IDs and exact date/session identities across collectors. Deduplicate by exact identity, not by Draw ID alone.
+- Reuse index captures as immutable source evidence. Fetch exact source pages only for missing/invalid observations needed to establish the existing 2-of-3 agreement.
 - Never synthesize IDs, dates, results, or pagination URLs.
 - The current verified endpoint contract exposes XSKT `/200-ngay` indexes and product indexes for Minh Ngọc/Minh Chính. It does not yet establish a verified cursor/page-number contract for complete all-time provider history. Therefore the current 200-day XSKT index must not be represented as a complete lifetime archive. Extend historical pagination only after observing and testing actual provider navigation links.
 
 ## Daily incremental mode
 
-- Poll the XSKT discovery index once per product to discover newly published natural Draw IDs. Use Minh Chính and Minh Ngọc only for exact-identity corroboration, stopping when any independent pair reaches the existing 2-of-3 quorum.
+- Poll each of the three approved discovery indexes once per product scope to discover newly published natural Draw IDs. Reconcile their candidates by exact product + Draw ID + local date + slot; stop exact-date corroboration once any independent pair reaches the existing 2-of-3 quorum.
 - Do not re-fetch dated result pages for an identity already present as Canonical TRUE with at least two distinct, matching approved-source immutable evidence records.
 - Keep retrying identities that are pending, conflicting, missing a second source, or missing valid raw evidence.
 - Preserve raw captures and all old Canonical records. No overwrite or deletion.
@@ -32,7 +33,7 @@ Status: implementation in progress; this policy does not claim a populated produ
 
 ## Required per-run counters
 
-Report separately: index pages requested, index pages parsed, natural IDs discovered, new identities, already-complete identities skipped, exact pages requested, raw evidence records appended, pending quorum, conflicts, parser failures, Canonical TRUE inserted, and remaining backfill IDs.
+Report separately: index pages requested/parsed by source, natural IDs discovered by source and union, exact identities after deduplication, already-complete identities skipped, exact pages requested, raw evidence records appended, pending quorum, conflicts, parser failures, Canonical TRUE inserted, and remaining backfill IDs.
 
 A raw HTTP response, raw evidence record, index link, or duplicate capture is never counted as a lottery draw.
 
