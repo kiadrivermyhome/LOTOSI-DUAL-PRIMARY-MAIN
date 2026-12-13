@@ -269,5 +269,39 @@ class DataPoolBuilderTest(unittest.TestCase):
         self.assertFalse(self.archive.exists())
 
 
+    def test_lotto_special_number_may_overlap_a_main_number(self):
+        payload = {"mainNumbers": ["1", "2", "3", "4", "5"], "specialNumber": "5"}
+        self.assertTrue(pool._payload_is_valid("LOTTO_5_35", "NUMBER_DRAW", json.dumps(payload)))
+
+    def test_lotto_main_numbers_must_remain_unique(self):
+        payload = {"mainNumbers": ["1", "2", "2", "4", "5"], "specialNumber": "5"}
+        self.assertFalse(pool._payload_is_valid("LOTTO_5_35", "NUMBER_DRAW", json.dumps(payload)))
+
+    def test_six_number_games_reject_duplicate_main_numbers(self):
+        for product, maximum in (("MEGA_6_45", 45), ("POWER_6_55", 55)):
+            payload = {"mainNumbers": ["1", "2", "2", "4", "5", "6"],
+                       "specialNumber": None if product == "MEGA_6_45" else "30"}
+            self.assertFalse(pool._payload_is_valid(product, "NUMBER_DRAW", json.dumps(payload)))
+
+    def test_three_digit_draw_allows_repeated_lots_but_requires_exactly_twenty(self):
+        payload = {
+            "SPECIAL": ["001", "001"],
+            "FIRST": ["002", "002", "003", "004"],
+            "SECOND": ["005", "005", "006", "007", "008", "009"],
+            "THIRD": ["010", "011", "012", "013", "014", "015", "016", "017"],
+        }
+        self.assertEqual(20, sum(len(values) for values in payload.values()))
+        self.assertTrue(pool._payload_is_valid("MAX_3D", "THREE_DIGIT_DRAW", json.dumps(payload)))
+
+    def test_three_digit_draw_rejects_any_count_other_than_twenty_lots(self):
+        payload = {
+            "SPECIAL": ["001", "001"],
+            "FIRST": ["002", "002", "003", "004"],
+            "SECOND": ["005", "005", "006", "007", "008", "009"],
+            "THIRD": ["010", "011", "012", "013", "014", "015", "016"],
+        }
+        self.assertFalse(pool._payload_is_valid("MAX_3D_PRO", "THREE_DIGIT_DRAW", json.dumps(payload)))
+
+
 if __name__ == "__main__":
     unittest.main()
