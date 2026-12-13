@@ -151,6 +151,7 @@ class BulkSourceReservoirCoordinator(
                     continue
                 }
             }
+            indexPagesRequested++
             val fetch = try {
                 httpFetcher.fetch(source, url)
             } catch (cancelled: CancellationException) {
@@ -182,7 +183,7 @@ class BulkSourceReservoirCoordinator(
                     if (batch.isEmpty()) {
                         indexOutcomes[source] = "INDEX_NO_PARSEABLE_RECORDS"
                     } else {
-                        pagesFetched++
+                        indexPagesParsed++
                         indexCaptures += batch
                         indexOutcomes[source] = "INDEX_BATCH_CAPTURED:${batch.size}"
                     }
@@ -426,8 +427,10 @@ class BulkSourceReservoirCoordinator(
         }
         val detail = buildString {
             append("BỂ RAW RESERVOIR: ")
-            append(pagesFetched)
-            append(" trang index XSKT; ")
+            append(indexPagesParsed)
+            append("/")
+            append(indexPagesRequested)
+            append(" trang index đã phân tích/đã yêu cầu từ ba bộ thu thập; ")
             append(drawIdsLatestFirst.size)
             append(" mã kỳ duy nhất; ")
             append(identities.size)
