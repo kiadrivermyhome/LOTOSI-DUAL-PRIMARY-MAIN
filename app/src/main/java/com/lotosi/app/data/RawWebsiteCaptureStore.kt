@@ -58,10 +58,14 @@ class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteC
                 require(input.readInt() == MAGIC && input.readInt() == VERSION)
                 val requested = input.readUTF()
                 val final = input.readUTF()
+                require(isSafeHttpsUrl(requested) && isSafeHttpsUrl(final))
                 val retrieved = Instant.ofEpochSecond(input.readLong(), input.readInt().toLong())
                 val status = input.readInt()
+                require(status in 200..299)
                 val type = input.readUTF()
+                require(type.length <= MAX_HEADER_VALUE)
                 val digest = input.readUTF()
+                require(digest.matches(HASH))
                 val length = input.readInt()
                 require(length in 1..MAX_BODY_BYTES)
                 val headerCount = input.readInt()
@@ -70,6 +74,10 @@ class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteC
                 repeat(headerCount) {
                     val key = input.readUTF()
                     val value = input.readUTF()
+                    require(key.matches(Regex("[a-z0-9-]{1,64}")))
+                    require(key !in SENSITIVE_HEADERS)
+                    require(value.isNotBlank() && value.length <= MAX_HEADER_VALUE)
+                    require(value.none { it == '\\r' || it == '\\n' })
                     require(headers.put(key, value) == null)
                 }
                 require(input.read() == -1)
@@ -106,7 +114,7 @@ class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteC
     }
 
     private fun writeAtomically(bytes: ByteArray, target: File) {
-        val temp = File(directory, ".${target.name}.tmp")
+        val temp = File.createTempFile(".${target.name}.", ".tmp", directory)
         try {
             FileOutputStream(temp).use { stream -> stream.write(bytes); stream.fd.sync() }
             if (!temp.renameTo(target)) {
@@ -116,7 +124,7 @@ class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteC
     }
 
     private fun writeBodyAtomically(body: ByteArray, target: File) {
-        val temp = File(directory, ".${target.name}.tmp")
+        val temp = File.createTempFile(".${target.name}.", ".tmp", directory)
         try {
             FileOutputStream(temp).use { stream ->
                 val gzip = GZIPOutputStream(stream)
@@ -144,6 +152,13 @@ class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteC
         }
         return output.toByteArray().also { require(it.size == expected) }
     }
+
+    private fun isSafeHttpsUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme.equals("https", ignoreCase = true) &&
+            !uri.host.isNullOrBlank() && uri.userInfo == null &&
+            (uri.port == -1 || uri.port == 443)
+    }.getOrDefault(false)
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
