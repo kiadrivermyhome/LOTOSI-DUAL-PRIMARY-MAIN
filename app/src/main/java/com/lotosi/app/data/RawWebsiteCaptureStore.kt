@@ -78,7 +78,7 @@ class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteC
                     require(key.matches(Regex("[a-z0-9-]{1,64}")))
                     require(key !in SENSITIVE_HEADERS)
                     require(value.isNotBlank() && value.length <= MAX_HEADER_VALUE)
-                    require(value.none { it == '\\r' || it == '\\n' })
+                    require(value.none { it.code == 13 || it.code == 10 })
                     require(headers.put(key, value) == null)
                 }
                 require(input.read() == -1)
