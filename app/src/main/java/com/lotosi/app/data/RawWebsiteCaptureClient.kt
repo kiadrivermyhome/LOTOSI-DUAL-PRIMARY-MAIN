@@ -39,7 +39,8 @@ class RawWebsiteCaptureClient(
     private val connectTimeoutMs: Int = 15_000,
     private val readTimeoutMs: Int = 30_000,
     private val maxResponseBytes: Int = 16 * 1024 * 1024,
-    private val maxRedirects: Int = 8
+    private val maxRedirects: Int = 8,
+    private val captureStore: RawWebsiteCaptureStore? = null
 ) {
     suspend fun fetch(url: String): RawWebsiteFetchResult = withContext(Dispatchers.IO) {
         capture(url)
@@ -88,12 +89,12 @@ class RawWebsiteCaptureClient(
                 val headers = connection.headerFields.entries.mapNotNull { (key, values) ->
                     key?.lowercase()?.let { it to values.orEmpty().joinToString(", ") }
                 }.toMap()
-                return RawWebsiteFetchResult.Success(
-                    RawWebsiteCapture(
-                        requestedUrl, current.toExternalForm(), Instant.now(), status,
-                        connection.getHeaderField("Content-Type").orEmpty(), headers, body, sha
-                    )
+                val capture = RawWebsiteCapture(
+                    requestedUrl, current.toExternalForm(), Instant.now(), status,
+                    connection.getHeaderField("Content-Type").orEmpty(), headers, body, sha
                 )
+                captureStore?.append(capture)
+                return RawWebsiteFetchResult.Success(capture)
             } catch (error: Exception) {
                 return RawWebsiteFetchResult.Failure("Tải dữ liệu thô thất bại: ${error.message ?: error.javaClass.simpleName}")
             } finally {
