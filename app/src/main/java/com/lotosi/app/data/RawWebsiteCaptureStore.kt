@@ -113,8 +113,12 @@ class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteC
         val temp = File(directory, ".${target.name}.tmp")
         try {
             FileOutputStream(temp).use { stream ->
-                GZIPOutputStream(stream).use { it.write(body) }
+                val gzip = GZIPOutputStream(stream)
+                gzip.write(body)
+                gzip.finish()
+                gzip.flush()
                 stream.fd.sync()
+                gzip.close()
             }
             if (!temp.renameTo(target) && !target.exists()) error("Cannot publish raw capture body.")
         } finally { temp.delete() }
