@@ -89,9 +89,9 @@ internal class PublicOnlyDns(
             0x0003 -> true
             // 2001:4:112::/48 (AS112-v6).
             0x0004 -> ((b[4].toInt() and 255) shl 8 or (b[5].toInt() and 255)) == 0x0112
-            // 2001:20::/28 (ORCHIDv2) and 2001:30::/28 (Drone Remote ID),
-            // both marked globally reachable in the IANA registry.
-            0x0020, 0x0030 -> b[4].toInt() == 0 && (b[5].toInt() and 0xF0) == 0
+            // 2001:20::/28 (ORCHIDv2) and 2001:30::/28 (Drone Remote ID).
+            // A /28 covers 16 values of the second hextet; remaining bits vary freely.
+            in 0x0020..0x002F, in 0x0030..0x003F -> true
             // All other addresses in the parent 2001::/23 default to non-global.
             else -> false
         }
