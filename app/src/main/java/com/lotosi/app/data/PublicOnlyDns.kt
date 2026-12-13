@@ -62,7 +62,7 @@ internal class PublicOnlyDns(
         val second = b[1].toInt() and 255
         val third = b[2].toInt() and 255
         val fourth = b[3].toInt() and 255
-        if (first and 0xE0 != 0x20) return false
+        if ((first and 0xE0) != 0x20) return false
         if (first == 0x20 && second == 0x01 && third == 0x0D && fourth == 0xB8) return false // 2001:db8::/32
         if (first == 0x20 && second == 0x01 && third == 0x00) return false // IETF special-purpose 2001:0000::/23
         if (first == 0x20 && second == 0x02) return false // 6to4
