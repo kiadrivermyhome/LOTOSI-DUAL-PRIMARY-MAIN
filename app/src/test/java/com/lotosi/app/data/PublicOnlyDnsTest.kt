@@ -34,14 +34,14 @@ class PublicOnlyDnsTest {
     @Test fun permitsGloballyReachableMoreSpecific2001Allocations() {
         listOf(
             "2001:1::1", "2001:1::2", "2001:1::3",
-            "2001:3::1", "2001:4:112::1", "2001:20::1", "2001:30::1"
+            "2001:3::1", "2001:4:112::1", "2001:20::1", "2001:20:0fff::1"
         ).forEach { assertTrue("Must permit $it", dns.isPublicAddress(ip(it))) }
     }
 
     @Test fun rejectsIpv6LoopbackUniqueLocalLinkLocalAndDocumentation() {
         listOf(
             "::", "::1", "fc00::1", "fd00::1", "fe80::1",
-            "2001:0:1::1", "2001:1::4", "2001:2::1", "2001:10::1",
+            "2001:0:1::1", "2001:1::4", "2001:2::1", "2001:10::1", "2001:20:1000::1",
             "2001:db8::1", "2002::1", "3fff::1", "3fff:0fff::1",
             "100::1", "100:0:0:1::1", "5f00::1"
         ).forEach { assertFalse("Must reject $it", dns.isPublicAddress(ip(it))) }
