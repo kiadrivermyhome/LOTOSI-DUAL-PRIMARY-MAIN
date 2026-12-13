@@ -134,16 +134,10 @@ class BulkSourceReservoirCoordinator(
         var indexPagesRequested = 0
         var indexPagesParsed = 0
 
-        // Each approved provider has its own discovery collector. The parser
-        // routes each source's index DOM into the same product/session identity
-        // model; only matching independent observations can satisfy quorum.
-        // Exact-date requests remain a fallback for sources whose index did not
-        // expose the candidate identity or whose capture failed validation.
-        for (source in listOf(
-            PrimarySource.XSKT_COM_VN,
-            PrimarySource.MINH_CHINH,
-            PrimarySource.MINH_NGOC_NET_VN
-        )) {
+        // XSKT is the sole candidate-seed index. Secondary providers must
+        // never introduce additional candidate identities; they are queried
+        // only by exact identity below when corroboration is still missing.
+        for (source in listOf(PrimarySource.XSKT_COM_VN)) {
             val route = PrimarySourceEndpointResolver.resolveDiscovery(
                 source = source,
                 productId = product.productId,
@@ -203,7 +197,10 @@ class BulkSourceReservoirCoordinator(
             }
         }
 
+        // Candidate identities are derived exclusively from the XSKT seed.
+        // No union with secondary-provider indexes is permitted.
         val drawIdsLatestFirst = indexCaptures
+            .filter { it.observation.source == PrimarySource.XSKT_COM_VN }
             .map { it.observation.identity.drawId }
             .filter(DrawIdSequenceAuditor::isNaturalDrawId)
             .distinctBy { it.toBigInteger() }
@@ -224,6 +221,7 @@ class BulkSourceReservoirCoordinator(
 
         val identities = drawIdsLatestFirst.flatMap { drawId ->
             indexCaptures.asSequence()
+                .filter { it.observation.source == PrimarySource.XSKT_COM_VN }
                 .filter { it.observation.identity.drawId == drawId }
                 .map { it.observation.identity }
                 .distinct()
@@ -287,7 +285,10 @@ class BulkSourceReservoirCoordinator(
 
             // If not already at quorum, fill missing observations only from the
             // source-proven draw date, concrete slot and natural Draw ID.
-            for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+            for (source in listOf(
+                PrimarySource.MINH_CHINH,
+                PrimarySource.MINH_NGOC_NET_VN
+            )) {
                 if (verification.status == VerificationStatus.TRUE) break
                 if (source in captures) continue
                 val route = PrimarySourceEndpointResolver.resolveDiscovery(
@@ -436,7 +437,7 @@ class BulkSourceReservoirCoordinator(
             append(indexPagesParsed)
             append("/")
             append(indexPagesRequested)
-            append(" trang index đã phân tích/đã yêu cầu từ ba bộ thu thập; ")
+            append(" trang index XSKT đã phân tích/đã yêu cầu; ")
             append(drawIdsLatestFirst.size)
             append(" mã kỳ duy nhất; ")
             append(identities.size)
