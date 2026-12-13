@@ -18,8 +18,8 @@ Status: implementation in progress; this policy does not claim a populated produ
 
 - XSKT.com.vn `/200-ngay` is the sole discovery seed for candidate identities. Only natural Draw IDs and exact product + Draw ID + local date + slot identities parsed from this index may enter the candidate set.
 - Minh Chính and Xổ Số Minh Ngọc are corroboration sources only. Never poll their discovery indexes to create candidates and never union their index identities into the seed.
-- For each XSKT-seeded identity, reuse its XSKT capture and request the exact identity from Minh Chính first, then Minh Ngọc only if the existing 2-of-3 verifier still needs another independent observation.
-- Stop corroboration as soon as the existing verifier reaches TRUE. The two secondary sources must agree on exact identity and normalized result; XSKT alone is never sufficient for Canonical TRUE.
+- For each XSKT-seeded identity, reuse its XSKT capture and request exact-identity observations from the secondary sources only as needed.
+- Any two distinct sources among the three approved sources may form the quorum when both match the exact draw identity and normalized result. XSKT is not required to be one member of the matching pair; Minh Chính + Xổ Số Minh Ngọc may establish TRUE even when XSKT disagrees. Stop only when the verifier reaches TRUE or all available approved observations have been evaluated. A single source is never sufficient for Canonical TRUE.
 - A failed/unparseable XSKT seed fails closed. Do not construct candidate identities from secondary sources, synthesize IDs/dates/slots, or invent pagination URLs.
 - The 200-day index is only the observed seed window, not proof of an all-time archive. Extend further back only through provider navigation/routes that are actually observed and tested.
 - Reuse immutable source evidence by exact source + identity + normalized payload + SHA-256. Do not append duplicate evidence or overwrite existing records.
