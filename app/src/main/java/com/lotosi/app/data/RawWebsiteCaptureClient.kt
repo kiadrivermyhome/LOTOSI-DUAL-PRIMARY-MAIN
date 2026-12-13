@@ -2,12 +2,15 @@ package com.lotosi.app.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.net.Proxy
 import java.security.MessageDigest
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 
 /** Raw HTTPS capture for any public website; no provider enum or host allowlist. */
 data class RawWebsiteCapture(
@@ -27,21 +30,32 @@ sealed interface RawWebsiteFetchResult {
 }
 
 /**
- * Downloads original response bytes from any public HTTPS URL.
- * It deliberately does not parse or verify lottery results. Only HTTPS is
- * allowed, redirects are checked hop-by-hop, and private/local destinations
- * are rejected to prevent cleartext and local-network access.
+ * Captures unparsed public HTTPS responses only. PublicOnlyDns validates and
+ * pins the resolved destination addresses in OkHttp; TLS verification and SNI
+ * continue to use the original URL hostname. Redirects are always manual and
+ * every hop receives a fresh DNS validation.
  */
 class RawWebsiteCaptureClient(
-    private val connectionFactory: (URL) -> HttpURLConnection = {
-        it.openConnection() as HttpURLConnection
-    },
     private val connectTimeoutMs: Int = 15_000,
     private val readTimeoutMs: Int = 30_000,
     private val maxResponseBytes: Int = 16 * 1024 * 1024,
     private val maxRedirects: Int = 8,
-    private val captureStore: RawWebsiteCaptureStore? = null
+    private val captureStore: RawWebsiteCaptureStore? = null,
+    private val dns: okhttp3.Dns = PublicOnlyDns()
 ) {
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .dns(dns)
+            .proxy(Proxy.NO_PROXY)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .connectTimeout(connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .callTimeout((connectTimeoutMs + readTimeoutMs + 5_000L), TimeUnit.MILLISECONDS)
+            .build()
+    }
+
     suspend fun fetch(url: String): RawWebsiteFetchResult = withContext(Dispatchers.IO) {
         capture(url)
     }
@@ -56,50 +70,52 @@ class RawWebsiteCaptureClient(
             if (!visited.add(current.toExternalForm())) {
                 return RawWebsiteFetchResult.Failure("Phát hiện vòng lặp redirect.")
             }
-            val connection = runCatching { connectionFactory(current) }.getOrElse {
-                return RawWebsiteFetchResult.Failure("Không mở được kết nối: ${it.message ?: "I/O error"}")
-            }
+            val request = Request.Builder()
+                .url(current)
+                .get()
+                .header("Accept", "*/*")
+                .header("Accept-Encoding", "identity")
+                .header("User-Agent", "LOTOSI-Android-RawCapture/1.0")
+                .build()
             try {
-                connection.instanceFollowRedirects = false
-                connection.requestMethod = "GET"
-                connection.connectTimeout = connectTimeoutMs
-                connection.readTimeout = readTimeoutMs
-                connection.useCaches = false
-                connection.setRequestProperty("Accept", "*/*")
-                connection.setRequestProperty("Accept-Encoding", "identity")
-                connection.setRequestProperty("User-Agent", "LOTOSI-Android-RawCapture/1.0")
-                val status = connection.responseCode
-                if (status in REDIRECTS) {
-                    if (hop == maxRedirects) return RawWebsiteFetchResult.Failure("Vượt giới hạn redirect.")
-                    val location = connection.getHeaderField("Location")
-                        ?: return RawWebsiteFetchResult.Failure("Redirect thiếu Location.")
-                    current = runCatching { URI(current.toExternalForm()).resolve(location).toURL() }.getOrElse {
-                        return RawWebsiteFetchResult.Failure("URL redirect không hợp lệ.")
+                httpClient.newCall(request).execute().use { response ->
+                    val status = response.code
+                    if (status in REDIRECTS) {
+                        if (hop == maxRedirects) return RawWebsiteFetchResult.Failure("Vượt giới hạn redirect.")
+                        val location = response.header("Location")
+                            ?: return RawWebsiteFetchResult.Failure("Redirect thiếu Location.")
+                        current = runCatching { URI(current.toExternalForm()).resolve(location).toURL() }.getOrElse {
+                            return RawWebsiteFetchResult.Failure("URL redirect không hợp lệ.")
+                        }
+                        if (!isAllowedHttps(current)) {
+                            return RawWebsiteFetchResult.Failure("Redirect tới đích không an toàn bị từ chối.")
+                        }
+                        return@use
                     }
-                    if (!isAllowedHttps(current)) {
-                        return RawWebsiteFetchResult.Failure("Redirect tới đích không an toàn bị từ chối.")
-                    }
-                    continue
+                    if (status !in 200..299) return RawWebsiteFetchResult.Failure("Website trả HTTP $status.")
+                    val stream = response.body?.byteStream()
+                        ?: return RawWebsiteFetchResult.Failure("Website trả về body rỗng.")
+                    val body = stream.use { readBounded(it) }
+                        ?: return RawWebsiteFetchResult.Failure("Phản hồi vượt giới hạn ${maxResponseBytes} byte.")
+                    val sha = MessageDigest.getInstance("SHA-256").digest(body)
+                        .joinToString("") { "%02x".format(it) }
+                    val headers = response.headers.toMultimap().entries
+                        .asSequence()
+                        .filter { (key, _) -> key.lowercase() !in SENSITIVE_HEADERS }
+                        .take(MAX_HEADERS)
+                        .associate { (key, values) -> key.lowercase() to values.joinToString(", ").take(MAX_HEADER_VALUE) }
+                    val capture = RawWebsiteCapture(
+                        requestedUrl, current.toExternalForm(), Instant.now(), status,
+                        response.header("Content-Type").orEmpty().take(MAX_HEADER_VALUE),
+                        headers, body, sha
+                    )
+                    captureStore?.append(capture)
+                    return RawWebsiteFetchResult.Success(capture)
                 }
-                if (status !in 200..299) return RawWebsiteFetchResult.Failure("Website trả HTTP $status.")
-                val body = connection.inputStream.use { readBounded(it) }
-                    ?: return RawWebsiteFetchResult.Failure("Phản hồi vượt giới hạn ${maxResponseBytes} byte.")
-                val sha = MessageDigest.getInstance("SHA-256").digest(body)
-                    .joinToString("") { "%02x".format(it) }
-                val headers = connection.headerFields.entries.mapNotNull { (key, values) ->
-                    key?.lowercase()?.let { it to values.orEmpty().joinToString(", ") }
-                }.toMap()
-                val capture = RawWebsiteCapture(
-                    requestedUrl, current.toExternalForm(), Instant.now(), status,
-                    connection.getHeaderField("Content-Type").orEmpty(), headers, body, sha
-                )
-                captureStore?.append(capture)
-                return RawWebsiteFetchResult.Success(capture)
             } catch (error: Exception) {
                 return RawWebsiteFetchResult.Failure("Tải dữ liệu thô thất bại: ${error.message ?: error.javaClass.simpleName}")
-            } finally {
-                connection.disconnect()
             }
+            // A redirect response is consumed here; next hop is independently DNS-validated.
         }
         return RawWebsiteFetchResult.Failure("Không hoàn tất redirect.")
     }
@@ -126,5 +142,9 @@ class RawWebsiteCaptureClient(
 
     private companion object {
         val REDIRECTS = setOf(301, 302, 303, 307, 308)
+        val SENSITIVE_HEADERS = setOf("set-cookie", "set-cookie2", "cookie", "authorization",
+            "proxy-authorization", "www-authenticate", "proxy-authenticate")
+        const val MAX_HEADERS = 32
+        const val MAX_HEADER_VALUE = 4096
     }
 }
