@@ -99,8 +99,9 @@ class BulkSourceReservoirCoordinatorTest {
 
         assertEquals(5, summary.completedTasks)
         assertEquals(11, requests.size) // 5 XSKT seed indexes + 6 exact Minh Chinh corroborations
-        assertTrue(requests.take(5).all { it.first == PrimarySource.XSKT_COM_VN })
-        assertTrue(requests.drop(5).all { it.first == PrimarySource.MINH_CHINH })
+        assertEquals(5, requests.count { it.first == PrimarySource.XSKT_COM_VN })
+        assertEquals(6, requests.count { it.first == PrimarySource.MINH_CHINH })
+        assertTrue(requests.none { it.first == PrimarySource.MINH_NGOC_NET_VN })
         assertTrue(requests.all { (_, url) -> url.startsWith("https://") })
         assertEquals(6, manual.calls.size) // four single-draw products plus two Lotto sessions
         assertTrue(manual.calls.all { it.captures.size == 2 })
