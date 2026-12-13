@@ -21,8 +21,9 @@ interface RawWebsiteCaptureStore {
 
 class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteCaptureStore {
     override fun append(capture: RawWebsiteCapture): String {
-        require(capture.requestedUrl.isNotBlank() && capture.finalUrl.isNotBlank())
+        require(isSafeHttpsUrl(capture.requestedUrl) && isSafeHttpsUrl(capture.finalUrl))
         require(capture.httpStatus in 200..299)
+        require(capture.contentType.length <= MAX_HEADER_VALUE)
         require(capture.body.isNotEmpty() && capture.body.size <= MAX_BODY_BYTES)
         require(sha256(capture.body) == capture.sha256)
         require(capture.responseHeaders.size <= MAX_HEADERS)
