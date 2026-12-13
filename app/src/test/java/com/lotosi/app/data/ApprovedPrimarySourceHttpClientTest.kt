@@ -29,9 +29,9 @@ class ApprovedPrimarySourceHttpClientTest {
         val builder = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
             .code(code).message("test")
         headers.forEach { (name, value) -> builder.header(name, value) }
-        if (code !in setOf(301, 302, 303, 307, 308, 404, 410)) {
-            builder.body(body.toResponseBody("text/html; charset=UTF-8".toMediaType()))
-        }
+        // OkHttp responses must carry a body for deterministic close/use behavior,
+        // including redirects and not-published statuses in these transport tests.
+        builder.body(body.toResponseBody("text/html; charset=UTF-8".toMediaType()))
         return builder.build()
     }
 
