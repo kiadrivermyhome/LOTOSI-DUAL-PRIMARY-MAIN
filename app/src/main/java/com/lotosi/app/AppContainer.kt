@@ -389,7 +389,10 @@ class AppContainer(context: Context) {
     // General raw-web intake is independent from the strict provider parser/quorum pipeline.
     // It can fetch any public HTTPS URL and retain bytes for later inspection; it never
     // writes Canonical History or admits data to AI training by itself.
-    val rawWebsiteCaptureClient = RawWebsiteCaptureClient()
+    val rawWebsiteCaptureRepository = FileRawWebsiteCaptureRepository(
+        java.io.File(context.filesDir, "raw-website-captures")
+    )
+    val rawWebsiteCaptureClient = RawWebsiteCaptureClient(captureStore = rawWebsiteCaptureRepository)
     val primarySourceHttpClient = ApprovedPrimarySourceHttpClient()
     val primarySourceHtmlParser = PrimarySourceHtmlParser()
     val primarySourceAdapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
