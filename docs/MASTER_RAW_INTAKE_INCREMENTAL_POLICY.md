@@ -14,29 +14,38 @@ Status: implementation in progress; this policy does not claim a populated produ
 3. The existing 2-of-3 verifier is the only admission gate to Canonical History.
 4. Training reads only admitted Canonical TRUE rows.
 
-## First acquisition
+## Candidate seed and first acquisition
 
-- Run one source-specific discovery collector for each approved provider/product index: XSKT, Minh Chính, and Minh Ngọc. Each collector preserves its own source identity, requested/final URL, retrieval time, parser version, and raw SHA-256.
-- Route parsed observations into the same five logical product reservoirs; never create a source-specific Canonical writer or a second canonical schema.
-- Union natural provider-issued Draw IDs and exact date/session identities across collectors. Deduplicate by exact identity, not by Draw ID alone.
-- Reuse index captures as immutable source evidence. Fetch exact source pages only for missing/invalid observations needed to establish the existing 2-of-3 agreement.
-- Never synthesize IDs, dates, results, or pagination URLs.
-- The current verified endpoint contract exposes XSKT `/200-ngay` indexes and product indexes for Minh Ngọc/Minh Chính. It does not yet establish a verified cursor/page-number contract for complete all-time provider history. Therefore the current 200-day XSKT index must not be represented as a complete lifetime archive. Extend historical pagination only after observing and testing actual provider navigation links.
+- XSKT.com.vn `/200-ngay` is the sole discovery seed for candidate identities. Only natural Draw IDs and exact product + Draw ID + local date + slot identities parsed from this index may enter the candidate set.
+- Minh Chính and Xổ Số Minh Ngọc are corroboration sources only. Never poll their discovery indexes to create candidates and never union their index identities into the seed.
+- For each XSKT-seeded identity, reuse its XSKT capture and request the exact identity from Minh Chính first, then Minh Ngọc only if the existing 2-of-3 verifier still needs another independent observation.
+- Stop corroboration as soon as the existing verifier reaches TRUE. The two secondary sources must agree on exact identity and normalized result; XSKT alone is never sufficient for Canonical TRUE.
+- A failed/unparseable XSKT seed fails closed. Do not construct candidate identities from secondary sources, synthesize IDs/dates/slots, or invent pagination URLs.
+- The 200-day index is only the observed seed window, not proof of an all-time archive. Extend further back only through provider navigation/routes that are actually observed and tested.
+- Reuse immutable source evidence by exact source + identity + normalized payload + SHA-256. Do not append duplicate evidence or overwrite existing records.
 
-## Daily incremental mode
+## Continuous 161-draw window
 
-- Poll each of the three approved discovery indexes once per product scope to discover newly published natural Draw IDs. Reconcile their candidates by exact product + Draw ID + local date + slot; stop exact-date corroboration once any independent pair reaches the existing 2-of-3 quorum.
-- Do not re-fetch dated result pages for an identity already present as Canonical TRUE with at least two distinct, matching approved-source immutable evidence records.
-- Keep retrying identities that are pending, conflicting, missing a second source, or missing valid raw evidence.
-- Preserve raw captures and all old Canonical records. No overwrite or deletion.
-- Lotto 5/35 is one combined sequence; retain each session identity.
+- The readiness target is 161 natural draw identities in chronological continuity, counted backwards from the current local date using each product's configured draw calendar.
+- Do not select 161 arbitrary available records, skip a missing/conflicting scheduled draw, or replace a gap with an older draw.
+- For LOTTO_5_35, preserve DAY_13 and NIGHT_21 as distinct identities and evaluate continuity in the configured session sequence.
+- If any required scheduled identity is missing, pending, conflicting, or lacks two independent matching evidence records, report the gap and remain BLOCKED. Do not report the 161-draw gate as passed.
+- 161 is a readiness threshold, not a retention cap. Preserve all older valid history. The separate 365-day training coverage gate remains unchanged.
+
+## Incremental-only reuse
+
+- A Canonical TRUE identity may skip dated result-page requests only when at least two distinct approved sources already have persisted immutable evidence matching the exact canonical normalized payload.
+- For an identity with incomplete evidence, fetch only the missing exact-source observation(s); do not re-download a source observation already stored and valid.
+- Pending/conflicting identities remain eligible for targeted retry. Do not re-fetch unrelated completed identities.
+- Raw evidence is append-only. Check exact identity, source, payload and SHA-256 before append; identical existing evidence is reused, never duplicated.
+- Current implementation still requests the XSKT discovery seed index on each bulk run. This is a known remaining repeat-read: a persistent seed/cursor checkpoint must be designed and tested before claiming that *all* source bytes are fetched only once across runs. Do not claim full one-time collection until that checkpoint exists. This limitation does not authorize polling secondary indexes or re-fetching completed exact result pages.
 
 ## Required per-run counters
 
-Report separately: index pages requested/parsed by source, natural IDs discovered by source and union, exact identities after deduplication, already-complete identities skipped, exact pages requested, raw evidence records appended, pending quorum, conflicts, parser failures, Canonical TRUE inserted, and remaining backfill IDs.
+Report separately: XSKT seed index requested/parsed, candidate identities from XSKT, exact identities deduplicated, completed identities skipped, exact secondary pages requested by source, evidence records reused/appended, pending quorum, conflicts, parser failures, Canonical TRUE inserted, continuous-window count, first missing scheduled identity, and remaining backfill IDs.
 
 A raw HTTP response, raw evidence record, index link, or duplicate capture is never counted as a lottery draw.
 
 ## Scope protection
 
-Do not change the approved three providers, result payloads, canonical schema, source priorities, quorum, forecast algorithms, model weights, or training settings. APK runtime must ultimately consume only the GitHub-published Data Pool; provider acquisition belongs upstream.
+Do not change the approved three providers, result payloads, canonical schema, quorum, schedules, forecast algorithms, model weights, training settings, or production pipeline. APK runtime must ultimately consume only the GitHub-published Data Pool; provider acquisition belongs upstream.
