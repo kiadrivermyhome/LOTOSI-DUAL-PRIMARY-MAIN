@@ -98,10 +98,14 @@ class BulkSourceReservoirCoordinatorTest {
         val summary = (result as UpdateAllGamesRunResult.Completed).summary
 
         assertEquals(5, summary.completedTasks)
-        assertEquals(11, requests.size) // 5 XSKT indexes + one exact second-source check per identity
+        assertEquals(15, requests.size) // 5 product indexes from each of the 3 approved collectors
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH, PrimarySource.MINH_NGOC_NET_VN),
+            requests.map { it.first }.toSet()
+        )
         assertTrue(requests.all { (_, url) -> url.startsWith("https://") })
         assertEquals(6, manual.calls.size) // four single-draw products plus two Lotto sessions
-        assertTrue(manual.calls.all { it.captures.size == 2 })
+        assertTrue(manual.calls.all { it.captures.size == 3 })
         assertTrue(manual.calls.all {
             TwoOfThreeVerifier().verify(it.identity, it.captures.map { c -> c.observation }).status ==
                 VerificationStatus.TRUE
