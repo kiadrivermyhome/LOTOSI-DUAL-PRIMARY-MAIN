@@ -120,12 +120,14 @@ class RawWebsiteCaptureClient(
         return RawWebsiteFetchResult.Failure("Không hoàn tất redirect.")
     }
 
-    private fun isAllowedHttps(url: URL): Boolean {
+    internal fun isAllowedHttps(url: URL): Boolean {
         val host = url.host.lowercase()
+        val isIpLiteralAllowed = PublicOnlyDns.isPublicIpLiteral(host) != false
         return url.protocol.equals("https", true) &&
             (url.port == -1 || url.port == 443) &&
             url.userInfo == null && host.isNotBlank() &&
-            host != "localhost" && !host.endsWith(".localhost") && !host.endsWith(".local")
+            host != "localhost" && !host.endsWith(".localhost") && !host.endsWith(".local") &&
+            isIpLiteralAllowed
     }
 
     private fun readBounded(input: java.io.InputStream): ByteArray? {
