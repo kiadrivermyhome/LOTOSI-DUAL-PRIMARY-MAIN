@@ -1,13 +1,17 @@
 package com.lotosi.app.data
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 data class PrimarySourceHttpResponse(
     val requestedUrl: String,
@@ -24,14 +28,28 @@ sealed interface PrimarySourceHttpResult {
     data class Invalid(val reason: String) : PrimarySourceHttpResult
 }
 
-/** Approved-host-only HTTP transport. Redirects are validated hop by hop. */
+/**
+ * Approved-host-only transport. DNS answers are validated and pinned by OkHttp
+ * for the actual socket connection; proxy use and automatic redirects are disabled.
+ */
 class ApprovedPrimarySourceHttpClient(
-    private val connectionFactory: (URL) -> HttpURLConnection = { url -> url.openConnection() as HttpURLConnection },
     private val connectTimeoutMs: Int = 10_000,
     private val readTimeoutMs: Int = 15_000,
     private val maxResponseBytes: Int = 2 * 1024 * 1024,
-    private val maxRedirects: Int = 4
+    private val maxRedirects: Int = 4,
+    private val httpClient: OkHttpClient? = null
 ) : PrimarySourceHttpFetcher {
+    private val client: OkHttpClient = httpClient ?: OkHttpClient.Builder()
+        .dns(PublicOnlyDns())
+        .proxy(Proxy.NO_PROXY)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .retryOnConnectionFailure(false)
+        .connectTimeout(connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+        .readTimeout(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+        .callTimeout((connectTimeoutMs.toLong() + readTimeoutMs.toLong() + 5_000L), TimeUnit.MILLISECONDS)
+        .build()
+
     init {
         require(connectTimeoutMs > 0 && readTimeoutMs > 0 && maxResponseBytes > 0)
         require(maxRedirects in 0..8)
@@ -49,96 +67,103 @@ class ApprovedPrimarySourceHttpClient(
         if (!isAllowed(current, allowed)) {
             return PrimarySourceHttpResult.Invalid("Requested URL is outside the approved HTTPS host.")
         }
+
         var redirects = 0
         while (true) {
-            val connection = try {
-                connectionFactory(current)
-            } catch (error: Exception) {
-                return PrimarySourceHttpResult.Unavailable("Connection open failed: " + (error.message ?: "unknown"))
-            }
+            val request = Request.Builder()
+                .url(current.toExternalForm())
+                .get()
+                .header("Cache-Control", "no-cache")
+                .header("Pragma", "no-cache")
+                .header("Accept", "text/html,application/xhtml+xml")
+                .header("Accept-Encoding", "identity")
+                .header("User-Agent", USER_AGENT)
+                .build()
             try {
-                connection.instanceFollowRedirects = false
-                connection.requestMethod = "GET"
-                connection.connectTimeout = connectTimeoutMs
-                connection.readTimeout = readTimeoutMs
-                connection.useCaches = false
-                // Ask shared proxies/CDNs to revalidate instead of serving a cached page.
-                connection.setRequestProperty("Cache-Control", "no-cache")
-                connection.setRequestProperty("Pragma", "no-cache")
-                connection.setRequestProperty("Accept", "text/html,application/xhtml+xml")
-                connection.setRequestProperty("Accept-Encoding", "identity")
-                connection.setRequestProperty("User-Agent", USER_AGENT)
-                val status = connection.responseCode
-                if (status in REDIRECTS) {
-                    if (redirects >= maxRedirects) return PrimarySourceHttpResult.Invalid("Redirect limit exceeded.")
-                    val location = connection.getHeaderField("Location")
-                        ?: return PrimarySourceHttpResult.Invalid("Redirect response has no Location.")
-                    val destination = runCatching { URL(current, location) }.getOrElse {
-                        return PrimarySourceHttpResult.Invalid("Redirect destination is malformed.")
+                client.newCall(request).execute().use { response ->
+                    val status = response.code
+                    if (status in REDIRECTS) {
+                        if (redirects >= maxRedirects) {
+                            return PrimarySourceHttpResult.Invalid("Redirect limit exceeded.")
+                        }
+                        val location = response.header("Location")
+                            ?: return PrimarySourceHttpResult.Invalid("Redirect response has no Location.")
+                        val destination = runCatching { URL(current, location) }.getOrElse {
+                            return PrimarySourceHttpResult.Invalid("Redirect destination is malformed.")
+                        }
+                        if (!isAllowed(destination, allowed)) {
+                            return PrimarySourceHttpResult.Invalid(
+                                "Redirect destination is outside the approved HTTPS host."
+                            )
+                        }
+                        current = destination
+                        redirects++
+                        return@use
                     }
-                    if (!isAllowed(destination, allowed)) {
-                        return PrimarySourceHttpResult.Invalid("Redirect destination is outside the approved HTTPS host.")
+                    if (status == 404 || status == 410) return PrimarySourceHttpResult.NotPublished
+                    if (status != 200) {
+                        return PrimarySourceHttpResult.Unavailable("Provider returned HTTP $status.")
                     }
-                    current = destination
-                    redirects += 1
-                    continue
-                }
-                if (status == 404 || status == 410) return PrimarySourceHttpResult.NotPublished
-                if (status != 200) return PrimarySourceHttpResult.Unavailable("Provider returned HTTP " + status + ".")
-                val contentType = connection.getHeaderField("Content-Type").orEmpty()
-                if (!contentType.substringBefore(';').trim().equals("text/html", true)) {
-                    return PrimarySourceHttpResult.Invalid("Provider response is not text/html.")
-                }
-                val body = try {
-                    connection.inputStream.use { readBounded(it, maxResponseBytes) }
-                } catch (error: SocketTimeoutException) {
-                    return PrimarySourceHttpResult.Unavailable("Provider response timed out.")
-                } catch (error: IOException) {
-                    return PrimarySourceHttpResult.Unavailable("Provider response could not be read: " + (error.message ?: "I/O error"))
-                } ?: return PrimarySourceHttpResult.Invalid("Provider response exceeded the configured size limit.")
-                if (body.isEmpty()) return PrimarySourceHttpResult.Invalid("Provider returned an empty HTML response.")
-                val responseHeaders = captureResponseHeaders(connection)
-                if (HttpAgeHeaderValidator.inspect(responseHeaders) is HttpAgeHeaderStatus.Invalid) {
-                    return PrimarySourceHttpResult.Invalid(
-                        "Provider returned malformed Age metadata; cache freshness is uncertain."
+                    val contentType = response.header("Content-Type").orEmpty()
+                    if (!contentType.substringBefore(';').trim().equals("text/html", true)) {
+                        return PrimarySourceHttpResult.Invalid("Provider response is not text/html.")
+                    }
+                    val responseBody = response.body
+                        ?: return PrimarySourceHttpResult.Invalid("Provider returned an empty response body.")
+                    val body = responseBody.byteStream().use { readBounded(it, maxResponseBytes) }
+                        ?: return PrimarySourceHttpResult.Invalid(
+                            "Provider response exceeded the configured size limit."
+                        )
+                    if (body.isEmpty()) {
+                        return PrimarySourceHttpResult.Invalid("Provider returned an empty HTML response.")
+                    }
+                    val responseHeaders = captureResponseHeaders(response.headers.toMultimap())
+                    if (HttpAgeHeaderValidator.inspect(responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                        return PrimarySourceHttpResult.Invalid(
+                            "Provider returned malformed Age metadata; cache freshness is uncertain."
+                        )
+                    }
+                    return PrimarySourceHttpResult.Success(
+                        PrimarySourceHttpResponse(
+                            requestedUrl = requestedUrl,
+                            finalUrl = current.toExternalForm(),
+                            statusCode = status,
+                            contentType = contentType,
+                            body = body,
+                            responseHeaders = responseHeaders
+                        )
                     )
                 }
-                return PrimarySourceHttpResult.Success(
-                    PrimarySourceHttpResponse(
-                        requestedUrl = requestedUrl,
-                        finalUrl = current.toExternalForm(),
-                        statusCode = status,
-                        contentType = contentType,
-                        body = body,
-                        responseHeaders = responseHeaders
-                    )
-                )
+                // A redirect is the only path that reaches this point.
+                if (redirects > maxRedirects) {
+                    return PrimarySourceHttpResult.Invalid("Redirect limit exceeded.")
+                }
+                if (current.toExternalForm() == requestedUrl && redirects == 0) {
+                    return PrimarySourceHttpResult.Unavailable("Provider redirect could not be followed.")
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: SocketTimeoutException) {
                 return PrimarySourceHttpResult.Unavailable("Provider connection timed out.")
             } catch (error: IOException) {
-                return PrimarySourceHttpResult.Unavailable("Provider connection failed: " + (error.message ?: "I/O error"))
+                return PrimarySourceHttpResult.Unavailable(
+                    "Provider connection failed: " + (error.message ?: "I/O error")
+                )
             } catch (error: Exception) {
-                return PrimarySourceHttpResult.Unavailable("Provider request failed: " + (error.message ?: error.javaClass.simpleName))
-            } finally {
-                connection.disconnect()
+                return PrimarySourceHttpResult.Unavailable(
+                    "Provider request failed: " + (error.message ?: error.javaClass.simpleName)
+                )
             }
         }
     }
 
-    /** Retain non-sensitive response metadata; never store cookies or auth headers. */
-    private fun captureResponseHeaders(connection: HttpURLConnection): Map<String, String> {
-        // HTTP field names are case-insensitive. Group after normalization so
-        // differently-cased duplicate fields cannot overwrite one another.
-        val valuesByName = connection.headerFields.entries
+    private fun captureResponseHeaders(headers: Map<String, List<String>>): Map<String, String> {
+        val valuesByName = headers.entries
             .mapNotNull { (rawName, values) ->
-                val name = rawName?.trim()?.lowercase(Locale.ROOT) ?: return@mapNotNull null
-                if (name !in CAPTURED_RESPONSE_HEADERS) return@mapNotNull null
-                name to values.orEmpty()
+                val name = rawName.trim().lowercase(Locale.ROOT)
+                if (name !in CAPTURED_RESPONSE_HEADERS) null else name to values
             }
             .groupBy({ it.first }, { it.second })
-
         return valuesByName.mapNotNull { (name, valueLists) ->
             val value = valueLists.flatten().joinToString(", ").trim()
             if (value.isBlank() && name != "age") null
@@ -147,11 +172,11 @@ class ApprovedPrimarySourceHttpClient(
     }
 
     private fun isAllowed(url: URL, hosts: Set<String>): Boolean {
-        val host = url.host.lowercase()
+        val host = url.host.lowercase(Locale.ROOT)
         return url.protocol.equals("https", true) &&
             (url.port == -1 || url.port == 443) &&
             url.userInfo == null &&
-            hosts.any { host == it || host.endsWith("." + it) }
+            hosts.any { host == it || host.endsWith(".$it") }
     }
 
     private fun readBounded(input: java.io.InputStream, limit: Int): ByteArray? {
