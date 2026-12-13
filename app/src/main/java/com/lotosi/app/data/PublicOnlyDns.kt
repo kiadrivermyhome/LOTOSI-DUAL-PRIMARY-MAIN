@@ -57,17 +57,75 @@ internal class PublicOnlyDns(
     }
 
     private fun isPublicIpv6(b: ByteArray): Boolean {
-        // Permit global-unicast 2000::/3 only; deny transition and documentation blocks.
+        // Only global-unicast 2000::/3 is accepted; special-purpose exceptions
+        // are evaluated using the current IANA registry's more-specific entries.
         val first = b[0].toInt() and 255
         val second = b[1].toInt() and 255
         val third = b[2].toInt() and 255
         val fourth = b[3].toInt() and 255
         if ((first and 0xE0) != 0x20) return false
-        if (first == 0x20 && second == 0x01 && third == 0x0D && fourth == 0xB8) return false // 2001:db8::/32
-        if (first == 0x20 && second == 0x01 && third <= 0x01) return false // IETF special-purpose 2001:0000::/23
-        if (first == 0x20 && second == 0x01 && third == 0x00 && fourth == 0x02) return false // Benchmarking 2001:2::/48
-        if (first == 0x20 && second == 0x02) return false // 6to4
-        if (first == 0x3F && second == 0xFF) return false // documentation
+
+        // IANA 2001::/23 is non-global unless a more-specific allocation says otherwise.
+        val secondHextet = (third shl 8) or fourth
+        if (first == 0x20 && second == 0x01 && secondHextet <= 0x01FF) {
+            return isGloballyReachable2001Allocation(b, secondHextet)
+        }
+
+        // 2001:db8::/32 documentation.
+        if (first == 0x20 && second == 0x01 && third == 0x0D && fourth == 0xB8) return false
+        // 2002::/16 6to4 transition addresses.
+        if (first == 0x20 && second == 0x02) return false
+        // 3fff::/20 documentation: first 16 bits plus the high nibble of hextet two.
+        if (first == 0x3F && second == 0xFF && (third and 0xF0) == 0x00) return false
         return true
+    }
+
+    private fun isGloballyReachable2001Allocation(b: ByteArray, secondHextet: Int): Boolean {
+        return when (secondHextet) {
+            // 2001:1::1/128, 2001:1::2/128 and 2001:1::3/128.
+            0x0001 -> b.copyOfRange(4, 15).all { it.toInt() == 0 } &&
+                (b[15].toInt() and 255) in 1..3
+            // 2001:3::/32 (AMT).
+            0x0003 -> true
+            // 2001:4:112::/48 (AS112-v6).
+            0x0004 -> ((b[4].toInt() and 255) shl 8 or (b[5].toInt() and 255)) == 0x0112
+            // All other addresses in the parent 2001::/23 default to non-global.
+            else -> false
+        }
+    }
+
+    companion object {
+        private val LEGACY_NUMERIC_IPV4_HOST = Regex(
+            "(?i)^(?:0x[0-9a-f]+|[0-9]+)(?:\\.(?:0x[0-9a-f]+|[0-9]+)){0,3}$"
+        )
+
+        /**
+         * Returns null for a DNS hostname, true for a permitted public IP
+         * literal, and false for malformed/non-public numeric IP literals.
+         * Rejecting non-canonical numeric forms prevents resolver-dependent
+         * interpretations such as 127.1, octal and single-integer IPv4.
+         */
+        internal fun isPublicIpLiteral(host: String): Boolean? {
+            val normalized = host.removeSurrounding("[", "]")
+            if (normalized.contains(':')) {
+                if (normalized.contains('%')) return false // scoped IPv6 is local-context dependent
+                val address = try {
+                    InetAddress.getByName(normalized)
+                } catch (_: Exception) {
+                    return false
+                }
+                if (address !is Inet6Address) return false
+                return PublicOnlyDns().isPublicAddress(address)
+            }
+
+            if (!LEGACY_NUMERIC_IPV4_HOST.matches(normalized)) return null
+            val parts = normalized.split('.')
+            if (parts.size != 4 || parts.any {
+                    it.isEmpty() || (it.length > 1 && it.startsWith('0')) || !it.all(Char::isDigit)
+                }) return false
+            val octets = parts.map { it.toIntOrNull()?.takeIf { value -> value in 0..255 } ?: return false }
+            val address = InetAddress.getByAddress(octets.map(Int::toByte).toByteArray())
+            return PublicOnlyDns().isPublicAddress(address)
+        }
     }
 }
