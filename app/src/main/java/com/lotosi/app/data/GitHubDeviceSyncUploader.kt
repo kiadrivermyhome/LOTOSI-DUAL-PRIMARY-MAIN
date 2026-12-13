@@ -219,6 +219,7 @@ class GitHubDeviceSyncUploader(
         }
         val uploadUrl = base + "?name=" + encode(assetName)
         val connection = (URL(uploadUrl).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
             requestMethod = "POST"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = UPLOAD_TIMEOUT_MS
@@ -307,6 +308,7 @@ class GitHubDeviceSyncUploader(
             "GitHub API endpoint is outside the LOTOSI repository allowlist."
         }
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
             requestMethod = method
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
