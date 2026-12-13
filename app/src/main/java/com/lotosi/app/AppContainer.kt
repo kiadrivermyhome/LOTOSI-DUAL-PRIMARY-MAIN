@@ -17,6 +17,7 @@ import com.lotosi.app.data.SharedPreferencesDrawSyncCheckpointStore
 import com.lotosi.app.data.FileNeuralCheckpointRepository
 import com.lotosi.app.data.FileTrainingReceiptRepository
 import com.lotosi.app.data.ApprovedPrimarySourceHttpClient
+import com.lotosi.app.data.RawWebsiteCaptureClient
 import com.lotosi.app.data.HttpPrimarySourceAdapter
 import com.lotosi.app.data.ManualRefreshCoordinator
 import com.lotosi.app.data.BulkSourceReservoirCoordinator
@@ -385,6 +386,10 @@ class AppContainer(context: Context) {
     val createVerifiedPoolRecord = CreateVerifiedPoolRecordUseCase(
         evaluateStoredTrainingAdmission
     )
+    // General raw-web intake is independent from the strict provider parser/quorum pipeline.
+    // It can fetch any public HTTPS URL and retain bytes for later inspection; it never
+    // writes Canonical History or admits data to AI training by itself.
+    val rawWebsiteCaptureClient = RawWebsiteCaptureClient()
     val primarySourceHttpClient = ApprovedPrimarySourceHttpClient()
     val primarySourceHtmlParser = PrimarySourceHtmlParser()
     val primarySourceAdapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
