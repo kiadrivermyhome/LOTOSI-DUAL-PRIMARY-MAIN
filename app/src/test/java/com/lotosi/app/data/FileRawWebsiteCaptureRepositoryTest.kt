@@ -4,11 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.time.Instant
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class FileRawWebsiteCaptureRepositoryTest {
     @Test fun persistsAndReadsBackExactRawResponse() {
@@ -49,6 +52,39 @@ class FileRawWebsiteCaptureRepositoryTest {
             File(root, "${capture.sha256}.body.gz").writeBytes(byteArrayOf(1, 2, 3))
             assertNull(store.read(id))
         } finally { root.deleteRecursively() }
+    }
+
+
+    @Test fun rejectsNonHttpsCaptureUrls() {
+        val root = Files.createTempDirectory("lotosi-raw-capture").toFile()
+        try {
+            val valid = sample("body".toByteArray())
+            val invalid = valid.copy(requestedUrl = "http://example.org/request")
+            try {
+                FileRawWebsiteCaptureRepository(root).append(invalid)
+                fail("Non-HTTPS raw capture must be rejected.")
+            } catch (_: IllegalArgumentException) {
+                assertTrue(root.listFiles().orEmpty().isEmpty())
+            }
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun concurrentIdenticalAppendsRemainReadableAndIdempotent() {
+        val root = Files.createTempDirectory("lotosi-raw-capture").toFile()
+        val pool = Executors.newFixedThreadPool(8)
+        try {
+            val capture = sample("concurrent-body".toByteArray())
+            val store = FileRawWebsiteCaptureRepository(root)
+            val tasks = (1..24).map { pool.submit<String> { store.append(capture) } }
+            val ids = tasks.map { it.get(10, TimeUnit.SECONDS) }.toSet()
+            assertEquals(1, ids.size)
+            val id = ids.single()
+            assertNotNull(store.read(id))
+            assertEquals(listOf(id), store.listCaptureIds())
+        } finally {
+            pool.shutdownNow()
+            root.deleteRecursively()
+        }
     }
 
     private fun sample(body: ByteArray): RawWebsiteCapture {
