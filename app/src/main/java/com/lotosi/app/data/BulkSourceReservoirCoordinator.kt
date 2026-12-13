@@ -131,13 +131,19 @@ class BulkSourceReservoirCoordinator(
 
         val indexCaptures = mutableListOf<PrimarySourceCapture>()
         val indexOutcomes = linkedMapOf<PrimarySource, String>()
-        var pagesFetched = 0
+        var indexPagesRequested = 0
+        var indexPagesParsed = 0
 
-        // First acquisition is anchored on XSKT's published 200-draw
-        // product index. The other two approved providers are queried by the
-        // exact source-derived identity/date below, only until any independent
-        // pair reaches quorum. Their index pages are not downloaded.
-        for (source in listOf(PrimarySource.XSKT_COM_VN)) {
+        // Each approved provider has its own discovery collector. The parser
+        // routes each source's index DOM into the same product/session identity
+        // model; only matching independent observations can satisfy quorum.
+        // Exact-date requests remain a fallback for sources whose index did not
+        // expose the candidate identity or whose capture failed validation.
+        for (source in listOf(
+            PrimarySource.XSKT_COM_VN,
+            PrimarySource.MINH_CHINH,
+            PrimarySource.MINH_NGOC_NET_VN
+        )) {
             val route = PrimarySourceEndpointResolver.resolveDiscovery(
                 source = source,
                 productId = product.productId,
