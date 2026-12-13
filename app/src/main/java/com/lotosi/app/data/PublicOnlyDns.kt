@@ -90,7 +90,7 @@ internal class PublicOnlyDns(
             // 2001:4:112::/48 (AS112-v6).
             0x0004 -> ((b[4].toInt() and 255) shl 8 or (b[5].toInt() and 255)) == 0x0112
             // 2001:20::/28 (ORCHIDv2), globally reachable per IANA registry.
-            0x0020 -> (b[4].toInt() and 0xF0) == 0x00
+            0x0020 -> b[4].toInt() == 0 && (b[5].toInt() and 0xF0) == 0
             // All other addresses in the parent 2001::/23 default to non-global.
             else -> false
         }
