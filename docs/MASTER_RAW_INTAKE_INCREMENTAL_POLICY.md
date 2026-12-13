@@ -49,3 +49,18 @@ A raw HTTP response, raw evidence record, index link, or duplicate capture is ne
 ## Scope protection
 
 Do not change the approved three providers, result payloads, canonical schema, quorum, schedules, forecast algorithms, model weights, training settings, or production pipeline. APK runtime must ultimately consume only the GitHub-published Data Pool; provider acquisition belongs upstream.
+
+
+## Raw reservoir — single duplicate-filter pass
+
+- Every raw capture is preserved with its original bytes and provenance before classification or result validation.
+- Apply exactly one deterministic duplicate-filter pass to the raw intake record set. The duplicate key is the same source + exact draw identity + raw-body SHA-256; an identical repeat is linked to/reuses the existing record and is not appended again.
+- Captures from different sources remain separate evidence records even when their raw-body SHA-256 is identical. A changed body for the same source and draw identity is retained as a new version; never overwrite the prior capture.
+- Do not deduplicate or delete lottery numbers, three-digit lots, or result rows based on numeric equality. Raw-record deduplication and game-result validity are separate checks.
+
+## Per-game result structure validation
+
+- Six-number games: exactly six main numbers; all six must be distinct and within the configured range.
+- LOTTO_5_35: exactly five distinct main numbers in range 1–35. The special number must be in range 1–12 and is explicitly allowed to equal any of the five main numbers.
+- MAX_3D and MAX_3D_PRO: exactly twenty lots per draw, represented by the configured groups SPECIAL=2, FIRST=4, SECOND=6, THIRD=8. Repeated three-digit values are valid and must not be removed or rejected solely for duplication. Every lot remains a three-character string, including leading zeroes.
+- These structural checks do not establish source truth. The existing independent-source 2-of-3 quorum remains the only Canonical TRUE admission gate.
