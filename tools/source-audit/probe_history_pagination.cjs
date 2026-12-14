@@ -115,11 +115,15 @@ async function xsktState(page) {
     const links = [...document.querySelectorAll("a[href]")]
       .map(a => ({label:(a.textContent||"").trim(),href:a.getAttribute("href")||""}))
       .filter(x => /^#?\s*0*\d+/.test(x.label) && /\/ngay-\d{1,2}-\d{1,2}-\d{4}/.test(x.href));
+    const drawIds = [...new Set(links.map(x => (x.label.match(/\d{1,6}/)||[])[0]).filter(Boolean))];
     return {
       lastDateStr:document.querySelector("#lastDateStr")?.value || null,
       resultMarkerCount:(html.match(/Kỳ\s*(?:mở thưởng|MT)\s*:/gi)||[]).length,
       datedResultLinks:links.length,
-      firstLinks:links.slice(0,2), lastLinks:links.slice(-2),
+      uniqueDrawIds:drawIds.length,
+      latest200DrawIds:drawIds.slice(0,200),
+      firstLinks:links.slice(0,2),
+      lastLinks:links.slice(-2),
       loadMorePresent:!!document.querySelector("#xemthem"),
       loadMoreOnclick:document.querySelector("#xemthem")?.getAttribute("onclick")||null
     };
@@ -128,72 +132,28 @@ async function xsktState(page) {
 async function xsktProbe(browser, product) {
   const label = "xskt_" + product.id.toLowerCase();
   const s = await initPage(browser,label);
-  const out = {source:"XSKT_COM_VN",productId:product.id,url:product.xskt,clicks:[]};
+  const out = {source:"XSKT_COM_VN",productId:product.id,url:product.xskt};
   try {
     const nav = await s.page.goto(product.xskt,{waitUntil:"domcontentloaded",timeout:60000});
     out.httpStatus = nav ? nav.status() : null;
-    await s.page.waitForTimeout(1800);
+    await s.page.waitForTimeout(1500);
+    out.index = await xsktState(s.page);
     out.handler = await s.page.evaluate(() => {
       const button = document.querySelector("#xemthem");
       const fn = window.viewMorePrvPC;
       return {
-        buttonOnclick: button?.getAttribute("onclick") || null,
-        handlerType: typeof fn,
-        handlerSource: typeof fn === "function" ? String(fn).slice(0,12000) : null,
-        sourceScripts: [...document.scripts].map(x => x.src).filter(Boolean)
+        buttonOnclick:button?.getAttribute("onclick")||null,
+        handlerType:typeof fn,
+        handlerSource:typeof fn==="function" ? String(fn).slice(0,12000) : null
       };
     });
-    // Invoke the exact inline handler programmatically. A normal pointer click
-    // was intercepted by an XSKT ad interstitial before reaching this control.
-    for (let n=1;n<=0;n++) {
-      const reqStart=s.requests.length, resStart=s.responses.length;
-      const before=await xsktState(s.page);
-      try {
-        const moreResponsePromise = s.page.waitForResponse(response => {
-          try { return new URL(response.url()).pathname === "/moreLr.jsp"; }
-          catch { return false; }
-        }, {timeout:12000}).catch(() => null);
-        const invoked = await s.page.evaluate(() => {
-          const button = document.querySelector("#xemthem");
-          if (!button) return {status:"BUTTON_NOT_PRESENT"};
-          if (typeof button.onclick !== "function" || typeof window.viewMorePrvPC !== "function") {
-            return {
-              status:"HANDLER_UNAVAILABLE",
-              inline:button.getAttribute("onclick") || "",
-              handlerType:typeof window.viewMorePrvPC,
-              onclickType:typeof button.onclick
-            };
-          }
-          // Invoke the browser-compiled inline handler exactly as authored by the provider.
-          button.onclick.call(button);
-          return {
-            status:"HANDLER_INVOKED",
-            lrPositionBefore:window.lrPosition ?? null,
-            lastDateBefore:document.querySelector("#lastDateStr")?.value || null
-          };
-        });
-        const moreResponse = await moreResponsePromise;
-        if (!moreResponse) await s.page.waitForTimeout(1200);
-        else await s.page.waitForTimeout(350);
-        const after=await xsktState(s.page);
-        out.clicks.push({
-          click:n,status:invoked.status,invoked:invoked,before:before,after:after,
-          newResultMarkers:after.resultMarkerCount-before.resultMarkerCount,
-          newDatedResultLinks:after.datedResultLinks-before.datedResultLinks,
-          requests:s.requests.slice(reqStart),responses:s.responses.slice(resStart)
-        });
-        if (invoked.status!=="HANDLER_INVOKED" ||
-            (after.resultMarkerCount<=before.resultMarkerCount && after.datedResultLinks<=before.datedResultLinks)) break;
-      } catch(e) {
-        out.clicks.push({click:n,status:"HANDLER_ERROR",error:String(e).slice(0,500),
-          requests:s.requests.slice(reqStart),responses:s.responses.slice(resStart)});
-        break;
-      }
-    }
-    out.after=await xsktState(s.page);
-  } catch(e) { out.error=String(e).slice(0,400); }
+    out.latest200Reached = (out.index?.uniqueDrawIds || 0) >= 200;
+  } catch(e) {
+    out.error=String(e).slice(0,400);
+  }
   await s.flush();
-  out.allRequests=s.requests; out.allResponses=s.responses;
+  out.allRequests=s.requests;
+  out.allResponses=s.responses;
   await fs.writeFile(path.join(OUT,label+".json"),JSON.stringify(out,null,2)+"\n");
   await s.context.close();
   return out;
@@ -255,6 +215,7 @@ async function minhNgocProbe(browser, product) {
     out.paginationLimitReached=pageCount>=250;
 
     out.latest200Count = (await mnListState(s.page))?.childCount ?? 0;
+    out.latest200Reached = out.latest200Count >= 200;
   } catch(e) { out.error=String(e).slice(0,400); }
   await s.flush();
   out.allRequests=s.requests; out.allResponses=s.responses;
@@ -295,6 +256,9 @@ async function main() {
     deepHistoryTraversal:false,
     capturedAt:new Date().toISOString(),sourceCommit:require("child_process").execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),
     notice:"Read-only live request probe; no data is admitted to Canonical History or AI Training.",
+    collectionScope:"LATEST_200_PER_PRODUCT_STREAM_ONLY",
+    targetDrawsPerStream:200,
+    deepHistoryTraversal:false,
     xskt:[],minhNgoc:[],minhChinhDatedArchive:[],minhNgocDatedArchive:[]
   };
   const xsktRaw=[];
@@ -319,13 +283,16 @@ async function main() {
           finalCursor:x.directContinuation?.finalCursor || null,
           pages:x.directContinuation?.pages || []
         },
-        clicks:(x.clicks||[]).map(c=>({
+        clicks:[],
           click:c.click,status:c.status,invoked:c.invoked || null,
           newResultMarkers:c.newResultMarkers??null,
           newDatedResultLinks:c.newDatedResultLinks??null,
           requests:(c.requests||[]).map(r=>({method:r.method,resourceType:r.resourceType,url:r.url,postData:r.postData})),
           responses:(c.responses||[]).map(r=>({status:r.status,url:r.url,contentType:r.contentType,bodyBytes:r.bodyBytes,sha256:r.sha256}))
         })),
+        uniqueDrawIds:x.index?.uniqueDrawIds||0,
+        latest200Reached:x.latest200Reached||false,
+        latest200DrawIds:x.index?.latest200DrawIds||[],
         error:x.error||null
       });
     }
@@ -338,6 +305,8 @@ async function main() {
         finalList:afterKeys.length ? m[afterKeys[afterKeys.length-1]] : null,
         scrollPagesAppended:m.paginationPagesAppended ?? null,
         scrollStopped:m.paginationExhausted ?? false,
+        latest200Count:m.latest200Count||0,
+        latest200Reached:m.latest200Reached||false,
         directContinuation:m.directContinuation || [],
         directContinuationExhausted:m.directContinuationExhausted ?? false,
         directContinuationLimitReached:m.directContinuationLimitReached ?? false,
