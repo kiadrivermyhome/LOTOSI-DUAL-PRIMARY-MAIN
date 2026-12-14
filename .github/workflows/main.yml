@@ -23,17 +23,19 @@ jobs:
     env:
       LOTOSI_GITHUB_APP_CLIENT_ID: ${{ vars.LOTOSI_GITHUB_APP_CLIENT_ID }}
     steps:
-      - name: Checkout canonical main
+      - name: Checkout exact validation source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Capture exact checked-out source commit for immutable Bank provenance
         shell: bash
+        env:
+          LOTOSI_EXPECTED_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           commit="$(git rev-parse HEAD)"
-          test "$commit" = "$GITHUB_SHA"
+          test "$commit" = "$LOTOSI_EXPECTED_SOURCE_COMMIT"
           echo "LOTOSI_SOURCE_COMMIT=$commit" >> "$GITHUB_ENV"
           echo "LOTOSI source provenance commit: $commit"
 
