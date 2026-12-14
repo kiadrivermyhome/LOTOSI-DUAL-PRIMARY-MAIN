@@ -16,7 +16,6 @@ import com.lotosi.app.LOTOSIApplication
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withLock
 import java.util.concurrent.TimeUnit
 
 /**
@@ -37,13 +36,15 @@ class LOTOSIDeviceSyncWorker(
 
         return try {
             withContext(Dispatchers.IO) {
-                LOTOSIGitHubDataSyncLock.mutex.withLock {
+                val syncMutex = LOTOSIGitHubDataSyncLock.mutex
+                syncMutex.lock()
+                try {
                     val token = container.githubDeviceAuthRepository.getValidAccessToken()
-                        ?: return@withLock Result.success(
+                        ?: return@withContext Result.success(
                             workDataOf("device_sync_status" to "NOT_CONNECTED")
                         )
                     if (token.isBlank()) {
-                        return@withLock Result.success(
+                        return@withContext Result.success(
                             workDataOf("device_sync_status" to "NOT_CONNECTED")
                         )
                     }
@@ -51,7 +52,7 @@ class LOTOSIDeviceSyncWorker(
                     val pullResult = container.githubDataPoolBootstrapper.synchronizeLatestFromGitHub(token)
                     val local = container.canonicalDrawHistoryRepository.storageStats()
                     if (local.recordCount == 0 || local.evidenceReferenceCount == 0) {
-                        return@withLock Result.success(
+                        return@withContext Result.success(
                             workDataOf(
                                 "device_sync_status" to "NO_LOCAL_DATA",
                                 "data_pool_sync_status" to when (pullResult) {
@@ -87,6 +88,8 @@ class LOTOSIDeviceSyncWorker(
                     } finally {
                         snapshot.archiveFile.delete()
                     }
+                } finally {
+                    syncMutex.unlock()
                 }
             }
         } catch (cancelled: CancellationException) {
