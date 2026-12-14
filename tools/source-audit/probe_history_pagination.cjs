@@ -272,8 +272,8 @@ async function minhNgocProbe(browser, product) {
           }
         });
         const body = await response.text();
-        const ids = [...body.matchAll(/#\\s*(\\d{3,6})/g)].map(match => match[1]);
-        const dates = [...body.matchAll(/\\b\\d{1,2}\\/\\d{1,2}\\/\\d{4}\\b/g)].map(match => match[0]);
+        const ids = [...body.matchAll(/#\s*(\d{3,6})/g)].map(match => match[1]);
+        const dates = [...body.matchAll(/\b\d{1,2}\/\d{1,2}\/\d{4}\b/g)].map(match => match[0]);
         return {
           start,
           status:response.status,
@@ -364,7 +364,7 @@ async function main() {
     }
     for(const p of PRODUCTS) {
       const m=await minhNgocProbe(browser,p);
-      const afterKeys=Object.keys(m).filter(k=>/^afterScroll\\d+$/.test(k)).sort((a,b)=>Number(a.slice(11))-Number(b.slice(11)));
+      const afterKeys=Object.keys(m).filter(k=>/^afterScroll\d+$/.test(k)).sort((a,b)=>Number(a.slice(11))-Number(b.slice(11)));
       report.minhNgoc.push({
         productId:p.id,httpStatus:m.httpStatus||null,
         initialList:m.beforeScroll||null,
