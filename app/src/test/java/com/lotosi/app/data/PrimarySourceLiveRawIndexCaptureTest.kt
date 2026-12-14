@@ -11,9 +11,9 @@ import java.time.Instant
 import java.util.zip.ZipInputStream
 
 /**
- * Parses the exact production-UA Discovery Index response bodies captured by
- * the PR workflow. The archive is generated from SHA-256-verified raw evidence
- * at CI time; these tests never write to Canonical History or start training.
+ * Parses the exact production-UA XSKT candidate-seed index bodies used by the
+ * active bulk-intake path. Secondary sources are fetched by exact identity for
+ * quorum; these tests never write to Canonical History or start training.
  */
 class PrimarySourceLiveRawIndexCaptureTest {
     private data class Fixture(
@@ -35,11 +35,13 @@ class PrimarySourceLiveRawIndexCaptureTest {
     private val fixtures: List<Fixture> by lazy { loadFixtures() }
 
     @Test
-    fun allElevenProductionDiscoveryIndexResponsesRetainExactRawProvenance() {
-        assertEquals(11, fixtures.size)
-        assertEquals(5, fixtures.count { it.source == PrimarySource.XSKT_COM_VN })
-        assertEquals(1, fixtures.count { it.source == PrimarySource.MINH_CHINH })
-        assertEquals(5, fixtures.count { it.source == PrimarySource.MINH_NGOC_NET_VN })
+    fun allFiveActiveXsktSeedIndexResponsesRetainExactRawProvenance() {
+        assertEquals(5, fixtures.size)
+        assertTrue(fixtures.all { it.source == PrimarySource.XSKT_COM_VN })
+        assertEquals(
+            setOf("MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35"),
+            fixtures.flatMap { it.productIds }.toSet()
+        )
 
         fixtures.forEach { fixture ->
             assertEquals(200, fixture.httpStatus)
@@ -132,7 +134,7 @@ class PrimarySourceLiveRawIndexCaptureTest {
 
         val manifest = requireNotNull(entries["manifest.tsv"]).decodeToString()
         val rows = manifest.lineSequence().filter { it.isNotBlank() }.toList()
-        assertEquals(12, rows.size)
+        assertEquals(6, rows.size)
         assertTrue(
             rows.first().startsWith(
                 "fixture\tbaseTarget\tsource\tproductIds\trequestedUrl\tfinalUrl"
@@ -158,8 +160,8 @@ class PrimarySourceLiveRawIndexCaptureTest {
                 body = body
             )
         }
-        assertEquals(11, fixtures.map { it.baseTarget }.toSet().size)
-        assertEquals(12, entries.size)
+        assertEquals(5, fixtures.map { it.baseTarget }.toSet().size)
+        assertEquals(6, entries.size)
         return fixtures
     }
 
