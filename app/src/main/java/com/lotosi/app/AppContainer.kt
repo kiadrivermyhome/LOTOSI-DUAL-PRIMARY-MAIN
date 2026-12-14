@@ -93,6 +93,7 @@ class AppContainer(context: Context) {
     // remain in separate typed namespaces with lossless, idempotent legacy migration.
     val masterRawLakeStorage = com.lotosi.app.data.MasterRawLakeStorage(context.filesDir)
     val immutableEvidenceRepository = masterRawLakeStorage.immutableEvidenceRepository
+    val rawWebsiteCaptureRepository = masterRawLakeStorage.rawWebsiteCaptureRepository
     val canonicalDrawHistoryRepository = SqliteCanonicalDrawHistoryRepository(context)
     val backupCoordinator = LOTOSIBackupCoordinator(context.applicationContext, canonicalDrawHistoryRepository)
     val backupRestoreCoordinator = LOTOSIBackupRestoreCoordinator(context.applicationContext, canonicalDrawHistoryRepository)
@@ -107,7 +108,8 @@ class AppContainer(context: Context) {
     val githubDeviceSyncSnapshotExporter = com.lotosi.app.data.LOTOSIDeviceSyncSnapshotExporter(
         context.applicationContext,
         canonicalDrawHistoryRepository,
-        immutableEvidenceRepository
+        immutableEvidenceRepository,
+        rawWebsiteCaptureRepository
     )
     val githubDeviceSyncUploader = com.lotosi.app.data.GitHubDeviceSyncUploader(
         context.applicationContext,
@@ -389,7 +391,6 @@ class AppContainer(context: Context) {
     // General raw-web intake is independent from the strict provider parser/quorum pipeline.
     // It can fetch any public HTTPS URL and retain bytes for later inspection; it never
     // writes Canonical History or admits data to AI training by itself.
-    val rawWebsiteCaptureRepository = masterRawLakeStorage.rawWebsiteCaptureRepository
     val rawWebsiteCaptureClient = RawWebsiteCaptureClient(captureStore = rawWebsiteCaptureRepository)
     val primarySourceHttpClient = ApprovedPrimarySourceHttpClient()
     val primarySourceHtmlParser = PrimarySourceHtmlParser()
