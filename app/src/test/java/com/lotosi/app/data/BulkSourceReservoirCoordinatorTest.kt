@@ -121,28 +121,40 @@ class BulkSourceReservoirCoordinatorTest {
 
 
     @Test
-    fun evidenceOnlyEnrichmentPersistsNewEvidenceBeforeTriggeringDeviceSync() = runBlocking {
+    fun evidenceOnlyEnrichmentDeduplicatesRawEvidenceAndSchedulesOneSyncAfterWholeRun() = runBlocking {
         val targetIdentity = identity("MEGA_6_45", "01595", "EVENING")
-        val targetPayload = payload("MEGA_6_45")
-        val initialCapture = capture(
-            source = PrimarySource.MINH_NGOC_NET_VN,
-            identity = targetIdentity,
-            url = "https://xosominhngoc.net.vn/mega-645",
-            raw = "previous-independent-evidence".toByteArray(),
-            retrievedAt = now.minusSeconds(3_600),
-            requestedUrl = "https://xosominhngoc.net.vn/mega-645",
-            status = 200,
-            headers = mapOf("age" to "3600")
-        )
-        val initialEvidence = com.lotosi.app.domain.StoredSourceEvidence(
-            observation = initialCapture.observation,
-            sourceUrl = initialCapture.sourceUrl,
-            rawEvidence = initialCapture.rawEvidence,
-            requestedUrl = initialCapture.requestedUrl,
-            httpStatusCode = initialCapture.httpStatusCode,
-            responseHeaders = initialCapture.responseHeaders
-        )
-        val evidenceStore = RecordingEvidenceStore(listOf(initialEvidence))
+        val secondIdentity = identity("POWER_6_55", "01431", "EVENING")
+        val identities = listOf(targetIdentity, secondIdentity)
+        val rawIndexBody = "<html><body>fixture</body></html>".toByteArray()
+        fun xsktIndexUrl(productId: String): String = when (productId) {
+            "MEGA_6_45" -> "https://xskt.com.vn/xsmega645/200-ngay"
+            "POWER_6_55" -> "https://xskt.com.vn/xspower/200-ngay"
+            else -> error("Unexpected test product: $productId")
+        }
+        val priorXsktCaptures = identities.map { draw ->
+            val url = xsktIndexUrl(draw.productId)
+            capture(
+                source = PrimarySource.XSKT_COM_VN,
+                identity = draw,
+                url = url,
+                raw = rawIndexBody,
+                retrievedAt = now.minusSeconds(3_600),
+                requestedUrl = url,
+                status = 200,
+                headers = mapOf("age" to "0")
+            )
+        }
+        val initialEvidence = priorXsktCaptures.map { previous ->
+            com.lotosi.app.domain.StoredSourceEvidence(
+                observation = previous.observation,
+                sourceUrl = previous.sourceUrl,
+                rawEvidence = previous.rawEvidence,
+                requestedUrl = previous.requestedUrl,
+                httpStatusCode = previous.httpStatusCode,
+                responseHeaders = previous.responseHeaders
+            )
+        }
+        val evidenceStore = RecordingEvidenceStore(initialEvidence)
         val callbackObservedEvidenceCounts = mutableListOf<Int>()
         val requests = mutableListOf<Pair<PrimarySource, String>>()
         val fetcher = object : PrimarySourceHttpFetcher {
@@ -154,7 +166,7 @@ class BulkSourceReservoirCoordinatorTest {
                         finalUrl = requestedUrl,
                         statusCode = 200,
                         contentType = "text/html",
-                        body = "<html><body>fixture</body></html>".toByteArray(),
+                        body = rawIndexBody,
                         responseHeaders = mapOf("age" to "0")
                     )
                 )
@@ -171,14 +183,14 @@ class BulkSourceReservoirCoordinatorTest {
                 httpStatusCode: Int,
                 responseHeaders: Map<String, String>
             ): List<PrimarySourceCapture> {
-                val identities = when (query.productId) {
+                val draws = when (query.productId) {
                     "LOTTO_5_35" -> listOf(
                         identity(query.productId, "01040", "DAY_13"),
                         identity(query.productId, "01041", "NIGHT_21")
                     )
                     else -> listOf(identity(query.productId, idFor(query.productId), "EVENING"))
                 }
-                return identities.map { draw ->
+                return draws.map { draw ->
                     capture(source, draw, sourceUrl, rawEvidence, retrievedAt, requestedUrl, httpStatusCode, responseHeaders)
                 }
             }
@@ -207,17 +219,18 @@ class BulkSourceReservoirCoordinatorTest {
         }
         val manual = RecordingManualRefreshRunner()
         val history = CanonicalHistoryFixtureReader(
-            listOf(
+            identities.map { draw ->
+                val prior = priorXsktCaptures.single { it.observation.identity == draw }
                 CanonicalDrawHistoryEntry(
-                    identity = targetIdentity,
-                    poolId = "MEGA_6_45",
-                    payload = targetPayload,
+                    identity = draw,
+                    poolId = draw.productId,
+                    payload = payload(draw.productId),
                     verificationStatus = VerificationStatus.TRUE.name,
                     evidenceSha256BySource = mapOf(
-                        PrimarySource.MINH_NGOC_NET_VN.name to initialCapture.observation.sha256
+                        PrimarySource.XSKT_COM_VN.name to prior.observation.sha256
                     )
                 )
-            )
+            }
         )
         val coordinator = BulkSourceReservoirCoordinator(
             getProductCatalog = GetProductCatalogUseCase(),
@@ -228,9 +241,8 @@ class BulkSourceReservoirCoordinatorTest {
             historyReader = history,
             clock = clock,
             maxRecordsPerProduct = 200,
-            onEvidencePersisted = {
-                // The sync signal must happen only after both new evidence records
-                // are durably visible through the store interface.
+            onDataChanged = {
+                // One callback after the complete run must see every persisted record.
                 callbackObservedEvidenceCounts += evidenceStore.listRecordIds().size
             }
         )
@@ -239,21 +251,22 @@ class BulkSourceReservoirCoordinatorTest {
         val summary = (result as UpdateAllGamesRunResult.Completed).summary
 
         assertEquals(5, summary.completedTasks)
-        assertEquals(5, summary.counts.saved)
-        assertEquals(1, summary.counts.alreadyCurrent)
+        assertEquals(4, summary.counts.saved)
+        assertEquals(2, summary.counts.alreadyCurrent)
         assertEquals(0, summary.counts.failed)
-        assertEquals(5, manual.calls.size)
-        assertTrue(manual.calls.none { it.identity == targetIdentity })
+        assertEquals(4, manual.calls.size)
+        assertTrue(manual.calls.none { it.identity in identities })
 
+        // The XSKT index responses were already stored with the same raw SHA-256.
+        // They must be reused, not appended again. Only the two new Minh Chính
+        // corroborations are appended for these pre-existing Canonical TRUE rows.
         assertEquals(2, evidenceStore.appendedRecords.size)
         assertEquals(
-            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
+            setOf(PrimarySource.MINH_CHINH),
             evidenceStore.appendedRecords.map { it.observation.source }.toSet()
         )
-        assertEquals(3, evidenceStore.listRecordIds().size)
-        assertEquals(listOf(3), callbackObservedEvidenceCounts)
-        // Six exact secondary fetches include the Canonical TRUE row that
-        // had only one persisted source observation before this run.
+        assertEquals(4, evidenceStore.listRecordIds().size)
+        assertEquals(listOf(4), callbackObservedEvidenceCounts)
         assertEquals(6, requests.count { it.first == PrimarySource.MINH_CHINH })
     }
 
