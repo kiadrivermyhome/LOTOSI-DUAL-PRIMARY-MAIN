@@ -18,7 +18,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: lotosi-publish-data-pool
+  group: lotosi-data-pool-release-publisher
   cancel-in-progress: false
 
 jobs:
