@@ -411,6 +411,7 @@ class AppContainer(context: Context) {
     val updateAllGamesCoordinator = BulkSourceReservoirCoordinator(
         getProductCatalog = getProductCatalog,
         httpFetcher = primarySourceHttpClient,
+        rawCaptureClient = rawWebsiteCaptureClient,
         parser = primarySourceHtmlParser,
         evidenceStore = immutableEvidenceRepository,
         manualRefresh = manualRefreshCoordinator,
