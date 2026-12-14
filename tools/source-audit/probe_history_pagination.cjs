@@ -256,17 +256,12 @@ async function main() {
     deepHistoryTraversal:false,
     capturedAt:new Date().toISOString(),sourceCommit:require("child_process").execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),
     notice:"Read-only live request probe; no data is admitted to Canonical History or AI Training.",
-    collectionScope:"LATEST_200_PER_PRODUCT_STREAM_ONLY",
-    targetDrawsPerStream:200,
-    deepHistoryTraversal:false,
     xskt:[],minhNgoc:[],minhChinhDatedArchive:[],minhNgocDatedArchive:[]
   };
   const xsktRaw=[];
   try {
     for(const p of PRODUCTS) {
       const x=await xsktProbe(browser,p); xsktRaw.push(x);
-      const firstState=x.before || x.clicks?.[0]?.before || null;
-      const lastState=x.after || x.clicks?.[x.clicks.length-1]?.after || firstState;
       report.xskt.push({
         productId:p.id,
         httpStatus:x.httpStatus||null,
@@ -297,7 +292,7 @@ async function main() {
     }
     for(const p of PRODUCTS) {
       const x=xsktRaw.find(v=>v.productId===p.id);
-      const date=padDate((x?.before || x?.clicks?.[0]?.before || x?.after)?.lastDateStr);
+      const date=padDate(x?.index?.lastDateStr);
       if(!date) {
         report.minhChinhDatedArchive.push({productId:p.id,status:"NO_VERIFIED_XSKT_DATE"});
         report.minhNgocDatedArchive.push({productId:p.id,status:"NO_VERIFIED_XSKT_DATE"});
