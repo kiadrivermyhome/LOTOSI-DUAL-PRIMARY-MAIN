@@ -234,7 +234,7 @@ class BulkSourceReservoirCoordinator(
                 backfillCounts = UpdateAllGamesCounts(failed = 1),
                 summaryMessage = "BỂ DỮ LIỆU DỪNG: không có mã kỳ hợp lệ. " +
                     indexOutcomes.entries.joinToString { "${it.key.name}=${it.value}" } +
-                    "; mã kỳ mơ hồ bị loại: " + ambiguousNumericDrawIds.sorted().joinToString(",")
+                    "; mã kỳ mơ hồ bị loại: " + ambiguousNumericDrawIds.sorted().joinToString(",") { it.toString() }
             )
         }
 
