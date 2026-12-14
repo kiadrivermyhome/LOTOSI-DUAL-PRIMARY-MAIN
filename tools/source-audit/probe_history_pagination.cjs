@@ -268,31 +268,14 @@ async function main() {
       const firstState=x.before || x.clicks?.[0]?.before || null;
       const lastState=x.after || x.clicks?.[x.clicks.length-1]?.after || firstState;
       report.xskt.push({
-        productId:p.id,httpStatus:x.httpStatus||null,
-        lastDateStr:firstState?.lastDateStr || null,
-        initialResultMarkers:firstState?.resultMarkerCount ?? null,
-        afterResultMarkers:lastState?.resultMarkerCount ?? null,
-        handlerType:x.handler?.handlerType || null,
-        handlerSource:x.handler?.handlerSource || null,
-        directPagination:{
-          initial:x.directContinuation?.state || null,
-          pageCount:x.directContinuation?.pages?.length || 0,
-          exhausted:x.directContinuation?.exhausted || false,
-          limitReached:x.directContinuation?.limitReached || false,
-          finalDate:x.directContinuation?.finalDate || null,
-          finalCursor:x.directContinuation?.finalCursor || null,
-          pages:x.directContinuation?.pages || []
-        },
-        clicks:[],
-          click:c.click,status:c.status,invoked:c.invoked || null,
-          newResultMarkers:c.newResultMarkers??null,
-          newDatedResultLinks:c.newDatedResultLinks??null,
-          requests:(c.requests||[]).map(r=>({method:r.method,resourceType:r.resourceType,url:r.url,postData:r.postData})),
-          responses:(c.responses||[]).map(r=>({status:r.status,url:r.url,contentType:r.contentType,bodyBytes:r.bodyBytes,sha256:r.sha256}))
-        })),
+        productId:p.id,
+        httpStatus:x.httpStatus||null,
+        indexLastDate:x.index?.lastDateStr||null,
+        visibleDrawLinks:x.index?.datedResultLinks||0,
         uniqueDrawIds:x.index?.uniqueDrawIds||0,
-        latest200Reached:x.latest200Reached||false,
         latest200DrawIds:x.index?.latest200DrawIds||[],
+        latest200Reached:x.latest200Reached||false,
+        handlerOnclick:x.handler?.buttonOnclick||null,
         error:x.error||null
       });
     }
@@ -307,9 +290,6 @@ async function main() {
         scrollStopped:m.paginationExhausted ?? false,
         latest200Count:m.latest200Count||0,
         latest200Reached:m.latest200Reached||false,
-        directContinuation:m.directContinuation || [],
-        directContinuationExhausted:m.directContinuationExhausted ?? false,
-        directContinuationLimitReached:m.directContinuationLimitReached ?? false,
         ajaxRequests:(m.ajaxRequests||[]).map(r=>({method:r.method,url:r.url,postData:r.postData})),
         ajaxResponses:(m.ajaxResponses||[]).map(r=>({status:r.status,url:r.url,contentType:r.contentType,bodyBytes:r.bodyBytes,sha256:r.sha256})),
         error:m.error||null
