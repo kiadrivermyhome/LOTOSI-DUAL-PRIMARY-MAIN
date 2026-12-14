@@ -14,7 +14,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: lotosi-device-sync-inbox-merge
+  group: lotosi-data-pool-release-publisher
   cancel-in-progress: false
 
 jobs:
