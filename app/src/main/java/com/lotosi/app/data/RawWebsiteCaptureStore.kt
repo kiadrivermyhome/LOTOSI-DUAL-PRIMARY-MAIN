@@ -347,6 +347,13 @@ class FileRawWebsiteCaptureRepository(
         return output.toByteArray()
     }
 
+    private fun ensureDirectory() {
+        if (!directory.exists() && !directory.mkdirs()) {
+            error("Cannot create raw capture directory.")
+        }
+        require(directory.isDirectory) { "Raw capture storage path is not a directory." }
+    }
+
     private fun isSafeHttpsUrl(value: String): Boolean = runCatching {
         val uri = java.net.URI(value)
         uri.scheme.equals("https", ignoreCase = true) &&
@@ -364,6 +371,7 @@ class FileRawWebsiteCaptureRepository(
         const val MAX_BODY_BYTES = 16 * 1024 * 1024
         const val MAX_HEADERS = 32
         const val MAX_HEADER_VALUE = 4096
+        const val COPY_BUFFER_BYTES = 64 * 1024
         val HASH = Regex("[a-f0-9]{64}")
         val CAPTURE_FILE = Regex("[a-f0-9]{64}\\.capture")
         val BODY_FILE = Regex("[a-f0-9]{64}\\.body\\.gz")
