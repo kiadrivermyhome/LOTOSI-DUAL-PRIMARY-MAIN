@@ -336,9 +336,18 @@ class FileImmutableEvidenceRepository(private val directory: File) :
         }
 
         val files = sourceDirectory.listFiles().orEmpty()
-            .filter { it.isFile }
+            .filter {
+                it.isFile && (
+                    it.name.matches(RECORD_FILE_PATTERN) ||
+                        it.name.matches(COMPRESSED_RECORD_FILE_PATTERN) ||
+                        it.name.matches(RAW_BLOB_FILE_PATTERN)
+                    )
+            }
             .sortedBy { it.name }
-        require(files.isNotEmpty()) { "Incoming immutable evidence directory is empty." }
+        require(files.isNotEmpty()) { "Incoming immutable evidence directory has no content-addressed records or raw blobs." }
+        require(incomingIds.isNotEmpty() || files.any { it.name.matches(RAW_BLOB_FILE_PATTERN) }) {
+            "Incoming immutable evidence has neither metadata records nor a valid raw-blob-only recovery set."
+        }
 
         // Validate every content-addressed member before changing the destination.
         files.forEach { file ->
