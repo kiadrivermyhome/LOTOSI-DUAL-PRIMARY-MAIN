@@ -61,7 +61,7 @@ function safeHeaders(h) {
 function relevant(req) {
   try {
     const u = new URL(req.url());
-    return allowed(u.hostname) && ["document","xhr","fetch"].includes(req.resourceType());
+    return allowed(u.hostname) && ["document","xhr","fetch","script"].includes(req.resourceType());
   } catch { return false; }
 }
 async function initPage(browser, label) {
@@ -133,27 +133,45 @@ async function xsktProbe(browser, product) {
     const nav = await s.page.goto(product.xskt,{waitUntil:"domcontentloaded",timeout:60000});
     out.httpStatus = nav ? nav.status() : null;
     await s.page.waitForTimeout(1800);
-    out.before = await xsktState(s.page);
-    for (let n=1;n<=2;n++) {
-      const button=s.page.locator("#xemthem");
-      if (!await button.count()) { out.clicks.push({click:n,status:"BUTTON_NOT_PRESENT"}); break; }
+    out.handler = await s.page.evaluate(() => {
+      const button = document.querySelector("#xemthem");
+      const fn = window.viewMorePrvPC;
+      return {
+        buttonOnclick: button?.getAttribute("onclick") || null,
+        handlerType: typeof fn,
+        handlerSource: typeof fn === "function" ? String(fn).slice(0,12000) : null,
+        sourceScripts: [...document.scripts].map(x => x.src).filter(Boolean)
+      };
+    });
+    // Invoke the exact inline handler programmatically. A normal pointer click
+    // was intercepted by an XSKT ad interstitial before reaching this control.
+    for (let n=1;n<=3;n++) {
       const reqStart=s.requests.length, resStart=s.responses.length;
       const before=await xsktState(s.page);
       try {
-        await button.click({timeout:12000});
+        const invoked = await s.page.evaluate(() => {
+          const button = document.querySelector("#xemthem");
+          if (!button) return {status:"BUTTON_NOT_PRESENT"};
+          const inline = button.getAttribute("onclick") || "";
+          const args = inline.match(/^\\s*viewMorePrvPC\\(\\s*'([^']+)'\\s*,\\s*'([^']+)'\\s*\\)\\s*;?\\s*$/);
+          if (!args || typeof window.viewMorePrvPC !== "function") {
+            return {status:"HANDLER_UNAVAILABLE",inline:inline,handlerType:typeof window.viewMorePrvPC};
+          }
+          window.viewMorePrvPC(args[1], args[2]);
+          return {status:"HANDLER_INVOKED",args:[args[1],args[2]]};
+        });
         await s.page.waitForTimeout(2500);
-        await s.page.waitForLoadState("networkidle",{timeout:7000}).catch(()=>{});
-        await s.page.waitForTimeout(500);
         const after=await xsktState(s.page);
         out.clicks.push({
-          click:n,status:"CLICKED",before:before,after:after,
+          click:n,status:invoked.status,invoked:invoked,before:before,after:after,
           newResultMarkers:after.resultMarkerCount-before.resultMarkerCount,
           newDatedResultLinks:after.datedResultLinks-before.datedResultLinks,
           requests:s.requests.slice(reqStart),responses:s.responses.slice(resStart)
         });
-        if (after.resultMarkerCount<=before.resultMarkerCount && after.datedResultLinks<=before.datedResultLinks) break;
+        if (invoked.status!=="HANDLER_INVOKED" ||
+            (after.resultMarkerCount<=before.resultMarkerCount && after.datedResultLinks<=before.datedResultLinks)) break;
       } catch(e) {
-        out.clicks.push({click:n,status:"CLICK_ERROR",error:String(e).slice(0,300),
+        out.clicks.push({click:n,status:"HANDLER_ERROR",error:String(e).slice(0,500),
           requests:s.requests.slice(reqStart),responses:s.responses.slice(resStart)});
         break;
       }
@@ -187,11 +205,36 @@ async function minhNgocProbe(browser, product) {
     out.httpStatus=nav?nav.status():null;
     await s.page.waitForTimeout(2200);
     out.beforeScroll=await mnListState(s.page);
-    for(let n=1;n<=5;n++) {
+    let stableCount = 0;
+    let pageCount = 0;
+    for(let n=1;n<=250;n++) {
+      const before = await mnListState(s.page);
+      const oldCount = before?.childCount ?? 0;
       await s.page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
-      await s.page.waitForTimeout(1200);
-      out["afterScroll"+n]=await mnListState(s.page);
+      try {
+        await s.page.waitForFunction(
+          previous => {
+            const list = document.querySelector("ul.vlds");
+            return !!list && list.querySelectorAll(":scope > li").length > previous;
+          },
+          oldCount,
+          {timeout:3500}
+        );
+      } catch {}
+      await s.page.waitForTimeout(350);
+      const after = await mnListState(s.page);
+      out["afterScroll"+n]=after;
+      if ((after?.childCount ?? 0) > oldCount) {
+        pageCount++;
+        stableCount=0;
+      } else {
+        stableCount++;
+        if (stableCount>=2) break;
+      }
     }
+    out.paginationPagesAppended=pageCount;
+    out.paginationExhausted=stableCount>=2;
+    out.paginationLimitReached=pageCount>=250;
   } catch(e) { out.error=String(e).slice(0,400); }
   await s.flush();
   out.allRequests=s.requests; out.allResponses=s.responses;
