@@ -319,4 +319,31 @@ class FileImmutableEvidenceRepositoryTest {
         }
     }
 
+
+    @Test
+    fun importsAndExportsOrphanRawEvidenceBlobWithoutInventingMetadata() {
+        val sourceDirectory = temporaryFolder.newFolder()
+        val destinationDirectory = temporaryFolder.newFolder()
+        val exportDirectory = temporaryFolder.newFolder()
+        val raw = "orphaned source body from interrupted metadata commit".toByteArray()
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw)
+            .joinToString("") { "%02x".format(it) }
+        val sourceBlob = java.io.File(sourceDirectory, "$digest.raw.gz")
+        java.util.zip.GZIPOutputStream(java.io.FileOutputStream(sourceBlob)).use { it.write(raw) }
+
+        val destination = FileImmutableEvidenceRepository(destinationDirectory)
+        assertEquals(1, destination.importVerifiedFilesFrom(sourceDirectory))
+        assertTrue(destination.listRecordIds().isEmpty())
+        assertEquals(0, destination.storageStats().recordCount)
+        assertEquals(1, destination.storageStats().rawBlobCount)
+
+        assertEquals(0, destination.exportVerifiedFilesTo(exportDirectory))
+        val exported = java.io.File(exportDirectory, sourceBlob.name)
+        assertTrue(exported.isFile)
+        val restored = java.util.zip.GZIPInputStream(java.io.FileInputStream(exported)).use { it.readBytes() }
+        assertArrayEquals(raw, restored)
+        assertEquals(0, FileImmutableEvidenceRepository(exportDirectory).listRecordIds().size)
+    }
+
+
 }

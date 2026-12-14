@@ -319,6 +319,31 @@ class FileImmutableEvidenceRepository(private val directory: File) :
             }
             exported++
         }
+
+        // Preserve valid orphan raw blobs after interrupted metadata commits.
+        // They retain their bytes but are not promoted to an evidence record.
+        directory.listFiles().orEmpty()
+            .filter { it.isFile && it.name.matches(RAW_BLOB_FILE_PATTERN) }
+            .forEach { sourceBlob ->
+                val digest = sourceBlob.name.removeSuffix(".raw.gz")
+                val raw = readGzipBounded(sourceBlob, MAX_EVIDENCE_BYTES)
+                require(sha256(raw) == digest) {
+                    "Orphan raw evidence blob failed SHA-256 verification: ${sourceBlob.name}"
+                }
+                val destinationBlob = File(destination, sourceBlob.name)
+                if (destinationBlob.exists()) {
+                    require(readGzipBounded(destinationBlob, MAX_EVIDENCE_BYTES).contentEquals(raw)) {
+                        "Orphan raw evidence export collision: ${sourceBlob.name}"
+                    }
+                } else {
+                    FileInputStream(sourceBlob).use { input ->
+                        FileOutputStream(destinationBlob).use { output ->
+                            input.copyTo(output, COPY_BUFFER_BYTES)
+                            output.fd.sync()
+                        }
+                    }
+                }
+            }
         return exported
     }
 
@@ -330,7 +355,6 @@ class FileImmutableEvidenceRepository(private val directory: File) :
         require(sourceDirectory.isDirectory) { "Incoming immutable evidence directory is missing." }
         val incoming = FileImmutableEvidenceRepository(sourceDirectory)
         val incomingIds = incoming.listRecordIds()
-        require(incomingIds.isNotEmpty()) { "Incoming immutable evidence directory has no metadata records." }
         incomingIds.forEach { id ->
             incoming.read(id) ?: error("Incoming evidence record failed SHA-256/raw-blob validation: $id")
         }
