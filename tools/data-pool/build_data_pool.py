@@ -19,12 +19,16 @@ import zipfile
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 FORMAT = "LOTOSI_BACKUP"
 FORMAT_VERSION = 1
 DATABASE_PATH = "database/lotosi-canonical-history.db"
-EVIDENCE_PREFIX = "app_files/immutable-source-evidence/"
+EVIDENCE_PREFIX = "app_files/master-raw-lake/verified-source-evidence/"
+LEGACY_EVIDENCE_PREFIX = "app_files/immutable-source-evidence/"
+RAW_CAPTURE_PREFIX = "app_files/master-raw-lake/unparsed-captures/"
 DATABASE_VERSION = 3
+DATA_POOL_FORMAT_VERSION = 2
 MINIMUM_DRAWS_PER_STREAM = 161
 MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
 MAX_CONTENT_FILE_BYTES = 64 * 1024 * 1024
@@ -42,6 +46,7 @@ STREAMS = {
 SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 DRAW_ID_RE = re.compile(r"^[0-9]+$")
 EVIDENCE_FILE_RE = re.compile(r"^[a-f0-9]{64}\.(?:evidence(?:\.gz)?|raw\.gz)$")
+RAW_CAPTURE_FILE_RE = re.compile(r"^[a-f0-9]{64}\.(?:capture|body\.gz)$")
 
 
 class PoolValidationError(RuntimeError):
@@ -235,7 +240,7 @@ def _verify_evidence_files(
     metadata_by_record_id: dict[str, tuple] = {}
     metadata_raw_lengths: dict[str, int] = {}
     for name in metadata_files:
-        filename = name.removeprefix(EVIDENCE_PREFIX)
+        filename = name.removeprefix(EVIDENCE_PREFIX).removeprefix(LEGACY_EVIDENCE_PREFIX)
         record_id = filename.removesuffix(".evidence.gz").removesuffix(".evidence")
         try:
             stored = zf.read(name)
@@ -264,7 +269,7 @@ def _verify_evidence_files(
 
     raw_blobs_by_hash = {}
     for name in raw_blob_files:
-        filename = name.removeprefix(EVIDENCE_PREFIX)
+        filename = name.removeprefix(EVIDENCE_PREFIX).removeprefix(LEGACY_EVIDENCE_PREFIX)
         digest = filename.removesuffix(".raw.gz")
         try:
             raw = gzip.decompress(zf.read(name))
@@ -280,6 +285,108 @@ def _verify_evidence_files(
                 f"Raw evidence length does not match its metadata record: {digest}")
 
     return len(metadata_files), len(raw_blob_files)
+
+
+def _parse_raw_capture_metadata(data: bytes) -> tuple[str, int]:
+    """Parse the app's UNPARSED raw HTTP capture metadata; never maps it to a draw."""
+    require(len(data) >= 8, "UNPARSED capture metadata is too short.")
+    magic, version = struct.unpack_from(">ii", data, 0)
+    require(magic == 0x4C4F5257 and version == 1,
+            "UNPARSED capture metadata magic/version is unsupported.")
+    offset = 8
+    requested_url, offset = _read_java_utf(data, offset)
+    final_url, offset = _read_java_utf(data, offset)
+    _retrieved_at_ms, offset = _read_java_instant(data, offset)
+    require(offset + 4 <= len(data), "UNPARSED capture metadata is truncated before HTTP status.")
+    status = struct.unpack_from(">i", data, offset)[0]
+    offset += 4
+    content_type, offset = _read_java_utf(data, offset)
+    body_sha, offset = _read_java_utf(data, offset)
+    require(offset + 4 <= len(data), "UNPARSED capture metadata is truncated before body length.")
+    body_length = struct.unpack_from(">i", data, offset)[0]
+    offset += 4
+    require(offset + 4 <= len(data), "UNPARSED capture metadata is truncated before header count.")
+    header_count = struct.unpack_from(">i", data, offset)[0]
+    offset += 4
+    require(0 <= header_count <= 32, "UNPARSED capture response-header count is invalid.")
+    seen_headers = set()
+    sensitive = {
+        "set-cookie", "set-cookie2", "cookie", "authorization",
+        "proxy-authorization", "www-authenticate", "proxy-authenticate",
+    }
+    for _ in range(header_count):
+        name, offset = _read_java_utf(data, offset)
+        value, offset = _read_java_utf(data, offset)
+        normalized_name = name.lower()
+        require(re.fullmatch(r"[a-z0-9-]{1,64}", normalized_name) is not None,
+                "UNPARSED capture response-header name is invalid.")
+        require(normalized_name not in sensitive,
+                "UNPARSED capture contains a forbidden credential/cookie header.")
+        require(normalized_name not in seen_headers, "UNPARSED capture has duplicate response headers.")
+        require(value and len(value) <= 4096 and "\r" not in value and "\n" not in value,
+                "UNPARSED capture response-header value is invalid.")
+        seen_headers.add(normalized_name)
+
+    require(offset == len(data), "UNPARSED capture metadata has trailing bytes.")
+    require(200 <= status <= 299, "UNPARSED capture did not come from a successful HTTP response.")
+    require(content_type == content_type[:4096], "UNPARSED capture Content-Type exceeds its limit.")
+    require(SHA256_RE.fullmatch(body_sha) is not None, "UNPARSED capture body SHA-256 is invalid.")
+    require(0 < body_length <= 16 * 1024 * 1024, "UNPARSED capture body length is outside its supported limit.")
+
+    for value in (requested_url, final_url):
+        parsed = urlsplit(value)
+        require(
+            parsed.scheme.lower() == "https"
+            and bool(parsed.hostname)
+            and parsed.username is None
+            and parsed.password is None
+            and parsed.port in (None, 443),
+            "UNPARSED capture contains a non-HTTPS or unsafe URL.",
+        )
+    return body_sha, body_length
+
+
+def verify_raw_capture_files(
+    zf: zipfile.ZipFile,
+    capture_files: list[str],
+) -> tuple[int, int]:
+    """Verify UNPARSED metadata and body blobs as a separate Raw Lake namespace."""
+    metadata_files = [name for name in capture_files if name.endswith(".capture")]
+    body_files = [name for name in capture_files if name.endswith(".body.gz")]
+    metadata_body_lengths: dict[str, int] = {}
+    metadata_ids = set()
+
+    for name in metadata_files:
+        filename = name.removeprefix(RAW_CAPTURE_PREFIX)
+        record_id = filename.removesuffix(".capture")
+        encoded = zf.read(name)
+        require(sha256_bytes(encoded) == record_id,
+                f"UNPARSED capture metadata SHA-256 mismatch: {filename}")
+        require(record_id not in metadata_ids, f"Duplicate UNPARSED capture metadata ID: {record_id}")
+        metadata_ids.add(record_id)
+        body_sha, body_length = _parse_raw_capture_metadata(encoded)
+        prior = metadata_body_lengths.setdefault(body_sha, body_length)
+        require(prior == body_length, f"Conflicting UNPARSED body lengths for SHA-256 {body_sha}.")
+
+    body_lengths = {}
+    for name in body_files:
+        filename = name.removeprefix(RAW_CAPTURE_PREFIX)
+        digest = filename.removesuffix(".body.gz")
+        try:
+            raw = gzip.decompress(zf.read(name))
+        except (OSError, EOFError) as exc:
+            raise PoolValidationError(f"Cannot decompress UNPARSED capture body {digest}: {exc}") from exc
+        require(sha256_bytes(raw) == digest, f"UNPARSED capture body SHA-256 mismatch: {digest}")
+        body_lengths[digest] = len(raw)
+
+    for digest, expected_length in metadata_body_lengths.items():
+        require(digest in body_lengths,
+                f"UNPARSED capture metadata has no body blob: {digest}")
+        require(body_lengths[digest] == expected_length,
+                f"UNPARSED capture body length differs from metadata: {digest}")
+
+    return len(metadata_files), len(body_files)
+
 
 def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -> dict:
     require(archive.is_file() and archive.stat().st_size in range(1, MAX_ARCHIVE_BYTES + 1), "Data-pool archive is missing or exceeds the Android restore limit.")
@@ -318,11 +425,20 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
         require(content_names == set(expected), "ZIP contents do not exactly match backup manifest.")
         require(DATABASE_PATH in expected, "Canonical SQLite database is missing.")
 
-        evidence_files = [name for name in names if name.startswith(EVIDENCE_PREFIX)]
-        require(evidence_files, "Immutable source-evidence directory is empty.")
+        evidence_files = [
+            name for name in names
+            if name.startswith(EVIDENCE_PREFIX) or name.startswith(LEGACY_EVIDENCE_PREFIX)
+        ]
+        require(evidence_files, "Verified source-evidence directory is empty.")
         for name in evidence_files:
-            base = name.removeprefix(EVIDENCE_PREFIX)
+            base = name.removeprefix(EVIDENCE_PREFIX).removeprefix(LEGACY_EVIDENCE_PREFIX)
             require(EVIDENCE_FILE_RE.fullmatch(base) is not None, f"Unexpected evidence file: {name}")
+
+        raw_capture_files = [name for name in names if name.startswith(RAW_CAPTURE_PREFIX)]
+        for name in raw_capture_files:
+            base = name.removeprefix(RAW_CAPTURE_PREFIX)
+            require(RAW_CAPTURE_FILE_RE.fullmatch(base) is not None,
+                    f"Unexpected UNPARSED Raw Lake file: {name}")
 
         database_bytes = zf.read(DATABASE_PATH)
         import tempfile
@@ -410,6 +526,9 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
         metadata_record_count, raw_blob_count = _verify_evidence_files(
             zf, evidence_files, len(evidence_rows), canonical_evidence_references
         )
+        unparsed_capture_count, unparsed_body_count = verify_raw_capture_files(
+            zf, raw_capture_files
+        )
 
         counts = {scope: len(by_scope.get(scope, [])) for scope in STREAMS}
         shortfalls = {
@@ -442,7 +561,7 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
 
     return {
         "format": "LOTOSI_DATA_POOL",
-        "formatVersion": 1,
+        "formatVersion": DATA_POOL_FORMAT_VERSION,
         "status": "READY",
         "createdAtUtc": datetime.now(timezone.utc).isoformat(),
         "databaseSchemaVersion": DATABASE_VERSION,
@@ -451,6 +570,8 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
         "totalEvidenceReferences": len(evidence_rows),
         "evidenceMetadataRecordCount": metadata_record_count,
         "rawEvidenceBlobCount": raw_blob_count,
+        "unparsedCaptureRecordCount": unparsed_capture_count,
+        "unparsedRawBodyCount": unparsed_body_count,
         "activeSources": sorted(ACTIVE_SOURCES),
         "requiredQuorum": 2,
         "streamCounts": counts,
@@ -461,17 +582,29 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
     }
 
 
-def build_archive(database: Path, evidence_dir: Path, archive: Path) -> None:
+def build_archive(
+    database: Path,
+    evidence_dir: Path,
+    archive: Path,
+    raw_capture_dir: Path | None = None,
+) -> None:
     require(database.is_file(), f"SQLite database not found: {database}")
-    require(evidence_dir.is_dir(), f"Evidence directory not found: {evidence_dir}")
+    require(evidence_dir.is_dir(), f"Verified evidence directory not found: {evidence_dir}")
     require(not archive.exists(), f"Refusing to overwrite existing archive: {archive}")
     sources = [(DATABASE_PATH, database)]
     for path in sorted(evidence_dir.iterdir()):
         if path.is_file() and not path.name.endswith(".tmp"):
             require(EVIDENCE_FILE_RE.fullmatch(path.name) is not None,
-                    f"Unexpected evidence file in input directory: {path.name}")
+                    f"Unexpected verified-evidence file in input directory: {path.name}")
             sources.append((EVIDENCE_PREFIX + path.name, path))
-    require(1 < len(sources) <= MAX_CONTENT_FILES, "Immutable evidence file count is empty or exceeds Android restore limits.")
+    if raw_capture_dir is not None:
+        require(raw_capture_dir.is_dir(), f"UNPARSED capture directory not found: {raw_capture_dir}")
+        for path in sorted(raw_capture_dir.iterdir()):
+            if path.is_file() and not path.name.endswith(".tmp"):
+                require(RAW_CAPTURE_FILE_RE.fullmatch(path.name) is not None,
+                        f"Unexpected UNPARSED Raw Lake file in input directory: {path.name}")
+                sources.append((RAW_CAPTURE_PREFIX + path.name, path))
+    require(1 < len(sources) <= MAX_CONTENT_FILES, "Verified evidence file count is empty or exceeds Android restore limits.")
     total_bytes = sum(source.stat().st_size for _, source in sources)
     require(total_bytes <= MAX_TOTAL_CONTENT_BYTES, "Uncompressed pool exceeds the Android restore limit.")
     require(all(source.stat().st_size <= MAX_CONTENT_FILE_BYTES for _, source in sources), "A pool file exceeds the Android restore per-file limit.")
@@ -527,6 +660,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--database", type=Path, required=True)
     parser.add_argument("--evidence-dir", type=Path, required=True)
+    parser.add_argument("--raw-capture-dir", type=Path)
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--source-commit", required=True)
@@ -537,7 +671,7 @@ def main() -> int:
     require(args.minimum_draws == MINIMUM_DRAWS_PER_STREAM,
             "Production Data Pool policy is fixed at 161 draws per stream.")
 
-    build_archive(args.database, args.evidence_dir, args.archive)
+    build_archive(args.database, args.evidence_dir, args.archive, args.raw_capture_dir)
     manifest = validate_archive(args.archive, args.minimum_draws)
     manifest["sourceCommitSha"] = args.source_commit
     manifest["downloadUrl"] = (
