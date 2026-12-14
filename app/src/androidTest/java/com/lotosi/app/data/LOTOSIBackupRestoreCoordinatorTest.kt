@@ -45,6 +45,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
         preferences.edit().clear().commit()
         fixtureDirectory = File(context.filesDir, "restore-fixtures")
         fixtureDirectory.deleteRecursively()
+        File(context.filesDir, MasterRawLakeStorage.ROOT_DIRECTORY_NAME).deleteRecursively()
     }
 
     @After
@@ -53,6 +54,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
         repository.close()
         context.deleteDatabase(DATABASE_NAME)
         fixtureDirectory.deleteRecursively()
+        File(context.filesDir, MasterRawLakeStorage.ROOT_DIRECTORY_NAME).deleteRecursively()
         preferences.edit().clear().commit()
         clearFixedBackupRows()
     }

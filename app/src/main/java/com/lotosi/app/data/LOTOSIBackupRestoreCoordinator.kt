@@ -320,10 +320,11 @@ class LOTOSIBackupRestoreCoordinator(
                 preferencesChanged = true
             }
 
-            historyRepository.restoreEmptyDatabaseFromSnapshot(databaseSnapshot)
             // Older encrypted backups may contain the pre-unification folders.
-            // Migrate them into the same mounted Master Raw Lake paths after restore.
+            // Migrate them before SQLite restore; a migration failure must not leave
+            // a partially restored Canonical database.
             MasterRawLakeStorage(context.filesDir)
+            historyRepository.restoreEmptyDatabaseFromSnapshot(databaseSnapshot)
             val restored = historyRepository.storageStats()
             return LOTOSIBackupRestoreSummary(
                 recordCount = restored.recordCount,
