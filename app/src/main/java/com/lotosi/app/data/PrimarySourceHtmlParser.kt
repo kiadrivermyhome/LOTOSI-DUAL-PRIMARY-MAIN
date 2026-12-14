@@ -397,7 +397,8 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
     private fun discoverIdentity(
         source: PrimarySource,
         query: PrimarySourceDiscoveryQuery,
-        document: Document
+        document: Document,
+        excludeAmbiguousDrawIds: Boolean = false
     ): DiscoveredIndexIdentity {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: reject("Unknown LOTOSI product.")
@@ -498,13 +499,30 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
             append(".")
         })
 
+        // The XSKT index is the sole candidate seed for bulk intake. When an index
+        // contains duplicate cards for one natural Draw ID, the batch path must
+        // exclude that ambiguous ID rather than create two backfill identities.
+        // Exact/latest discovery remains fail-closed when the newest ID is ambiguous.
+        val duplicateDrawIds = candidates
+            .groupBy { it.drawId.toBigInteger() }
+            .filterValues { it.size > 1 }
+            .keys
+        val visibleCandidates = if (excludeAmbiguousDrawIds) {
+            candidates.filterNot { it.drawId.toBigInteger() in duplicateDrawIds }
+        } else {
+            candidates
+        }
+        requireData(
+            visibleCandidates.isNotEmpty(),
+            "Provider index contains no unambiguous natural Draw IDs."
+        )
         val selected = if (query.targetDrawId != null) {
-            val exact = candidates.filter { it.drawId == normalizeDrawId(query.targetDrawId) }
+            val exact = visibleCandidates.filter { it.drawId == normalizeDrawId(query.targetDrawId) }
             requireData(exact.size == 1, "Provider index must expose exactly one record for requested draw ID.")
             exact.single()
         } else {
-            val maximumId = candidates.maxOf { it.drawId.toBigInteger() }
-            val maximumCandidates = candidates.filter { it.drawId.toBigInteger() == maximumId }
+            val maximumId = visibleCandidates.maxOf { it.drawId.toBigInteger() }
+            val maximumCandidates = visibleCandidates.filter { it.drawId.toBigInteger() == maximumId }
             requireData(
                 maximumCandidates.size == 1,
                 "Provider index exposes duplicate or conflicting records for the maximum draw ID."
@@ -525,13 +543,13 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                 drawSlot = candidate.drawSlot
             )
         }
-        val visibleDrawIds = candidates.map { it.drawId }
+        val visibleDrawIds = visibleCandidates.map { it.drawId }
             .distinct()
             .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
         return DiscoveredIndexIdentity(
             identity = identityFor(selected),
             visibleDrawIds = visibleDrawIds,
-            visibleIdentities = candidates.map(::identityFor)
+            visibleIdentities = visibleCandidates.map(::identityFor)
         )
     }
 
@@ -558,7 +576,8 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
             val discovered = discoverIdentity(
                 source,
                 query.copy(localDate = null, targetDrawId = null),
-                document
+                document,
+                excludeAmbiguousDrawIds = true
             )
             discovered.visibleIdentities.distinct().mapNotNull { identity ->
                 when (val parsed = parse(
