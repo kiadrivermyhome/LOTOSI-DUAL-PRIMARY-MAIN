@@ -44,7 +44,9 @@ class BulkSourceReservoirCoordinator(
     private val runMutex = Mutex()
 
     init {
-        require(maxRecordsPerProduct in 161..500)
+        require(maxRecordsPerProduct == DEFAULT_RECORDS_PER_PRODUCT) {
+            "LOTOSI intake is capped at exactly 200 latest candidate draws per product stream."
+        }
     }
 
     override suspend fun run(onEvent: suspend (UpdateAllGamesEvent) -> Unit): UpdateAllGamesRunResult {
