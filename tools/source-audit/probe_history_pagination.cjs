@@ -1,287 +1,131 @@
 #!/usr/bin/env node
 "use strict";
 
-// Read-only browser probe: records real network requests made by approved providers.
-// It does not write Canonical History, Data Pool, Feature Store, or AI Training.
+// Read-only latest-index audit. No deep-history crawl and no Canonical/Training writes.
+// Each provider is inspected independently; a short source does not block another.
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { chromium } = require("playwright");
 
 const OUT = path.resolve("pagination-probe");
-const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const ROOTS = ["xskt.com.vn", "xosominhngoc.net.vn", "minhchinh.com"];
-
 const PRODUCTS = [
-  {id:"MEGA_6_45", name:"Mega 6/45", xskt:"https://xskt.com.vn/xsmega645/200-ngay", mn:"https://xosominhngoc.net.vn/kqxs-mega-645", slug:"kqxs-mega-645"},
-  {id:"POWER_6_55", name:"Power 6/55", xskt:"https://xskt.com.vn/xspower/200-ngay", mn:"https://xosominhngoc.net.vn/kqxs-power-655", slug:"kqxs-power-655"},
-  {id:"MAX_3D", name:"Max 3D", xskt:"https://xskt.com.vn/xsmax3d/200-ngay", mn:"https://xosominhngoc.net.vn/kqxs-max3d", slug:"kqxs-max3d"},
-  {id:"MAX_3D_PRO", name:"Max 3D Pro", xskt:"https://xskt.com.vn/xsmax3dpro/200-ngay", mn:"https://xosominhngoc.net.vn/kqxs-max3d-pro", slug:"kqxs-max3d-pro"},
-  {id:"LOTTO_5_35", name:"Lotto 5/35", xskt:"https://xskt.com.vn/xslotto-5-35/200-ngay", mn:"https://xosominhngoc.net.vn/kqxs-lotto-535", slug:"kqxs-lotto-535"}
+  {id:"MEGA_6_45", xskt:"https://xskt.com.vn/xsmega645/200-ngay", mn:"https://xosominhngoc.net.vn/kqxs-mega-645", mc:"https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-mega-645.html"},
+  {id:"POWER_6_55", xskt:"https://xskt.com.vn/xspower/200-ngay", mn:"https://xosominhngoc.net.vn/kqxs-power-655", mc:"https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-power-655.html"},
+  {id:"MAX_3D", xskt:"https://xskt.com.vn/xsmax3d/200-ngay", mn:"https://xosominhngoc.net.vn/kqxs-max3d", mc:"https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-max-3d.html"},
+  {id:"MAX_3D_PRO", xskt:"https://xskt.com.vn/xsmax3dpro/200-ngay", mn:"https://xosominhngoc.net.vn/kqxs-max3d-pro", mc:"https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-max3d-pro.html"},
+  {id:"LOTTO_5_35", xskt:"https://xskt.com.vn/xslotto-5-35/200-ngay", mn:"https://xosominhngoc.net.vn/kqxs-lotto-535", mc:"https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-lotto-5-35.html"}
 ];
+function allowed(host) { host=String(host||"").toLowerCase(); return ROOTS.some(root=>host===root||host.endsWith("."+root)); }
+function safeUrl(value) {
+  try { const u=new URL(value); for(const k of [...u.searchParams.keys()]) if(/token|auth|secret|password|session|cookie|signature/i.test(k)) u.searchParams.set(k,"[REDACTED]"); return u.toString(); }
+  catch { return String(value).slice(0,2000); }
+}
+function sha256(b) { return crypto.createHash("sha256").update(b).digest("hex"); }
 
-function allowed(host) {
-  host = String(host || "").toLowerCase();
-  return ROOTS.some(root => host === root || host.endsWith("." + root));
-}
-function cleanUrl(value) {
-  try {
-    const u = new URL(value);
-    for (const key of [...u.searchParams.keys()]) {
-      if (/(token|auth|secret|password|session|cookie|signature)/i.test(key)) u.searchParams.set(key, "[REDACTED]");
-    }
-    return u.toString();
-  } catch { return String(value).slice(0, 2000); }
-}
-function cleanPost(value) {
-  if (!value) return null;
-  const raw = String(value).slice(0, 8000);
-  try {
-    const obj = JSON.parse(raw);
-    const walk = v => {
-      if (Array.isArray(v)) return v.map(walk);
-      if (v && typeof v === "object") {
-        const out = {};
-        for (const [k, x] of Object.entries(v)) out[k] = /(token|auth|secret|password|session|cookie|signature)/i.test(k) ? "[REDACTED]" : walk(x);
-        return out;
-      }
-      return v;
-    };
-    return JSON.stringify(walk(obj));
-  } catch {
-    return raw.replace(/((?:token|auth|secret|password|session|cookie|signature)[^=&:\s]*[=:]\s*)[^&\s]*/ig, "$1[REDACTED]");
-  }
-}
-function safeHeaders(h) {
-  const keep = new Set(["accept","content-type","x-requested-with","origin","referer","user-agent","sec-fetch-mode","sec-fetch-site"]);
-  const out = {};
-  for (const [k,v] of Object.entries(h || {})) if (keep.has(k.toLowerCase())) out[k.toLowerCase()] = String(v).slice(0,1000);
-  return out;
-}
-function relevant(req) {
-  try {
-    const u = new URL(req.url());
-    return allowed(u.hostname) && ["document","xhr","fetch","script"].includes(req.resourceType());
-  } catch { return false; }
-}
-async function initPage(browser, label) {
-  const context = await browser.newContext({userAgent:USER_AGENT, viewport:{width:1440,height:1000}});
-  const page = await context.newPage();
+async function inspect(browser, source, product) {
+  const url=product[source.key];
+  const label=source.key+"_"+product.id.toLowerCase();
+  const context=await browser.newContext({viewport:{width:1440,height:1000}});
+  const page=await context.newPage();
   await page.route("**/*", route => {
-    let host = "";
-    try { host = new URL(route.request().url()).hostname; } catch {}
+    let host=""; try { host=new URL(route.request().url()).hostname; } catch {}
     return allowed(host) ? route.continue() : route.abort("blockedbyclient");
   });
-  const requests = [];
-  const responses = [];
-  const tasks = [];
+  const requests=[], responses=[];
   page.on("request", req => {
-    if (!relevant(req)) return;
-    requests.push({
-      label:label, method:req.method(), resourceType:req.resourceType(),
-      url:cleanUrl(req.url()), postData:cleanPost(req.postData()),
-      headers:safeHeaders(req.headers())
-    });
+    if(!allowed(new URL(req.url()).hostname)) return;
+    requests.push({method:req.method(),type:req.resourceType(),url:safeUrl(req.url())});
   });
   page.on("response", res => {
-    const req = res.request();
-    if (!relevant(req)) return;
-    const task = (async () => {
-      const record = {
-        label:label, method:req.method(), resourceType:req.resourceType(),
-        url:cleanUrl(res.url()), status:res.status(),
-        contentType:(await res.headerValue("content-type")) || "",
-        bodyBytes:null, sha256:null, bodyFile:null
-      };
-      try {
-        const body = await res.body();
-        record.bodyBytes = body.length;
-        record.sha256 = crypto.createHash("sha256").update(body).digest("hex");
-        if (body.length <= 2*1024*1024) {
-          const filename = label + "_" + (responses.length+1) + ".body";
-          await fs.writeFile(path.join(OUT,filename), body);
-          record.bodyFile = filename;
-        }
-      } catch (e) { record.bodyError = String(e).slice(0,200); }
-      responses.push(record);
-    })();
-    tasks.push(task.catch(e => responses.push({label:label,error:String(e).slice(0,200)})));
+    if(!allowed(new URL(res.url()).hostname)) return;
+    responses.push({url:safeUrl(res.url()),status:res.status(),type:res.request().resourceType()});
   });
-  return {context,page,requests,responses,tasks,flush:async()=>Promise.all(tasks)};
-}
-async function xsktState(page) {
-  return page.evaluate(() => {
-    const html = document.documentElement.innerHTML;
-    const links = [...document.querySelectorAll("a[href]")]
-      .map(a => ({label:(a.textContent||"").trim(),href:a.getAttribute("href")||""}))
-      .filter(x => /^#?\s*0*\d+/.test(x.label) && /\/ngay-\d{1,2}-\d{1,2}-\d{4}/.test(x.href));
-    const drawIds = [...new Set(links.map(x => (x.label.match(/\d{1,6}/)||[])[0]).filter(Boolean))];
-    return {
-      lastDateStr:document.querySelector("#lastDateStr")?.value || null,
-      resultMarkerCount:(html.match(/Kỳ\s*(?:mở thưởng|MT)\s*:/gi)||[]).length,
-      datedResultLinks:links.length,
-      uniqueDrawIds:drawIds.length,
-      latest200DrawIds:drawIds.slice(0,200),
-      firstLinks:links.slice(0,2),
-      lastLinks:links.slice(-2),
-      loadMorePresent:!!document.querySelector("#xemthem"),
-      loadMoreOnclick:document.querySelector("#xemthem")?.getAttribute("onclick")||null
-    };
-  });
-}
-async function xsktProbe(browser, product) {
-  const label = "xskt_" + product.id.toLowerCase();
-  const s = await initPage(browser,label);
-  const out = {source:"XSKT_COM_VN",productId:product.id,url:product.xskt};
+  const out={source:source.name,productId:product.id,indexUrl:url,requestedAt:new Date().toISOString(),target:200};
   try {
-    const nav = await s.page.goto(product.xskt,{waitUntil:"domcontentloaded",timeout:60000});
-    out.httpStatus = nav ? nav.status() : null;
-    await s.page.waitForTimeout(1500);
-    out.index = await xsktState(s.page);
-    out.handler = await s.page.evaluate(() => {
-      const button = document.querySelector("#xemthem");
-      const fn = window.viewMorePrvPC;
-      return {
-        buttonOnclick:button?.getAttribute("onclick")||null,
-        handlerType:typeof fn,
-        handlerSource:typeof fn==="function" ? String(fn).slice(0,12000) : null
-      };
-    });
-    out.latest200Reached = (out.index?.uniqueDrawIds || 0) >= 200;
-  } catch(e) {
-    out.error=String(e).slice(0,400);
-  }
-  await s.flush();
-  out.allRequests=s.requests;
-  out.allResponses=s.responses;
-  await fs.writeFile(path.join(OUT,label+".json"),JSON.stringify(out,null,2)+"\n");
-  await s.context.close();
-  return out;
-}
-async function mnListState(page) {
-  return page.evaluate(() => {
-    const list=document.querySelector("ul.vlds");
-    if(!list) return null;
-    return {
-      dataThem:list.getAttribute("data-them"),dataTinh:list.getAttribute("data-tinh"),
-      dataStart:list.getAttribute("data-start"),dataMoiLan:list.getAttribute("data-moilan"),
-      dataNgay:list.getAttribute("data-ngay"),childCount:list.querySelectorAll(":scope > li").length,
-      textEnd:(list.innerText||"").slice(-350)
-    };
-  });
-}
-async function minhNgocProbe(browser, product) {
-  const label="minhngoc_"+product.id.toLowerCase();
-  const s=await initPage(browser,label);
-  const out={source:"MINH_NGOC_NET_VN",productId:product.id,url:product.mn};
-  try {
-    const nav=await s.page.goto(product.mn,{waitUntil:"domcontentloaded",timeout:60000});
+    const nav=await page.goto(url,{waitUntil:"domcontentloaded",timeout:60000});
     out.httpStatus=nav?nav.status():null;
-    await s.page.waitForTimeout(2200);
-    out.beforeScroll=await mnListState(s.page);
-    let stableCount = 0;
-    let pageCount = 0;
-    for(let n=1;n<=19;n++) {
-      const before = await mnListState(s.page);
-      const oldCount = before?.childCount ?? 0;
-      await s.page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
-      try {
-        await s.page.waitForFunction(
-          previous => {
-            const list = document.querySelector("ul.vlds");
-            return !!list && list.querySelectorAll(":scope > li").length > previous;
-          },
-          oldCount,
-          {timeout:3500}
-        );
-      } catch {}
-      await s.page.waitForTimeout(350);
-      const after = await mnListState(s.page);
-      out["afterScroll"+n]=after;
-      if ((after?.childCount ?? 0) >= 200) {
-        out.latest200Reached = true;
-        break;
+    await page.waitForTimeout(1800);
+    const extracted=await page.evaluate(() => {
+      const natural=s=>/^\d{1,8}$/.test(String(s||"").trim()) && BigInt(String(s).trim())>0n;
+      const nodes=[...document.querySelectorAll("table, .box-ketqua, article, li, .result, .ketqua")];
+      const seen=new Set(), records=[];
+      for(const node of nodes) {
+        const text=(node.innerText||node.textContent||"").replace(/\s+/g," ").trim();
+        if(!text || text.length>12000) continue;
+        const idMatches=[...text.matchAll(/(?:Kỳ\s*(?:mở\s*thưởng|MT)\s*:\s*)#?\s*(\d{1,8})/gi)];
+        for(const m of idMatches) {
+          const drawId=m[1];
+          if(!natural(drawId)) continue;
+          const key=drawId+"|"+text.slice(0,180);
+          if(seen.has(key)) continue;
+          seen.add(key);
+          const date=(text.match(/\b(\d{1,2}[/-]\d{1,2}[/-]\d{4})\b/)||[])[1]||null;
+          const session=(text.match(/\b(13h|21h|13:00|21:00)\b/i)||[])[1]||null;
+          records.push({drawId,date,session,evidence:text.slice(0,500)});
+        }
       }
-      if ((after?.childCount ?? 0) > oldCount) {
-        pageCount++;
-        stableCount=0;
-      } else {
-        stableCount++;
-        if (stableCount>=2) break;
+      // A fallback captures provider issue links when their visible label contains a natural ID.
+      for(const a of document.querySelectorAll("a[href]")) {
+        const label=(a.innerText||a.textContent||"").trim();
+        const m=label.match(/^#?\s*(\d{1,8})(?:\s|$)/);
+        if(!m || !natural(m[1])) continue;
+        const href=a.href||"";
+        const date=(href.match(/(?:ngay-|\/)(\d{1,2})-(\d{1,2})-(\d{4})/i)||[]);
+        const key=m[1]+"|"+href;
+        if(seen.has(key)) continue;
+        seen.add(key);
+        records.push({drawId:m[1],date:date.length?date.slice(1).join("-"):null,session:null,evidence:label+" "+href});
       }
-    }
-    out.paginationPagesAppended=pageCount;
-    out.paginationExhausted=stableCount>=2;
-    out.paginationLimitReached=pageCount>=250;
-
-    out.latest200Count = (await mnListState(s.page))?.childCount ?? 0;
-    out.latest200Reached = out.latest200Count >= 200;
-  } catch(e) { out.error=String(e).slice(0,400); }
-  await s.flush();
-  out.allRequests=s.requests; out.allResponses=s.responses;
-  out.ajaxRequests=s.requests.filter(r=>/\/ajax\/kqxs_vietlott_list\.php(?:\?|$)/i.test(r.url));
-  out.ajaxResponses=s.responses.filter(r=>/\/ajax\/kqxs_vietlott_list\.php(?:\?|$)/i.test(r.url));
+      const unique=new Map();
+      for(const r of records) if(!unique.has(r.drawId)) unique.set(r.drawId,r);
+      return {title:document.title,records:[...unique.values()],bodyTextLength:(document.body?.innerText||"").length};
+    });
+    const html=await page.content();
+    const rawPath=label+".html";
+    await fs.writeFile(path.join(OUT,rawPath),html);
+    out.title=extracted.title;
+    out.candidateDrawIds=extracted.records.slice(0,200);
+    out.uniqueCandidateCount=extracted.records.length;
+    out.targetReached=extracted.records.length>=200;
+    out.rawHtml={file:rawPath,bytes:Buffer.byteLength(html),sha256:sha256(Buffer.from(html))};
+    out.requests=requests;
+    out.responses=responses;
+  } catch(e) { out.error=String(e&&e.stack||e).slice(0,1200); out.requests=requests; out.responses=responses; }
   await fs.writeFile(path.join(OUT,label+".json"),JSON.stringify(out,null,2)+"\n");
-  await s.context.close();
+  await context.close();
   return out;
 }
+
 async function main() {
   await fs.mkdir(OUT,{recursive:true});
   const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+  const sources=[
+    {key:"xskt",name:"XSKT_COM_VN"},
+    {key:"mn",name:"MINH_NGOC_NET_VN"},
+    {key:"mc",name:"MINH_CHINH"}
+  ];
   const report={
-    collectionScope:"LATEST_200_PER_PRODUCT_STREAM_ONLY",
-    targetDrawsPerStream:200,
-    deepHistoryTraversal:false,
+    scope:"LATEST_VISIBLE_INDEX_ONLY",
+    targetDrawsPerProductSource:200,
+    deepHistoryPaginationRequired:false,
     capturedAt:new Date().toISOString(),
-    sourceCommit:require("child_process").execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),
-    notice:"Read-only capture of each approved product's latest 200 records only. No older-history crawl and no admission to Canonical History or AI Training.",
-    xskt:[],
-    minhNgoc:[]
+    policy:"Inspect each approved source independently. Keep every available valid candidate up to 200; do not wait for other sources. Candidate extraction is evidence only; Android parser and 2-of-3 verifier remain the admission authority.",
+    results:[]
   };
   try {
-    for(const p of PRODUCTS) {
-      const x=await xsktProbe(browser,p);
-      report.xskt.push({
-        productId:p.id,
-        httpStatus:x.httpStatus||null,
-        windowTarget:200,
-        windowCount:x.index?.uniqueDrawIds||0,
-        windowReached:x.latest200Reached||false,
-        firstDrawIds:(x.index?.latest200DrawIds||[]).slice(0,3),
-        lastDrawIds:(x.index?.latest200DrawIds||[]).slice(-3),
-        latestIndexBoundaryDate:x.index?.lastDateStr||null,
-        noHistoricalPagination:true,
-        error:x.error||null
+    for(const source of sources) for(const product of PRODUCTS) {
+      const result=await inspect(browser,source,product);
+      report.results.push({
+        source:result.source,productId:result.productId,httpStatus:result.httpStatus||null,
+        candidateCount:result.uniqueCandidateCount||0,targetReached:!!result.targetReached,
+        drawIds:(result.candidateDrawIds||[]).map(x=>x.drawId),
+        rawHtml:result.rawHtml||null,error:result.error||null
       });
     }
-    for(const p of PRODUCTS) {
-      const m=await minhNgocProbe(browser,p);
-      const latestCount=m.latest200Count||0;
-      report.minhNgoc.push({
-        productId:p.id,
-        httpStatus:m.httpStatus||null,
-        windowTarget:200,
-        windowCount:latestCount,
-        windowReached:m.latest200Reached||false,
-        firstDrawIds:(m.latest200DrawIds||[]).slice(0,3),
-        lastDrawIds:(m.latest200DrawIds||[]).slice(-3),
-        ajaxRequestCount:m.ajaxRequests?.length||0,
-        ajaxRequests:(m.ajaxRequests||[]).map(r=>({method:r.method,url:r.url,postData:r.postData})),
-        ajaxResponses:(m.ajaxResponses||[]).map(r=>({status:r.status,url:r.url,bodyBytes:r.bodyBytes,sha256:r.sha256})),
-        noHistoricalPagination:true,
-        error:m.error||null
-      });
-    }
-  } finally {
-    await browser.close();
-  }
+  } finally { await browser.close(); }
   await fs.writeFile(path.join(OUT,"manifest.json"),JSON.stringify(report,null,2)+"\n");
-  console.log("LOTOSI latest-200 source capture summary:");
   console.log(JSON.stringify(report,null,2));
 }
-main().catch(async e=>{
-  await fs.mkdir(OUT,{recursive:true});
-  await fs.writeFile(path.join(OUT,"fatal-error.txt"),String(e&&e.stack||e)+"\n");
-  console.error(e);
-  process.exitCode=1;
-});
+main().catch(async e=>{ await fs.mkdir(OUT,{recursive:true}); await fs.writeFile(path.join(OUT,"fatal-error.txt"),String(e&&e.stack||e)+"\n"); console.error(e); process.exitCode=1; });
