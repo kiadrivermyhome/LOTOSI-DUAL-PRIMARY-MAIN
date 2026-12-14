@@ -145,7 +145,7 @@ async function xsktProbe(browser, product) {
     });
     // Invoke the exact inline handler programmatically. A normal pointer click
     // was intercepted by an XSKT ad interstitial before reaching this control.
-    for (let n=1;n<=3;n++) {
+    for (let n=1;n<=10;n++) {
       const reqStart=s.requests.length, resStart=s.responses.length;
       const before=await xsktState(s.page);
       try {
