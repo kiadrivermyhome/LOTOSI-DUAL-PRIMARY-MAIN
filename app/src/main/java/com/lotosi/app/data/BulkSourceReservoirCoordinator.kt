@@ -209,6 +209,33 @@ class BulkSourceReservoirCoordinator(
             }
         }
 
+        // Persist every successfully parsed discovery capture into the existing Raw Evidence
+        // store BEFORE 2-of-3 admission. This keeps source-proven but unverified draws
+        // available for later corroboration without allowing them into Canonical History.
+        var rawEvidenceRecordsAppended = 0
+        indexCaptures.forEach { capture ->
+            val alreadyStored = evidenceStore.findRecords { observation ->
+                observation.source == capture.observation.source &&
+                    observation.identity == capture.observation.identity &&
+                    observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
+                    observation.normalizedResult == capture.observation.normalizedResult
+            }.isNotEmpty()
+            if (!alreadyStored) {
+                evidenceStore.append(
+                    StoredSourceEvidence(
+                        observation = capture.observation,
+                        sourceUrl = capture.sourceUrl,
+                        rawEvidence = capture.rawEvidence,
+                        requestedUrl = capture.requestedUrl,
+                        httpStatusCode = capture.httpStatusCode,
+                        responseHeaders = capture.responseHeaders
+                    )
+                )
+                rawEvidenceRecordsAppended++
+            }
+        }
+        if (rawEvidenceRecordsAppended > 0) onDataChanged()
+
         // Candidate identities are the union of all three approved live indexes.
         // A natural Draw ID that resolves to different dates or slots across
         // providers is ambiguous and is excluded from this intake pass.
