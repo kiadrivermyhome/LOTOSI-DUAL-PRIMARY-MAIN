@@ -96,7 +96,10 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
     ) = TestDraw(
         id = id,
         at = at,
-        payload = """{"mainNumbers":[${numbers.joinToString(",") { "\"$it\"" }}],"specialNumber":null}"""
+        payload = org.json.JSONObject()
+            .put("mainNumbers", org.json.JSONArray(numbers))
+            .put("specialNumber", org.json.JSONObject.NULL)
+            .toString()
     )
 
     private fun createSnapshot(draws: List<TestDraw>) {
