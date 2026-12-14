@@ -346,24 +346,24 @@ class FileImmutableEvidenceRepository(private val directory: File) :
                 file.name.matches(RECORD_FILE_PATTERN) -> {
                     val id = file.name.removeSuffix(".evidence")
                     require(sha256(file.readBytes()) == id) {
-                        "Incoming evidence metadata SHA-256 mismatch: \${file.name}"
+                        "Incoming evidence metadata SHA-256 mismatch: ${file.name}"
                     }
                 }
                 file.name.matches(COMPRESSED_RECORD_FILE_PATTERN) -> {
                     val id = file.name.removeSuffix(".evidence.gz")
                     val encoded = readGzipBounded(file, MAX_ENCODED_EVIDENCE_BYTES)
                     require(sha256(encoded) == id) {
-                        "Incoming compressed evidence metadata SHA-256 mismatch: \${file.name}"
+                        "Incoming compressed evidence metadata SHA-256 mismatch: ${file.name}"
                     }
                 }
                 file.name.matches(RAW_BLOB_FILE_PATTERN) -> {
                     val digest = file.name.removeSuffix(".raw.gz")
                     val raw = readGzipBounded(file, MAX_EVIDENCE_BYTES)
                     require(sha256(raw) == digest) {
-                        "Incoming raw evidence blob SHA-256 mismatch: \${file.name}"
+                        "Incoming raw evidence blob SHA-256 mismatch: ${file.name}"
                     }
                 }
-                else -> error("Unexpected file in immutable evidence directory: \${file.name}")
+                else -> error("Unexpected file in immutable evidence directory: ${file.name}")
             }
         }
 
@@ -376,7 +376,7 @@ class FileImmutableEvidenceRepository(private val directory: File) :
                 val existing = rawBlobFileFor(digest)
                 if (existing.exists()) {
                     require(readRawBlob(digest, incomingRaw.size).contentEquals(incomingRaw)) {
-                        "Immutable raw evidence collision: \${source.name}"
+                        "Immutable raw evidence collision: ${source.name}"
                     }
                     return@forEach
                 }
@@ -402,9 +402,9 @@ class FileImmutableEvidenceRepository(private val directory: File) :
 
             val destination = File(directory, source.name)
             require(!destination.exists()) {
-                "An unreadable/corrupt immutable evidence file already exists: \${source.name}"
+                "An unreadable/corrupt immutable evidence file already exists: ${source.name}"
             }
-            val temporary = File(directory, ".\${source.name}.tmp")
+            val temporary = File(directory, ".${source.name}.tmp")
             try {
                 FileInputStream(source).use { input ->
                     FileOutputStream(temporary).use { output ->
@@ -417,7 +417,7 @@ class FileImmutableEvidenceRepository(private val directory: File) :
                     copied++
                 } catch (_: java.nio.file.FileAlreadyExistsException) {
                     require(destination.isFile && destination.readBytes().contentEquals(source.readBytes())) {
-                        "Concurrent immutable evidence import conflict: \${source.name}"
+                        "Concurrent immutable evidence import conflict: ${source.name}"
                     }
                 }
             } finally {

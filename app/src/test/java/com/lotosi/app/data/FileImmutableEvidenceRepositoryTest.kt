@@ -306,7 +306,7 @@ class FileImmutableEvidenceRepositoryTest {
         val export = temporaryFolder.newFolder()
         sourceRepository.exportVerifiedFilesTo(export)
         val rawBlob = export.listFiles()!!.single { it.name.endsWith(".raw.gz") }
-        rawBlob.appendBytes(byteArrayOf(0x01))
+        rawBlob.writeBytes(byteArrayOf(0x01, 0x02, 0x03))
 
         val destination = temporaryFolder.newFolder()
         val target = FileImmutableEvidenceRepository(destination)
