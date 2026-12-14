@@ -58,16 +58,6 @@ class LOTOSIDeviceSyncSnapshotExporter(
                 "UNPARSED Raw Lake export inventory changed during snapshot creation."
             }
 
-            val rawCaptureFiles = rawCaptureDirectory.listFiles().orEmpty()
-                .filter { it.isFile }
-                .sortedBy { it.name }
-            sourceFiles += rawCaptureFiles.map { file ->
-                LOTOSIBackupSourceFile(
-                    archivePath = "app_files/master-raw-lake/unparsed-captures/${file.name}",
-                    sourceFile = file
-                )
-            }
-
             val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
             val versionCode = if (Build.VERSION.SDK_INT >= 28) {
                 packageInfo.longVersionCode
@@ -87,6 +77,15 @@ class LOTOSIDeviceSyncSnapshotExporter(
             sourceFiles += evidenceFiles.map { file ->
                 LOTOSIBackupSourceFile(
                     archivePath = "app_files/master-raw-lake/verified-source-evidence/${file.name}",
+                    sourceFile = file
+                )
+            }
+            val rawCaptureFiles = rawCaptureDirectory.listFiles().orEmpty()
+                .filter { it.isFile }
+                .sortedBy { it.name }
+            sourceFiles += rawCaptureFiles.map { file ->
+                LOTOSIBackupSourceFile(
+                    archivePath = "app_files/master-raw-lake/unparsed-captures/${file.name}",
                     sourceFile = file
                 )
             }
