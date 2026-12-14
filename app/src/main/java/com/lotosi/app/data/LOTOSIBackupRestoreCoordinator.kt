@@ -109,7 +109,10 @@ class LOTOSIBackupRestoreCoordinator(
         expectedEvidenceReferenceCount: Int,
         expectedEvidenceMetadataRecordCount: Int,
         expectedRawEvidenceBlobCount: Int,
-        evidenceRepository: FileImmutableEvidenceRepository
+        expectedUnparsedCaptureCount: Int,
+        expectedUnparsedBodyCount: Int,
+        evidenceRepository: FileImmutableEvidenceRepository,
+        rawCaptureRepository: FileRawWebsiteCaptureRepository
     ): CanonicalHistoryAppendMergeSummary {
         require(expectedArchiveSha256.matches(SHA256_PATTERN)) {
             "GitHub data-pool SHA-256 is malformed."
@@ -118,7 +121,10 @@ class LOTOSIBackupRestoreCoordinator(
             expectedCanonicalRecordCount >= 805 &&
                 expectedEvidenceReferenceCount >= expectedCanonicalRecordCount * 2 &&
                 expectedEvidenceMetadataRecordCount >= expectedEvidenceReferenceCount &&
-                expectedRawEvidenceBlobCount > 0
+                expectedRawEvidenceBlobCount > 0 &&
+                expectedUnparsedCaptureCount >= 0 &&
+                expectedUnparsedBodyCount >= 0 &&
+                (expectedUnparsedCaptureCount == 0 || expectedUnparsedBodyCount > 0)
         ) {
             "GitHub data-pool manifest counts are below the required verified evidence inventory."
         }
@@ -145,19 +151,30 @@ class LOTOSIBackupRestoreCoordinator(
                 expectedEvidenceReferenceCount
             )
 
-            val evidencePrefix = APP_FILES_PREFIX + "immutable-source-evidence/"
-            check(archiveFiles.keys.all { it == DATABASE_ARCHIVE_PATH || it.startsWith(evidencePrefix) }) {
-                "GitHub Data Pool contains files outside canonical SQLite and immutable source evidence."
+            val evidencePrefixes = listOf(
+                APP_FILES_PREFIX + "master-raw-lake/verified-source-evidence/",
+                APP_FILES_PREFIX + "immutable-source-evidence/"
+            )
+            val unparsedPrefix = APP_FILES_PREFIX + "master-raw-lake/unparsed-captures/"
+            check(archiveFiles.keys.all { path ->
+                path == DATABASE_ARCHIVE_PATH ||
+                    evidencePrefixes.any { path.startsWith(it) } ||
+                    path.startsWith(unparsedPrefix)
+            }) {
+                "GitHub Data Pool contains files outside Canonical SQLite and the two typed Master Raw Lake namespaces."
             }
-            val incomingEvidenceFiles = archiveFiles.filterKeys { it.startsWith(evidencePrefix) }
+            val incomingEvidenceFiles = archiveFiles.filterKeys { path ->
+                evidencePrefixes.any { path.startsWith(it) }
+            }
             check(incomingEvidenceFiles.isNotEmpty()) {
-                "GitHub Data Pool contains no immutable source evidence."
+                "GitHub Data Pool contains no immutable verified source evidence."
             }
 
             val stagedEvidenceDirectory = File(workspace, "verified-evidence")
             check(stagedEvidenceDirectory.mkdirs()) { "Cannot create immutable evidence validation directory." }
             incomingEvidenceFiles.forEach { (path, file) ->
-                val relativeName = path.removePrefix(evidencePrefix)
+                val prefix = evidencePrefixes.first { path.startsWith(it) }
+                val relativeName = path.removePrefix(prefix)
                 check(relativeName.isNotBlank() && '/' !in relativeName && '\\' !in relativeName) {
                     "GitHub Data Pool contains an invalid evidence filename."
                 }
@@ -180,9 +197,45 @@ class LOTOSIBackupRestoreCoordinator(
                 expectedEvidenceReferenceCount
             )
 
-            // Valid, immutable raw evidence may be retained even if the subsequent
-            // Canonical merge is rejected; no existing evidence bytes are overwritten.
+            val incomingUnparsedFiles = archiveFiles.filterKeys { it.startsWith(unparsedPrefix) }
+            val stagedUnparsedDirectory = File(workspace, "verified-unparsed-captures")
+            check(stagedUnparsedDirectory.mkdirs()) {
+                "Cannot create UNPARSED Raw Lake validation directory."
+            }
+            incomingUnparsedFiles.forEach { (path, file) ->
+                val relativeName = path.removePrefix(unparsedPrefix)
+                check(relativeName.isNotBlank() && '/' !in relativeName && '\\' !in relativeName) {
+                    "GitHub Data Pool contains an invalid UNPARSED capture filename."
+                }
+                check(copyFileAtomically(file, File(stagedUnparsedDirectory, relativeName))) {
+                    "Could not stage UNPARSED capture: $relativeName"
+                }
+            }
+            val stagedUnparsed = FileRawWebsiteCaptureRepository(stagedUnparsedDirectory, Long.MAX_VALUE)
+            check(stagedUnparsed.listCaptureIds().size == expectedUnparsedCaptureCount) {
+                "GitHub Data Pool UNPARSED capture count differs from the manifest."
+            }
+            check(stagedUnparsed.bodyBlobCount() == expectedUnparsedBodyCount) {
+                "GitHub Data Pool UNPARSED body count differs from the manifest."
+            }
+            stagedUnparsed.listCaptureIds().forEach { id ->
+                check(stagedUnparsed.read(id) != null) {
+                    "GitHub Data Pool UNPARSED capture failed SHA-256/read-back validation: $id"
+                }
+            }
+
+            // Both Raw Lake namespaces are append-only and remain outside Canonical SQLite.
             evidenceRepository.importVerifiedFilesFrom(stagedEvidenceDirectory)
+            if (incomingUnparsedFiles.isNotEmpty()) {
+                rawCaptureRepository.importVerifiedFilesFrom(stagedUnparsedDirectory)
+            }
+            check(rawCaptureRepository.listCaptureIds().size >= expectedUnparsedCaptureCount) {
+                "Local UNPARSED Raw Lake is smaller than the verified GitHub Data Pool."
+            }
+            check(rawCaptureRepository.bodyBlobCount() >= expectedUnparsedBodyCount) {
+                "Local UNPARSED body inventory is smaller than the verified GitHub Data Pool."
+            }
+
             val merge = historyRepository.appendOnlyMergeFromSnapshot(databaseSnapshot)
             val merged = historyRepository.storageStats()
             check(merged.recordCount >= expectedCanonicalRecordCount) {
