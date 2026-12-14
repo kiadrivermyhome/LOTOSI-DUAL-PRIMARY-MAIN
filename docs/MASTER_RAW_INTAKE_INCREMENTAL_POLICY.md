@@ -31,7 +31,7 @@ Status: implementation in progress; this policy does not claim a populated produ
 - For LOTTO_5_35, preserve DAY_13 and NIGHT_21 as distinct identities and evaluate continuity in the configured session sequence; the 200 cap applies to the combined stream, not 200 per session.
 - If any required identity within the latest-200 window is missing, pending, conflicting, or lacks two independent matching evidence records, report the gap and remain BLOCKED. Do not report the 161-draw gate as passed.
 - Keep any older records already present in Canonical History and backup; this scope change is not permission to delete or truncate existing databases. It only prevents new intake from crawling beyond the latest 200.
-- The separate 365-calendar-day training coverage gate is not silently waived. With a 200-draw cap, higher-frequency streams (especially the two-session Lotto stream) may cover less than 365 calendar days; report actual oldest/newest dates and keep Training/Promotion blocked wherever its independent coverage/OOS gates are unmet. Do not fetch older records just to force that gate to pass.
+- LOTTO_5_35 Training and OOS do not have a 365-calendar-day minimum. Its two daily sessions produce a dense draw sequence; readiness is measured in natural Draw IDs, not elapsed calendar days. Use the latest 200 verified candidate draws as the reservoir and the existing 161-consecutive-Draw-ID input window for training, retaining DAY_13 and NIGHT_21 as distinct slots in the unified stream. OOS uses matured forecast/evaluation receipts and actual Canonical TRUE outcomes; do not impose a 365-day calendar gate. Do not fetch older history merely to satisfy an elapsed-time threshold.
 
 ## Incremental-only reuse
 
