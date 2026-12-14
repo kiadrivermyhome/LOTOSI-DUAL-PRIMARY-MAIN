@@ -54,7 +54,7 @@ async function inspect(browser, source, product) {
       for(const node of nodes) {
         const text=(node.innerText||node.textContent||"").replace(/\s+/g," ").trim();
         if(!text || text.length>12000) continue;
-        const idMatches=[...text.matchAll(/(?:Kỳ\s*(?:mở\s*thưởng|MT)\s*:\s*)#?\s*(\d{1,8})/gi)];
+        const idMatches=[...text.matchAll(/(?:Kỳ\s*(?:mở\s*thưởng|MT)\s*:\s*)#\s*(\d{1,8})/gi)];
         for(const m of idMatches) {
           const drawId=m[1];
           if(!natural(drawId)) continue;
@@ -69,7 +69,7 @@ async function inspect(browser, source, product) {
       // A fallback captures provider issue links when their visible label contains a natural ID.
       for(const a of document.querySelectorAll("a[href]")) {
         const label=(a.innerText||a.textContent||"").trim();
-        const m=label.match(/^#?\s*(\d{1,8})(?:\s|$)/);
+        const m=label.match(/^#\s*(\d{1,8})(?:\s|$)/);
         if(!m || !natural(m[1])) continue;
         const href=a.href||"";
         const date=(href.match(/(?:ngay-|\/)(\d{1,2})-(\d{1,2})-(\d{4})/i)||[]);
