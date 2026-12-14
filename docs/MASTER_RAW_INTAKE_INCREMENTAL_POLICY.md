@@ -16,12 +16,12 @@ Status: implementation in progress; this policy does not claim a populated produ
 
 ## Candidate seed and first acquisition
 
-- XSKT.com.vn `/200-ngay`, the five product-specific Xổ Số Minh Ngọc pages, and Minh Chính `/tra-cuu-ket-qua-xo-so.html` are the three discovery-index sources. Their raw responses are captured, SHA-256 verified and parsed using the provider-specific DOM contract before their natural Draw IDs enter the candidate set.
+- XSKT.com.vn `/200-ngay`, the five product-specific Xổ Số Minh Ngọc pages, and the five product-specific Minh Chính direct-result pages are the three discovery-index sources. Their raw responses are captured, SHA-256 verified and parsed using the provider-specific DOM contract before their natural Draw IDs enter the candidate set.
 - A numeric Draw ID that maps to different date/slot identities across sources is ambiguous; exclude it from the current intake pass and report it for audit. Never choose one conflicting date silently.
 - For any candidate, reuse matching index captures and request exact-identity observations only from missing approved sources.
 - Any two distinct sources among the three approved sources may form the quorum when both match the exact draw identity and normalized result. XSKT is not required to be one member of the matching pair. Stop only when the verifier reaches TRUE or all available approved observations have been evaluated. A single source is never sufficient for Canonical TRUE.
 - If all three candidate indexes fail or are unparseable, fail closed. Do not construct candidate identities from date guesses, synthesize IDs/dates/slots, or invent pagination URLs.
-- The XSKT 200-day indexes, current Minh Ngọc product indexes, and Minh Chính current-result index are observed candidate windows, not proof of an all-time archive. Extend further back only through provider navigation/routes that are actually observed and tested.
+- The XSKT 200-day indexes and the current product-specific Minh Ngọc and Minh Chính pages are observed candidate windows, not proof of an all-time archive. Extend further back only through provider navigation/routes that are actually observed and tested.
 - Reuse immutable source evidence by exact source + identity + normalized payload + SHA-256. Do not append duplicate evidence or overwrite existing records.
 
 ## Continuous 161-draw window

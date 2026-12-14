@@ -32,7 +32,11 @@ EXPECTED = {
     "minhngoc_index_max3d": ("MINH_NGOC_NET_VN", ["MAX_3D"]),
     "minhngoc_index_max3dpro": ("MINH_NGOC_NET_VN", ["MAX_3D_PRO"]),
     "minhngoc_index_lotto535": ("MINH_NGOC_NET_VN", ["LOTTO_5_35"]),
-    "minhchinh_index_all": ("MINH_CHINH", ["MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35"]),
+    "minhchinh_index_mega": ("MINH_CHINH", ["MEGA_6_45"]),
+    "minhchinh_index_power": ("MINH_CHINH", ["POWER_6_55"]),
+    "minhchinh_index_max3d": ("MINH_CHINH", ["MAX_3D"]),
+    "minhchinh_index_max3dpro": ("MINH_CHINH", ["MAX_3D_PRO"]),
+    "minhchinh_index_lotto535": ("MINH_CHINH", ["LOTTO_5_35"]),
 }
 
 

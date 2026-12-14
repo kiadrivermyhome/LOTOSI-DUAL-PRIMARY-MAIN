@@ -35,8 +35,8 @@ class PrimarySourceLiveRawIndexCaptureTest {
     private val fixtures: List<Fixture> by lazy { loadFixtures() }
 
     @Test
-    fun allElevenActiveSeedIndexResponsesRetainExactRawProvenance() {
-        assertEquals(11, fixtures.size)
+    fun allFifteenActiveSeedIndexResponsesRetainExactRawProvenance() {
+        assertEquals(15, fixtures.size)
         assertEquals(
             PrimarySource.ACTIVE_PRIMARY_SOURCES,
             fixtures.map { it.source }.toSet()
@@ -145,7 +145,7 @@ class PrimarySourceLiveRawIndexCaptureTest {
 
         val manifest = requireNotNull(entries["manifest.tsv"]).decodeToString()
         val rows = manifest.lineSequence().filter { it.isNotBlank() }.toList()
-        assertEquals(12, rows.size)
+        assertEquals(16, rows.size)
         assertTrue(
             rows.first().startsWith(
                 "fixture\tbaseTarget\tsource\tproductIds\trequestedUrl\tfinalUrl"
@@ -171,8 +171,8 @@ class PrimarySourceLiveRawIndexCaptureTest {
                 body = body
             )
         }
-        assertEquals(11, fixtures.map { it.baseTarget }.toSet().size)
-        assertEquals(12, entries.size)
+        assertEquals(15, fixtures.map { it.baseTarget }.toSet().size)
+        assertEquals(16, entries.size)
         return fixtures
     }
 

@@ -359,8 +359,9 @@ class BulkSourceReservoirCoordinatorTest {
 
         assertEquals(5, summary.completedTasks)
         assertEquals(1, summary.counts.failed)
-        assertEquals(5, summary.counts.saved)
-        assertEquals(5, manual.calls.size)
+        // The conflicted MEGA identity is excluded; the four other product scopes proceed.
+        assertEquals(4, summary.counts.saved)
+        assertEquals(4, manual.calls.size)
         assertTrue(manual.calls.none { it.identity.productId == "MEGA_6_45" })
         assertEquals(15, requests.size)
         assertEquals(

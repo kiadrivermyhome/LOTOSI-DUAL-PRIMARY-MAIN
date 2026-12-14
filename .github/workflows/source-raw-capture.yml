@@ -55,7 +55,11 @@ jobs:
               ("minhngoc_index_max3d", "https://xosominhngoc.net.vn/kqxs-max3d", "MINH_NGOC_NET_VN", ["MAX_3D"]),
               ("minhngoc_index_max3dpro", "https://xosominhngoc.net.vn/kqxs-max3d-pro", "MINH_NGOC_NET_VN", ["MAX_3D_PRO"]),
               ("minhngoc_index_lotto535", "https://xosominhngoc.net.vn/kqxs-lotto-535", "MINH_NGOC_NET_VN", ["LOTTO_5_35"]),
-              ("minhchinh_index_all", "https://www.minhchinh.com/tra-cuu-ket-qua-xo-so.html", "MINH_CHINH", ["MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35"]),
+              ("minhchinh_index_mega", "https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-mega-645.html", "MINH_CHINH", ["MEGA_6_45"]),
+              ("minhchinh_index_power", "https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-power-655.html", "MINH_CHINH", ["POWER_6_55"]),
+              ("minhchinh_index_max3d", "https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-max-3d.html", "MINH_CHINH", ["MAX_3D"]),
+              ("minhchinh_index_max3dpro", "https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-max3d-pro.html", "MINH_CHINH", ["MAX_3D_PRO"]),
+              ("minhchinh_index_lotto535", "https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-lotto-535.html", "MINH_CHINH", ["LOTTO_5_35"]),
           ]
           for name, url, source, product_ids in index_targets:
               targets.append((name, url))
@@ -234,7 +238,7 @@ jobs:
               if item.get("bodyBytes", 0) <= 0 or not item.get("sha256"):
                   raise SystemExit(f"Discovery index has no verifiable raw body: {item['name']}")
 
-          print(f"Capture completed: {successes}/{expected} exact production-app XSKT, Minh Ngoc, and Minh Chinh discovery-index responses.")
+          print(f"Capture completed: {successes}/{expected} exact production-app XSKT, Minh Ngoc, and Minh Chinh product-specific discovery-index responses.")
           if successes != expected:
               raise SystemExit(f"Incomplete provider capture: {successes}/{expected} responses. Review the manifest and rerun after resolving unavailable routes.")
           PY
