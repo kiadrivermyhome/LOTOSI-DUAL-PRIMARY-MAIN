@@ -389,9 +389,9 @@ class AppContainer(context: Context) {
     val createVerifiedPoolRecord = CreateVerifiedPoolRecordUseCase(
         evaluateStoredTrainingAdmission
     )
-    // General raw-web intake is independent from the strict provider parser/quorum pipeline.
-    // It can fetch any public HTTPS URL and retain bytes for later inspection; it never
-    // writes Canonical History or admits data to AI training by itself.
+    // Provider-scoped raw intake is independent from the strict parser/quorum pipeline.
+    // It accepts only HTTPS hosts belonging to one of the three approved sources and
+    // persists provenance-complete UNPARSED captures; it never writes Canonical History.
     val rawWebsiteCaptureClient = RawWebsiteCaptureClient(captureStore = rawWebsiteCaptureRepository)
     val primarySourceHttpClient = ApprovedPrimarySourceHttpClient()
     val primarySourceHtmlParser = PrimarySourceHtmlParser()

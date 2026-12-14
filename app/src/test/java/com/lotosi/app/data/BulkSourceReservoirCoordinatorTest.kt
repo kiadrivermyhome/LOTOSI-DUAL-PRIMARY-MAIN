@@ -20,7 +20,7 @@ class BulkSourceReservoirCoordinatorTest {
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
 
     @Test
-    fun usesOnlyXskTIndexAsSeedAndFetchesSecondarySourcesOnlyForExactCorroboration() = runBlocking {
+    fun unionsAllThreeValidatedIndexesAndUsesExactXskTWhenOnlyMinhNgocSeeds() = runBlocking {
         val requests = mutableListOf<Pair<PrimarySource, String>>()
         val fetcher = object : PrimarySourceHttpFetcher {
             override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
@@ -48,6 +48,7 @@ class BulkSourceReservoirCoordinatorTest {
                 httpStatusCode: Int,
                 responseHeaders: Map<String, String>
             ): List<PrimarySourceCapture> {
+                if (source != PrimarySource.MINH_NGOC_NET_VN) return emptyList()
                 val identities = when (query.productId) {
                     "LOTTO_5_35" -> listOf(
                         identity(query.productId, "01040", "DAY_13"),
@@ -98,13 +99,17 @@ class BulkSourceReservoirCoordinatorTest {
         val summary = (result as UpdateAllGamesRunResult.Completed).summary
 
         assertEquals(5, summary.completedTasks)
-        assertEquals(11, requests.size) // 5 XSKT seed indexes + 6 exact Minh Chinh corroborations
-        assertEquals(5, requests.count { it.first == PrimarySource.XSKT_COM_VN })
-        assertEquals(6, requests.count { it.first == PrimarySource.MINH_CHINH })
-        assertTrue(requests.none { it.first == PrimarySource.MINH_NGOC_NET_VN })
+        assertEquals(21, requests.size) // 5 index requests per provider + 6 exact XSKT corroborations
+        assertEquals(11, requests.count { it.first == PrimarySource.XSKT_COM_VN })
+        assertEquals(5, requests.count { it.first == PrimarySource.MINH_NGOC_NET_VN })
+        assertEquals(5, requests.count { it.first == PrimarySource.MINH_CHINH })
         assertTrue(requests.all { (_, url) -> url.startsWith("https://") })
         assertEquals(6, manual.calls.size) // four single-draw products plus two Lotto sessions
         assertTrue(manual.calls.all { it.captures.size == 2 })
+        assertTrue(manual.calls.all { call ->
+            call.captures.map { it.observation.source }.toSet() ==
+                setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_NGOC_NET_VN)
+        })
         assertTrue(manual.calls.all {
             TwoOfThreeVerifier().verify(it.identity, it.captures.map { c -> c.observation }).status ==
                 VerificationStatus.TRUE
@@ -257,17 +262,116 @@ class BulkSourceReservoirCoordinatorTest {
         assertEquals(4, manual.calls.size)
         assertTrue(manual.calls.none { it.identity in identities })
 
-        // The XSKT index responses were already stored with the same raw SHA-256.
-        // They must be reused, not appended again. Only the two new Minh Chính
-        // corroborations are appended for these pre-existing Canonical TRUE rows.
-        assertEquals(2, evidenceStore.appendedRecords.size)
+        // Prior XSKT evidence is reused. New Minh Chính + Minh Ngọc index
+        // captures enrich the two existing Canonical TRUE rows without duplication.
+        assertEquals(4, evidenceStore.appendedRecords.size)
         assertEquals(
-            setOf(PrimarySource.MINH_CHINH),
+            setOf(PrimarySource.MINH_CHINH, PrimarySource.MINH_NGOC_NET_VN),
             evidenceStore.appendedRecords.map { it.observation.source }.toSet()
         )
-        assertEquals(4, evidenceStore.listRecordIds().size)
-        assertEquals(listOf(4), callbackObservedEvidenceCounts)
-        assertEquals(6, requests.count { it.first == PrimarySource.MINH_CHINH })
+        assertEquals(6, evidenceStore.listRecordIds().size)
+        assertEquals(listOf(6), callbackObservedEvidenceCounts)
+        assertEquals(5, requests.count { it.first == PrimarySource.MINH_CHINH })
+    }
+
+    @Test
+    fun excludesAndReportsNaturalDrawIdWhenApprovedIndexesDisagreeOnExactDate() = runBlocking {
+        val requests = mutableListOf<Pair<PrimarySource, String>>()
+        val fetcher = object : PrimarySourceHttpFetcher {
+            override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
+                requests += source to requestedUrl
+                return PrimarySourceHttpResult.Success(
+                    PrimarySourceHttpResponse(
+                        requestedUrl = requestedUrl,
+                        finalUrl = requestedUrl,
+                        statusCode = 200,
+                        contentType = "text/html",
+                        body = "<html>raw index</html>".toByteArray(),
+                        responseHeaders = mapOf("age" to "0")
+                    )
+                )
+            }
+        }
+        val batchParser = object : PrimarySourceBatchParser {
+            override fun parseDiscoveryBatch(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): List<PrimarySourceCapture> {
+                val candidates = when (query.productId) {
+                    "LOTTO_5_35" -> listOf(
+                        identity(query.productId, "01040", "DAY_13"),
+                        identity(query.productId, "01041", "NIGHT_21")
+                    )
+                    else -> listOf(identity(query.productId, idFor(query.productId), "EVENING"))
+                }
+                return candidates.map { base ->
+                    val draw = if (
+                        query.productId == "MEGA_6_45" &&
+                        source == PrimarySource.MINH_CHINH
+                    ) {
+                        base.copy(drawAt = base.drawAt.minusSeconds(24 * 60 * 60L))
+                    } else base
+                    capture(
+                        source, draw, sourceUrl, rawEvidence, retrievedAt,
+                        requestedUrl, httpStatusCode, responseHeaders
+                    )
+                }
+            }
+
+            override fun parseDiscovery(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): SourceFetchResult {
+                throw AssertionError("Conflicting candidate must not trigger a guessed exact-date fetch.")
+            }
+        }
+        val manual = RecordingManualRefreshRunner()
+        val completedSessions = mutableListOf<Pair<String, String?>>()
+        val coordinator = BulkSourceReservoirCoordinator(
+            getProductCatalog = GetProductCatalogUseCase(),
+            httpFetcher = fetcher,
+            parser = batchParser,
+            evidenceStore = RecordingEvidenceStore(),
+            manualRefresh = manual,
+            historyReader = EmptyCanonicalHistoryReader(),
+            clock = clock,
+            maxRecordsPerProduct = 200
+        )
+
+        val result = coordinator.run { event ->
+            if (event is UpdateAllGamesEvent.SessionCompleted) {
+                completedSessions += event.task.productId to event.outcome.summaryMessage
+            }
+        }
+        val summary = (result as UpdateAllGamesRunResult.Completed).summary
+
+        assertEquals(5, summary.completedTasks)
+        assertEquals(1, summary.counts.failed)
+        assertEquals(5, summary.counts.saved)
+        assertEquals(5, manual.calls.size)
+        assertTrue(manual.calls.none { it.identity.productId == "MEGA_6_45" })
+        assertEquals(15, requests.size)
+        assertEquals(
+            PrimarySource.ACTIVE_PRIMARY_SOURCES.associateWith { 5 },
+            PrimarySource.ACTIVE_PRIMARY_SOURCES.associateWith { source ->
+                requests.count { it.first == source }
+            }
+        )
+        val megaSummary = completedSessions.single { it.first == "MEGA_6_45" }.second.orEmpty()
+        assertTrue(megaSummary.contains("mã kỳ mơ hồ bị loại"))
+        assertTrue(megaSummary.contains(idFor("MEGA_6_45")))
     }
 
     private fun idFor(productId: String): String = when (productId) {

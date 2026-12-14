@@ -287,13 +287,44 @@ def _verify_evidence_files(
     return len(metadata_files), len(raw_blob_files)
 
 
-def _parse_raw_capture_metadata(data: bytes) -> tuple[str, int]:
-    """Parse the app's UNPARSED raw HTTP capture metadata; never maps it to a draw."""
+def _parse_raw_capture_metadata(data: bytes) -> tuple[str, int, str]:
+    """Parse UNPARSED raw capture metadata and return body SHA, length and stable record ID."""
     require(len(data) >= 8, "UNPARSED capture metadata is too short.")
     magic, version = struct.unpack_from(">ii", data, 0)
-    require(magic == 0x4C4F5257 and version == 1,
+    require(magic == 0x4C4F5257 and version in (1, 2),
             "UNPARSED capture metadata magic/version is unsupported.")
     offset = 8
+    source = product = role = None
+    identity_key = ""
+    if version == 2:
+        source, offset = _read_java_utf(data, offset)
+        product, offset = _read_java_utf(data, offset)
+        role, offset = _read_java_utf(data, offset)
+        require(source in ACTIVE_SOURCES, "UNPARSED capture source is not an approved active provider.")
+        require(product in {"MEGA_6_45", "POWER_6_55", "LOTTO_5_35", "MAX_3D", "MAX_3D_PRO"},
+                "UNPARSED capture product is not configured.")
+        require(offset < len(data) and data[offset] in (0, 1),
+                "UNPARSED capture identity flag is malformed.")
+        has_identity = data[offset]
+        offset += 1
+        if has_identity:
+            draw_id, offset = _read_java_utf(data, offset)
+            require(offset + 12 <= len(data), "UNPARSED capture identity timestamp is truncated.")
+            draw_at_seconds, draw_at_nanos = struct.unpack_from(">qi", data, offset)
+            offset += 12
+            draw_slot, offset = _read_java_utf(data, offset)
+            require(role == "DATED_RESULT", "Only dated-result captures may carry a DrawIdentity.")
+            require(re.fullmatch(r"[0-9]{1,12}", draw_id) is not None and int(draw_id) > 0,
+                    "UNPARSED capture Draw ID is invalid.")
+            require(0 <= draw_at_nanos <= 999_999_999,
+                    "UNPARSED capture DrawIdentity timestamp is invalid.")
+            allowed_slots = {"DAY_13", "NIGHT_21"} if product == "LOTTO_5_35" else {"EVENING"}
+            require(draw_slot in allowed_slots,
+                    "UNPARSED capture DrawIdentity slot is invalid for its product.")
+            identity_key = f"{draw_id}|{draw_at_seconds}|{draw_at_nanos}|{draw_slot}"
+        else:
+            require(role == "DISCOVERY_INDEX", "Index captures must not invent a DrawIdentity.")
+
     requested_url, offset = _read_java_utf(data, offset)
     final_url, offset = _read_java_utf(data, offset)
     _retrieved_at_ms, offset = _read_java_instant(data, offset)
@@ -323,28 +354,52 @@ def _parse_raw_capture_metadata(data: bytes) -> tuple[str, int]:
         require(normalized_name not in sensitive,
                 "UNPARSED capture contains a forbidden credential/cookie header.")
         require(normalized_name not in seen_headers, "UNPARSED capture has duplicate response headers.")
-        require(value and len(value) <= 4096 and "\r" not in value and "\n" not in value,
+        require(value and len(value) <= 4096 and chr(13) not in value and chr(10) not in value,
                 "UNPARSED capture response-header value is invalid.")
         seen_headers.add(normalized_name)
 
+    if version == 2:
+        checksum_start = offset
+        metadata_checksum, offset = _read_java_utf(data, offset)
+        require(SHA256_RE.fullmatch(metadata_checksum) is not None and
+                sha256_bytes(data[:checksum_start]) == metadata_checksum,
+                "UNPARSED capture metadata checksum mismatch.")
     require(offset == len(data), "UNPARSED capture metadata has trailing bytes.")
     require(200 <= status <= 299, "UNPARSED capture did not come from a successful HTTP response.")
-    require(content_type == content_type[:4096], "UNPARSED capture Content-Type exceeds its limit.")
+    require(len(content_type) <= 4096, "UNPARSED capture Content-Type exceeds its limit.")
     require(SHA256_RE.fullmatch(body_sha) is not None, "UNPARSED capture body SHA-256 is invalid.")
-    require(0 < body_length <= 16 * 1024 * 1024, "UNPARSED capture body length is outside its supported limit.")
+    require(0 < body_length <= 16 * 1024 * 1024,
+            "UNPARSED capture body length is outside its supported limit.")
 
+    approved_hosts = {
+        "XSKT_COM_VN": {"xskt.com.vn"},
+        "MINH_CHINH": {"minhchinh.com"},
+        "MINH_NGOC_NET_VN": {"xosominhngoc.net.vn"},
+    }
     for value in (requested_url, final_url):
         parsed = urlsplit(value)
-        require(
+        safe_url = (
             parsed.scheme.lower() == "https"
             and bool(parsed.hostname)
             and parsed.username is None
             and parsed.password is None
-            and parsed.port in (None, 443),
-            "UNPARSED capture contains a non-HTTPS or unsafe URL.",
+            and parsed.port in (None, 443)
         )
-    return body_sha, body_length
+        require(safe_url, "UNPARSED capture contains a non-HTTPS or unsafe URL.")
+        if version == 2:
+            host = (parsed.hostname or "").lower()
+            allowed = approved_hosts[source]
+            require(any(host == item or host.endswith("." + item) for item in allowed),
+                    "UNPARSED capture URL does not match its approved source provenance.")
 
+    if version == 1:
+        expected_id = sha256_bytes(data)
+    else:
+        stable_key = chr(0).join([
+            "LOTOSI_RAW_CAPTURE_V2", source, product, role, identity_key, body_sha
+        ]).encode("utf-8")
+        expected_id = sha256_bytes(stable_key)
+    return body_sha, body_length, expected_id
 
 def verify_raw_capture_files(
     zf: zipfile.ZipFile,
@@ -360,11 +415,11 @@ def verify_raw_capture_files(
         filename = name.removeprefix(RAW_CAPTURE_PREFIX)
         record_id = filename.removesuffix(".capture")
         encoded = zf.read(name)
-        require(sha256_bytes(encoded) == record_id,
-                f"UNPARSED capture metadata SHA-256 mismatch: {filename}")
         require(record_id not in metadata_ids, f"Duplicate UNPARSED capture metadata ID: {record_id}")
         metadata_ids.add(record_id)
-        body_sha, body_length = _parse_raw_capture_metadata(encoded)
+        body_sha, body_length, expected_record_id = _parse_raw_capture_metadata(encoded)
+        require(expected_record_id == record_id,
+                f"UNPARSED capture provenance/deduplication ID mismatch: {filename}")
         prior = metadata_body_lengths.setdefault(body_sha, body_length)
         require(prior == body_length, f"Conflicting UNPARSED body lengths for SHA-256 {body_sha}.")
 

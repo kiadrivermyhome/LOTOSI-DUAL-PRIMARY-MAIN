@@ -143,10 +143,10 @@ class BulkSourceReservoirCoordinator(
         var indexPagesRequested = 0
         var indexPagesParsed = 0
 
-        // XSKT is the sole candidate-seed index. Secondary providers must
-        // never introduce additional candidate identities; they are queried
-        // only by exact identity below when corroboration is still missing.
-        for (source in listOf(PrimarySource.XSKT_COM_VN)) {
+        // All three approved providers expose a product-history discovery index.
+        // Candidate identities are still admitted only after exact identity and
+        // payload agreement through the unchanged 2-of-3 verifier.
+        for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
             val route = PrimarySourceEndpointResolver.resolveDiscovery(
                 source = source,
                 productId = product.productId,
@@ -206,14 +206,23 @@ class BulkSourceReservoirCoordinator(
             }
         }
 
-        // Candidate identities are derived exclusively from the XSKT seed.
-        // No union with secondary-provider indexes is permitted.
-        val drawIdsLatestFirst = indexCaptures
-            .filter { it.observation.source == PrimarySource.XSKT_COM_VN }
-            .map { it.observation.identity.drawId }
-            .filter(DrawIdSequenceAuditor::isNaturalDrawId)
-            .distinctBy { it.toBigInteger() }
-            .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
+        // Candidate identities are the union of all three approved live indexes.
+        // A natural Draw ID that resolves to different dates or slots across
+        // providers is ambiguous and is excluded from this intake pass.
+        val candidateIndexCaptures = indexCaptures.filter {
+            it.observation.source in PrimarySource.ACTIVE_PRIMARY_SOURCES
+        }
+        val identitiesByNumericDrawId = candidateIndexCaptures
+            .filter { DrawIdSequenceAuditor.isNaturalDrawId(it.observation.identity.drawId) }
+            .groupBy { it.observation.identity.drawId.toBigInteger() }
+        val ambiguousNumericDrawIds = identitiesByNumericDrawId
+            .filterValues { captures ->
+                captures.map { it.observation.identity }.distinct().size > 1
+            }
+            .keys
+        val drawIdsLatestFirst = identitiesByNumericDrawId.keys
+            .filterNot { it in ambiguousNumericDrawIds }
+            .sorted()
             .asReversed()
             .take(maxRecordsPerProduct)
 
@@ -221,20 +230,18 @@ class BulkSourceReservoirCoordinator(
             return UpdateAllGamesSessionOutcome(
                 disposition = UpdateAllGamesDisposition.FAILED,
                 plan = initialPlan,
-                errorMessage = "Không nguồn nào cung cấp được mã kỳ tự nhiên có thể phân tích.",
+                errorMessage = "Không nguồn nào cung cấp được mã kỳ tự nhiên, không mơ hồ để phân tích.",
                 backfillCounts = UpdateAllGamesCounts(failed = 1),
                 summaryMessage = "BỂ DỮ LIỆU DỪNG: không có mã kỳ hợp lệ. " +
-                    indexOutcomes.entries.joinToString { "${it.key.name}=${it.value}" }
+                    indexOutcomes.entries.joinToString { "${it.key.name}=${it.value}" } +
+                    "; mã kỳ mơ hồ bị loại: " + ambiguousNumericDrawIds.sorted().joinToString(",")
             )
         }
 
-        val identities = drawIdsLatestFirst.flatMap { drawId ->
-            indexCaptures.asSequence()
-                .filter { it.observation.source == PrimarySource.XSKT_COM_VN }
-                .filter { it.observation.identity.drawId == drawId }
+        val identities = drawIdsLatestFirst.flatMap { numericDrawId ->
+            identitiesByNumericDrawId.getValue(numericDrawId)
                 .map { it.observation.identity }
                 .distinct()
-                .toList()
         }.distinct()
         val capturesByIdentity = identities.associateWith { identity ->
             indexCaptures.filter { it.observation.identity == identity }
@@ -294,7 +301,9 @@ class BulkSourceReservoirCoordinator(
 
             // If not already at quorum, fill missing observations only from the
             // source-proven draw date, concrete slot and natural Draw ID.
+            // Retry the exact identity against every approved source missing evidence.
             for (source in listOf(
+                PrimarySource.XSKT_COM_VN,
                 PrimarySource.MINH_CHINH,
                 PrimarySource.MINH_NGOC_NET_VN
             )) {
@@ -468,11 +477,16 @@ class BulkSourceReservoirCoordinator(
             append(indexPagesParsed)
             append("/")
             append(indexPagesRequested)
-            append(" trang index XSKT đã phân tích/đã yêu cầu; ")
+            append(" trang discovery index đã phân tích/đã yêu cầu; ")
+            append(PrimarySource.ACTIVE_PRIMARY_SOURCES.joinToString { source ->
+                "${source.name}=${indexOutcomes[source] ?: "NOT_REQUESTED"}"
+            })
+            append("; ")
             append(drawIdsLatestFirst.size)
-            append(" mã kỳ duy nhất; ")
+            append(" mã kỳ tự nhiên duy nhất; ")
             append(identities.size)
-            append(" định danh đã đưa qua bộ lọc 2/3. ")
+            append(" định danh đã đưa qua bộ lọc 2/3; ")
+            append("mã kỳ mơ hồ bị loại=${ambiguousNumericDrawIds.sorted().joinToString(",") { it.toString() }.ifBlank { "none" }}. ")
             append("Lưu mới ${aggregate.saved}, đã có ${aggregate.alreadyCurrent}, chờ ${aggregate.pending}, ")
             append("mâu thuẫn ${aggregate.conflicts}, lỗi ${aggregate.failed}. ")
             append("Cửa sổ Canonical: ${finalPlan.verifiedWindowDrawCount}/161; còn thiếu $remaining mã kỳ. ")

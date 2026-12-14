@@ -208,6 +208,37 @@ class PrimarySourceLiveIndexContractTest {
     }
 
     @Test
+    fun xsktIndexDoesNotInferMissingYearWhenIssueLinkIsAbsentOrUntrusted() {
+        val mega = cases.first()
+        val trustedHref = "/xsmega645/ngay-11-12-2026"
+        val untrusted = mega.html.replace(
+            trustedHref,
+            "https://attacker.example/ngay-11-12-2026"
+        )
+        val missing = mega.html.replace(
+            "href=\"$trustedHref\"",
+            ""
+        )
+        listOf(untrusted, missing).forEach { html ->
+            val result = parser.parseDiscovery(
+                source = PrimarySource.XSKT_COM_VN,
+                query = PrimarySourceDiscoveryQuery(
+                    productId = mega.productId,
+                    localDate = null,
+                    drawSlot = mega.drawSlot
+                ),
+                sourceUrl = mega.indexUrl,
+                rawEvidence = html.toByteArray(Charsets.UTF_8),
+                retrievedAt = retrievedAt
+            )
+            assertTrue(
+                "An absent or untrusted date link must fail closed: $result",
+                result is SourceFetchResult.Invalid
+            )
+        }
+    }
+
+    @Test
     fun liveXsktIndexHeadingCannotBeUsedForAnotherProduct() {
         val mega = cases.first()
         val result = parser.parseDiscovery(

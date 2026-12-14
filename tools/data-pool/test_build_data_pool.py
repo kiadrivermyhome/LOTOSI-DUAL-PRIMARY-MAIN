@@ -45,9 +45,21 @@ class DataPoolBuilderTest(unittest.TestCase):
     @classmethod
     def encode_raw_capture_metadata(
         cls, requested_url, final_url, retrieved_at_ms, status, content_type,
-        body_sha, body_length, headers,
+        body_sha, body_length, headers, source="XSKT_COM_VN",
+        product="MEGA_6_45", role="DISCOVERY_INDEX", identity=None,
     ):
-        output = bytearray(struct.pack(">ii", 0x4C4F5257, 1))
+        output = bytearray(struct.pack(">ii", 0x4C4F5257, 2))
+        cls.write_java_utf(output, source)
+        cls.write_java_utf(output, product)
+        cls.write_java_utf(output, role)
+        output.append(0 if identity is None else 1)
+        identity_key = ""
+        if identity is not None:
+            draw_id, draw_at_seconds, draw_at_nanos, draw_slot = identity
+            cls.write_java_utf(output, draw_id)
+            output.extend(struct.pack(">qi", draw_at_seconds, draw_at_nanos))
+            cls.write_java_utf(output, draw_slot)
+            identity_key = f"{draw_id}|{draw_at_seconds}|{draw_at_nanos}|{draw_slot}"
         cls.write_java_utf(output, requested_url)
         cls.write_java_utf(output, final_url)
         seconds, millis = divmod(retrieved_at_ms, 1000)
@@ -60,13 +72,15 @@ class DataPoolBuilderTest(unittest.TestCase):
         for name, value in headers.items():
             cls.write_java_utf(output, name)
             cls.write_java_utf(output, value)
-        return bytes(output)
+        metadata_checksum = pool.sha256_bytes(bytes(output))
+        cls.write_java_utf(output, metadata_checksum)
+        return bytes(output), source, product, role, identity_key
 
     def write_sample_unparsed_capture(self, body=b"<html>unparsed fixture</html>"):
         body_sha = pool.sha256_bytes(body)
-        metadata = self.encode_raw_capture_metadata(
-            "https://example.org/discovery",
-            "https://example.org/discovery",
+        metadata, source, product, role, identity_key = self.encode_raw_capture_metadata(
+            "https://xskt.com.vn/xsmega645/200-ngay",
+            "https://xskt.com.vn/xsmega645/200-ngay",
             1_797_000_000_123,
             200,
             "text/html",
@@ -74,10 +88,49 @@ class DataPoolBuilderTest(unittest.TestCase):
             len(body),
             {"content-type": "text/html"},
         )
-        capture_id = pool.sha256_bytes(metadata)
+        stable_key = chr(0).join([
+            "LOTOSI_RAW_CAPTURE_V2", source, product, role, identity_key, body_sha
+        ]).encode("utf-8")
+        capture_id = pool.sha256_bytes(stable_key)
         (self.raw_captures / f"{body_sha}.body.gz").write_bytes(gzip.compress(body))
         (self.raw_captures / f"{capture_id}.capture").write_bytes(metadata)
         return capture_id, body_sha
+    def test_rejects_tampered_v2_metadata_checksum_before_pool_publication(self):
+        self.make_database()
+        capture_id, _ = self.write_sample_unparsed_capture()
+        metadata_file = self.raw_captures / f"{capture_id}.capture"
+        encoded = bytearray(metadata_file.read_bytes())
+        encoded[-1] = ord("1") if encoded[-1] != ord("1") else ord("0")
+        metadata_file.write_bytes(encoded)
+
+        with self.assertRaisesRegex(pool.PoolValidationError, "metadata checksum mismatch"):
+            pool.build_archive(
+                self.database,
+                self.evidence,
+                self.archive,
+                self.raw_captures,
+            )
+        self.assertFalse(self.archive.exists())
+
+    def test_parses_legacy_v1_raw_capture_with_original_metadata_hash_id(self):
+        body = b"legacy raw body"
+        body_sha = pool.sha256_bytes(body)
+        output = bytearray(struct.pack(">ii", 0x4C4F5257, 1))
+        self.write_java_utf(output, "https://legacy.example.org/request")
+        self.write_java_utf(output, "https://legacy.example.org/final")
+        output.extend(struct.pack(">qi", 1_797_000_000, 123_000_000))
+        output.extend(struct.pack(">i", 200))
+        self.write_java_utf(output, "text/html")
+        self.write_java_utf(output, body_sha)
+        output.extend(struct.pack(">i", len(body)))
+        output.extend(struct.pack(">i", 1))
+        self.write_java_utf(output, "content-type")
+        self.write_java_utf(output, "text/html")
+        encoded = bytes(output)
+
+        parsed = pool._parse_raw_capture_metadata(encoded)
+
+        self.assertEqual((body_sha, len(body), pool.sha256_bytes(encoded)), parsed)
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="lotosi-data-pool-test-")

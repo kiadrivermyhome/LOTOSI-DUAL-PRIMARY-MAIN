@@ -27,7 +27,10 @@ class FileRawWebsiteCaptureRepository(
 
     @Synchronized
     override fun append(capture: RawWebsiteCapture): String {
-        require(isSafeHttpsUrl(capture.requestedUrl) && isSafeHttpsUrl(capture.finalUrl))
+        require(isValidRawCaptureProvenance(capture.source, capture.productId, capture.role, capture.identity))
+        require(capture.source != null)
+        require(isApprovedRawCaptureUrl(capture.requestedUrl, capture.source))
+        require(isApprovedRawCaptureUrl(capture.finalUrl, capture.source))
         require(capture.httpStatus in 200..299)
         require(capture.contentType.length <= MAX_HEADER_VALUE)
         require(capture.body.isNotEmpty() && capture.body.size <= MAX_BODY_BYTES)
@@ -41,10 +44,13 @@ class FileRawWebsiteCaptureRepository(
         if (!directory.exists()) check(directory.mkdirs()) { "Cannot create raw capture directory." }
         check(directory.isDirectory)
         val encodedMetadata = metadataBytes(capture)
-        val id = sha256(encodedMetadata)
+        val id = stableCaptureId(capture)
         val metadataFile = File(directory, "$id.capture")
         if (metadataFile.exists()) {
-            check(read(id)?.sameCapture(capture) == true) { "Existing raw capture ID contains different or corrupt data." }
+            val existing = read(id) ?: error("Existing raw capture record is corrupt.")
+            check(existing.sameDedupeKey(capture)) {
+                "Existing raw capture ID has a different provenance identity or body."
+            }
             return id
         }
 
@@ -90,12 +96,38 @@ class FileRawWebsiteCaptureRepository(
         if (!file.isFile) return null
         return runCatching {
             val encoded = file.readBytes()
-            require(sha256(encoded) == captureId)
             DataInputStream(ByteArrayInputStream(encoded)).use { input ->
-                require(input.readInt() == MAGIC && input.readInt() == VERSION)
+                require(input.readInt() == MAGIC)
+                val version = input.readInt()
+                require(version in LEGACY_VERSION..VERSION)
+                val source: PrimarySource?
+                val productId: String?
+                val role: RawWebsiteCaptureRole?
+                val identity: com.lotosi.app.domain.DrawIdentity?
+                if (version == LEGACY_VERSION) {
+                    source = null
+                    productId = null
+                    role = null
+                    identity = null
+                    require(sha256(encoded) == captureId)
+                } else {
+                    source = PrimarySource.valueOf(input.readUTF())
+                    productId = input.readUTF()
+                    role = RawWebsiteCaptureRole.valueOf(input.readUTF())
+                    identity = if (input.readBoolean()) {
+                        val drawId = input.readUTF()
+                        val drawAt = Instant.ofEpochSecond(input.readLong(), input.readInt().toLong())
+                        val drawSlot = input.readUTF()
+                        com.lotosi.app.domain.DrawIdentity(requireNotNull(productId), drawId, drawAt, drawSlot)
+                    } else null
+                    require(isValidRawCaptureProvenance(source, productId, role, identity))
+                }
                 val requested = input.readUTF()
                 val final = input.readUTF()
-                require(isSafeHttpsUrl(requested) && isSafeHttpsUrl(final))
+                require(
+                    if (source == null) isSafeHttpsUrl(requested) && isSafeHttpsUrl(final)
+                    else isApprovedRawCaptureUrl(requested, source) && isApprovedRawCaptureUrl(final, source)
+                )
                 val retrieved = Instant.ofEpochSecond(input.readLong(), input.readInt().toLong())
                 val status = input.readInt()
                 require(status in 200..299)
@@ -117,11 +149,38 @@ class FileRawWebsiteCaptureRepository(
                     require(value.none { it.code == 13 || it.code == 10 })
                     require(headers.put(key, value) == null)
                 }
+                val metadataChecksum = if (version == VERSION) input.readUTF() else null
                 require(input.read() == -1)
+                if (version == VERSION) {
+                    val checksumStart = encoded.size - 66 // modified-UTF length prefix + 64 ASCII hex characters
+                    require(checksumStart > 0 && sha256(encoded.copyOfRange(0, checksumStart)) == metadataChecksum)
+                }
                 val bodyFile = File(directory, "$digest.body.gz")
                 val body = readBody(bodyFile, length)
                 require(sha256(body) == digest)
-                RawWebsiteCapture(requested, final, retrieved, status, type, headers, body, digest)
+                if (version == VERSION) {
+                    require(stableCaptureId(
+                        source = source,
+                        productId = productId,
+                        role = role,
+                        identity = identity,
+                        rawSha256 = digest
+                    ) == captureId)
+                }
+                RawWebsiteCapture(
+                    requestedUrl = requested,
+                    finalUrl = final,
+                    retrievedAt = retrieved,
+                    httpStatus = status,
+                    contentType = type,
+                    responseHeaders = headers,
+                    body = body,
+                    sha256 = digest,
+                    source = source,
+                    productId = productId,
+                    role = role,
+                    identity = identity
+                )
             }
         }.getOrNull()
     }
@@ -153,16 +212,58 @@ class FileRawWebsiteCaptureRepository(
         return metadata.length() + body.length()
     }
 
+    private fun RawWebsiteCapture.sameDedupeKey(other: RawWebsiteCapture): Boolean =
+        source == other.source && productId == other.productId && role == other.role &&
+            identity == other.identity && sha256 == other.sha256 && body.contentEquals(other.body)
+
     private fun RawWebsiteCapture.sameCapture(other: RawWebsiteCapture): Boolean =
-        requestedUrl == other.requestedUrl && finalUrl == other.finalUrl &&
+        sameDedupeKey(other) && requestedUrl == other.requestedUrl && finalUrl == other.finalUrl &&
             retrievedAt == other.retrievedAt && httpStatus == other.httpStatus &&
-            contentType == other.contentType && responseHeaders == other.responseHeaders &&
-            body.contentEquals(other.body) && sha256 == other.sha256
+            contentType == other.contentType && responseHeaders == other.responseHeaders
+
+    private fun stableCaptureId(capture: RawWebsiteCapture): String {
+        val source = requireNotNull(capture.source)
+        val productId = requireNotNull(capture.productId)
+        val role = requireNotNull(capture.role)
+        return stableCaptureId(source, productId, role, capture.identity, capture.sha256)
+    }
+
+    private fun stableCaptureId(
+        source: PrimarySource?,
+        productId: String?,
+        role: RawWebsiteCaptureRole?,
+        identity: com.lotosi.app.domain.DrawIdentity?,
+        rawSha256: String
+    ): String {
+        require(isValidRawCaptureProvenance(source, productId, role, identity))
+        val identityKey = identity?.let {
+            "${it.drawId}|${it.drawAt.epochSecond}|${it.drawAt.nano}|${it.drawSlot}"
+        }.orEmpty()
+        val key = listOf(
+            "LOTOSI_RAW_CAPTURE_V2",
+            source!!.name,
+            productId!!,
+            role!!.name,
+            identityKey,
+            rawSha256
+        ).joinToString("\u0000")
+        return sha256(key.toByteArray(Charsets.UTF_8))
+    }
 
     private fun metadataBytes(c: RawWebsiteCapture): ByteArray {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
             out.writeInt(MAGIC); out.writeInt(VERSION)
+            out.writeUTF(requireNotNull(c.source).name)
+            out.writeUTF(requireNotNull(c.productId))
+            out.writeUTF(requireNotNull(c.role).name)
+            out.writeBoolean(c.identity != null)
+            c.identity?.let { identity ->
+                out.writeUTF(identity.drawId)
+                out.writeLong(identity.drawAt.epochSecond)
+                out.writeInt(identity.drawAt.nano)
+                out.writeUTF(identity.drawSlot)
+            }
             out.writeUTF(c.requestedUrl); out.writeUTF(c.finalUrl)
             out.writeLong(c.retrievedAt.epochSecond); out.writeInt(c.retrievedAt.nano)
             out.writeInt(c.httpStatus); out.writeUTF(c.contentType.take(MAX_HEADER_VALUE))
@@ -170,6 +271,8 @@ class FileRawWebsiteCaptureRepository(
             out.writeInt(c.responseHeaders.size)
             c.responseHeaders.toSortedMap().forEach { (k, v) -> out.writeUTF(k); out.writeUTF(v) }
         }
+        val checksum = sha256(bytes.toByteArray())
+        DataOutputStream(bytes).use { out -> out.writeUTF(checksum) }
         return bytes.toByteArray()
     }
 
@@ -366,7 +469,8 @@ class FileRawWebsiteCaptureRepository(
 
     private companion object {
         const val MAGIC = 0x4C4F5257
-        const val VERSION = 1
+        const val LEGACY_VERSION = 1
+        const val VERSION = 2
         const val DEFAULT_MAX_STORAGE_BYTES = 256L * 1024L * 1024L
         const val MAX_BODY_BYTES = 16 * 1024 * 1024
         const val MAX_HEADERS = 32

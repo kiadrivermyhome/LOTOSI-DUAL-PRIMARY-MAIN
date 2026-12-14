@@ -51,14 +51,18 @@ class MasterRawLakeStorageTest {
 
             val unparsedBody = "<html>UNPARSED source capture</html>".toByteArray()
             val capture = RawWebsiteCapture(
-                requestedUrl = "https://example.org/discovery",
-                finalUrl = "https://example.org/discovery",
+                requestedUrl = "https://xskt.com.vn/xsmega645/200-ngay",
+                finalUrl = "https://xskt.com.vn/xsmega645/200-ngay",
                 retrievedAt = Instant.parse("2026-12-14T02:00:00Z"),
                 httpStatus = 200,
                 contentType = "text/html",
                 responseHeaders = mapOf("content-type" to "text/html"),
                 body = unparsedBody,
-                sha256 = sha256(unparsedBody)
+                sha256 = sha256(unparsedBody),
+                source = PrimarySource.XSKT_COM_VN,
+                productId = "MEGA_6_45",
+                role = RawWebsiteCaptureRole.DISCOVERY_INDEX,
+                identity = null
             )
             val captureId = legacyCapture.append(capture)
 

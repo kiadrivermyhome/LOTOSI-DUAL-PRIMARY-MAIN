@@ -11,9 +11,9 @@ import java.time.Instant
 import java.util.zip.ZipInputStream
 
 /**
- * Parses the exact production-UA XSKT candidate-seed index bodies used by the
- * active bulk-intake path. Secondary sources are fetched by exact identity for
- * quorum; these tests never write to Canonical History or start training.
+ * Parses the exact production-UA live discovery-index bodies for all three
+ * approved providers, captured by CI before unit tests. These tests never write
+ * to Canonical History or start AI training.
  */
 class PrimarySourceLiveRawIndexCaptureTest {
     private data class Fixture(
@@ -35,9 +35,12 @@ class PrimarySourceLiveRawIndexCaptureTest {
     private val fixtures: List<Fixture> by lazy { loadFixtures() }
 
     @Test
-    fun allFiveActiveXsktSeedIndexResponsesRetainExactRawProvenance() {
-        assertEquals(5, fixtures.size)
-        assertTrue(fixtures.all { it.source == PrimarySource.XSKT_COM_VN })
+    fun allElevenActiveSeedIndexResponsesRetainExactRawProvenance() {
+        assertEquals(11, fixtures.size)
+        assertEquals(
+            PrimarySource.ACTIVE_PRIMARY_SOURCES,
+            fixtures.map { it.source }.toSet()
+        )
         assertEquals(
             setOf("MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35"),
             fixtures.flatMap { it.productIds }.toSet()
@@ -55,7 +58,7 @@ class PrimarySourceLiveRawIndexCaptureTest {
     }
 
     @Test
-    fun activeBulkIntakeUsesXskTIndexBatchAndRejectsDuplicateNumericDrawIds() {
+    fun activeBulkIntakeUsesAllThreeValidatedIndexesAndRejectsDuplicateNumericDrawIds() {
         val products = listOf(
             "MEGA_6_45",
             "POWER_6_55",
@@ -69,39 +72,47 @@ class PrimarySourceLiveRawIndexCaptureTest {
             } else {
                 "EVENING"
             }
-            val fixture = fixtures.single {
-                it.source == PrimarySource.XSKT_COM_VN && productId in it.productIds
-            }
-            val captures = parser.parseDiscoveryBatch(
-                source = fixture.source,
-                query = PrimarySourceDiscoveryQuery(
-                    productId = productId,
-                    localDate = null,
-                    drawSlot = drawSlot
-                ),
-                sourceUrl = fixture.finalUrl,
-                rawEvidence = fixture.body,
-                retrievedAt = Instant.ofEpochSecond(fixture.retrievedAtEpoch),
-                requestedUrl = fixture.requestedUrl,
-                httpStatusCode = fixture.httpStatus,
-                responseHeaders = mapOf("age" to "0")
-            )
-
-            assertTrue("$productId: active XSKT batch parser returned no valid identities.", captures.isNotEmpty())
-            assertTrue(captures.all { it.observation.source == PrimarySource.XSKT_COM_VN })
-            assertTrue(captures.all { it.observation.identity.productId == productId })
-            assertTrue(captures.all { it.observation.identity.drawSlot in
-                if (productId == "LOTTO_5_35") setOf("DAY_13", "NIGHT_21") else setOf("EVENING")
-            })
-            assertTrue(captures.all { it.observation.sha256 == sha256(fixture.body) })
-            assertTrue(captures.all { it.rawEvidence.contentEquals(fixture.body) })
-
-            val numericIds = captures.map { it.observation.identity.drawId.toBigInteger() }
+            val matchingFixtures = fixtures.filter { productId in it.productIds }
+            assertEquals("$productId: all three candidate indexes must be captured.", 3, matchingFixtures.size)
             assertEquals(
-                "$productId: active bulk parser must return each numeric Draw ID at most once.",
-                numericIds.size,
-                numericIds.toSet().size
+                PrimarySource.ACTIVE_PRIMARY_SOURCES,
+                matchingFixtures.map { it.source }.toSet()
             )
+            matchingFixtures.forEach { fixture ->
+                val captures = parser.parseDiscoveryBatch(
+                    source = fixture.source,
+                    query = PrimarySourceDiscoveryQuery(
+                        productId = productId,
+                        localDate = null,
+                        drawSlot = drawSlot
+                    ),
+                    sourceUrl = fixture.finalUrl,
+                    rawEvidence = fixture.body,
+                    retrievedAt = Instant.ofEpochSecond(fixture.retrievedAtEpoch),
+                    requestedUrl = fixture.requestedUrl,
+                    httpStatusCode = fixture.httpStatus,
+                    responseHeaders = mapOf("age" to "0")
+                )
+
+                assertTrue(
+                    "$productId/${fixture.source}: live index parser returned no valid identities.",
+                    captures.isNotEmpty()
+                )
+                assertTrue(captures.all { it.observation.source == fixture.source })
+                assertTrue(captures.all { it.observation.identity.productId == productId })
+                assertTrue(captures.all { it.observation.identity.drawSlot in
+                    if (productId == "LOTTO_5_35") setOf("DAY_13", "NIGHT_21") else setOf("EVENING")
+                })
+                assertTrue(captures.all { it.observation.sha256 == sha256(fixture.body) })
+                assertTrue(captures.all { it.rawEvidence.contentEquals(fixture.body) })
+
+                val numericIds = captures.map { it.observation.identity.drawId.toBigInteger() }
+                assertEquals(
+                    "$productId/${fixture.source}: each numeric Draw ID must be returned at most once.",
+                    numericIds.size,
+                    numericIds.toSet().size
+                )
+            }
         }
     }
 
@@ -134,7 +145,7 @@ class PrimarySourceLiveRawIndexCaptureTest {
 
         val manifest = requireNotNull(entries["manifest.tsv"]).decodeToString()
         val rows = manifest.lineSequence().filter { it.isNotBlank() }.toList()
-        assertEquals(6, rows.size)
+        assertEquals(12, rows.size)
         assertTrue(
             rows.first().startsWith(
                 "fixture\tbaseTarget\tsource\tproductIds\trequestedUrl\tfinalUrl"
@@ -160,8 +171,8 @@ class PrimarySourceLiveRawIndexCaptureTest {
                 body = body
             )
         }
-        assertEquals(5, fixtures.map { it.baseTarget }.toSet().size)
-        assertEquals(6, entries.size)
+        assertEquals(11, fixtures.map { it.baseTarget }.toSet().size)
+        assertEquals(12, entries.size)
         return fixtures
     }
 

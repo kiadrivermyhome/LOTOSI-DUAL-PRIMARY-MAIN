@@ -16,6 +16,10 @@ from urllib.parse import urlparse
 ALLOWED_HOSTS = {
     "xskt.com.vn",
     "www.xskt.com.vn",
+    "xosominhngoc.net.vn",
+    "www.xosominhngoc.net.vn",
+    "minhchinh.com",
+    "www.minhchinh.com",
 }
 EXPECTED = {
     "xskt_index_mega": ("XSKT_COM_VN", ["MEGA_6_45"]),
@@ -23,6 +27,12 @@ EXPECTED = {
     "xskt_index_max3d": ("XSKT_COM_VN", ["MAX_3D"]),
     "xskt_index_max3dpro": ("XSKT_COM_VN", ["MAX_3D_PRO"]),
     "xskt_index_lotto535": ("XSKT_COM_VN", ["LOTTO_5_35"]),
+    "minhngoc_index_mega": ("MINH_NGOC_NET_VN", ["MEGA_6_45"]),
+    "minhngoc_index_power": ("MINH_NGOC_NET_VN", ["POWER_6_55"]),
+    "minhngoc_index_max3d": ("MINH_NGOC_NET_VN", ["MAX_3D"]),
+    "minhngoc_index_max3dpro": ("MINH_NGOC_NET_VN", ["MAX_3D_PRO"]),
+    "minhngoc_index_lotto535": ("MINH_NGOC_NET_VN", ["LOTTO_5_35"]),
+    "minhchinh_index_all": ("MINH_CHINH", ["MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35"]),
 }
 
 

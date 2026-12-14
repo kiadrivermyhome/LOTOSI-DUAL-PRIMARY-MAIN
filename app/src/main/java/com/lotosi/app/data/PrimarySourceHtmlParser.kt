@@ -499,10 +499,10 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
             append(".")
         })
 
-        // The XSKT index is the sole candidate seed for bulk intake. When an index
-        // contains duplicate cards for one natural Draw ID, the batch path must
-        // exclude that ambiguous ID rather than create two backfill identities.
-        // Exact/latest discovery remains fail-closed when the newest ID is ambiguous.
+        // Each provider index can seed bulk intake. When one index contains duplicate
+        // cards for a natural Draw ID, the batch path excludes that ambiguous ID rather
+        // than creating multiple backfill identities. Exact/latest discovery remains
+        // fail-closed when the newest ID is ambiguous.
         val duplicateDrawIds = candidates
             .groupBy { it.drawId.toBigInteger() }
             .filterValues { it.size > 1 }

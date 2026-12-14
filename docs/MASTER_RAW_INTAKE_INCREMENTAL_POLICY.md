@@ -16,12 +16,12 @@ Status: implementation in progress; this policy does not claim a populated produ
 
 ## Candidate seed and first acquisition
 
-- XSKT.com.vn `/200-ngay` is the sole discovery seed for candidate identities. Only natural Draw IDs and exact product + Draw ID + local date + slot identities parsed from this index may enter the candidate set.
-- Minh Chính and Xổ Số Minh Ngọc are corroboration sources only. Never poll their discovery indexes to create candidates and never union their index identities into the seed.
-- For each XSKT-seeded identity, reuse its XSKT capture and request exact-identity observations from the secondary sources only as needed.
-- Any two distinct sources among the three approved sources may form the quorum when both match the exact draw identity and normalized result. XSKT is not required to be one member of the matching pair; Minh Chính + Xổ Số Minh Ngọc may establish TRUE even when XSKT disagrees. Stop only when the verifier reaches TRUE or all available approved observations have been evaluated. A single source is never sufficient for Canonical TRUE.
-- A failed/unparseable XSKT seed fails closed. Do not construct candidate identities from secondary sources, synthesize IDs/dates/slots, or invent pagination URLs.
-- The 200-day index is only the observed seed window, not proof of an all-time archive. Extend further back only through provider navigation/routes that are actually observed and tested.
+- XSKT.com.vn `/200-ngay`, the five product-specific Xổ Số Minh Ngọc pages, and Minh Chính `/tra-cuu-ket-qua-xo-so.html` are the three discovery-index sources. Their raw responses are captured, SHA-256 verified and parsed using the provider-specific DOM contract before their natural Draw IDs enter the candidate set.
+- A numeric Draw ID that maps to different date/slot identities across sources is ambiguous; exclude it from the current intake pass and report it for audit. Never choose one conflicting date silently.
+- For any candidate, reuse matching index captures and request exact-identity observations only from missing approved sources.
+- Any two distinct sources among the three approved sources may form the quorum when both match the exact draw identity and normalized result. XSKT is not required to be one member of the matching pair. Stop only when the verifier reaches TRUE or all available approved observations have been evaluated. A single source is never sufficient for Canonical TRUE.
+- If all three candidate indexes fail or are unparseable, fail closed. Do not construct candidate identities from date guesses, synthesize IDs/dates/slots, or invent pagination URLs.
+- The XSKT 200-day indexes, current Minh Ngọc product indexes, and Minh Chính current-result index are observed candidate windows, not proof of an all-time archive. Extend further back only through provider navigation/routes that are actually observed and tested.
 - Reuse immutable source evidence by exact source + identity + normalized payload + SHA-256. Do not append duplicate evidence or overwrite existing records.
 
 ## Continuous 161-draw window
@@ -38,11 +38,11 @@ Status: implementation in progress; this policy does not claim a populated produ
 - For an identity with incomplete evidence, fetch only the missing exact-source observation(s); do not re-download a source observation already stored and valid.
 - Pending/conflicting identities remain eligible for targeted retry. Do not re-fetch unrelated completed identities.
 - Raw evidence is append-only. Check exact identity, source, payload and SHA-256 before append; identical existing evidence is reused, never duplicated.
-- Current implementation still requests the XSKT discovery seed index on each bulk run. This is a known remaining repeat-read: a persistent seed/cursor checkpoint must be designed and tested before claiming that *all* source bytes are fetched only once across runs. Do not claim full one-time collection until that checkpoint exists. This limitation does not authorize polling secondary indexes or re-fetching completed exact result pages.
+- Current implementation still requests all three candidate indexes on each bulk run. This is a known remaining repeat-read: a persistent source-specific seed/cursor checkpoint must be designed and tested before claiming that *all* source bytes are fetched only once across runs. Do not claim full one-time collection until those checkpoints exist.
 
 ## Required per-run counters
 
-Report separately: XSKT seed index requested/parsed, candidate identities from XSKT, exact identities deduplicated, completed identities skipped, exact secondary pages requested by source, evidence records reused/appended, pending quorum, conflicts, parser failures, Canonical TRUE inserted, continuous-window count, first missing scheduled identity, and remaining backfill IDs.
+Report separately for each approved source: discovery-index requested/parsed, parsed candidate identities and index failures; then exact identities deduplicated, ambiguous Draw IDs excluded by source/date/slot, completed identities skipped, exact pages requested by source, evidence records reused/appended, pending quorum, conflicts, parser failures, Canonical TRUE inserted, continuous-window count, first missing scheduled identity, and remaining backfill IDs.
 
 A raw HTTP response, raw evidence record, index link, or duplicate capture is never counted as a lottery draw.
 
@@ -54,8 +54,8 @@ Do not change the approved three providers, result payloads, canonical schema, q
 ## Raw reservoir — single duplicate-filter pass
 
 - Every raw capture is preserved with its original bytes and provenance before classification or result validation.
-- Apply exactly one deterministic duplicate-filter pass to the raw intake record set. The duplicate key is the same source + exact draw identity + raw-body SHA-256; an identical repeat is linked to/reuses the existing record and is not appended again.
-- Captures from different sources remain separate evidence records even when their raw-body SHA-256 is identical. A changed body for the same source and draw identity is retained as a new version; never overwrite the prior capture.
+- Apply exactly one deterministic duplicate-filter pass to the raw intake record set. For DATED_RESULT records, the duplicate key is source + product + role + exact draw identity + raw-body SHA-256. For DISCOVERY_INDEX records, which have no DrawIdentity, the key is source + product + role + raw-body SHA-256. An identical repeat is linked to/reuses the existing record and is not appended again.
+- Captures from different sources remain separate provenance records even when their raw-body SHA-256 is identical. A changed body for the same source and identity is retained as a new version; never overwrite the prior capture. Each committed UNPARSED record must persist source, product, capture role and (for DATED_RESULT only) exact DrawIdentity.
 - Do not deduplicate or delete lottery numbers, three-digit lots, or result rows based on numeric equality. Raw-record deduplication and game-result validity are separate checks.
 
 ## Per-game result structure validation

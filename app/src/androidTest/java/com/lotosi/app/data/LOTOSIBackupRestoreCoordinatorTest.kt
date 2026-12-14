@@ -477,15 +477,19 @@ class LOTOSIBackupRestoreCoordinatorTest {
 
         val unparsedBody = "<html>UNPARSED backup capture</html>".toByteArray()
         val unparsedCapture = RawWebsiteCapture(
-            requestedUrl = "https://example.org/raw-index",
-            finalUrl = "https://example.org/raw-index",
+            requestedUrl = "https://xskt.com.vn/xsmega645/200-ngay",
+            finalUrl = "https://xskt.com.vn/xsmega645/200-ngay",
             retrievedAt = Instant.parse("2026-12-14T02:00:00Z"),
             httpStatus = 200,
             contentType = "text/html",
             responseHeaders = mapOf("content-type" to "text/html"),
             body = unparsedBody,
             sha256 = java.security.MessageDigest.getInstance("SHA-256")
-                .digest(unparsedBody).joinToString("") { "%02x".format(it) }
+                .digest(unparsedBody).joinToString("") { "%02x".format(it) },
+            source = PrimarySource.XSKT_COM_VN,
+            productId = LotteryProduct.MEGA_6_45.productId,
+            role = RawWebsiteCaptureRole.DISCOVERY_INDEX,
+            identity = null
         )
         val captureId = lake.rawWebsiteCaptureRepository.append(unparsedCapture)
 
