@@ -125,6 +125,27 @@ class FileRawWebsiteCaptureRepositoryTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun oversizedNewCaptureIsRejectedWithoutEvictingExistingData() {
+        val root = Files.createTempDirectory("lotosi-raw-rollback").toFile()
+        try {
+            val store = FileRawWebsiteCaptureRepository(root, maxStorageBytes = 1_000L)
+            val existing = sample("keep-this-record".toByteArray())
+                .copy(retrievedAt = Instant.parse("2026-12-01T00:00:00Z"))
+            val existingId = store.append(existing)
+            val oversizedBody = ByteArray(2_048).also { java.util.Random(99).nextBytes(it) }
+            try {
+                store.append(sample(oversizedBody).copy(
+                    retrievedAt = Instant.parse("2026-12-14T00:00:00Z")
+                ))
+                fail("Oversized raw capture must be rejected.")
+            } catch (_: IllegalStateException) {
+                assertNotNull(store.read(existingId))
+                assertEquals(listOf(existingId), store.listCaptureIds())
+                assertTrue(store.storageBytes() <= 1_000L)
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     private fun sample(body: ByteArray): RawWebsiteCapture {
         val sha = MessageDigest.getInstance("SHA-256").digest(body)
             .joinToString("") { "%02x".format(it) }
