@@ -252,8 +252,9 @@ class BulkSourceReservoirCoordinatorTest {
         )
         assertEquals(3, evidenceStore.listRecordIds().size)
         assertEquals(listOf(3), callbackObservedEvidenceCounts)
-        assertEquals(1, requests.count { it.first == PrimarySource.MINH_CHINH &&
-            it.second.contains("01595") })
+        // Six exact secondary fetches include the Canonical TRUE row that
+        // had only one persisted source observation before this run.
+        assertEquals(6, requests.count { it.first == PrimarySource.MINH_CHINH })
     }
 
     private fun idFor(productId: String): String = when (productId) {
