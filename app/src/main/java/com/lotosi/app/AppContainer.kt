@@ -101,6 +101,7 @@ class AppContainer(context: Context) {
         context.applicationContext,
         canonicalDrawHistoryRepository,
         immutableEvidenceRepository,
+        rawWebsiteCaptureRepository,
         backupRestoreCoordinator
     )
     val githubDeviceAuthRepository =
