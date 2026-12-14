@@ -220,13 +220,13 @@ class BulkSourceReservoirCoordinator(
                 captures.map { it.observation.identity }.distinct().size > 1
             }
             .keys
-        val drawIdsLatestFirst = identitiesByNumericDrawId.keys
+        val selectedNumericDrawIdsLatestFirst = identitiesByNumericDrawId.keys
             .filterNot { it in ambiguousNumericDrawIds }
             .sorted()
             .asReversed()
             .take(maxRecordsPerProduct)
 
-        if (drawIdsLatestFirst.isEmpty()) {
+        if (selectedNumericDrawIdsLatestFirst.isEmpty()) {
             return UpdateAllGamesSessionOutcome(
                 disposition = UpdateAllGamesDisposition.FAILED,
                 plan = initialPlan,
@@ -238,11 +238,16 @@ class BulkSourceReservoirCoordinator(
             )
         }
 
-        val identities = drawIdsLatestFirst.flatMap { numericDrawId ->
+        val identities = selectedNumericDrawIdsLatestFirst.flatMap { numericDrawId ->
             identitiesByNumericDrawId.getValue(numericDrawId)
                 .map { it.observation.identity }
                 .distinct()
         }.distinct()
+        // SyncDatePlanner consumes provider Draw ID strings, not numeric sort keys.
+        // Keep the normalized source IDs here after numeric ordering/deduplication.
+        val drawIdsLatestFirst = identities
+            .map { it.drawId }
+            .distinctBy { it.toBigInteger() }
         val capturesByIdentity = identities.associateWith { identity ->
             indexCaptures.filter { it.observation.identity == identity }
                 .associateBy { it.observation.source }
