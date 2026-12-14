@@ -431,6 +431,9 @@ class AppContainer(context: Context) {
         manualRefresh = manualRefreshCoordinator,
         historyReader = canonicalDrawHistoryRepository,
         clock = clock,
-        maxRecordsPerProduct = 200
+        maxRecordsPerProduct = 200,
+        onEvidencePersisted = {
+            com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(context.applicationContext)
+        }
     )
 }
