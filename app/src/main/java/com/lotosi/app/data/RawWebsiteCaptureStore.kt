@@ -19,7 +19,13 @@ interface RawWebsiteCaptureStore {
     fun listCaptureIds(): List<String>
 }
 
-class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteCaptureStore {
+class FileRawWebsiteCaptureRepository(
+    private val directory: File,
+    private val maxStorageBytes: Long = DEFAULT_MAX_STORAGE_BYTES
+) : RawWebsiteCaptureStore {
+    init { require(maxStorageBytes > 0) }
+
+    @Synchronized
     override fun append(capture: RawWebsiteCapture): String {
         require(isSafeHttpsUrl(capture.requestedUrl) && isSafeHttpsUrl(capture.finalUrl))
         require(capture.httpStatus in 200..299)
@@ -34,20 +40,33 @@ class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteC
         }
         if (!directory.exists()) check(directory.mkdirs()) { "Cannot create raw capture directory." }
         check(directory.isDirectory)
-        val id = sha256(metadataBytes(capture))
+        val encodedMetadata = metadataBytes(capture)
+        val id = sha256(encodedMetadata)
         val metadataFile = File(directory, "$id.capture")
         if (metadataFile.exists()) {
             check(read(id)?.sameCapture(capture) == true) { "Existing raw capture ID contains different or corrupt data." }
             return id
         }
+
         val bodyFile = File(directory, "${capture.sha256}.body.gz")
-        if (!bodyFile.exists()) writeBodyAtomically(capture.body, bodyFile)
+        val bodyWasCreated = !bodyFile.exists()
+        if (bodyWasCreated) writeBodyAtomically(capture.body, bodyFile)
         check(readBody(bodyFile, capture.body.size).contentEquals(capture.body))
-        writeAtomically(metadataBytes(capture), metadataFile)
+        writeAtomically(encodedMetadata, metadataFile)
+
+        // Never evict the newly accepted capture. If it cannot fit by itself, roll it back.
+        if (captureFootprint(id) > maxStorageBytes) {
+            metadataFile.delete()
+            if (bodyWasCreated && !hasBodyReference(capture.sha256)) bodyFile.delete()
+            error("Raw capture exceeds the configured storage limit.")
+        }
+        evictOldestUntilWithinLimit(protectedCaptureId = id)
+        check(storageBytes() <= maxStorageBytes) { "Raw capture storage limit could not be enforced safely." }
         check(read(id)?.sameCapture(capture) == true) { "Raw capture failed persisted read-back verification." }
         return id
     }
 
+    @Synchronized
     override fun read(captureId: String): RawWebsiteCapture? {
         if (!captureId.matches(HASH)) return null
         val file = File(directory, "$captureId.capture")
@@ -90,9 +109,59 @@ class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteC
         }.getOrNull()
     }
 
+    @Synchronized
     override fun listCaptureIds(): List<String> =
         directory.listFiles().orEmpty().filter { it.isFile && it.name.matches(CAPTURE_FILE) }
             .map { it.name.removeSuffix(".capture") }.sorted()
+
+    /** Physical bytes of capture metadata plus unique compressed bodies. */
+    @Synchronized
+    fun storageBytes(): Long = directory.listFiles().orEmpty()
+        .filter { it.isFile && (it.name.matches(CAPTURE_FILE) || it.name.matches(BODY_FILE)) }
+        .sumOf { it.length() }
+
+    private data class CaptureIndex(val id: String, val retrievedAt: Instant, val bodyDigest: String)
+
+    private fun evictOldestUntilWithinLimit(protectedCaptureId: String) {
+        val candidates = listCaptureIds().mapNotNull(::readIndex)
+            .filter { it.id != protectedCaptureId }
+            .sortedWith(compareBy<CaptureIndex> { it.retrievedAt }.thenBy { it.id })
+        for (candidate in candidates) {
+            if (storageBytes() <= maxStorageBytes) break
+            val metadata = File(directory, "${candidate.id}.capture")
+            if (metadata.exists() && !metadata.delete()) error("Cannot evict oldest raw capture metadata.")
+            if (!hasBodyReference(candidate.bodyDigest)) {
+                val body = File(directory, "${candidate.bodyDigest}.body.gz")
+                if (body.exists() && !body.delete()) error("Cannot evict unreferenced raw capture body.")
+            }
+        }
+    }
+
+    private fun readIndex(id: String): CaptureIndex? = runCatching {
+        val encoded = File(directory, "$id.capture").readBytes()
+        require(sha256(encoded) == id)
+        DataInputStream(ByteArrayInputStream(encoded)).use { input ->
+            require(input.readInt() == MAGIC && input.readInt() == VERSION)
+            input.readUTF()
+            input.readUTF()
+            val timestamp = Instant.ofEpochSecond(input.readLong(), input.readInt().toLong())
+            input.readInt()
+            input.readUTF()
+            val digest = input.readUTF()
+            require(digest.matches(HASH))
+            CaptureIndex(id, timestamp, digest)
+        }
+    }.getOrNull()
+
+    private fun hasBodyReference(digest: String): Boolean =
+        listCaptureIds().any { id -> readIndex(id)?.bodyDigest == digest }
+
+    private fun captureFootprint(id: String): Long {
+        val metadata = File(directory, "$id.capture")
+        val index = readIndex(id) ?: return Long.MAX_VALUE
+        val body = File(directory, "${index.bodyDigest}.body.gz")
+        return metadata.length() + body.length()
+    }
 
     private fun RawWebsiteCapture.sameCapture(other: RawWebsiteCapture): Boolean =
         requestedUrl == other.requestedUrl && finalUrl == other.finalUrl &&
@@ -118,9 +187,7 @@ class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteC
         val temp = File.createTempFile(".${target.name}.", ".tmp", directory)
         try {
             FileOutputStream(temp).use { stream -> stream.write(bytes); stream.fd.sync() }
-            if (!temp.renameTo(target)) {
-                if (!target.exists()) error("Cannot publish raw capture metadata.")
-            }
+            if (!temp.renameTo(target) && !target.exists()) error("Cannot publish raw capture metadata.")
         } finally { temp.delete() }
     }
 
@@ -167,11 +234,13 @@ class FileRawWebsiteCaptureRepository(private val directory: File) : RawWebsiteC
     private companion object {
         const val MAGIC = 0x4C4F5257
         const val VERSION = 1
+        const val DEFAULT_MAX_STORAGE_BYTES = 256L * 1024L * 1024L
         const val MAX_BODY_BYTES = 16 * 1024 * 1024
         const val MAX_HEADERS = 32
         const val MAX_HEADER_VALUE = 4096
         val HASH = Regex("[a-f0-9]{64}")
         val CAPTURE_FILE = Regex("[a-f0-9]{64}\\.capture")
+        val BODY_FILE = Regex("[a-f0-9]{64}\\.body\\.gz")
         val SENSITIVE_HEADERS = setOf("set-cookie", "set-cookie2", "cookie", "authorization", "proxy-authorization", "www-authenticate", "proxy-authenticate")
     }
 }
