@@ -268,4 +268,56 @@ class PrimarySourceLiveIndexContractTest {
         )
     }
 
+    @Test
+    fun bulkIndexBatchExcludesEveryAmbiguousDrawIdAndKeepsUniqueDraws() {
+        // XSKT has two different cards claiming #01600. Both must be excluded
+        // from bulk ingestion; the independent #01599 card remains eligible.
+        val html = """
+            <html><body><section id="center-content">
+              <div class="box-kq-toanquoc"><h1>Xổ số Mega 6/45 200 ngày</h1></div>
+              <div class="box-ketqua">
+                <h2>1. Xổ số Mega ngày 11/12 (Thứ Sáu)</h2>
+                <table class="result">
+                  <tr><td class="kmt"><a href="/xsmega645/ngay-11-12-2026"><b>#01600</b></a></td></tr>
+                  <tr><td class="megaresult"><em>03 08 09 13 15 38</em></td></tr>
+                </table>
+              </div>
+              <div class="box-ketqua">
+                <h2>2. Xổ số Mega ngày 09/12 (Thứ Tư)</h2>
+                <table class="result">
+                  <tr><td class="kmt"><a href="/xsmega645/ngay-09-12-2026"><b>#01600</b></a></td></tr>
+                  <tr><td class="megaresult"><em>20 22 30 33 34 44</em></td></tr>
+                </table>
+              </div>
+              <div class="box-ketqua">
+                <h2>3. Xổ số Mega ngày 07/12 (Thứ Hai)</h2>
+                <table class="result">
+                  <tr><td class="kmt"><a href="/xsmega645/ngay-07-12-2026"><b>#01599</b></a></td></tr>
+                  <tr><td class="megaresult"><em>01 04 10 18 31 42</em></td></tr>
+                </table>
+              </div>
+            </section></body></html>
+        """.trimIndent()
+
+        val captures = parser.parseDiscoveryBatch(
+            source = PrimarySource.XSKT_COM_VN,
+            query = PrimarySourceDiscoveryQuery(
+                productId = "MEGA_6_45",
+                localDate = null,
+                drawSlot = "EVENING"
+            ),
+            sourceUrl = "https://xskt.com.vn/xsmega645/200-ngay",
+            rawEvidence = html.toByteArray(Charsets.UTF_8),
+            retrievedAt = Instant.parse("2026-12-12T06:36:00Z"),
+            requestedUrl = "https://xskt.com.vn/xsmega645/200-ngay",
+            httpStatusCode = 200,
+            responseHeaders = mapOf("age" to "0")
+        )
+
+        assertEquals(1, captures.size)
+        assertEquals("01599", captures.single().observation.identity.drawId)
+        assertEquals("2026-12-07T11:00:00Z", captures.single().observation.identity.drawAt.toString())
+        assertTrue(captures.none { it.observation.identity.drawId == "01600" })
+    }
+
 }
