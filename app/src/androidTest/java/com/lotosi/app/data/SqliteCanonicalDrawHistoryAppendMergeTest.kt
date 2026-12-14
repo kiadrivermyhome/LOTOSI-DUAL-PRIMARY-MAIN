@@ -60,6 +60,31 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
         assertEquals(4, repository.storageStats().evidenceReferenceCount)
     }
 
+
+    @Test
+    fun appendsGitHubSupersetToExistingLocalHistoryWithoutReplacingOlderRows() {
+        val existing = draw("01600", 1_800_000_000_000L)
+        insertRows(repository.writableDatabase, listOf(existing))
+        createSnapshot(
+            listOf(
+                existing,
+                draw("01601", 1_800_086_400_000L)
+            )
+        )
+
+        val first = repository.appendOnlyMergeFromSnapshot(snapshot)
+        assertEquals(1, first.canonicalRecordsAdded)
+        assertEquals(2, first.evidenceReferencesAdded)
+        assertEquals(2, repository.storageStats().recordCount)
+        assertEquals(listOf("01600", "01601"), repository.readHistory().map { it.identity.drawId })
+
+        val replay = repository.appendOnlyMergeFromSnapshot(snapshot)
+        assertEquals(0, replay.canonicalRecordsAdded)
+        assertEquals(0, replay.evidenceReferencesAdded)
+        assertEquals(2, repository.storageStats().recordCount)
+        assertEquals(listOf("01600", "01601"), repository.readHistory().map { it.identity.drawId })
+    }
+
     @Test
     fun rejectsPayloadConflictAndRollsBackAllIncomingRows() {
         val conflicting = draw(

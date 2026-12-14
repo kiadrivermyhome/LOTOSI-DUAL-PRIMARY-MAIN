@@ -93,6 +93,110 @@ class LOTOSIBackupRestoreCoordinator(
         }
     }
 
+
+    /**
+     * Imports a GitHub Data Pool into the current SQLite/evidence stores.
+     *
+     * The archive, SQLite schema, every source-evidence record, each canonical
+     * evidence link and the normalized payload are checked before the database
+     * transaction is committed. Evidence is copied first because the evidence
+     * lake is append-only; a later SQLite conflict never changes Canonical rows.
+     */
+    fun appendPublicDataPoolFrom(
+        source: InputStream,
+        expectedArchiveSha256: String,
+        expectedCanonicalRecordCount: Int,
+        expectedEvidenceReferenceCount: Int,
+        expectedEvidenceMetadataRecordCount: Int,
+        expectedRawEvidenceBlobCount: Int,
+        evidenceRepository: FileImmutableEvidenceRepository
+    ): CanonicalHistoryAppendMergeSummary {
+        require(expectedArchiveSha256.matches(SHA256_PATTERN)) {
+            "GitHub data-pool SHA-256 is malformed."
+        }
+        require(
+            expectedCanonicalRecordCount >= 805 &&
+                expectedEvidenceReferenceCount >= expectedCanonicalRecordCount * 2 &&
+                expectedEvidenceMetadataRecordCount >= expectedEvidenceReferenceCount &&
+                expectedRawEvidenceBlobCount > 0
+        ) {
+            "GitHub data-pool manifest counts are below the required verified evidence inventory."
+        }
+
+        val workspace = File(context.cacheDir, "lotosi-pool-append-" + UUID.randomUUID())
+        check(workspace.mkdirs()) { "Cannot create GitHub Data Pool append workspace." }
+        try {
+            val archive = File(workspace, "lotosi-data-pool.zip")
+            source.use { copyBounded(it, archive, MAX_ARCHIVE_BYTES) }
+            check(sha256(archive) == expectedArchiveSha256) {
+                "GitHub data-pool archive SHA-256 does not match the manifest."
+            }
+
+            val payloadRoot = File(workspace, "payload")
+            check(payloadRoot.mkdirs()) { "Cannot create GitHub Data Pool payload workspace." }
+            val archiveFiles = extractAndVerify(archive, payloadRoot)
+            val databaseSnapshot = requireNotNull(archiveFiles[DATABASE_ARCHIVE_PATH]) {
+                "GitHub Data Pool is missing canonical SQLite."
+            }
+            validateDatabaseSnapshot(databaseSnapshot)
+            validateExpectedDataPoolCounts(
+                databaseSnapshot,
+                expectedCanonicalRecordCount,
+                expectedEvidenceReferenceCount
+            )
+
+            val evidencePrefix = APP_FILES_PREFIX + "immutable-source-evidence/"
+            check(archiveFiles.keys.all { it == DATABASE_ARCHIVE_PATH || it.startsWith(evidencePrefix) }) {
+                "GitHub Data Pool contains files outside canonical SQLite and immutable source evidence."
+            }
+            val incomingEvidenceFiles = archiveFiles.filterKeys { it.startsWith(evidencePrefix) }
+            check(incomingEvidenceFiles.isNotEmpty()) {
+                "GitHub Data Pool contains no immutable source evidence."
+            }
+
+            val stagedEvidenceDirectory = File(workspace, "verified-evidence")
+            check(stagedEvidenceDirectory.mkdirs()) { "Cannot create immutable evidence validation directory." }
+            incomingEvidenceFiles.forEach { (path, file) ->
+                val relativeName = path.removePrefix(evidencePrefix)
+                check(relativeName.isNotBlank() && '/' !in relativeName && '\\' !in relativeName) {
+                    "GitHub Data Pool contains an invalid evidence filename."
+                }
+                check(copyFileAtomically(file, File(stagedEvidenceDirectory, relativeName))) {
+                    "Could not stage GitHub immutable evidence: $relativeName"
+                }
+            }
+
+            val stagedEvidence = FileImmutableEvidenceRepository(stagedEvidenceDirectory)
+            val stagedStats = stagedEvidence.storageStats()
+            check(stagedStats.recordCount == expectedEvidenceMetadataRecordCount) {
+                "GitHub Data Pool evidence metadata count differs from the manifest."
+            }
+            check(stagedStats.rawBlobCount == expectedRawEvidenceBlobCount) {
+                "GitHub Data Pool raw evidence blob count differs from the manifest."
+            }
+            validateDataPoolEvidence(
+                databaseSnapshot,
+                stagedEvidence,
+                expectedEvidenceReferenceCount
+            )
+
+            // Valid, immutable raw evidence may be retained even if the subsequent
+            // Canonical merge is rejected; no existing evidence bytes are overwritten.
+            evidenceRepository.importVerifiedFilesFrom(stagedEvidenceDirectory)
+            val merge = historyRepository.appendOnlyMergeFromSnapshot(databaseSnapshot)
+            val merged = historyRepository.storageStats()
+            check(merged.recordCount >= expectedCanonicalRecordCount) {
+                "Merged local Canonical History is smaller than the verified GitHub Data Pool."
+            }
+            check(merged.evidenceReferenceCount >= expectedEvidenceReferenceCount) {
+                "Merged local evidence-reference inventory is smaller than the verified GitHub Data Pool."
+            }
+            return merge
+        } finally {
+            workspace.deleteRecursively()
+        }
+    }
+
     private fun restoreVerifiedArchive(
         archive: File,
         archiveSha256: String,
@@ -289,6 +393,98 @@ class LOTOSIBackupRestoreCoordinator(
             "Manifest không chứa cơ sở dữ liệu chuẩn."
         }
         return extracted
+    }
+
+
+    private fun validateDataPoolEvidence(
+        databaseSnapshot: File,
+        evidenceRepository: FileImmutableEvidenceRepository,
+        expectedEvidenceReferenceCount: Int
+    ) {
+        val evidenceIds = evidenceRepository.listRecordIds()
+        check(evidenceIds.isNotEmpty()) { "GitHub Data Pool evidence metadata is empty." }
+        evidenceIds.forEach { id ->
+            check(evidenceRepository.read(id) != null) {
+                "GitHub Data Pool evidence metadata/raw bytes failed read-back: $id"
+            }
+        }
+
+        var references = 0
+        SQLiteDatabase.openDatabase(
+            databaseSnapshot.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        ).use { database ->
+            database.rawQuery(
+                """
+                SELECT evidence.evidence_sha256, evidence.source_id,
+                       evidence.product_id, evidence.draw_id,
+                       evidence.draw_at_epoch_ms, evidence.draw_slot,
+                       draw.payload_kind, draw.payload_data
+                FROM canonical_draw_evidence AS evidence
+                JOIN canonical_draws AS draw
+                  ON draw.product_id = evidence.product_id
+                 AND draw.draw_id = evidence.draw_id
+                 AND draw.draw_at_epoch_ms = evidence.draw_at_epoch_ms
+                 AND draw.draw_slot = evidence.draw_slot
+                ORDER BY evidence.product_id, evidence.draw_slot,
+                         evidence.draw_at_epoch_ms, evidence.source_id
+                """.trimIndent(),
+                null
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val evidenceId = cursor.getString(0)
+                    val sourceId = cursor.getString(1)
+                    val productId = cursor.getString(2)
+                    val drawId = cursor.getString(3)
+                    val drawAtEpochMs = cursor.getLong(4)
+                    val drawSlot = cursor.getString(5)
+                    val payloadKind = cursor.getString(6)
+                    val payloadData = cursor.getString(7)
+                    val stored = evidenceRepository.read(evidenceId)
+                        ?: error("Canonical evidence reference has no verified evidence file: $evidenceId")
+                    val observation = stored.observation
+                    check(observation.source.name == sourceId) {
+                        "Evidence source does not match the Canonical source reference: $evidenceId"
+                    }
+                    check(
+                        observation.identity.productId == productId &&
+                            observation.identity.drawId == drawId &&
+                            observation.identity.drawAt.toEpochMilli() == drawAtEpochMs &&
+                            observation.identity.drawSlot == drawSlot
+                    ) {
+                        "Evidence identity does not match the Canonical draw: $productId/$drawId"
+                    }
+                    check(observation.normalizedResult == normalizedCanonicalPayload(payloadKind, payloadData)) {
+                        "Evidence normalized payload does not match Canonical History: $productId/$drawId"
+                    }
+                    references++
+                }
+            }
+        }
+        check(references == expectedEvidenceReferenceCount) {
+            "GitHub Data Pool evidence reference count differs from its manifest."
+        }
+    }
+
+    private fun normalizedCanonicalPayload(payloadKind: String, payloadData: String): String {
+        val payload = JSONObject(payloadData)
+        return when (payloadKind) {
+            "NUMBER_DRAW" -> {
+                val main = payload.getJSONArray("mainNumbers")
+                val numbers = (0 until main.length()).joinToString(",") { main.getString(it) }
+                val special = payload.opt("specialNumber")
+                if (special == null || special == JSONObject.NULL) numbers
+                else "$numbers|S:$special"
+            }
+            "THREE_DIGIT_DRAW" -> {
+                payload.keys().asSequence().toList().sorted().joinToString("|") { group ->
+                    val values = payload.getJSONArray(group)
+                    "$group:" + (0 until values.length()).joinToString(",") { values.getString(it) }
+                }
+            }
+            else -> error("Unsupported Canonical payload kind in GitHub Data Pool: $payloadKind")
+        }
     }
 
     private fun validateDatabaseSnapshot(file: File) {

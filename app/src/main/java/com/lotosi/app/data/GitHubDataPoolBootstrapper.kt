@@ -111,6 +111,14 @@ data class GitHubDataPoolManifest(
 
 sealed interface GitHubDataPoolInstallResult {
     data class Installed(val recordCount: Int, val archiveSha256: String) : GitHubDataPoolInstallResult
+    data class Updated(
+        val canonicalRecordsAdded: Int,
+        val evidenceReferencesAdded: Int,
+        val recordCount: Int,
+        val archiveSha256: String
+    ) : GitHubDataPoolInstallResult
+    data object AlreadyCurrent : GitHubDataPoolInstallResult
+    data object NoPublishedPool : GitHubDataPoolInstallResult
     data object AlreadyHasLocalData : GitHubDataPoolInstallResult
 }
 
@@ -126,8 +134,131 @@ class GitHubDataPoolBootstrapper(
      * has paired the app, the same GitHub App token is used for private Release
      * API requests. The token is never sent to redirected asset hosts.
      */
+
+    /**
+     * Always checks the current GitHub manifest. The ZIP is downloaded only when
+     * its immutable SHA-256 revision differs from the last successfully applied
+     * revision. All imports are append-only, including first installation.
+     */
+    fun synchronizeLatestFromGitHub(
+        accessToken: String? = null
+    ): GitHubDataPoolInstallResult {
+        val currentHistory = historyRepository.storageStats()
+        val currentEvidence = evidenceRepository.storageStats()
+        val localRecordCount = currentHistory.recordCount
+        val firstInstall = localRecordCount == 0 &&
+            currentHistory.evidenceReferenceCount == 0 &&
+            currentHistory.auditAttemptCount == 0
+
+        val release = try {
+            fetchCurrentRelease(accessToken)
+        } catch (error: java.io.IOException) {
+            if (error.message.orEmpty().contains("HTTP 404")) {
+                return GitHubDataPoolInstallResult.NoPublishedPool
+            }
+            throw explainGitHubAccessFailure(error, accessToken)
+        }
+
+        val manifestAsset = findUploadedAsset(release, MANIFEST_ASSET_NAME)
+        require(manifestAsset.size in 1..MAX_MANIFEST_BYTES.toLong()) {
+            "GitHub data-pool manifest asset has an invalid size."
+        }
+        val manifestBytes = fetchReleaseAssetBytes(manifestAsset.id, accessToken, MAX_MANIFEST_BYTES)
+        val manifest = GitHubDataPoolManifest.parse(
+            JSONObject(manifestBytes.toString(Charsets.UTF_8))
+        )
+
+        val preferences = context.getSharedPreferences(DATA_POOL_SYNC_PREFERENCES, Context.MODE_PRIVATE)
+        val appliedSha = preferences.getString(LAST_APPLIED_ARCHIVE_SHA256, null)
+        if (
+            appliedSha == manifest.archiveSha256 &&
+            localRecordCount >= manifest.totalCanonicalRecords &&
+            currentHistory.evidenceReferenceCount >= manifest.totalEvidenceReferences &&
+            currentEvidence.recordCount >= manifest.evidenceMetadataRecordCount &&
+            currentEvidence.rawBlobCount >= manifest.rawEvidenceBlobCount
+        ) {
+            return GitHubDataPoolInstallResult.AlreadyCurrent
+        }
+
+        val workspace = File(context.cacheDir, "lotosi-data-pool-sync-" + UUID.randomUUID())
+        check(workspace.mkdirs()) { "Cannot create data-pool staging directory." }
+        val archive = File(workspace, "data-pool.zip")
+        try {
+            val archiveName = URI(manifest.downloadUrl).path.substringAfterLast('/')
+            require(archiveName.isNotBlank() && archiveName.endsWith(".zip")) {
+                "GitHub data-pool manifest contains an invalid archive asset name."
+            }
+            val archiveAsset = findUploadedAsset(release, archiveName)
+            require(archiveAsset.size == manifest.archiveBytes) {
+                "GitHub Release asset size differs from the Data Pool manifest."
+            }
+            downloadReleaseAssetToFile(archiveAsset.id, archive, manifest.archiveBytes, accessToken)
+            require(sha256(archive) == manifest.archiveSha256) {
+                "Downloaded GitHub Data Pool failed SHA-256 verification."
+            }
+
+            val merge = FileInputStream(archive).use { input ->
+                restoreCoordinator.appendPublicDataPoolFrom(
+                    source = input,
+                    expectedArchiveSha256 = manifest.archiveSha256,
+                    expectedCanonicalRecordCount = manifest.totalCanonicalRecords,
+                    expectedEvidenceReferenceCount = manifest.totalEvidenceReferences,
+                    expectedEvidenceMetadataRecordCount = manifest.evidenceMetadataRecordCount,
+                    expectedRawEvidenceBlobCount = manifest.rawEvidenceBlobCount,
+                    evidenceRepository = evidenceRepository
+                )
+            }
+
+            val mergedHistory = historyRepository.storageStats()
+            val mergedEvidence = evidenceRepository.storageStats()
+            require(mergedHistory.recordCount >= manifest.totalCanonicalRecords) {
+                "Local Canonical History does not contain the complete published GitHub Data Pool."
+            }
+            require(mergedHistory.evidenceReferenceCount >= manifest.totalEvidenceReferences) {
+                "Local evidence references do not contain the complete published GitHub Data Pool."
+            }
+            require(
+                mergedEvidence.recordCount >= manifest.evidenceMetadataRecordCount &&
+                    mergedEvidence.rawBlobCount >= manifest.rawEvidenceBlobCount
+            ) {
+                "Local immutable evidence inventory does not contain the complete published GitHub Data Pool."
+            }
+
+            check(
+                preferences.edit()
+                    .putString(LAST_APPLIED_ARCHIVE_SHA256, manifest.archiveSha256)
+                    .putString(LAST_APPLIED_SOURCE_COMMIT_SHA, manifest.sourceCommitSha)
+                    .putLong(LAST_APPLIED_AT_EPOCH_MS, System.currentTimeMillis())
+                    .commit()
+            ) { "Could not persist the GitHub Data Pool sync checkpoint." }
+
+            return if (firstInstall) {
+                GitHubDataPoolInstallResult.Installed(
+                    recordCount = mergedHistory.recordCount,
+                    archiveSha256 = manifest.archiveSha256
+                )
+            } else {
+                GitHubDataPoolInstallResult.Updated(
+                    canonicalRecordsAdded = merge.canonicalRecordsAdded,
+                    evidenceReferencesAdded = merge.evidenceReferencesAdded,
+                    recordCount = mergedHistory.recordCount,
+                    archiveSha256 = manifest.archiveSha256
+                )
+            }
+        } catch (error: java.io.IOException) {
+            throw explainGitHubAccessFailure(error, accessToken)
+        } finally {
+            archive.delete()
+            workspace.deleteRecursively()
+        }
+    }
+
+    /** Kept as a compatibility entry point; it now refreshes an existing store too. */
     fun installIfLocalStoreIsEmpty(
         accessToken: String? = null
+    ): GitHubDataPoolInstallResult = synchronizeLatestFromGitHub(accessToken)
+
+    private fun fetchCurrentRelease(        accessToken: String? = null
     ): GitHubDataPoolInstallResult {
         val currentHistory = historyRepository.storageStats()
         val currentEvidence = evidenceRepository.storageStats()
@@ -388,6 +519,10 @@ class GitHubDataPoolBootstrapper(
     private companion object {
         const val DATA_POOL_RELEASE_TAG = "data-pool-current"
         const val MANIFEST_ASSET_NAME = "LOTOSI_DATA_POOL_MANIFEST.json"
+        const val DATA_POOL_SYNC_PREFERENCES = "lotosi-github-data-pool-sync-v1"
+        const val LAST_APPLIED_ARCHIVE_SHA256 = "last_applied_archive_sha256"
+        const val LAST_APPLIED_SOURCE_COMMIT_SHA = "last_applied_source_commit_sha"
+        const val LAST_APPLIED_AT_EPOCH_MS = "last_applied_at_epoch_ms"
         const val RELEASE_API_URL =
             "https://api.github.com/repos/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/releases/tags/data-pool-current"
         const val RELEASE_ASSETS_API_URL =

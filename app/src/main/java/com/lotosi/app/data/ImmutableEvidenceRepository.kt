@@ -321,6 +321,116 @@ class FileImmutableEvidenceRepository(private val directory: File) :
         }
         return exported
     }
+
+    /**
+     * Imports a verified evidence directory without changing evidence identities.
+     * Existing content-addressed records/blobs are reused only after exact read-back.
+     */
+    fun importVerifiedFilesFrom(sourceDirectory: File): Int {
+        require(sourceDirectory.isDirectory) { "Incoming immutable evidence directory is missing." }
+        val incoming = FileImmutableEvidenceRepository(sourceDirectory)
+        val incomingIds = incoming.listRecordIds()
+        require(incomingIds.isNotEmpty()) { "Incoming immutable evidence directory has no metadata records." }
+        incomingIds.forEach { id ->
+            incoming.read(id) ?: error("Incoming evidence record failed SHA-256/raw-blob validation: $id")
+        }
+
+        val files = sourceDirectory.listFiles().orEmpty()
+            .filter { it.isFile }
+            .sortedBy { it.name }
+        require(files.isNotEmpty()) { "Incoming immutable evidence directory is empty." }
+
+        // Validate every content-addressed member before changing the destination.
+        files.forEach { file ->
+            when {
+                file.name.matches(RECORD_FILE_PATTERN) -> {
+                    val id = file.name.removeSuffix(".evidence")
+                    require(sha256(file.readBytes()) == id) {
+                        "Incoming evidence metadata SHA-256 mismatch: \${file.name}"
+                    }
+                }
+                file.name.matches(COMPRESSED_RECORD_FILE_PATTERN) -> {
+                    val id = file.name.removeSuffix(".evidence.gz")
+                    val encoded = readGzipBounded(file, MAX_ENCODED_EVIDENCE_BYTES)
+                    require(sha256(encoded) == id) {
+                        "Incoming compressed evidence metadata SHA-256 mismatch: \${file.name}"
+                    }
+                }
+                file.name.matches(RAW_BLOB_FILE_PATTERN) -> {
+                    val digest = file.name.removeSuffix(".raw.gz")
+                    val raw = readGzipBounded(file, MAX_EVIDENCE_BYTES)
+                    require(sha256(raw) == digest) {
+                        "Incoming raw evidence blob SHA-256 mismatch: \${file.name}"
+                    }
+                }
+                else -> error("Unexpected file in immutable evidence directory: \${file.name}")
+            }
+        }
+
+        ensureDirectory()
+        var copied = 0
+        files.forEach { source ->
+            if (source.name.matches(RAW_BLOB_FILE_PATTERN)) {
+                val digest = source.name.removeSuffix(".raw.gz")
+                val incomingRaw = readGzipBounded(source, MAX_EVIDENCE_BYTES)
+                val existing = rawBlobFileFor(digest)
+                if (existing.exists()) {
+                    require(readRawBlob(digest, incomingRaw.size).contentEquals(incomingRaw)) {
+                        "Immutable raw evidence collision: \${source.name}"
+                    }
+                    return@forEach
+                }
+            } else {
+                val id = source.name.removeSuffix(".evidence.gz").removeSuffix(".evidence")
+                val existing = read(id)
+                if (existing != null) {
+                    val candidate = incoming.read(id)
+                        ?: error("Incoming evidence record disappeared during import: $id")
+                    require(
+                        existing.observation == candidate.observation &&
+                            existing.sourceUrl == candidate.sourceUrl &&
+                            existing.requestedUrl == candidate.requestedUrl &&
+                            existing.httpStatusCode == candidate.httpStatusCode &&
+                            existing.responseHeaders == candidate.responseHeaders &&
+                            existing.rawEvidence.contentEquals(candidate.rawEvidence)
+                    ) {
+                        "Immutable evidence record collision: $id"
+                    }
+                    return@forEach
+                }
+            }
+
+            val destination = File(directory, source.name)
+            require(!destination.exists()) {
+                "An unreadable/corrupt immutable evidence file already exists: \${source.name}"
+            }
+            val temporary = File(directory, ".\${source.name}.tmp")
+            try {
+                FileInputStream(source).use { input ->
+                    FileOutputStream(temporary).use { output ->
+                        input.copyTo(output, COPY_BUFFER_BYTES)
+                        output.fd.sync()
+                    }
+                }
+                try {
+                    Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                    copied++
+                } catch (_: java.nio.file.FileAlreadyExistsException) {
+                    require(destination.isFile && destination.readBytes().contentEquals(source.readBytes())) {
+                        "Concurrent immutable evidence import conflict: \${source.name}"
+                    }
+                }
+            } finally {
+                temporary.delete()
+            }
+        }
+
+        incomingIds.forEach { id ->
+            read(id) ?: error("Imported evidence failed destination read-back: $id")
+        }
+        return copied
+    }
+
     private fun validate(record: StoredSourceEvidence) {
         require(record.sourceUrl.isNotBlank())
         require(record.requestedUrl.isNotBlank())
