@@ -149,18 +149,32 @@ async function xsktProbe(browser, product) {
       const reqStart=s.requests.length, resStart=s.responses.length;
       const before=await xsktState(s.page);
       try {
+        const moreResponsePromise = s.page.waitForResponse(response => {
+          try { return new URL(response.url()).pathname === "/moreLr.jsp"; }
+          catch { return false; }
+        }, {timeout:12000}).catch(() => null);
         const invoked = await s.page.evaluate(() => {
           const button = document.querySelector("#xemthem");
           if (!button) return {status:"BUTTON_NOT_PRESENT"};
-          const inline = button.getAttribute("onclick") || "";
-          const args = inline.match(/^\\s*viewMorePrvPC\\(\\s*'([^']+)'\\s*,\\s*'([^']+)'\\s*\\)\\s*;?\\s*$/);
-          if (!args || typeof window.viewMorePrvPC !== "function") {
-            return {status:"HANDLER_UNAVAILABLE",inline:inline,handlerType:typeof window.viewMorePrvPC};
+          if (typeof button.onclick !== "function" || typeof window.viewMorePrvPC !== "function") {
+            return {
+              status:"HANDLER_UNAVAILABLE",
+              inline:button.getAttribute("onclick") || "",
+              handlerType:typeof window.viewMorePrvPC,
+              onclickType:typeof button.onclick
+            };
           }
-          window.viewMorePrvPC(args[1], args[2]);
-          return {status:"HANDLER_INVOKED",args:[args[1],args[2]]};
+          // Invoke the browser-compiled inline handler exactly as authored by the provider.
+          button.onclick.call(button);
+          return {
+            status:"HANDLER_INVOKED",
+            lrPositionBefore:window.lrPosition ?? null,
+            lastDateBefore:document.querySelector("#lastDateStr")?.value || null
+          };
         });
-        await s.page.waitForTimeout(2500);
+        const moreResponse = await moreResponsePromise;
+        if (!moreResponse) await s.page.waitForTimeout(1200);
+        else await s.page.waitForTimeout(350);
         const after=await xsktState(s.page);
         out.clicks.push({
           click:n,status:invoked.status,invoked:invoked,before:before,after:after,
@@ -235,6 +249,57 @@ async function minhNgocProbe(browser, product) {
     out.paginationPagesAppended=pageCount;
     out.paginationExhausted=stableCount>=2;
     out.paginationLimitReached=pageCount>=250;
+
+    // The page's scroll loader stops at 300 appended records. Continue from the
+    // observed dataStart value using the same live endpoint/step and same-origin XHR headers.
+    const stoppedState = await mnListState(s.page);
+    const continuation = [];
+    const pageSize = Number(stoppedState?.dataMoiLan || 10);
+    let offset = Number(stoppedState?.dataStart || 0);
+    for (let n=0;n<250;n++) {
+      const nextStart = offset;
+      const result = await s.page.evaluate(async ({endpoint,tinh,ngay,start}) => {
+        const url = new URL(endpoint, location.origin);
+        url.searchParams.set("tinh", tinh);
+        url.searchParams.set("start", String(start));
+        url.searchParams.set("ngay", ngay);
+        const response = await fetch(url.toString(), {
+          method:"GET",
+          credentials:"same-origin",
+          headers:{
+            "Accept":"text/html, */*; q=0.01",
+            "X-Requested-With":"XMLHttpRequest"
+          }
+        });
+        const body = await response.text();
+        const ids = [...body.matchAll(/#\\s*(\\d{3,6})/g)].map(match => match[1]);
+        const dates = [...body.matchAll(/\\b\\d{1,2}\\/\\d{1,2}\\/\\d{4}\\b/g)].map(match => match[0]);
+        return {
+          start,
+          status:response.status,
+          bodyBytes:new TextEncoder().encode(body).length,
+          drawCount:ids.length,
+          firstDrawId:ids[0] || null,
+          lastDrawId:ids[ids.length-1] || null,
+          firstDate:dates[0] || null,
+          lastDate:dates[dates.length-1] || null
+        };
+      }, {
+        endpoint:stoppedState?.dataThem || "",
+        tinh:stoppedState?.dataTinh || "",
+        ngay:stoppedState?.dataNgay || "",
+        start:nextStart
+      });
+      continuation.push(result);
+      if (result.status !== 200 || result.drawCount === 0) break;
+      offset += pageSize;
+      await s.page.waitForTimeout(250);
+    }
+    out.directContinuation=continuation;
+    out.directContinuationExhausted=continuation.length>0 &&
+      continuation[continuation.length-1].status===200 &&
+      continuation[continuation.length-1].drawCount===0;
+    out.directContinuationLimitReached=continuation.length>=250;
   } catch(e) { out.error=String(e).slice(0,400); }
   await s.flush();
   out.allRequests=s.requests; out.allResponses=s.responses;
@@ -270,7 +335,7 @@ async function main() {
   await fs.mkdir(OUT,{recursive:true});
   const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
   const report={
-    capturedAt:new Date().toISOString(),sourceCommit:process.env.GITHUB_SHA||"local",
+    capturedAt:new Date().toISOString(),sourceCommit:require("child_process").execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),
     notice:"Read-only live request probe; no data is admitted to Canonical History or AI Training.",
     xskt:[],minhNgoc:[],minhChinhDatedArchive:[],minhNgocDatedArchive:[]
   };
@@ -278,13 +343,17 @@ async function main() {
   try {
     for(const p of PRODUCTS) {
       const x=await xsktProbe(browser,p); xsktRaw.push(x);
+      const firstState=x.before || x.clicks?.[0]?.before || null;
+      const lastState=x.after || x.clicks?.[x.clicks.length-1]?.after || firstState;
       report.xskt.push({
         productId:p.id,httpStatus:x.httpStatus||null,
-        lastDateStr:x.before?.lastDateStr||null,
-        initialResultMarkers:x.before?.resultMarkerCount||null,
-        afterResultMarkers:x.after?.resultMarkerCount||null,
+        lastDateStr:firstState?.lastDateStr || null,
+        initialResultMarkers:firstState?.resultMarkerCount ?? null,
+        afterResultMarkers:lastState?.resultMarkerCount ?? null,
+        handlerType:x.handler?.handlerType || null,
+        handlerSource:x.handler?.handlerSource || null,
         clicks:(x.clicks||[]).map(c=>({
-          click:c.click,status:c.status,
+          click:c.click,status:c.status,invoked:c.invoked || null,
           newResultMarkers:c.newResultMarkers??null,
           newDatedResultLinks:c.newDatedResultLinks??null,
           requests:(c.requests||[]).map(r=>({method:r.method,resourceType:r.resourceType,url:r.url,postData:r.postData})),
@@ -295,9 +364,16 @@ async function main() {
     }
     for(const p of PRODUCTS) {
       const m=await minhNgocProbe(browser,p);
+      const afterKeys=Object.keys(m).filter(k=>/^afterScroll\\d+$/.test(k)).sort((a,b)=>Number(a.slice(11))-Number(b.slice(11)));
       report.minhNgoc.push({
         productId:p.id,httpStatus:m.httpStatus||null,
-        initialList:m.beforeScroll||null,finalList:m.afterScroll5||null,
+        initialList:m.beforeScroll||null,
+        finalList:afterKeys.length ? m[afterKeys[afterKeys.length-1]] : null,
+        scrollPagesAppended:m.paginationPagesAppended ?? null,
+        scrollStopped:m.paginationExhausted ?? false,
+        directContinuation:m.directContinuation || [],
+        directContinuationExhausted:m.directContinuationExhausted ?? false,
+        directContinuationLimitReached:m.directContinuationLimitReached ?? false,
         ajaxRequests:(m.ajaxRequests||[]).map(r=>({method:r.method,url:r.url,postData:r.postData})),
         ajaxResponses:(m.ajaxResponses||[]).map(r=>({status:r.status,url:r.url,contentType:r.contentType,bodyBytes:r.bodyBytes,sha256:r.sha256})),
         error:m.error||null
@@ -305,7 +381,7 @@ async function main() {
     }
     for(const p of PRODUCTS) {
       const x=xsktRaw.find(v=>v.productId===p.id);
-      const date=padDate(x?.before?.lastDateStr);
+      const date=padDate((x?.before || x?.clicks?.[0]?.before || x?.after)?.lastDateStr);
       if(!date) {
         report.minhChinhDatedArchive.push({productId:p.id,status:"NO_VERIFIED_XSKT_DATE"});
         report.minhNgocDatedArchive.push({productId:p.id,status:"NO_VERIFIED_XSKT_DATE"});
