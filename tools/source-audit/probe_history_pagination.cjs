@@ -225,28 +225,6 @@ async function minhNgocProbe(browser, product) {
   await s.context.close();
   return out;
 }
-function padDate(raw) {
-  if(!raw || !/^\d{1,2}-\d{1,2}-\d{4}$/.test(raw)) return null;
-  const p=raw.split("-");
-  return p[0].padStart(2,"0")+"-"+p[1].padStart(2,"0")+"-"+p[2];
-}
-async function datedArchiveProbe(browser, source, product, date, url) {
-  const label=source.toLowerCase()+"_dated_"+product.id.toLowerCase();
-  const s=await initPage(browser,label);
-  const out={source:source,productId:product.id,date:date,url:url};
-  try {
-    const nav=await s.page.goto(url,{waitUntil:"domcontentloaded",timeout:60000});
-    out.httpStatus=nav?nav.status():null;
-    await s.page.waitForTimeout(500);
-    out.pageTitle=await s.page.title();
-    out.productTextPresent=(await s.page.locator("body").innerText()).toLowerCase().includes(product.name.toLowerCase());
-  } catch(e) { out.error=String(e).slice(0,400); }
-  await s.flush();
-  out.allRequests=s.requests; out.allResponses=s.responses;
-  await fs.writeFile(path.join(OUT,label+".json"),JSON.stringify(out,null,2)+"\n");
-  await s.context.close();
-  return out;
-}
 async function main() {
   await fs.mkdir(OUT,{recursive:true});
   const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
@@ -254,66 +232,51 @@ async function main() {
     collectionScope:"LATEST_200_PER_PRODUCT_STREAM_ONLY",
     targetDrawsPerStream:200,
     deepHistoryTraversal:false,
-    capturedAt:new Date().toISOString(),sourceCommit:require("child_process").execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),
-    notice:"Read-only live request probe; no data is admitted to Canonical History or AI Training.",
-    xskt:[],minhNgoc:[],minhChinhDatedArchive:[],minhNgocDatedArchive:[]
+    capturedAt:new Date().toISOString(),
+    sourceCommit:require("child_process").execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),
+    notice:"Read-only capture of each approved product's latest 200 records only. No older-history crawl and no admission to Canonical History or AI Training.",
+    xskt:[],
+    minhNgoc:[]
   };
-  const xsktRaw=[];
   try {
     for(const p of PRODUCTS) {
-      const x=await xsktProbe(browser,p); xsktRaw.push(x);
+      const x=await xsktProbe(browser,p);
       report.xskt.push({
         productId:p.id,
         httpStatus:x.httpStatus||null,
-        indexLastDate:x.index?.lastDateStr||null,
-        visibleDrawLinks:x.index?.datedResultLinks||0,
-        uniqueDrawIds:x.index?.uniqueDrawIds||0,
-        latest200DrawIds:x.index?.latest200DrawIds||[],
-        latest200Reached:x.latest200Reached||false,
-        handlerOnclick:x.handler?.buttonOnclick||null,
+        windowTarget:200,
+        windowCount:x.index?.uniqueDrawIds||0,
+        windowReached:x.latest200Reached||false,
+        firstDrawIds:(x.index?.latest200DrawIds||[]).slice(0,3),
+        lastDrawIds:(x.index?.latest200DrawIds||[]).slice(-3),
+        latestIndexBoundaryDate:x.index?.lastDateStr||null,
+        noHistoricalPagination:true,
         error:x.error||null
       });
     }
     for(const p of PRODUCTS) {
       const m=await minhNgocProbe(browser,p);
-      const afterKeys=Object.keys(m).filter(k=>/^afterScroll\d+$/.test(k)).sort((a,b)=>Number(a.slice(11))-Number(b.slice(11)));
+      const latestCount=m.latest200Count||0;
       report.minhNgoc.push({
-        productId:p.id,httpStatus:m.httpStatus||null,
-        initialList:m.beforeScroll||null,
-        finalList:afterKeys.length ? m[afterKeys[afterKeys.length-1]] : null,
-        scrollPagesAppended:m.paginationPagesAppended ?? null,
-        scrollStopped:m.paginationExhausted ?? false,
-        latest200Count:m.latest200Count||0,
-        latest200Reached:m.latest200Reached||false,
+        productId:p.id,
+        httpStatus:m.httpStatus||null,
+        windowTarget:200,
+        windowCount:latestCount,
+        windowReached:m.latest200Reached||false,
+        firstDrawIds:(m.latest200DrawIds||[]).slice(0,3),
+        lastDrawIds:(m.latest200DrawIds||[]).slice(-3),
+        ajaxRequestCount:m.ajaxRequests?.length||0,
         ajaxRequests:(m.ajaxRequests||[]).map(r=>({method:r.method,url:r.url,postData:r.postData})),
-        ajaxResponses:(m.ajaxResponses||[]).map(r=>({status:r.status,url:r.url,contentType:r.contentType,bodyBytes:r.bodyBytes,sha256:r.sha256})),
+        ajaxResponses:(m.ajaxResponses||[]).map(r=>({status:r.status,url:r.url,bodyBytes:r.bodyBytes,sha256:r.sha256})),
+        noHistoricalPagination:true,
         error:m.error||null
       });
     }
-    for(const p of PRODUCTS) {
-      const x=xsktRaw.find(v=>v.productId===p.id);
-      const date=padDate(x?.index?.lastDateStr);
-      if(!date) {
-        report.minhChinhDatedArchive.push({productId:p.id,status:"NO_VERIFIED_XSKT_DATE"});
-        report.minhNgocDatedArchive.push({productId:p.id,status:"NO_VERIFIED_XSKT_DATE"});
-        continue;
-      }
-      const mcUrl="https://www.minhchinh.com/xo-so-dien-toan/"+date+".html";
-      const mnUrl="https://xosominhngoc.net.vn/"+p.slug+"-ngay-"+date;
-      const mc=await datedArchiveProbe(browser,"MINH_CHINH",p,date,mcUrl);
-      const mn=await datedArchiveProbe(browser,"MINH_NGOC_NET_VN",p,date,mnUrl);
-      report.minhChinhDatedArchive.push({
-        productId:p.id,date:date,httpStatus:mc.httpStatus||null,pageTitle:mc.pageTitle||null,
-        productTextPresent:mc.productTextPresent||false,error:mc.error||null
-      });
-      report.minhNgocDatedArchive.push({
-        productId:p.id,date:date,httpStatus:mn.httpStatus||null,pageTitle:mn.pageTitle||null,
-        productTextPresent:mn.productTextPresent||false,error:mn.error||null
-      });
-    }
-  } finally { await browser.close(); }
+  } finally {
+    await browser.close();
+  }
   await fs.writeFile(path.join(OUT,"manifest.json"),JSON.stringify(report,null,2)+"\n");
-  console.log("LOTOSI live history pagination probe summary:");
+  console.log("LOTOSI latest-200 source capture summary:");
   console.log(JSON.stringify(report,null,2));
 }
 main().catch(async e=>{
