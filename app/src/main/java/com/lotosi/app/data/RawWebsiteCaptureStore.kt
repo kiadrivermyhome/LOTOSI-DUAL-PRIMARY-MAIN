@@ -50,19 +50,28 @@ class FileRawWebsiteCaptureRepository(
 
         val bodyFile = File(directory, "${capture.sha256}.body.gz")
         val bodyWasCreated = !bodyFile.exists()
-        if (bodyWasCreated) writeBodyAtomically(capture.body, bodyFile)
-        check(readBody(bodyFile, capture.body.size).contentEquals(capture.body))
-        writeAtomically(encodedMetadata, metadataFile)
-        // Verify the new record fully before deleting any older capture.
-        check(read(id)?.sameCapture(capture) == true) {
-            "Raw capture failed persisted read-back verification; older captures were preserved."
-        }
-
-        // Never evict the newly accepted capture. If it cannot fit by itself, roll it back.
-        if (captureFootprint(id) > maxStorageBytes) {
-            metadataFile.delete()
-            if (bodyWasCreated && !hasBodyReference(capture.sha256)) bodyFile.delete()
-            error("Raw capture exceeds the configured storage limit.")
+        // Treat body + metadata publication as one admission transaction. If any
+        // pre-eviction step fails, remove only files created for this capture.
+        try {
+            if (bodyWasCreated) writeBodyAtomically(capture.body, bodyFile)
+            check(readBody(bodyFile, capture.body.size).contentEquals(capture.body))
+            writeAtomically(encodedMetadata, metadataFile)
+            // Verify the new record fully before deleting any older capture.
+            check(read(id)?.sameCapture(capture) == true) {
+                "Raw capture failed persisted read-back verification; older captures were preserved."
+            }
+            // Never evict the newly accepted capture. If it cannot fit by itself, roll it back.
+            check(captureFootprint(id) <= maxStorageBytes) {
+                "Raw capture exceeds the configured storage limit."
+            }
+        } catch (failure: Throwable) {
+            if (metadataFile.exists() && !metadataFile.delete()) {
+                failure.addSuppressed(IllegalStateException("Cannot roll back rejected raw capture metadata."))
+            }
+            if (bodyWasCreated && !hasBodyReference(capture.sha256) && bodyFile.exists() && !bodyFile.delete()) {
+                failure.addSuppressed(IllegalStateException("Cannot roll back orphaned raw capture body."))
+            }
+            throw failure
         }
         evictOldestUntilWithinLimit(protectedCaptureId = id)
         check(storageBytes() <= maxStorageBytes) { "Raw capture storage limit could not be enforced safely." }
