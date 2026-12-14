@@ -38,7 +38,8 @@ class BulkSourceReservoirCoordinator(
     private val manualRefresh: ManualRefreshRunner,
     private val historyReader: ProductSlotCanonicalHistoryReader,
     private val clock: Clock = LOTOSITime.systemClock(),
-    private val maxRecordsPerProduct: Int = DEFAULT_RECORDS_PER_PRODUCT
+    private val maxRecordsPerProduct: Int = DEFAULT_RECORDS_PER_PRODUCT,
+    private val onEvidencePersisted: () -> Unit = {}
 ) : UpdateAllGamesRunner {
     private val runMutex = Mutex()
 
@@ -382,6 +383,9 @@ class BulkSourceReservoirCoordinator(
                         )
                     )
                 }
+                // Existing Canonical TRUE rows may gain new independent evidence.
+                // Schedule device-to-GitHub sync for that evidence-only change too.
+                onEvidencePersisted()
                 aggregate = aggregate.include(UpdateAllGamesDisposition.ALREADY_CURRENT)
                 latestVerifiedDrawId = maxDrawId(latestVerifiedDrawId, identity.drawId)
             } else {
