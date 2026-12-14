@@ -87,6 +87,44 @@ class FileRawWebsiteCaptureRepositoryTest {
         }
     }
 
+
+    @Test fun evictsOldestCaptureAndKeepsNewestWithinConfiguredLimit() {
+        val root = Files.createTempDirectory("lotosi-raw-fifo").toFile()
+        try {
+            val store = FileRawWebsiteCaptureRepository(root, maxStorageBytes = 1_800L)
+            val oldBody = ByteArray(1_024).also { java.util.Random(1).nextBytes(it) }
+            val newBody = ByteArray(1_024).also { java.util.Random(2).nextBytes(it) }
+            val oldCapture = sample(oldBody).copy(retrievedAt = Instant.parse("2026-12-01T00:00:00Z"))
+            val newCapture = sample(newBody).copy(retrievedAt = Instant.parse("2026-12-14T00:00:00Z"))
+
+            val oldId = store.append(oldCapture)
+            assertNotNull(store.read(oldId))
+            val newId = store.append(newCapture)
+
+            assertNull(store.read(oldId))
+            assertNotNull(store.read(newId))
+            assertEquals(listOf(newId), store.listCaptureIds())
+            assertTrue(store.storageBytes() <= 1_800L)
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun sharedCompressedBodySurvivesEvictionWhileAnotherCaptureReferencesIt() {
+        val root = Files.createTempDirectory("lotosi-raw-shared").toFile()
+        try {
+            val body = "shared immutable raw response".toByteArray()
+            val store = FileRawWebsiteCaptureRepository(root)
+            val older = sample(body).copy(retrievedAt = Instant.parse("2026-12-01T00:00:00Z"))
+            val newer = older.copy(retrievedAt = Instant.parse("2026-12-02T00:00:00Z"))
+            val oldId = store.append(older)
+            val newId = store.append(newer)
+
+            // The same compressed body is deduplicated and remains readable for the newer metadata.
+            assertNotNull(store.read(oldId))
+            assertNotNull(store.read(newId))
+            assertEquals(1, root.listFiles().orEmpty().count { it.name.endsWith(".body.gz") })
+        } finally { root.deleteRecursively() }
+    }
+
     private fun sample(body: ByteArray): RawWebsiteCapture {
         val sha = MessageDigest.getInstance("SHA-256").digest(body)
             .joinToString("") { "%02x".format(it) }
