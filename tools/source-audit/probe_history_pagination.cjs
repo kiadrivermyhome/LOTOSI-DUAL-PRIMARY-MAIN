@@ -145,7 +145,7 @@ async function xsktProbe(browser, product) {
     });
     // Invoke the exact inline handler programmatically. A normal pointer click
     // was intercepted by an XSKT ad interstitial before reaching this control.
-    for (let n=1;n<=10;n++) {
+    for (let n=1;n<=0;n++) {
       const reqStart=s.requests.length, resStart=s.responses.length;
       const before=await xsktState(s.page);
       try {
@@ -191,7 +191,6 @@ async function xsktProbe(browser, product) {
       }
     }
     out.after=await xsktState(s.page);
-    out.directContinuation=await continueXsktPastUiLimit(s.page,product,label);
   } catch(e) { out.error=String(e).slice(0,400); }
   await s.flush();
   out.allRequests=s.requests; out.allResponses=s.responses;
@@ -199,65 +198,6 @@ async function xsktProbe(browser, product) {
   await s.context.close();
   return out;
 }
-async function continueXsktPastUiLimit(page, product, label) {
-  const state = await page.evaluate(() => {
-    const button = document.querySelector("#xemthem");
-    const inline = button?.getAttribute("onclick") || "";
-    const match = inline.match(/viewMorePrvPC\('([^']+)'\s*,\s*'([^']+)'\)/);
-    return {
-      areaCode: match?.[1] || null,
-      productCode: match?.[2] || null,
-      date: document.querySelector("#lastDateStr")?.value || null,
-      cursor: Number(window.lrPosition || 0)
-    };
-  });
-  const pages = [];
-  let date = state.date;
-  let cursor = state.cursor;
-  let exhausted = false;
-  if (!state.areaCode || !state.productCode || !date) {
-    return {state, pages, exhausted:false, error:"Missing observed XSKT handler parameters."};
-  }
-  for (let n=1; n<=500; n++) {
-    const url = "https://xskt.com.vn/moreLr.jsp?areaCode=" + encodeURIComponent(state.areaCode) +
-      "&p=" + encodeURIComponent(state.productCode) +
-      "&d=" + encodeURIComponent(date) + "&lrPosition=" + cursor;
-    const result = await page.evaluate(async url => {
-      const r = await fetch(url, {
-        method:"GET", credentials:"same-origin",
-        headers:{"Accept":"*/*","X-Requested-With":"XMLHttpRequest"}
-      });
-      return {status:r.status, body:await r.text()};
-    }, url);
-    const bytes = Buffer.from(result.body, "utf8");
-    const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
-    const filename = label + "_direct_" + String(n).padStart(3,"0") + ".body";
-    await fs.writeFile(path.join(OUT, filename), bytes);
-    const separator = result.body.indexOf(";");
-    let nextDate = null;
-    let draws = [];
-    if (separator > 0 && separator < 20) {
-      nextDate = result.body.slice(0, separator).trim();
-      const fragment = result.body.slice(separator + 1);
-      const matches = [...fragment.matchAll(/<b>\s*#(\d{1,6})/gi)];
-      draws = [...new Set(matches.map(m => m[1].padStart(5,"0")))];
-    }
-    pages.push({
-      requestUrl:url, cursor, requestDate:date, httpStatus:result.status,
-      bodyBytes:bytes.length, sha256, bodyFile:filename,
-      responseDatePrefix:nextDate, drawIds:draws
-    });
-    if (result.status !== 200 || separator <= 0 || separator >= 20 || draws.length === 0) {
-      exhausted = result.status === 200;
-      break;
-    }
-    date = nextDate;
-    cursor += 3;
-    await page.waitForTimeout(120);
-  }
-  return {state, pages, exhausted, limitReached:pages.length >= 500, finalDate:date, finalCursor:cursor};
-}
-
 async function mnListState(page) {
   return page.evaluate(() => {
     const list=document.querySelector("ul.vlds");
@@ -281,7 +221,7 @@ async function minhNgocProbe(browser, product) {
     out.beforeScroll=await mnListState(s.page);
     let stableCount = 0;
     let pageCount = 0;
-    for(let n=1;n<=250;n++) {
+    for(let n=1;n<=19;n++) {
       const before = await mnListState(s.page);
       const oldCount = before?.childCount ?? 0;
       await s.page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
@@ -298,6 +238,10 @@ async function minhNgocProbe(browser, product) {
       await s.page.waitForTimeout(350);
       const after = await mnListState(s.page);
       out["afterScroll"+n]=after;
+      if ((after?.childCount ?? 0) >= 200) {
+        out.latest200Reached = true;
+        break;
+      }
       if ((after?.childCount ?? 0) > oldCount) {
         pageCount++;
         stableCount=0;
@@ -310,56 +254,7 @@ async function minhNgocProbe(browser, product) {
     out.paginationExhausted=stableCount>=2;
     out.paginationLimitReached=pageCount>=250;
 
-    // The page's scroll loader stops at 300 appended records. Continue from the
-    // observed dataStart value using the same live endpoint/step and same-origin XHR headers.
-    const stoppedState = await mnListState(s.page);
-    const continuation = [];
-    const pageSize = Number(stoppedState?.dataMoiLan || 10);
-    let offset = Number(stoppedState?.dataStart || 0);
-    for (let n=0;n<250;n++) {
-      const nextStart = offset;
-      const result = await s.page.evaluate(async ({endpoint,tinh,ngay,start}) => {
-        const url = new URL(endpoint, location.origin);
-        url.searchParams.set("tinh", tinh);
-        url.searchParams.set("start", String(start));
-        url.searchParams.set("ngay", ngay);
-        const response = await fetch(url.toString(), {
-          method:"GET",
-          credentials:"same-origin",
-          headers:{
-            "Accept":"text/html, */*; q=0.01",
-            "X-Requested-With":"XMLHttpRequest"
-          }
-        });
-        const body = await response.text();
-        const ids = [...body.matchAll(/#\s*(\d{3,6})/g)].map(match => match[1]);
-        const dates = [...body.matchAll(/\b\d{1,2}\/\d{1,2}\/\d{4}\b/g)].map(match => match[0]);
-        return {
-          start,
-          status:response.status,
-          bodyBytes:new TextEncoder().encode(body).length,
-          drawCount:ids.length,
-          firstDrawId:ids[0] || null,
-          lastDrawId:ids[ids.length-1] || null,
-          firstDate:dates[0] || null,
-          lastDate:dates[dates.length-1] || null
-        };
-      }, {
-        endpoint:stoppedState?.dataThem || "",
-        tinh:stoppedState?.dataTinh || "",
-        ngay:stoppedState?.dataNgay || "",
-        start:nextStart
-      });
-      continuation.push(result);
-      if (result.status !== 200 || result.drawCount === 0) break;
-      offset += pageSize;
-      await s.page.waitForTimeout(250);
-    }
-    out.directContinuation=continuation;
-    out.directContinuationExhausted=continuation.length>0 &&
-      continuation[continuation.length-1].status===200 &&
-      continuation[continuation.length-1].drawCount===0;
-    out.directContinuationLimitReached=continuation.length>=250;
+    out.latest200Count = (await mnListState(s.page))?.childCount ?? 0;
   } catch(e) { out.error=String(e).slice(0,400); }
   await s.flush();
   out.allRequests=s.requests; out.allResponses=s.responses;
@@ -395,6 +290,9 @@ async function main() {
   await fs.mkdir(OUT,{recursive:true});
   const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
   const report={
+    collectionScope:"LATEST_200_PER_PRODUCT_STREAM_ONLY",
+    targetDrawsPerStream:200,
+    deepHistoryTraversal:false,
     capturedAt:new Date().toISOString(),sourceCommit:require("child_process").execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),
     notice:"Read-only live request probe; no data is admitted to Canonical History or AI Training.",
     xskt:[],minhNgoc:[],minhChinhDatedArchive:[],minhNgocDatedArchive:[]
