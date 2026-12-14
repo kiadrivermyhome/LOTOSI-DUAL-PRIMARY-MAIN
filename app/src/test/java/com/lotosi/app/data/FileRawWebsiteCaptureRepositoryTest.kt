@@ -88,8 +88,8 @@ class FileRawWebsiteCaptureRepositoryTest {
     }
 
 
-    @Test fun evictsOldestCaptureAndKeepsNewestWithinConfiguredLimit() {
-        val root = Files.createTempDirectory("lotosi-raw-fifo").toFile()
+    @Test fun rejectsNewCaptureAtCapacityWithoutEvictingOlderUnparsedData() {
+        val root = Files.createTempDirectory("lotosi-raw-append-only").toFile()
         try {
             val store = FileRawWebsiteCaptureRepository(root, maxStorageBytes = 1_800L)
             val oldBody = ByteArray(1_024).also { java.util.Random(1).nextBytes(it) }
@@ -99,11 +99,11 @@ class FileRawWebsiteCaptureRepositoryTest {
 
             val oldId = store.append(oldCapture)
             assertNotNull(store.read(oldId))
-            val newId = store.append(newCapture)
+            val result = runCatching { store.append(newCapture) }
 
-            assertNull(store.read(oldId))
-            assertNotNull(store.read(newId))
-            assertEquals(listOf(newId), store.listCaptureIds())
+            assertTrue(result.isFailure)
+            assertNotNull(store.read(oldId))
+            assertEquals(listOf(oldId), store.listCaptureIds())
             assertTrue(store.storageBytes() <= 1_800L)
         } finally { root.deleteRecursively() }
     }
@@ -155,4 +155,64 @@ class FileRawWebsiteCaptureRepositoryTest {
             mapOf("content-type" to "text/html"), body, sha
         )
     }
+
+    @Test
+    fun exportsAndImportsUnparsedCapturesLosslesslyAndIdempotently() {
+        val sourceDirectory = Files.createTempDirectory("lotosi-raw-source").toFile()
+        val destinationDirectory = Files.createTempDirectory("lotosi-raw-destination").toFile()
+        val exportDirectory = Files.createTempDirectory("lotosi-raw-export").toFile()
+        try {
+            val source = FileRawWebsiteCaptureRepository(sourceDirectory)
+            val first = sample("raw-body-one".toByteArray())
+            val second = sample("raw-body-two".toByteArray()).copy(
+                retrievedAt = Instant.parse("2026-12-14T03:00:00Z")
+            )
+            val ids = setOf(source.append(first), source.append(second))
+            assertEquals(2, source.exportVerifiedFilesTo(exportDirectory))
+
+            val target = FileRawWebsiteCaptureRepository(destinationDirectory)
+            assertEquals(2, target.importVerifiedFilesFrom(exportDirectory))
+            assertEquals(ids, target.listCaptureIds().toSet())
+            ids.forEach { id ->
+                val expected = source.read(id)!!
+                val actual = target.read(id)!!
+                assertEquals(expected.requestedUrl, actual.requestedUrl)
+                assertEquals(expected.finalUrl, actual.finalUrl)
+                assertEquals(expected.retrievedAt, actual.retrievedAt)
+                assertEquals(expected.responseHeaders, actual.responseHeaders)
+                assertTrue(expected.body.contentEquals(actual.body))
+            }
+            assertEquals(2, target.importVerifiedFilesFrom(exportDirectory))
+            assertEquals(ids, target.listCaptureIds().toSet())
+        } finally {
+            sourceDirectory.deleteRecursively()
+            destinationDirectory.deleteRecursively()
+            exportDirectory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun tamperedUnparsedBodyIsRejectedBeforeAnyDestinationFileIsWritten() {
+        val sourceDirectory = Files.createTempDirectory("lotosi-raw-tamper-source").toFile()
+        val exportDirectory = Files.createTempDirectory("lotosi-raw-tamper-export").toFile()
+        val destinationDirectory = Files.createTempDirectory("lotosi-raw-tamper-destination").toFile()
+        try {
+            val source = FileRawWebsiteCaptureRepository(sourceDirectory)
+            source.append(sample("tamper-me".toByteArray()))
+            source.exportVerifiedFilesTo(exportDirectory)
+            val body = exportDirectory.listFiles()!!.single { it.name.endsWith(".body.gz") }
+            body.writeBytes(byteArrayOf(1, 2, 3))
+
+            val target = FileRawWebsiteCaptureRepository(destinationDirectory)
+            assertTrue(runCatching { target.importVerifiedFilesFrom(exportDirectory) }.isFailure)
+            assertTrue(target.listCaptureIds().isEmpty())
+            assertTrue(destinationDirectory.listFiles().orEmpty().isEmpty())
+        } finally {
+            sourceDirectory.deleteRecursively()
+            exportDirectory.deleteRecursively()
+            destinationDirectory.deleteRecursively()
+        }
+    }
+
+
 }

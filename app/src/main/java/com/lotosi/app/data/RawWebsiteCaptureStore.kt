@@ -64,6 +64,9 @@ class FileRawWebsiteCaptureRepository(
             check(captureFootprint(id) <= maxStorageBytes) {
                 "Raw capture exceeds the configured storage limit."
             }
+            check(storageBytes() <= maxStorageBytes) {
+                "Raw capture store is full; existing captures were preserved and the new capture was rolled back."
+            }
         } catch (failure: Throwable) {
             if (metadataFile.exists() && !metadataFile.delete()) {
                 failure.addSuppressed(IllegalStateException("Cannot roll back rejected raw capture metadata."))
@@ -73,8 +76,9 @@ class FileRawWebsiteCaptureRepository(
             }
             throw failure
         }
-        evictOldestUntilWithinLimit(protectedCaptureId = id)
-        check(storageBytes() <= maxStorageBytes) { "Raw capture storage limit could not be enforced safely." }
+        check(storageBytes() <= maxStorageBytes) {
+            "Raw capture store exceeded its configured storage limit."
+        }
         check(read(id)?.sameCapture(capture) == true) { "Raw capture failed persisted read-back verification." }
         return id
     }
@@ -132,39 +136,6 @@ class FileRawWebsiteCaptureRepository(
     fun storageBytes(): Long = directory.listFiles().orEmpty()
         .filter { it.isFile && (it.name.matches(CAPTURE_FILE) || it.name.matches(BODY_FILE)) }
         .sumOf { it.length() }
-
-    private data class CaptureIndex(val id: String, val retrievedAt: Instant, val bodyDigest: String)
-
-    private fun evictOldestUntilWithinLimit(protectedCaptureId: String) {
-        val candidates = listCaptureIds().mapNotNull(::readIndex)
-            .filter { it.id != protectedCaptureId }
-            .sortedWith(compareBy<CaptureIndex> { it.retrievedAt }.thenBy { it.id })
-        for (candidate in candidates) {
-            if (storageBytes() <= maxStorageBytes) break
-            val metadata = File(directory, "${candidate.id}.capture")
-            if (metadata.exists() && !metadata.delete()) error("Cannot evict oldest raw capture metadata.")
-            if (!hasBodyReference(candidate.bodyDigest)) {
-                val body = File(directory, "${candidate.bodyDigest}.body.gz")
-                if (body.exists() && !body.delete()) error("Cannot evict unreferenced raw capture body.")
-            }
-        }
-    }
-
-    private fun readIndex(id: String): CaptureIndex? = runCatching {
-        val encoded = File(directory, "$id.capture").readBytes()
-        require(sha256(encoded) == id)
-        DataInputStream(ByteArrayInputStream(encoded)).use { input ->
-            require(input.readInt() == MAGIC && input.readInt() == VERSION)
-            input.readUTF()
-            input.readUTF()
-            val timestamp = Instant.ofEpochSecond(input.readLong(), input.readInt().toLong())
-            input.readInt()
-            input.readUTF()
-            val digest = input.readUTF()
-            require(digest.matches(HASH))
-            CaptureIndex(id, timestamp, digest)
-        }
-    }.getOrNull()
 
     private fun hasBodyReference(digest: String): Boolean =
         listCaptureIds().any { id -> readIndex(id)?.bodyDigest == digest }
@@ -232,6 +203,131 @@ class FileRawWebsiteCaptureRepository(
             }
         }
         return output.toByteArray().also { require(it.size == expected) }
+    }
+
+
+    /** Exports every committed capture and its content-addressed body without re-encoding bytes. */
+    @Synchronized
+    fun exportVerifiedFilesTo(destination: File): Int {
+        require(destination.isDirectory || destination.mkdirs()) {
+            "Cannot create raw-capture export directory."
+        }
+        val ids = listCaptureIds()
+        ids.forEach { id ->
+            val capture = read(id) ?: error("Raw capture failed integrity verification: $id")
+            val metadata = File(directory, "$id.capture")
+            val body = File(directory, "${capture.sha256}.body.gz")
+            check(metadata.isFile && read(id)?.sameCapture(capture) == true)
+            check(readBody(body, capture.body.size).contentEquals(capture.body))
+            copyVerifiedFile(metadata, File(destination, metadata.name))
+            copyVerifiedFile(body, File(destination, body.name))
+        }
+        return ids.size
+    }
+
+    /**
+     * Imports a verified UNPARSED capture namespace. It never parses or writes
+     * captures to Canonical History; IDs, metadata bytes and body bytes remain immutable.
+     */
+    @Synchronized
+    fun importVerifiedFilesFrom(sourceDirectory: File): Int {
+        require(sourceDirectory.isDirectory) { "Incoming raw-capture directory is missing." }
+        val incoming = FileRawWebsiteCaptureRepository(sourceDirectory, Long.MAX_VALUE)
+        val incomingIds = incoming.listCaptureIds()
+        require(incomingIds.isNotEmpty()) { "Incoming raw-capture directory has no committed captures." }
+        val sourceFiles = sourceDirectory.listFiles().orEmpty()
+            .filter { it.isFile && (it.name.matches(CAPTURE_FILE) || it.name.matches(BODY_FILE)) }
+            .sortedBy { it.name }
+        require(sourceFiles.isNotEmpty()) { "Incoming raw-capture directory is empty." }
+
+        incomingIds.forEach { id ->
+            incoming.read(id) ?: error("Incoming UNPARSED capture failed integrity verification: $id")
+        }
+        sourceFiles.filter { it.name.matches(BODY_FILE) }.forEach { file ->
+            val digest = file.name.removeSuffix(".body.gz")
+            val raw = readCompressedBody(file)
+            require(sha256(raw) == digest) {
+                "Incoming UNPARSED body SHA-256 mismatch: ${file.name}"
+            }
+        }
+
+        ensureDirectory()
+        val additionalBytes = sourceFiles.sumOf { source ->
+            val existing = File(directory, source.name)
+            if (existing.exists()) {
+                if (source.name.matches(BODY_FILE)) {
+                    val candidate = readCompressedBody(source)
+                    require(readCompressedBody(existing).contentEquals(candidate)) {
+                        "Immutable UNPARSED body collision: ${source.name}"
+                    }
+                } else {
+                    require(existing.readBytes().contentEquals(source.readBytes())) {
+                        "Immutable UNPARSED capture metadata collision: ${source.name}"
+                    }
+                }
+                0L
+            } else source.length()
+        }
+        require(storageBytes() + additionalBytes <= maxStorageBytes) {
+            "Incoming UNPARSED captures exceed the configured local Raw Lake capacity."
+        }
+
+        sourceFiles.forEach { source ->
+            val destination = File(directory, source.name)
+            if (!destination.exists()) copyAtomically(source, destination)
+        }
+        incomingIds.forEach { id ->
+            read(id) ?: error("Imported UNPARSED capture failed destination read-back: $id")
+        }
+        return incomingIds.size
+    }
+
+    private fun copyVerifiedFile(source: File, destination: File) {
+        if (destination.exists()) {
+            require(destination.isFile && destination.readBytes().contentEquals(source.readBytes())) {
+                "Raw-capture export collision: ${source.name}"
+            }
+            return
+        }
+        copyAtomically(source, destination)
+    }
+
+    private fun copyAtomically(source: File, destination: File) {
+        val temporary = File.createTempFile(".${destination.name}.", ".tmp", destination.parentFile)
+        try {
+            FileInputStream(source).use { input ->
+                FileOutputStream(temporary).use { output ->
+                    input.copyTo(output, COPY_BUFFER_BYTES)
+                    output.fd.sync()
+                }
+            }
+            if (!temporary.renameTo(destination)) {
+                if (destination.exists()) {
+                    require(destination.readBytes().contentEquals(source.readBytes())) {
+                        "Concurrent raw-capture import collision: ${source.name}"
+                    }
+                } else {
+                    error("Cannot publish raw-capture file: ${source.name}")
+                }
+            }
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    private fun readCompressedBody(file: File): ByteArray {
+        require(file.isFile)
+        val output = ByteArrayOutputStream()
+        GZIPInputStream(FileInputStream(file)).use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                require(output.size() + count <= MAX_BODY_BYTES)
+                output.write(buffer, 0, count)
+            }
+        }
+        return output.toByteArray()
     }
 
     private fun isSafeHttpsUrl(value: String): Boolean = runCatching {
