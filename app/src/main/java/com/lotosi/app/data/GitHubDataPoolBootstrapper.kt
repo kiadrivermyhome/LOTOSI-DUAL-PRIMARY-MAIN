@@ -18,6 +18,8 @@ data class GitHubDataPoolManifest(
     val totalEvidenceReferences: Int,
     val evidenceMetadataRecordCount: Int,
     val rawEvidenceBlobCount: Int,
+    val unparsedCaptureRecordCount: Int = 0,
+    val unparsedRawBodyCount: Int = 0,
     val archiveBytes: Long,
     val archiveSha256: String,
     val downloadUrl: String,
@@ -37,7 +39,8 @@ data class GitHubDataPoolManifest(
 
         fun parse(json: JSONObject): GitHubDataPoolManifest {
             require(json.optString("format") == "LOTOSI_DATA_POOL") { "Unsupported LOTOSI data-pool format." }
-            require(json.optInt("formatVersion", -1) == 1) { "Unsupported LOTOSI data-pool manifest version." }
+            val manifestVersion = json.optInt("formatVersion", -1)
+            require(manifestVersion in 1..2) { "Unsupported LOTOSI data-pool manifest version." }
             require(json.optString("status") == "READY") { "GitHub data pool is not marked READY." }
             require(json.optInt("databaseSchemaVersion", -1) == 3) { "Data-pool SQLite schema is incompatible." }
             require(json.optInt("minimumDrawsPerStream", -1) == 161) { "Data pool does not declare the required 161 draws." }
@@ -79,6 +82,12 @@ data class GitHubDataPoolManifest(
             val totalEvidence = json.optInt("totalEvidenceReferences", -1)
             val metadataRecords = json.optInt("evidenceMetadataRecordCount", -1)
             val rawBlobs = json.optInt("rawEvidenceBlobCount", -1)
+            val unparsedCaptures = json.optInt("unparsedCaptureRecordCount", 0)
+            val unparsedBodies = json.optInt("unparsedRawBodyCount", 0)
+            require(unparsedCaptures >= 0 && unparsedBodies >= 0 &&
+                (unparsedCaptures == 0 || unparsedBodies > 0)) {
+                "Data-pool UNPARSED Raw Lake inventory counts are invalid."
+            }
             require(totalRecords >= REQUIRED_STREAMS.size * 161 &&
                 counts.values.sum() == totalRecords) {
                 "Data-pool canonical record totals do not match the five product-stream counts."
@@ -96,6 +105,8 @@ data class GitHubDataPoolManifest(
                 totalEvidenceReferences = totalEvidence,
                 evidenceMetadataRecordCount = metadataRecords,
                 rawEvidenceBlobCount = rawBlobs,
+                unparsedCaptureRecordCount = unparsedCaptures,
+                unparsedRawBodyCount = unparsedBodies,
                 archiveBytes = archiveBytes,
                 archiveSha256 = archiveSha,
                 downloadUrl = url,
@@ -126,6 +137,7 @@ class GitHubDataPoolBootstrapper(
     private val context: Context,
     private val historyRepository: SqliteCanonicalDrawHistoryRepository,
     private val evidenceRepository: FileImmutableEvidenceRepository,
+    private val rawCaptureRepository: FileRawWebsiteCaptureRepository,
     private val restoreCoordinator: LOTOSIBackupRestoreCoordinator,
     private val httpClient: GitHubAuthenticatedHttpClient = GitHubAuthenticatedHttpClient()
 ) {
@@ -145,6 +157,8 @@ class GitHubDataPoolBootstrapper(
     ): GitHubDataPoolInstallResult {
         val currentHistory = historyRepository.storageStats()
         val currentEvidence = evidenceRepository.storageStats()
+        val currentUnparsedCaptureCount = rawCaptureRepository.listCaptureIds().size
+        val currentUnparsedBodyCount = rawCaptureRepository.bodyBlobCount()
         val localRecordCount = currentHistory.recordCount
         val firstInstall = localRecordCount == 0 &&
             currentHistory.evidenceReferenceCount == 0 &&
@@ -175,7 +189,9 @@ class GitHubDataPoolBootstrapper(
             localRecordCount >= manifest.totalCanonicalRecords &&
             currentHistory.evidenceReferenceCount >= manifest.totalEvidenceReferences &&
             currentEvidence.recordCount >= manifest.evidenceMetadataRecordCount &&
-            currentEvidence.rawBlobCount >= manifest.rawEvidenceBlobCount
+            currentEvidence.rawBlobCount >= manifest.rawEvidenceBlobCount &&
+            currentUnparsedCaptureCount >= manifest.unparsedCaptureRecordCount &&
+            currentUnparsedBodyCount >= manifest.unparsedRawBodyCount
         ) {
             return GitHubDataPoolInstallResult.AlreadyCurrent
         }
@@ -205,12 +221,17 @@ class GitHubDataPoolBootstrapper(
                     expectedEvidenceReferenceCount = manifest.totalEvidenceReferences,
                     expectedEvidenceMetadataRecordCount = manifest.evidenceMetadataRecordCount,
                     expectedRawEvidenceBlobCount = manifest.rawEvidenceBlobCount,
-                    evidenceRepository = evidenceRepository
+                    expectedUnparsedCaptureCount = manifest.unparsedCaptureRecordCount,
+                    expectedUnparsedBodyCount = manifest.unparsedRawBodyCount,
+                    evidenceRepository = evidenceRepository,
+                    rawCaptureRepository = rawCaptureRepository
                 )
             }
 
             val mergedHistory = historyRepository.storageStats()
             val mergedEvidence = evidenceRepository.storageStats()
+            val mergedUnparsedCaptureCount = rawCaptureRepository.listCaptureIds().size
+            val mergedUnparsedBodyCount = rawCaptureRepository.bodyBlobCount()
             require(mergedHistory.recordCount >= manifest.totalCanonicalRecords) {
                 "Local Canonical History does not contain the complete published GitHub Data Pool."
             }
@@ -222,6 +243,12 @@ class GitHubDataPoolBootstrapper(
                     mergedEvidence.rawBlobCount >= manifest.rawEvidenceBlobCount
             ) {
                 "Local immutable evidence inventory does not contain the complete published GitHub Data Pool."
+            }
+            require(
+                mergedUnparsedCaptureCount >= manifest.unparsedCaptureRecordCount &&
+                    mergedUnparsedBodyCount >= manifest.unparsedRawBodyCount
+            ) {
+                "Local UNPARSED Raw Lake inventory does not contain the complete published GitHub Data Pool."
             }
 
             check(
