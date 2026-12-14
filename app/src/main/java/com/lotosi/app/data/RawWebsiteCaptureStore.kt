@@ -226,8 +226,19 @@ class FileRawWebsiteCaptureRepository(
             check(metadata.isFile && read(id)?.sameCapture(capture) == true)
             check(readBody(body, capture.body.size).contentEquals(capture.body))
             copyVerifiedFile(metadata, File(destination, metadata.name))
-            copyVerifiedFile(body, File(destination, body.name))
         }
+        // Retain every content-addressed body, including an orphan left by a
+        // process interruption before metadata commit. Orphans stay UNPARSED.
+        directory.listFiles().orEmpty()
+            .filter { it.isFile && it.name.matches(BODY_FILE) }
+            .forEach { body ->
+                val digest = body.name.removeSuffix(".body.gz")
+                val raw = readCompressedBody(body)
+                check(sha256(raw) == digest) {
+                    "UNPARSED orphan body failed SHA-256 verification: ${body.name}"
+                }
+                copyVerifiedFile(body, File(destination, body.name))
+            }
         return ids.size
     }
 
