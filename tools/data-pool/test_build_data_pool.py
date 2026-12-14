@@ -41,12 +41,52 @@ class DataPoolBuilderTest(unittest.TestCase):
         output.extend(struct.pack(">ii", 200, 0))
         output.extend(struct.pack(">i", raw_length))
         return bytes(output)
+
+    @classmethod
+    def encode_raw_capture_metadata(
+        cls, requested_url, final_url, retrieved_at_ms, status, content_type,
+        body_sha, body_length, headers,
+    ):
+        output = bytearray(struct.pack(">ii", 0x4C4F5257, 1))
+        cls.write_java_utf(output, requested_url)
+        cls.write_java_utf(output, final_url)
+        seconds, millis = divmod(retrieved_at_ms, 1000)
+        output.extend(struct.pack(">qi", seconds, millis * 1_000_000))
+        output.extend(struct.pack(">i", status))
+        cls.write_java_utf(output, content_type)
+        cls.write_java_utf(output, body_sha)
+        output.extend(struct.pack(">i", body_length))
+        output.extend(struct.pack(">i", len(headers)))
+        for name, value in headers.items():
+            cls.write_java_utf(output, name)
+            cls.write_java_utf(output, value)
+        return bytes(output)
+
+    def write_sample_unparsed_capture(self, body=b"<html>unparsed fixture</html>"):
+        body_sha = pool.sha256_bytes(body)
+        metadata = self.encode_raw_capture_metadata(
+            "https://example.org/discovery",
+            "https://example.org/discovery",
+            1_797_000_000_123,
+            200,
+            "text/html",
+            body_sha,
+            len(body),
+            {"content-type": "text/html"},
+        )
+        capture_id = pool.sha256_bytes(metadata)
+        (self.raw_captures / f"{body_sha}.body.gz").write_bytes(gzip.compress(body))
+        (self.raw_captures / f"{capture_id}.capture").write_bytes(metadata)
+        return capture_id, body_sha
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="lotosi-data-pool-test-")
         self.root = Path(self.temp.name)
         self.database = self.root / "lotosi-canonical-history.db"
         self.evidence = self.root / "immutable-source-evidence"
         self.evidence.mkdir()
+        self.raw_captures = self.root / "master-raw-lake" / "unparsed-captures"
+        self.raw_captures.mkdir(parents=True)
         self.archive = self.root / "LOTOSI_DATA_POOL.zip"
 
     def tearDown(self):
@@ -301,6 +341,54 @@ class DataPoolBuilderTest(unittest.TestCase):
             "THIRD": ["010", "011", "012", "013", "014", "015", "016"],
         }
         self.assertFalse(pool._payload_is_valid("MAX_3D_PRO", "THREE_DIGIT_DRAW", json.dumps(payload)))
+
+
+    def test_keeps_unparsed_captures_in_separate_raw_lake_namespace(self):
+        self.make_database()
+        capture_id, body_sha = self.write_sample_unparsed_capture()
+        db = sqlite3.connect(self.database)
+        try:
+            canonical_before = db.execute("SELECT COUNT(*) FROM canonical_draws").fetchone()[0]
+        finally:
+            db.close()
+
+        pool.build_archive(self.database, self.evidence, self.archive, self.raw_captures)
+        manifest = pool.validate_archive(self.archive)
+
+        self.assertEqual(805, manifest["totalCanonicalRecords"])
+        self.assertEqual(1, manifest["unparsedCaptureRecordCount"])
+        self.assertEqual(1, manifest["unparsedRawBodyCount"])
+        with zipfile.ZipFile(self.archive, "r") as archive:
+            self.assertIn(
+                f"{pool.RAW_CAPTURE_PREFIX}{capture_id}.capture",
+                archive.namelist(),
+            )
+            self.assertIn(
+                f"{pool.RAW_CAPTURE_PREFIX}{body_sha}.body.gz",
+                archive.namelist(),
+            )
+            self.assertFalse(any(
+                name.startswith(pool.DATABASE_PATH) and "unparsed" in name.lower()
+                for name in archive.namelist()
+            ))
+
+        db = sqlite3.connect(self.database)
+        try:
+            canonical_after = db.execute("SELECT COUNT(*) FROM canonical_draws").fetchone()[0]
+            self.assertEqual(canonical_before, canonical_after)
+        finally:
+            db.close()
+
+    def test_rejects_tampered_unparsed_body_without_treating_it_as_canonical_evidence(self):
+        self.make_database()
+        self.write_sample_unparsed_capture()
+        body = next(self.raw_captures.glob("*.body.gz"))
+        body.write_bytes(gzip.compress(b"tampered UNPARSED bytes"))
+
+        with self.assertRaisesRegex(pool.PoolValidationError, "UNPARSED capture body SHA-256 mismatch"):
+            pool.build_archive(self.database, self.evidence, self.archive, self.raw_captures)
+        self.assertFalse(self.archive.exists())
+
 
 
 if __name__ == "__main__":
