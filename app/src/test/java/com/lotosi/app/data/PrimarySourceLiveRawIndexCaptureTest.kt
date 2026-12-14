@@ -136,7 +136,7 @@ class PrimarySourceLiveRawIndexCaptureTest {
 
     private fun loadFixtures(): List<Fixture> {
         val stream = javaClass.classLoader?.getResourceAsStream(
-            "provider-fixtures/LOTOSI_Live_Index_Fixtures_2026-12-12.bin"
+            "provider-fixtures/LOTOSI_Live_Discovery_Index_Fixtures.bin"
         )
         assumeTrue(
             "Live index fixture archive is supplied by PR/main-push CI capture workflow.",
