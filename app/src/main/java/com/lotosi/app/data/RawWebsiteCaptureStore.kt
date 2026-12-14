@@ -137,6 +137,11 @@ class FileRawWebsiteCaptureRepository(
         .filter { it.isFile && (it.name.matches(CAPTURE_FILE) || it.name.matches(BODY_FILE)) }
         .sumOf { it.length() }
 
+    /** Number of unique content-addressed compressed UNPARSED body blobs. */
+    @Synchronized
+    fun bodyBlobCount(): Int = directory.listFiles().orEmpty()
+        .count { it.isFile && it.name.matches(BODY_FILE) }
+
     private fun hasBodyReference(digest: String): Boolean =
         listCaptureIds().any { id -> read(id)?.sha256 == digest }
 
