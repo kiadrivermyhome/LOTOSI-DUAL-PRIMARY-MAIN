@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       pool_artifact_name:
-        description: Artifact name containing the canonical SQLite snapshot and immutable-source-evidence directory
+        description: Artifact name containing Canonical SQLite and the typed Master Raw Lake directories
         required: true
         default: LOTOSI-Canonical-Data-Pool-Staging
         type: string
@@ -78,13 +78,20 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t databases < <(find "$STAGING_DIR" -type f -name 'lotosi-canonical-history.db' -print)
-          mapfile -t evidence_dirs < <(find "$STAGING_DIR" -type d -name 'immutable-source-evidence' -print)
+          mapfile -t evidence_dirs < <(find "$STAGING_DIR" -type d \( -name 'verified-source-evidence' -o -name 'immutable-source-evidence' \) -print)
+          mapfile -t raw_capture_dirs < <(find "$STAGING_DIR" -type d -name 'unparsed-captures' -print)
           [[ ${#databases[@]} -eq 1 ]] || { echo 'Expected exactly one canonical SQLite database.'; exit 1; }
-          [[ ${#evidence_dirs[@]} -eq 1 ]] || { echo 'Expected exactly one immutable-source-evidence directory.'; exit 1; }
+          [[ ${#evidence_dirs[@]} -eq 1 ]] || { echo 'Expected exactly one verified source-evidence directory.'; exit 1; }
+          [[ ${#raw_capture_dirs[@]} -le 1 ]] || { echo 'Expected at most one UNPARSED Raw Lake directory.'; exit 1; }
+          if [[ ${#raw_capture_dirs[@]} -eq 0 ]]; then
+            mkdir -p "$STAGING_DIR/master-raw-lake/unparsed-captures"
+            raw_capture_dirs=("$STAGING_DIR/master-raw-lake/unparsed-captures")
+          fi
           mkdir -p dist
           python tools/data-pool/build_data_pool.py \
             --database "${databases[0]}" \
             --evidence-dir "${evidence_dirs[0]}" \
+            --raw-capture-dir "${raw_capture_dirs[0]}" \
             --archive dist/LOTOSI_DATA_POOL.zip \
             --manifest dist/LOTOSI_DATA_POOL_MANIFEST.json \
             --source-commit "$SOURCE_COMMIT_SHA"
@@ -108,7 +115,7 @@ jobs:
           set -euo pipefail
           tag='data-pool-current'
           title='LOTOSI Verified Data Pool — 161 draws per stream'
-          notes='Generated only from verified canonical SQLite history and immutable raw-source evidence. The manifest is uploaded after the versioned bundle so clients never receive a pointer to an asset that has not finished uploading.'
+          notes='Generated from verified Canonical SQLite, immutable parser evidence, and a separate UNPARSED Raw Lake namespace. The manifest is uploaded after the versioned bundle so clients never receive a pointer to an asset that has not finished uploading.'
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" "dist/$ASSET" --repo "$GITHUB_REPOSITORY"
             gh release upload "$tag" dist/LOTOSI_DATA_POOL_MANIFEST.json --repo "$GITHUB_REPOSITORY" --clobber
