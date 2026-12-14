@@ -84,11 +84,12 @@ class BulkSourceReservoirCoordinatorTest {
             )
         }
         val manual = RecordingManualRefreshRunner()
+        val evidenceStore = RecordingEvidenceStore()
         val coordinator = BulkSourceReservoirCoordinator(
             getProductCatalog = GetProductCatalogUseCase(),
             httpFetcher = fetcher,
             parser = batchParser,
-            evidenceStore = RecordingEvidenceStore(),
+            evidenceStore = evidenceStore,
             manualRefresh = manual,
             historyReader = EmptyCanonicalHistoryReader(),
             clock = clock,
@@ -115,6 +116,11 @@ class BulkSourceReservoirCoordinatorTest {
                 VerificationStatus.TRUE
         })
         assertEquals(6, summary.counts.saved)
+        // Parsed discovery records must enter Raw Evidence before the unchanged 2-of-3 gate.
+        assertEquals(6, evidenceStore.appendedRecords.size)
+        assertTrue(evidenceStore.appendedRecords.all {
+            it.observation.source == PrimarySource.MINH_NGOC_NET_VN
+        })
         assertEquals(0, summary.counts.failed)
         assertEquals(1, manual.calls.count {
             it.identity.productId == "LOTTO_5_35" && it.identity.drawSlot == "DAY_13"
