@@ -1,0 +1,49 @@
+name: LOTOSI History Pagination Evidence Probe
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/source-history-pagination-probe.yml'
+      - 'tools/source-audit/probe_history_pagination.cjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lotosi-history-pagination-probe-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture-real-pagination-requests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact PR source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install pinned Playwright
+        run: npm install --no-save --no-package-lock playwright@1.56.1
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Capture actual provider pagination and dated archive requests
+        run: node tools/source-audit/probe_history_pagination.cjs
+
+      - name: Upload raw request/response evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LOTOSI-History-Pagination-Probe
+          path: pagination-probe/
+          if-no-files-found: error
+          retention-days: 30
