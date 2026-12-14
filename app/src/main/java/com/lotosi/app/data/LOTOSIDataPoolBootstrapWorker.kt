@@ -14,7 +14,6 @@ import com.lotosi.app.LOTOSIApplication
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withLock
 import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.TimeUnit
 
@@ -40,7 +39,9 @@ class LOTOSIDataPoolBootstrapWorker(
 
         return try {
             withContext(Dispatchers.IO) {
-                LOTOSIGitHubDataSyncLock.mutex.withLock {
+                val mutex = LOTOSIGitHubDataSyncLock.mutex
+                mutex.lock()
+                try {
                     val accessToken = container.githubDeviceAuthRepository.getValidAccessToken()
                     when (val result = container.githubDataPoolBootstrapper.synchronizeLatestFromGitHub(accessToken)) {
                         is GitHubDataPoolInstallResult.Installed -> {
@@ -76,6 +77,8 @@ class LOTOSIDataPoolBootstrapWorker(
                             Result.failure(workDataOf("data_pool_status" to "UNEXPECTED_LEGACY_RESULT"))
                         }
                     }
+                } finally {
+                    mutex.unlock()
                 }
             }
         } catch (cancelled: CancellationException) {
