@@ -407,10 +407,7 @@ class AppContainer(context: Context) {
         evidenceStore = immutableEvidenceRepository,
         createVerifiedPoolRecord = createVerifiedPoolRecord,
         historyRepository = canonicalDrawHistoryRepository,
-        reconciliationAuditStore = canonicalDrawHistoryRepository,
-        onCanonicalRecordInserted = {
-            com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(context.applicationContext)
-        }
+        reconciliationAuditStore = canonicalDrawHistoryRepository
     )
     // Date-scoped discovery shares the approved adapters but never writes history or trains.
     // The ViewModel chooses one exact missing/new date; production discovery must not
@@ -432,7 +429,9 @@ class AppContainer(context: Context) {
         historyReader = canonicalDrawHistoryRepository,
         clock = clock,
         maxRecordsPerProduct = 200,
-        onEvidencePersisted = {
+        // Bulk intake batches all Canonical/evidence writes and requests one sync
+        // after the complete run, rather than replacing WorkManager work per draw.
+        onDataChanged = {
             com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(context.applicationContext)
         }
     )
