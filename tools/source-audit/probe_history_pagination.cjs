@@ -191,6 +191,7 @@ async function xsktProbe(browser, product) {
       }
     }
     out.after=await xsktState(s.page);
+    out.directContinuation=await continueXsktPastUiLimit(s.page,product,label);
   } catch(e) { out.error=String(e).slice(0,400); }
   await s.flush();
   out.allRequests=s.requests; out.allResponses=s.responses;
@@ -198,6 +199,65 @@ async function xsktProbe(browser, product) {
   await s.context.close();
   return out;
 }
+async function continueXsktPastUiLimit(page, product, label) {
+  const state = await page.evaluate(() => {
+    const button = document.querySelector("#xemthem");
+    const inline = button?.getAttribute("onclick") || "";
+    const match = inline.match(/viewMorePrvPC\('([^']+)'\s*,\s*'([^']+)'\)/);
+    return {
+      areaCode: match?.[1] || null,
+      productCode: match?.[2] || null,
+      date: document.querySelector("#lastDateStr")?.value || null,
+      cursor: Number(window.lrPosition || 0)
+    };
+  });
+  const pages = [];
+  let date = state.date;
+  let cursor = state.cursor;
+  let exhausted = false;
+  if (!state.areaCode || !state.productCode || !date) {
+    return {state, pages, exhausted:false, error:"Missing observed XSKT handler parameters."};
+  }
+  for (let n=1; n<=500; n++) {
+    const url = "https://xskt.com.vn/moreLr.jsp?areaCode=" + encodeURIComponent(state.areaCode) +
+      "&p=" + encodeURIComponent(state.productCode) +
+      "&d=" + encodeURIComponent(date) + "&lrPosition=" + cursor;
+    const result = await page.evaluate(async url => {
+      const r = await fetch(url, {
+        method:"GET", credentials:"same-origin",
+        headers:{"Accept":"*/*","X-Requested-With":"XMLHttpRequest"}
+      });
+      return {status:r.status, body:await r.text()};
+    }, url);
+    const bytes = Buffer.from(result.body, "utf8");
+    const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+    const filename = label + "_direct_" + String(n).padStart(3,"0") + ".body";
+    await fs.writeFile(path.join(OUT, filename), bytes);
+    const separator = result.body.indexOf(";");
+    let nextDate = null;
+    let draws = [];
+    if (separator > 0 && separator < 20) {
+      nextDate = result.body.slice(0, separator).trim();
+      const fragment = result.body.slice(separator + 1);
+      const matches = [...fragment.matchAll(/<b>\s*#(\d{1,6})/gi)];
+      draws = [...new Set(matches.map(m => m[1].padStart(5,"0")))];
+    }
+    pages.push({
+      requestUrl:url, cursor, requestDate:date, httpStatus:result.status,
+      bodyBytes:bytes.length, sha256, bodyFile:filename,
+      responseDatePrefix:nextDate, drawIds:draws
+    });
+    if (result.status !== 200 || separator <= 0 || separator >= 20 || draws.length === 0) {
+      exhausted = result.status === 200;
+      break;
+    }
+    date = nextDate;
+    cursor += 3;
+    await page.waitForTimeout(120);
+  }
+  return {state, pages, exhausted, limitReached:pages.length >= 500, finalDate:date, finalCursor:cursor};
+}
+
 async function mnListState(page) {
   return page.evaluate(() => {
     const list=document.querySelector("ul.vlds");
@@ -352,6 +412,15 @@ async function main() {
         afterResultMarkers:lastState?.resultMarkerCount ?? null,
         handlerType:x.handler?.handlerType || null,
         handlerSource:x.handler?.handlerSource || null,
+        directPagination:{
+          initial:x.directContinuation?.state || null,
+          pageCount:x.directContinuation?.pages?.length || 0,
+          exhausted:x.directContinuation?.exhausted || false,
+          limitReached:x.directContinuation?.limitReached || false,
+          finalDate:x.directContinuation?.finalDate || null,
+          finalCursor:x.directContinuation?.finalCursor || null,
+          pages:x.directContinuation?.pages || []
+        },
         clicks:(x.clicks||[]).map(c=>({
           click:c.click,status:c.status,invoked:c.invoked || null,
           newResultMarkers:c.newResultMarkers??null,
