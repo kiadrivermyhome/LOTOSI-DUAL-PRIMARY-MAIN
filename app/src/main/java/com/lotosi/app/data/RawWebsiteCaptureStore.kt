@@ -53,6 +53,10 @@ class FileRawWebsiteCaptureRepository(
         if (bodyWasCreated) writeBodyAtomically(capture.body, bodyFile)
         check(readBody(bodyFile, capture.body.size).contentEquals(capture.body))
         writeAtomically(encodedMetadata, metadataFile)
+        // Verify the new record fully before deleting any older capture.
+        check(read(id)?.sameCapture(capture) == true) {
+            "Raw capture failed persisted read-back verification; older captures were preserved."
+        }
 
         // Never evict the newly accepted capture. If it cannot fit by itself, roll it back.
         if (captureFootprint(id) > maxStorageBytes) {
