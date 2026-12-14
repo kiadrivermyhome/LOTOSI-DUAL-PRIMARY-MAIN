@@ -65,7 +65,7 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
         val conflicting = draw(
             id = "01600",
             at = 1_800_000_000_000L,
-            numbers = listOf("02", "03", "04", "05", "06", "07")
+            numbers = listOf("2", "3", "4", "5", "6", "7")
         )
         val additional = draw("01601", 1_800_086_400_000L)
         insertRows(repository.writableDatabase, listOf(draw("01600", 1_800_000_000_000L)))
@@ -92,7 +92,7 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
     private fun draw(
         id: String,
         at: Long,
-        numbers: List<String> = listOf("01", "02", "03", "04", "05", "06")
+        numbers: List<String> = listOf("1", "2", "3", "4", "5", "6")
     ) = TestDraw(
         id = id,
         at = at,
