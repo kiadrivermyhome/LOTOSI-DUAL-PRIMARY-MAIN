@@ -51,12 +51,12 @@ class FileRawWebsiteCaptureRepository(
         val bodyFile = File(directory, "${capture.sha256}.body.gz")
         val bodyWasCreated = !bodyFile.exists()
         // Treat body + metadata publication as one admission transaction. If any
-        // pre-eviction step fails, remove only files created for this capture.
+        // pre-commit step fails, remove only files created for this capture.
         try {
             if (bodyWasCreated) writeBodyAtomically(capture.body, bodyFile)
             check(readBody(bodyFile, capture.body.size).contentEquals(capture.body))
             writeAtomically(encodedMetadata, metadataFile)
-            // Verify the new record fully before deleting any older capture.
+            // Verify the new record fully before considering it committed; older captures are never deleted.
             check(read(id)?.sameCapture(capture) == true) {
                 "Raw capture failed persisted read-back verification; older captures were preserved."
             }
@@ -138,12 +138,13 @@ class FileRawWebsiteCaptureRepository(
         .sumOf { it.length() }
 
     private fun hasBodyReference(digest: String): Boolean =
-        listCaptureIds().any { id -> readIndex(id)?.bodyDigest == digest }
+        listCaptureIds().any { id -> read(id)?.sha256 == digest }
 
     private fun captureFootprint(id: String): Long {
         val metadata = File(directory, "$id.capture")
-        val index = readIndex(id) ?: return Long.MAX_VALUE
-        val body = File(directory, "${index.bodyDigest}.body.gz")
+        val capture = read(id) ?: return Long.MAX_VALUE
+        val body = File(directory, "${capture.sha256}.body.gz")
+        if (!metadata.isFile || !body.isFile) return Long.MAX_VALUE
         return metadata.length() + body.length()
     }
 
@@ -293,7 +294,8 @@ class FileRawWebsiteCaptureRepository(
     }
 
     private fun copyAtomically(source: File, destination: File) {
-        val temporary = File.createTempFile(".${destination.name}.", ".tmp", destination.parentFile)
+        val parent = requireNotNull(destination.parentFile)
+        val temporary = File.createTempFile(".${destination.name}.", ".tmp", parent)
         try {
             FileInputStream(source).use { input ->
                 FileOutputStream(temporary).use { output ->
