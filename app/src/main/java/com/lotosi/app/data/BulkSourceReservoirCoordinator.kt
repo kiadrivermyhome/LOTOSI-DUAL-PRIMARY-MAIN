@@ -33,6 +33,7 @@ import java.time.Clock
 class BulkSourceReservoirCoordinator(
     private val getProductCatalog: GetProductCatalogUseCase,
     private val httpFetcher: PrimarySourceHttpFetcher,
+    private val rawCaptureClient: RawWebsiteCaptureClient? = null,
     private val parser: PrimarySourceBatchParser,
     private val evidenceStore: SourceEvidenceStore,
     private val manualRefresh: ManualRefreshRunner,
@@ -164,7 +165,7 @@ class BulkSourceReservoirCoordinator(
             }
             indexPagesRequested++
             val fetch = try {
-                httpFetcher.fetch(source, url)
+                fetchSource(source, product.productId, url, RawWebsiteCaptureRole.DISCOVERY_INDEX, null)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -340,7 +341,7 @@ class BulkSourceReservoirCoordinator(
                     }
                 }
                 val fetch = try {
-                    httpFetcher.fetch(source, url)
+                    fetchSource(source, identity.productId, url, RawWebsiteCaptureRole.DATED_RESULT, identity)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -518,6 +519,34 @@ class BulkSourceReservoirCoordinator(
             backfillCounts = aggregate,
             summaryMessage = detail
         )
+    }
+
+    /**
+     * Persist every HTTP response in the UNPARSED Raw Lake before parser admission.
+     * The legacy fetcher remains the test/fallback transport when no raw client is injected.
+     */
+    private suspend fun fetchSource(
+        source: PrimarySource,
+        productId: String,
+        url: String,
+        role: RawWebsiteCaptureRole,
+        identity: com.lotosi.app.domain.DrawIdentity?
+    ): PrimarySourceHttpResult {
+        val rawClient = rawCaptureClient
+            ?: return httpFetcher.fetch(source, url)
+        return when (val raw = rawClient.fetch(url, source, productId, role, identity)) {
+            is RawWebsiteFetchResult.Success -> PrimarySourceHttpResult.Success(
+                PrimarySourceHttpResponse(
+                    requestedUrl = raw.capture.requestedUrl,
+                    finalUrl = raw.capture.finalUrl,
+                    statusCode = raw.capture.httpStatus,
+                    contentType = raw.capture.contentType,
+                    body = raw.capture.body,
+                    responseHeaders = raw.capture.responseHeaders
+                )
+            )
+            is RawWebsiteFetchResult.Failure -> PrimarySourceHttpResult.Unavailable(raw.reason)
+        }
     }
 
     private fun reuseExistingEvidence(capture: PrimarySourceCapture): PrimarySourceCapture {
