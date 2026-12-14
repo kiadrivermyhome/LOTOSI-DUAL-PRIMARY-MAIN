@@ -78,14 +78,29 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t databases < <(find "$STAGING_DIR" -type f -name 'lotosi-canonical-history.db' -print)
-          mapfile -t evidence_dirs < <(find "$STAGING_DIR" -type d \( -name 'verified-source-evidence' -o -name 'immutable-source-evidence' \) -print)
-          mapfile -t raw_capture_dirs < <(find "$STAGING_DIR" -type d -name 'unparsed-captures' -print)
+          mapfile -t master_evidence_dirs < <(find "$STAGING_DIR" -type d -name 'verified-source-evidence' -print)
+          mapfile -t legacy_evidence_dirs < <(find "$STAGING_DIR" -type d -name 'immutable-source-evidence' -print)
+          mapfile -t master_raw_dirs < <(find "$STAGING_DIR" -type d -name 'unparsed-captures' -print)
+          mapfile -t legacy_raw_dirs < <(find "$STAGING_DIR" -type d -name 'raw-website-captures' -print)
           [[ ${#databases[@]} -eq 1 ]] || { echo 'Expected exactly one canonical SQLite database.'; exit 1; }
-          [[ ${#evidence_dirs[@]} -eq 1 ]] || { echo 'Expected exactly one verified source-evidence directory.'; exit 1; }
-          [[ ${#raw_capture_dirs[@]} -le 1 ]] || { echo 'Expected at most one UNPARSED Raw Lake directory.'; exit 1; }
-          if [[ ${#raw_capture_dirs[@]} -eq 0 ]]; then
+          if [[ ${#master_evidence_dirs[@]} -eq 1 ]]; then
+            evidence_dirs=("${master_evidence_dirs[0]}")
+          elif [[ ${#master_evidence_dirs[@]} -eq 0 && ${#legacy_evidence_dirs[@]} -eq 1 ]]; then
+            evidence_dirs=("${legacy_evidence_dirs[0]}")
+          else
+            echo 'Expected exactly one preferred Master Raw Lake verified-source-evidence directory (or one legacy directory).'
+            exit 1
+          fi
+          if [[ ${#master_raw_dirs[@]} -eq 1 ]]; then
+            raw_capture_dirs=("${master_raw_dirs[0]}")
+          elif [[ ${#master_raw_dirs[@]} -eq 0 && ${#legacy_raw_dirs[@]} -eq 1 ]]; then
+            raw_capture_dirs=("${legacy_raw_dirs[0]}")
+          elif [[ ${#master_raw_dirs[@]} -eq 0 && ${#legacy_raw_dirs[@]} -eq 0 ]]; then
             mkdir -p "$STAGING_DIR/master-raw-lake/unparsed-captures"
             raw_capture_dirs=("$STAGING_DIR/master-raw-lake/unparsed-captures")
+          else
+            echo 'Expected at most one preferred UNPARSED Raw Lake directory (or one legacy directory).'
+            exit 1
           fi
           mkdir -p dist
           python tools/data-pool/build_data_pool.py \
