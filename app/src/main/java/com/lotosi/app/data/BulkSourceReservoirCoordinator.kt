@@ -39,7 +39,7 @@ class BulkSourceReservoirCoordinator(
     private val historyReader: ProductSlotCanonicalHistoryReader,
     private val clock: Clock = LOTOSITime.systemClock(),
     private val maxRecordsPerProduct: Int = DEFAULT_RECORDS_PER_PRODUCT,
-    private val onEvidencePersisted: () -> Unit = {}
+    private val onDataChanged: () -> Unit = {}
 ) : UpdateAllGamesRunner {
     private val runMutex = Mutex()
 
@@ -52,6 +52,7 @@ class BulkSourceReservoirCoordinator(
             onEvent(UpdateAllGamesEvent.AlreadyRunning)
             return UpdateAllGamesRunResult.AlreadyRunning
         }
+        var dataChangedDuringRun = false
         try {
             val tasks = getProductCatalog().map { product ->
                 val scope = if (product == LotteryProduct.LOTTO_5_35) {
@@ -77,7 +78,9 @@ class BulkSourceReservoirCoordinator(
             var allRemaining = 0
             tasks.forEachIndexed { index, task ->
                 onEvent(UpdateAllGamesEvent.SessionStarted(task, index + 1, tasks.size))
-                val outcome = withContext(Dispatchers.IO) { collectProduct(task, onEvent) }
+                val outcome = withContext(Dispatchers.IO) {
+                    collectProduct(task, onEvent) { dataChangedDuringRun = true }
+                }
                 completed++
                 allCounts = allCounts.plus(outcome.backfillCounts)
                 allRemaining += outcome.remainingBackfillDraws
@@ -102,13 +105,18 @@ class BulkSourceReservoirCoordinator(
             onEvent(UpdateAllGamesEvent.RunCompleted(summary))
             return UpdateAllGamesRunResult.Completed(summary)
         } finally {
+            // One device-sync upload is enough for a whole intake run. Individual
+            // draws can append evidence or Canonical rows, but scheduling per row
+            // causes WorkManager REPLACE churn and partial-snapshot uploads.
+            if (dataChangedDuringRun) runCatching { onDataChanged() }
             runMutex.unlock()
         }
     }
 
     private suspend fun collectProduct(
         task: UpdateAllGamesTask,
-        onEvent: suspend (UpdateAllGamesEvent) -> Unit
+        onEvent: suspend (UpdateAllGamesEvent) -> Unit,
+        onDataChanged: () -> Unit
     ): UpdateAllGamesSessionOutcome {
         val product = LotteryProduct.entries.singleOrNull { it.productId == task.productId }
             ?: return failed("Unknown LOTOSI product: ${task.productId}")
@@ -369,23 +377,33 @@ class BulkSourceReservoirCoordinator(
                     .all { it.observation.normalizedResult == canonicalResult(existingCanonical.payload) }
 
             if (canonicalPayloadAgrees) {
-                // Existing admitted rows stay immutable; additional captures
-                // enrich the raw reservoir without creating duplicate audits.
+                // Existing Canonical rows stay immutable. Add a new evidence version
+                // only when this source + exact identity + raw SHA-256 + normalized
+                // payload has not already been persisted. Repeated polling of the
+                // same provider response must not create duplicate metadata records.
+                var appendedEvidence = false
                 captures.values.forEach { capture ->
-                    evidenceStore.append(
-                        StoredSourceEvidence(
-                            observation = capture.observation,
-                            sourceUrl = capture.sourceUrl,
-                            rawEvidence = capture.rawEvidence,
-                            requestedUrl = capture.requestedUrl,
-                            httpStatusCode = capture.httpStatusCode,
-                            responseHeaders = capture.responseHeaders
+                    val alreadyStored = evidenceStore.findRecords { observation ->
+                        observation.source == capture.observation.source &&
+                            observation.identity == capture.observation.identity &&
+                            observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
+                            observation.normalizedResult == capture.observation.normalizedResult
+                    }.isNotEmpty()
+                    if (!alreadyStored) {
+                        evidenceStore.append(
+                            StoredSourceEvidence(
+                                observation = capture.observation,
+                                sourceUrl = capture.sourceUrl,
+                                rawEvidence = capture.rawEvidence,
+                                requestedUrl = capture.requestedUrl,
+                                httpStatusCode = capture.httpStatusCode,
+                                responseHeaders = capture.responseHeaders
+                            )
                         )
-                    )
+                        appendedEvidence = true
+                    }
                 }
-                // Existing Canonical TRUE rows may gain new independent evidence.
-                // Schedule device-to-GitHub sync for that evidence-only change too.
-                onEvidencePersisted()
+                if (appendedEvidence) onDataChanged()
                 aggregate = aggregate.include(UpdateAllGamesDisposition.ALREADY_CURRENT)
                 latestVerifiedDrawId = maxDrawId(latestVerifiedDrawId, identity.drawId)
             } else {
@@ -401,7 +419,15 @@ class BulkSourceReservoirCoordinator(
                 } catch (_: Exception) {
                     null
                 }
-                if (report != null) lastReport = report
+                if (report != null) {
+                    lastReport = report
+                    // ManualRefresh persists immutable evidence before the 2-of-3
+                    // Canonical admission gate. Propagate its actual durable changes
+                    // to the single end-of-run device-sync signal.
+                    if (report.status == ManualRefreshStatus.SAVED ||
+                        report.evidenceRecordIds.isNotEmpty()
+                    ) onDataChanged()
+                }
                 aggregate = aggregate.include(report.toDisposition())
                 if (report?.verification?.status == VerificationStatus.TRUE &&
                     report.status in setOf(ManualRefreshStatus.SAVED, ManualRefreshStatus.ALREADY_CURRENT)
