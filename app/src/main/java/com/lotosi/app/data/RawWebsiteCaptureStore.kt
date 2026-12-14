@@ -235,11 +235,10 @@ class FileRawWebsiteCaptureRepository(
         require(sourceDirectory.isDirectory) { "Incoming raw-capture directory is missing." }
         val incoming = FileRawWebsiteCaptureRepository(sourceDirectory, Long.MAX_VALUE)
         val incomingIds = incoming.listCaptureIds()
-        require(incomingIds.isNotEmpty()) { "Incoming raw-capture directory has no committed captures." }
         val sourceFiles = sourceDirectory.listFiles().orEmpty()
             .filter { it.isFile && (it.name.matches(CAPTURE_FILE) || it.name.matches(BODY_FILE)) }
             .sortedBy { it.name }
-        require(sourceFiles.isNotEmpty()) { "Incoming raw-capture directory is empty." }
+        require(sourceFiles.isNotEmpty()) { "Incoming raw-capture directory has no committed capture files." }
 
         incomingIds.forEach { id ->
             incoming.read(id) ?: error("Incoming UNPARSED capture failed integrity verification: $id")
