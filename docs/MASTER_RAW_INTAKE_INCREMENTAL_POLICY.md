@@ -21,16 +21,17 @@ Status: implementation in progress; this policy does not claim a populated produ
 - For any candidate, reuse matching index captures and request exact-identity observations only from missing approved sources.
 - Any two distinct sources among the three approved sources may form the quorum when both match the exact draw identity and normalized result. XSKT is not required to be one member of the matching pair. Stop only when the verifier reaches TRUE or all available approved observations have been evaluated. A single source is never sufficient for Canonical TRUE.
 - If all three candidate indexes fail or are unparseable, fail closed. Do not construct candidate identities from date guesses, synthesize IDs/dates/slots, or invent pagination URLs.
-- The XSKT 200-day indexes and the current product-specific Minh Ngọc and Minh Chính pages are observed candidate windows, not proof of an all-time archive. Extend further back only through provider navigation/routes that are actually observed and tested.
+- Intake scope is strictly the latest 200 natural draw identities per product stream. Use the approved provider index and only the provider requests needed to fill that 200-draw window. Do not crawl older pages, invoke older-history cursors, or attempt all-time discovery. The same 200-draw ceiling applies to exact-identity corroboration; no candidate outside the latest 200 is eligible for this intake run.
 - Reuse immutable source evidence by exact source + identity + normalized payload + SHA-256. Do not append duplicate evidence or overwrite existing records.
 
-## Continuous 161-draw window
+## Latest-200 window and readiness
 
-- The readiness target is 161 natural draw identities in chronological continuity, counted backwards from the current local date using each product's configured draw calendar.
-- Do not select 161 arbitrary available records, skip a missing/conflicting scheduled draw, or replace a gap with an older draw.
-- For LOTTO_5_35, preserve DAY_13 and NIGHT_21 as distinct identities and evaluate continuity in the configured session sequence.
-- If any required scheduled identity is missing, pending, conflicting, or lacks two independent matching evidence records, report the gap and remain BLOCKED. Do not report the 161-draw gate as passed.
-- 161 is a readiness threshold, not a retention cap. Preserve all older valid history. The separate 365-day training coverage gate remains unchanged.
+- The acquisition ceiling is exactly the latest 200 natural draw identities per product stream, ordered newest-first by provider-issued Draw ID after identity ambiguity checks. Do not fetch or backfill older than this window.
+- The existing readiness gate remains at least 161 identities in chronological continuity within that latest-200 window. Do not select 161 arbitrary records, skip a missing/conflicting scheduled draw, or replace a gap with an older draw.
+- For LOTTO_5_35, preserve DAY_13 and NIGHT_21 as distinct identities and evaluate continuity in the configured session sequence; the 200 cap applies to the combined stream, not 200 per session.
+- If any required identity within the latest-200 window is missing, pending, conflicting, or lacks two independent matching evidence records, report the gap and remain BLOCKED. Do not report the 161-draw gate as passed.
+- Keep any older records already present in Canonical History and backup; this scope change is not permission to delete or truncate existing databases. It only prevents new intake from crawling beyond the latest 200.
+- The separate 365-calendar-day training coverage gate is not silently waived. With a 200-draw cap, higher-frequency streams (especially the two-session Lotto stream) may cover less than 365 calendar days; report actual oldest/newest dates and keep Training/Promotion blocked wherever its independent coverage/OOS gates are unmet. Do not fetch older records just to force that gate to pass.
 
 ## Incremental-only reuse
 
@@ -38,11 +39,11 @@ Status: implementation in progress; this policy does not claim a populated produ
 - For an identity with incomplete evidence, fetch only the missing exact-source observation(s); do not re-download a source observation already stored and valid.
 - Pending/conflicting identities remain eligible for targeted retry. Do not re-fetch unrelated completed identities.
 - Raw evidence is append-only. Check exact identity, source, payload and SHA-256 before append; identical existing evidence is reused, never duplicated.
-- Current implementation still requests all three candidate indexes on each bulk run. This is a known remaining repeat-read: a persistent source-specific seed/cursor checkpoint must be designed and tested before claiming that *all* source bytes are fetched only once across runs. Do not claim full one-time collection until those checkpoints exist.
+- Current implementation still requests the approved candidate indexes on each bulk run. This is a known remaining repeat-read: a persistent source-specific index checkpoint must be designed and tested before claiming that index bytes are fetched only once across runs. Keep that checkpoint within the latest-200 scope; it must never advance into older-history backfill.
 
 ## Required per-run counters
 
-Report separately for each approved source: discovery-index requested/parsed, parsed candidate identities and index failures; then exact identities deduplicated, ambiguous Draw IDs excluded by source/date/slot, completed identities skipped, exact pages requested by source, evidence records reused/appended, pending quorum, conflicts, parser failures, Canonical TRUE inserted, continuous-window count, first missing scheduled identity, and remaining backfill IDs.
+Report separately for each approved source: discovery-index requested/parsed, parsed candidate identities and index failures; then exact identities deduplicated, ambiguous Draw IDs excluded by source/date/slot, completed identities skipped, exact pages requested by source, evidence records reused/appended, pending quorum, conflicts, parser failures, Canonical TRUE inserted, latest-200 count, first/last Draw ID and draw date, continuous-window count, first missing scheduled identity, and the oldest date included in the bounded window.
 
 A raw HTTP response, raw evidence record, index link, or duplicate capture is never counted as a lottery draw.
 
