@@ -114,6 +114,7 @@ class DeviceSyncMergeTest(unittest.TestCase):
         self.fixture.write_sample_unparsed_capture(b"good body")
         raw_body = next(self.fixture.raw_captures.glob("*.body.gz"))
         raw_body.write_bytes(__import__("gzip").compress(b"tampered body"))
+        self.output.mkdir(parents=True, exist_ok=True)
 
         with self.assertRaisesRegex(pool.PoolValidationError, "UNPARSED capture body SHA-256 mismatch"):
             pool.build_archive(
