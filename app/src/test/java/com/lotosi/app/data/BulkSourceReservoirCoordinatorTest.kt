@@ -268,15 +268,16 @@ class BulkSourceReservoirCoordinatorTest {
         assertEquals(4, manual.calls.size)
         assertTrue(manual.calls.none { it.identity in identities })
 
-        // Prior XSKT evidence is reused. New Minh Chính + Minh Ngọc index
-        // captures enrich the two existing Canonical TRUE rows without duplication.
-        assertEquals(4, evidenceStore.appendedRecords.size)
+        // Every parsed discovery capture is retained in Raw Evidence before quorum.
+        // The two pre-existing XSKT records are reused; 16 other source/identity
+        // observations are appended, while Canonical TRUE rows remain unchanged.
+        assertEquals(16, evidenceStore.appendedRecords.size)
         assertEquals(
-            setOf(PrimarySource.MINH_CHINH, PrimarySource.MINH_NGOC_NET_VN),
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH, PrimarySource.MINH_NGOC_NET_VN),
             evidenceStore.appendedRecords.map { it.observation.source }.toSet()
         )
-        assertEquals(6, evidenceStore.listRecordIds().size)
-        assertEquals(listOf(6), callbackObservedEvidenceCounts)
+        assertEquals(18, evidenceStore.listRecordIds().size)
+        assertEquals(listOf(18), callbackObservedEvidenceCounts)
         assertEquals(5, requests.count { it.first == PrimarySource.MINH_CHINH })
     }
 
