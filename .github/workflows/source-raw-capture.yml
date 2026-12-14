@@ -38,26 +38,19 @@ jobs:
 
           local_date = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
 
-          # Capture only the exact 11 discovery-index endpoints consumed by
-          # PrimarySourceEndpointResolver.indexPath(). Dated result pages are
-          # owned by the historical-audit and Lotto session capture workflows.
+          # The active bulk-ingestion path uses XSKT only as the candidate-seed
+          # index. Secondary sources are queried by exact identity/date for quorum;
+          # their separate discovery indexes are not fetched by this runtime path.
+          # Dated pages are owned by the historical-audit and Lotto-session jobs.
           targets = []
           target_metadata = {}
 
-          # Exact product-index URLs consumed by PrimarySourceEndpointResolver.indexPath().
-          # Minh Chinh has one shared index; XSKT and Minh Ngoc have product-specific indexes.
           index_targets = [
               ("xskt_index_mega", "https://xskt.com.vn/xsmega645/200-ngay", "XSKT_COM_VN", ["MEGA_6_45"]),
               ("xskt_index_power", "https://xskt.com.vn/xspower/200-ngay", "XSKT_COM_VN", ["POWER_6_55"]),
               ("xskt_index_max3d", "https://xskt.com.vn/xsmax3d/200-ngay", "XSKT_COM_VN", ["MAX_3D"]),
               ("xskt_index_max3dpro", "https://xskt.com.vn/xsmax3dpro/200-ngay", "XSKT_COM_VN", ["MAX_3D_PRO"]),
               ("xskt_index_lotto535", "https://xskt.com.vn/xslotto-5-35/200-ngay", "XSKT_COM_VN", ["LOTTO_5_35"]),
-              ("minhchinh_index_shared", "https://www.minhchinh.com/tra-cuu-ket-qua-xo-so.html", "MINH_CHINH", ["MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35"]),
-              ("minhngoc_index_mega", "https://xosominhngoc.net.vn/kqxs-mega-645", "MINH_NGOC_NET_VN", ["MEGA_6_45"]),
-              ("minhngoc_index_power", "https://xosominhngoc.net.vn/kqxs-power-655", "MINH_NGOC_NET_VN", ["POWER_6_55"]),
-              ("minhngoc_index_max3d", "https://xosominhngoc.net.vn/kqxs-max3d", "MINH_NGOC_NET_VN", ["MAX_3D"]),
-              ("minhngoc_index_max3dpro", "https://xosominhngoc.net.vn/kqxs-max3d-pro", "MINH_NGOC_NET_VN", ["MAX_3D_PRO"]),
-              ("minhngoc_index_lotto535", "https://xosominhngoc.net.vn/kqxs-lotto-535", "MINH_NGOC_NET_VN", ["LOTTO_5_35"]),
           ]
           for name, url, source, product_ids in index_targets:
               targets.append((name, url))
@@ -67,17 +60,12 @@ jobs:
                   "productIds": product_ids,
               }
 
-          # production_app matches USER_AGENT in ApprovedPrimarySourceHttpClient.kt.
-          # research_android is an alternate test profile, not the current app User-Agent.
+          # Capture exactly the User-Agent configured by the active Android provider client.
+          # A second research profile would repeat every index request without feeding production.
           user_agents = [
               ("production_app", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
-              ("research_android", "LOTOSI-Android/1.0 (approved-source-refresh)"),
           ]
-          allowed_hosts = {
-              "xskt.com.vn", "www.xskt.com.vn",
-              "minhchinh.com", "www.minhchinh.com",
-              "xosominhngoc.net.vn", "www.xosominhngoc.net.vn",
-          }
+          allowed_hosts = {"xskt.com.vn", "www.xskt.com.vn"}
           out = Path("raw-index-capture")
           out.mkdir(exist_ok=True)
 
@@ -237,7 +225,7 @@ jobs:
               if item.get("bodyBytes", 0) <= 0 or not item.get("sha256"):
                   raise SystemExit(f"Discovery index has no verifiable raw body: {item['name']}")
 
-          print(f"Capture completed: {successes}/{expected} responses across production-app and alternate research Android profiles, including {len(expected_index_items)} verified raw Discovery-index observations.")
+          print(f"Capture completed: {successes}/{expected} exact production-app XSKT seed-index responses; secondary providers remain exact-identity corroboration sources.")
           if successes != expected:
               raise SystemExit(f"Incomplete provider capture: {successes}/{expected} responses. Review the manifest and rerun after resolving unavailable routes.")
           PY
