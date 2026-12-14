@@ -220,6 +220,15 @@ class BulkSourceReservoirCoordinator(
                 captures.map { it.observation.identity }.distinct().size > 1
             }
             .keys
+        // Numeric keys are for conflict grouping only. Keep provider-issued ID strings
+        // unchanged in diagnostics so leading zeroes remain visible to operators.
+        val ambiguousDrawIdLabels = identitiesByNumericDrawId
+            .filterKeys { it in ambiguousNumericDrawIds }
+            .values
+            .flatten()
+            .map { it.observation.identity.drawId }
+            .distinct()
+            .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
         val selectedNumericDrawIdsLatestFirst = identitiesByNumericDrawId.keys
             .filterNot { it in ambiguousNumericDrawIds }
             .sorted()
@@ -234,7 +243,7 @@ class BulkSourceReservoirCoordinator(
                 backfillCounts = UpdateAllGamesCounts(failed = 1),
                 summaryMessage = "BỂ DỮ LIỆU DỪNG: không có mã kỳ hợp lệ. " +
                     indexOutcomes.entries.joinToString { "${it.key.name}=${it.value}" } +
-                    "; mã kỳ mơ hồ bị loại: " + ambiguousNumericDrawIds.sorted().joinToString(",") { it.toString() }
+                    "; mã kỳ mơ hồ bị loại: " + ambiguousDrawIdLabels.joinToString(",").ifBlank { "none" }
             )
         }
 
@@ -491,7 +500,7 @@ class BulkSourceReservoirCoordinator(
             append(" mã kỳ tự nhiên duy nhất; ")
             append(identities.size)
             append(" định danh đã đưa qua bộ lọc 2/3; ")
-            append("mã kỳ mơ hồ bị loại=${ambiguousNumericDrawIds.sorted().joinToString(",") { it.toString() }.ifBlank { "none" }}. ")
+            append("mã kỳ mơ hồ bị loại=${ambiguousDrawIdLabels.joinToString(",").ifBlank { "none" }}. ")
             append("Lưu mới ${aggregate.saved}, đã có ${aggregate.alreadyCurrent}, chờ ${aggregate.pending}, ")
             append("mâu thuẫn ${aggregate.conflicts}, lỗi ${aggregate.failed}. ")
             append("Cửa sổ Canonical: ${finalPlan.verifiedWindowDrawCount}/161; còn thiếu $remaining mã kỳ. ")
