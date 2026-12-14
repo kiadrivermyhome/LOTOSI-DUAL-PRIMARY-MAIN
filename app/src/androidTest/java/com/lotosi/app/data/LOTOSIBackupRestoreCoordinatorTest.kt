@@ -22,6 +22,7 @@ import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceObservation
+import com.lotosi.app.domain.StoredSourceEvidence
 import com.lotosi.app.domain.TwoOfThreeVerifier
 import com.lotosi.app.domain.VerifiedPoolRecord
 
@@ -441,4 +442,83 @@ class LOTOSIBackupRestoreCoordinatorTest {
         const val NOT_PUBLISHED_KEY = "not_published:MAX_3D:EVENING:2026-12-05"
         const val WORK_MANAGER_OPERATION_TIMEOUT_SECONDS = 30L
     }
+
+    @Test
+    fun encryptedBackupRoundTripsBothMasterRawLakeNamespacesWithoutCanonicalInjection() {
+        val lake = MasterRawLakeStorage(context.filesDir)
+        val verifiedRaw = "verified parser evidence body".toByteArray()
+        val verifiedDigest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(verifiedRaw).joinToString("") { "%02x".format(it) }
+        val identity = DrawIdentity(
+            productId = LotteryProduct.MEGA_6_45.productId,
+            drawId = "01601",
+            drawAt = Instant.parse("2026-12-10T11:00:00Z"),
+            drawSlot = "EVENING"
+        )
+        val evidence = StoredSourceEvidence(
+            observation = SourceObservation(
+                source = PrimarySource.XSKT_COM_VN,
+                identity = identity,
+                normalizedResult = "01,02,03,04,05,06",
+                retrievedAt = Instant.parse("2026-12-10T11:15:00Z"),
+                parserVersion = "backup-master-raw-lake-v1",
+                sha256 = verifiedDigest
+            ),
+            sourceUrl = "https://xskt.com.vn/result/01601",
+            rawEvidence = verifiedRaw,
+            requestedUrl = "https://xskt.com.vn/result/01601",
+            httpStatusCode = 200,
+            responseHeaders = mapOf("content-type" to "text/html")
+        )
+        val evidenceId = lake.immutableEvidenceRepository.append(evidence)
+
+        val unparsedBody = "<html>UNPARSED backup capture</html>".toByteArray()
+        val unparsedCapture = RawWebsiteCapture(
+            requestedUrl = "https://example.org/raw-index",
+            finalUrl = "https://example.org/raw-index",
+            retrievedAt = Instant.parse("2026-12-14T02:00:00Z"),
+            httpStatus = 200,
+            contentType = "text/html",
+            responseHeaders = mapOf("content-type" to "text/html"),
+            body = unparsedBody,
+            sha256 = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(unparsedBody).joinToString("") { "%02x".format(it) }
+        )
+        val captureId = lake.rawWebsiteCaptureRepository.append(unparsedCapture)
+
+        val before = repository.storageStats()
+        assertEquals(0, before.recordCount)
+        assertEquals(0, before.evidenceReferenceCount)
+
+        val backupBytes = java.io.ByteArrayOutputStream()
+        LOTOSIBackupCoordinator(context, repository)
+            .exportTo(backupBytes, TEST_PASSWORD.toCharArray())
+
+        // Simulate an empty device store before restore. The archive is the only copy.
+        repository.close()
+        context.deleteDatabase(DATABASE_NAME)
+        check(lake.rootDirectory.deleteRecursively())
+        repository = SqliteCanonicalDrawHistoryRepository(context)
+
+        val restored = LOTOSIBackupRestoreCoordinator(context, repository)
+            .restoreFrom(
+                java.io.ByteArrayInputStream(backupBytes.toByteArray()),
+                TEST_PASSWORD.toCharArray()
+            )
+
+        assertTrue(restored.databaseRestored)
+        assertEquals(0, restored.recordCount)
+        assertEquals(0, restored.evidenceReferenceCount)
+        val restoredLake = MasterRawLakeStorage(context.filesDir)
+        val restoredEvidence = restoredLake.immutableEvidenceRepository.read(evidenceId)
+        assertNotNull(restoredEvidence)
+        assertTrue(verifiedRaw.contentEquals(restoredEvidence!!.rawEvidence))
+        val restoredCapture = restoredLake.rawWebsiteCaptureRepository.read(captureId)
+        assertNotNull(restoredCapture)
+        assertTrue(unparsedBody.contentEquals(restoredCapture!!.body))
+        assertEquals(0, repository.storageStats().recordCount)
+        assertEquals(0, repository.storageStats().evidenceReferenceCount)
+    }
+
+
 }
