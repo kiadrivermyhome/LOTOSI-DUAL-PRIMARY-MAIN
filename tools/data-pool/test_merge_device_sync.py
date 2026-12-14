@@ -24,7 +24,13 @@ class DeviceSyncMergeTest(unittest.TestCase):
         self.incoming_archive = self.root / "phone-snapshot.zip"
         self.output = self.root / "output"
         self.fixture.make_database()
-        pool.build_archive(self.fixture.database, self.fixture.evidence, self.base_archive)
+        self.fixture.write_sample_unparsed_capture(b"initial unparsed capture from phone one")
+        pool.build_archive(
+            self.fixture.database,
+            self.fixture.evidence,
+            self.base_archive,
+            self.fixture.raw_captures,
+        )
         shutil.copyfile(self.base_archive, self.incoming_archive)
 
     def tearDown(self):
@@ -78,6 +84,60 @@ class DeviceSyncMergeTest(unittest.TestCase):
             }))
         with self.assertRaises(pool.PoolValidationError):
             merge.extract_backup_archive(bad, self.root / "bad-extract")
+
+
+    def test_merge_append_merges_unparsed_captures_without_changing_canonical_counts(self):
+        self.fixture.write_sample_unparsed_capture(b"second device's unparsed response")
+        newer_snapshot = self.root / "phone-snapshot-with-more-raw.zip"
+        pool.build_archive(
+            self.fixture.database,
+            self.fixture.evidence,
+            newer_snapshot,
+            self.fixture.raw_captures,
+        )
+
+        result = merge.build_latest_pool(
+            self.base_archive,
+            [newer_snapshot],
+            self.output,
+            "0123456789abcdef0123456789abcdef01234567",
+        )
+
+        self.assertEqual("READY", result["status"])
+        verified = pool.validate_archive(Path(result["archive"]))
+        self.assertEqual(805, verified["totalCanonicalRecords"])
+        self.assertEqual(1_610, verified["totalEvidenceReferences"])
+        self.assertEqual(2, verified["unparsedCaptureRecordCount"])
+        self.assertEqual(2, verified["unparsedRawBodyCount"])
+
+    def test_rejects_tampered_unparsed_capture_snapshot_before_publishing_pool(self):
+        bad = self.root / "bad-unparsed-snapshot.zip"
+        self.fixture.write_sample_unparsed_capture(b"good body")
+        pool.build_archive(
+            self.fixture.database,
+            self.fixture.evidence,
+            bad,
+            self.fixture.raw_captures,
+        )
+        raw_body = next(self.fixture.raw_captures.glob("*.body.gz"))
+        raw_body.write_bytes(__import__("gzip").compress(b"tampered body"))
+        bad.unlink()
+        pool.build_archive(
+            self.fixture.database,
+            self.fixture.evidence,
+            bad,
+            self.fixture.raw_captures,
+        )
+
+        with self.assertRaisesRegex(pool.PoolValidationError, "UNPARSED capture body SHA-256 mismatch"):
+            merge.build_latest_pool(
+                self.base_archive,
+                [bad],
+                self.output,
+                "0123456789abcdef0123456789abcdef01234567",
+            )
+        self.assertFalse((self.output / "LOTOSI_DATA_POOL.zip").exists())
+
 
 
 if __name__ == "__main__":
