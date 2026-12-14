@@ -425,6 +425,7 @@ class BulkSourceReservoirCoordinator(
                     // Canonical admission gate. Propagate its actual durable changes
                     // to the single end-of-run device-sync signal.
                     if (report.status == ManualRefreshStatus.SAVED ||
+                        report.auditRecordId != null ||
                         report.evidenceRecordIds.isNotEmpty()
                     ) onDataChanged()
                 }
