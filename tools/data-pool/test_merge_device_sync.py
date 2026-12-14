@@ -111,34 +111,18 @@ class DeviceSyncMergeTest(unittest.TestCase):
         self.assertEqual(2, verified["unparsedRawBodyCount"])
 
     def test_rejects_tampered_unparsed_capture_snapshot_before_publishing_pool(self):
-        bad = self.root / "bad-unparsed-snapshot.zip"
         self.fixture.write_sample_unparsed_capture(b"good body")
-        pool.build_archive(
-            self.fixture.database,
-            self.fixture.evidence,
-            bad,
-            self.fixture.raw_captures,
-        )
         raw_body = next(self.fixture.raw_captures.glob("*.body.gz"))
         raw_body.write_bytes(__import__("gzip").compress(b"tampered body"))
-        bad.unlink()
-        pool.build_archive(
-            self.fixture.database,
-            self.fixture.evidence,
-            bad,
-            self.fixture.raw_captures,
-        )
 
         with self.assertRaisesRegex(pool.PoolValidationError, "UNPARSED capture body SHA-256 mismatch"):
-            merge.build_latest_pool(
-                self.base_archive,
-                [bad],
-                self.output,
-                "0123456789abcdef0123456789abcdef01234567",
+            pool.build_archive(
+                self.fixture.database,
+                self.fixture.evidence,
+                self.output / "must-not-publish.zip",
+                self.fixture.raw_captures,
             )
-        self.assertFalse((self.output / "LOTOSI_DATA_POOL.zip").exists())
-
-
+        self.assertFalse((self.output / "must-not-publish.zip").exists())
 
 if __name__ == "__main__":
     unittest.main()
