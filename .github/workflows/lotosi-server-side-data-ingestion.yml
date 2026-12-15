@@ -129,7 +129,7 @@ jobs:
         run: |
           set -euo pipefail
           tag='raw-evidence-lake-current'
-          dist="$RUNNER_TEMP/lotosi-raw-lake-dist"
+          dist="$RUNNER_TEMP/lotosi-history-dist"
           title='LOTOSI RAW Evidence Lake — unparsed source evidence only'
           notes='Append-only server-side raw evidence from the three approved providers. This release is not Canonical Data Pool and is not an APK/AI input.'
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
