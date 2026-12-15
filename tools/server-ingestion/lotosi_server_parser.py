@@ -672,3 +672,139 @@ def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]
             invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": f"{type(exc).__name__}: {exc}"})
     unique = {row.evidence_record_id: row for row in observations}
     return list(unique.values()), invalid, {"rawCaptureCount": len(manifest.get("captures", [])), "htmlPagesParsed": page_count}
+
+
+def parse_live_index_fixture_zip(path: Path) -> tuple[list[ParsedDraw], list[DrawAudit], dict[str, Any]]:
+    """Parse the 15 SHA-256-verified production-UA index pages used by Android CI."""
+    import csv
+    expected = {
+        (source, product)
+        for source in ACTIVE_SOURCES
+        for product in PRODUCTS
+    }
+    observations: list[ParsedDraw] = []
+    target_seen: set[tuple[str, str]] = set()
+    page_summary: dict[str, int] = {}
+    rejected_cards: list[dict[str, Any]] = []
+    with zipfile.ZipFile(path, "r") as archive:
+        try:
+            manifest_text = archive.read("manifest.tsv").decode("utf-8")
+        except (KeyError, UnicodeDecodeError) as exc:
+            raise ParseError("Live index fixture has no valid manifest.tsv.") from exc
+        rows = list(csv.DictReader(manifest_text.splitlines(), delimiter="\t"))
+        if len(rows) != 15:
+            raise ParseError(f"Live index fixture must contain exactly 15 source/product pages; got {len(rows)}.")
+        for item in rows:
+            name = item.get("baseTarget", "")
+            source = item.get("source", "")
+            products = item.get("productIds", "").split(",")
+            if len(products) != 1:
+                raise ParseError(f"Live index fixture has non-single product mapping: {name}")
+            product = products[0]
+            key = (source, product)
+            if key not in expected or key in target_seen:
+                raise ParseError(f"Unexpected or duplicate source/product page: {key}")
+            target_seen.add(key)
+            body_path = item.get("fixture", "")
+            try:
+                body = archive.read(body_path)
+            except KeyError as exc:
+                raise ParseError(f"Live index fixture body is missing: {body_path}") from exc
+            if len(body) != int(item.get("bodyBytes", "-1")) or sha256(body) != item.get("sha256"):
+                raise ParseError(f"Live index fixture body integrity mismatch: {body_path}")
+            if int(item.get("httpStatus", "0")) != 200 or "text/html" not in item.get("contentType", "").lower():
+                raise ParseError(f"Live index fixture is not a successful HTML response: {body_path}")
+            requested_url = item.get("requestedUrl", "")
+            final_url = item.get("finalUrl", "")
+            approved_url(source, requested_url)
+            approved_url(source, final_url)
+            retrieved_at = datetime.fromtimestamp(int(item["retrievedAtEpoch"]), timezone.utc).isoformat().replace("+00:00", "Z")
+            capture = {
+                "captureId": f"LIVE_FIXTURE:{source}:{product}:{sha256(body)}",
+                "source": source, "product": product, "role": "DISCOVERY_INDEX",
+                "classification": "UNPARSED_DISCOVERY_INDEX", "parserStatus": "NOT_APPLIED",
+                "quorumStatus": "NOT_EVALUATED", "canonicalAdmission": False,
+                "requestedUrl": requested_url, "finalUrl": final_url, "httpStatus": 200,
+                "retrievedAtUtc": retrieved_at,
+                "responseHeaders": {"content-type": item.get("contentType", "text/html")},
+                "bodyBytes": len(body), "sha256": sha256(body), "bodyPath": body_path,
+            }
+            card_rejections: list[dict[str, Any]] = []
+            candidates = parse_capture(source, product, "DISCOVERY_INDEX", body, final_url, card_rejections)
+            if not candidates and not card_rejections:
+                raise ParseError(f"Live index fixture produced no valid result observations: {source}/{product}")
+            count = 0
+            for candidate in candidates:
+                observations.append(build_observation(capture, candidate, body))
+                count += 1
+            page_summary[f"{source}::{product}"] = count
+            rejected_cards.extend({"captureId": capture["captureId"], **item} for item in card_rejections)
+    if target_seen != expected:
+        raise ParseError(f"Live index fixture source/product coverage mismatch: missing={sorted(expected-target_seen)}")
+    audits = verify_reconciliation(observations)
+    metadata = {
+        "verifiedIndexPages": len(target_seen),
+        "parsedObservationsBySourceProduct": page_summary,
+        "rejectedCards": rejected_cards,
+    }
+    return observations, audits, metadata
+
+
+def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audits: list[DrawAudit], metadata: dict[str, Any], output_dir: Path) -> dict[str, Any]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    evidence_dir = output_dir / "app_files" / "master-raw-lake" / "verified-source-evidence"
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    for row in records:
+        encoded = encode_evidence_v4(row)
+        record_id = sha256(encoded)
+        if record_id != row.evidence_record_id:
+            raise ParseError("V4 evidence metadata ID changed after serialization.")
+        metadata_path = evidence_dir / f"{record_id}.evidence.gz"
+        if not metadata_path.exists():
+            metadata_path.write_bytes(gzip.compress(encoded, compresslevel=9, mtime=0))
+
+    report_audits = [asdict(a) for a in audits]
+    true_audits = [a for a in audits if a.status == "TRUE"]
+    streams: dict[str, Any] = {}
+    for scope, (product, slots) in STREAMS.items():
+        rows = [a for a in true_audits if a.product_id == product and a.draw_slot in slots]
+        ids = sorted({a.draw_id for a in rows}, key=int)
+        streams[scope] = {
+            "trueDrawCount": len(ids),
+            "latestTrueDrawId": max(ids, key=int) if ids else None,
+            "latestContiguousTrueDrawCount": latest_contiguous(ids),
+            "minimumRequired": MINIMUM_DRAWS_PER_STREAM,
+            "quorumWindowReady": latest_contiguous(ids) >= MINIMUM_DRAWS_PER_STREAM,
+            "statusCounts": {
+                "TRUE": len(rows),
+                "PENDING": sum(a.product_id == product and a.draw_slot in slots and a.status == "PENDING" for a in audits),
+                "CONFLICT": sum(a.product_id == product and a.draw_slot in slots and a.status == "CONFLICT" for a in audits),
+            },
+        }
+    report = {
+        "schemaVersion": 1,
+        "parserVersion": PARSER_VERSION,
+        "createdAtUtc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "activeSources": sorted(ACTIVE_SOURCES),
+        "requiredQuorum": 2,
+        "sourceObservations": len(records),
+        "distinctDrawIdentities": len(audits),
+        "trueIdentities": sum(a.status == "TRUE" for a in audits),
+        "pendingIdentities": sum(a.status == "PENDING" for a in audits),
+        "conflictIdentities": sum(a.status == "CONFLICT" for a in audits),
+        "invalidCaptureOrCardCount": len(invalid),
+        "rawCaptureSummary": metadata,
+        "streams": streams,
+        "sourceQuorumWindowReady": all(row["quorumWindowReady"] for row in streams.values()),
+        "canonicalDatabaseReady": False,
+        "dataPoolReady": False,
+        "canonicalRowsCreated": 0,
+        "canonicalAdmission": "NOT_RUN",
+        "trainingEligible": False,
+        "notice": "2-of-3 TRUE is source quorum only. Canonical SQLite publication remains separately gated by full provenance/schema/raw-hash/161-consecutive checks.",
+        "audits": report_audits,
+        "invalid": invalid,
+    }
+    report_path = output_dir / "LOTOSI_SOURCE_RECONCILIATION_REPORT.json"
+    report_path.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    return report
