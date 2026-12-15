@@ -4,9 +4,13 @@ import json
 import sqlite3
 import tempfile
 import unittest
+import sys
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+TOOLS_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOLS_DIR.parent / "data-pool"))
 
 import build_data_pool as pool
 import lotosi_server_parser as parser
@@ -18,7 +22,12 @@ def make_parsed_row(source: str, product: str, draw_id: int, day: str, slot: str
     retrieved = draw_at + timedelta(minutes=20)
     body = f"raw-evidence:{source}:{product}:{draw_id}:{day}:{slot}:{json.dumps(result, sort_keys=True)}".encode()
     raw_sha = parser.sha256(body)
-    url = f"https://{ {'XSKT_COM_VN':'xskt.com.vn','MINH_CHINH':'www.minhchinh.com','MINH_NGOC_NET_VN':'xosominhngoc.net.vn'}[source] }/fixture/{product}/{draw_id}"
+    hosts = {
+        "XSKT_COM_VN": "xskt.com.vn",
+        "MINH_CHINH": "www.minhchinh.com",
+        "MINH_NGOC_NET_VN": "xosominhngoc.net.vn",
+    }
+    url = f"https://{hosts[source]}/fixture/{product}/{draw_id}"
     row = parser.ParsedDraw(
         source=source,
         product_id=product,
