@@ -12,6 +12,7 @@ sealed interface DashboardUiEvent {
     data object AuditFeatureStore : DashboardUiEvent
     data object InspectFeedbackReplayDataset : DashboardUiEvent
     data object AuditCanonicalHistoryCoverage : DashboardUiEvent
+    data object AuditRawWebsiteCaptureInventory : DashboardUiEvent
     data class RequestForecast(val productId: String, val drawSlot: String) : DashboardUiEvent
     data class RequestLottoForecast(val drawSlot: String) : DashboardUiEvent
     data class RequestG3Forecast(

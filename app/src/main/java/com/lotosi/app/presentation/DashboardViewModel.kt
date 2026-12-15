@@ -91,7 +91,8 @@ class DashboardViewModel(
     private val requestG3SessionForecastUseCase: RequestG3SessionForecastUseCase? = null,
     private val auditCanonicalHistoryCoverageUseCase: AuditCanonicalHistoryCoverageUseCase? = null,
     private val runLottoFiveThirtyFiveShadowDiagnosticUseCase: RunLottoFiveThirtyFiveShadowDiagnosticUseCase? = null,
-    private val freezeLottoFiveThirtyFiveShadowForecastUseCase: FreezeLottoFiveThirtyFiveShadowForecastUseCase? = null
+    private val freezeLottoFiveThirtyFiveShadowForecastUseCase: FreezeLottoFiveThirtyFiveShadowForecastUseCase? = null,
+    private val rawWebsiteCaptureInventory: com.lotosi.app.data.RawWebsiteCaptureInventory? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -129,6 +130,7 @@ class DashboardViewModel(
             DashboardUiEvent.AuditFeatureStore -> auditFeatureStore()
             DashboardUiEvent.InspectFeedbackReplayDataset -> inspectFeedbackReplayDataset()
             DashboardUiEvent.AuditCanonicalHistoryCoverage -> auditCanonicalHistoryCoverage()
+            DashboardUiEvent.AuditRawWebsiteCaptureInventory -> auditRawWebsiteCaptureInventory()
             is DashboardUiEvent.RequestForecast ->
                 requestForecast(event.productId, event.drawSlot)
             is DashboardUiEvent.RequestLottoForecast ->
@@ -985,6 +987,99 @@ class DashboardViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 _uiState.value = stateReducer.featureStoreInventoryFailed(_uiState.value, error)
+            }
+        }
+    }
+
+    /**
+     * Re-parses persisted UNPARSED captures offline. This audit never requests
+     * a provider, appends evidence, or writes Canonical History.
+     */
+    private fun auditRawWebsiteCaptureInventory() {
+        if (_uiState.value.rawWebsiteCaptureInventory.isLoading) return
+        val inventory = rawWebsiteCaptureInventory
+        if (inventory == null) {
+            _uiState.value = _uiState.value.copy(
+                rawWebsiteCaptureInventory = _uiState.value.rawWebsiteCaptureInventory.copy(
+                    isLoading = false,
+                    error = "Raw Website Capture Inventory is not configured."
+                )
+            )
+            return
+        }
+        _uiState.value = _uiState.value.copy(
+            rawWebsiteCaptureInventory = _uiState.value.rawWebsiteCaptureInventory.copy(
+                isLoading = true,
+                error = null
+            )
+        )
+        viewModelScope.launch {
+            try {
+                val report = withContext(Dispatchers.IO) { inventory.inspect() }
+                val productNames = LotteryProduct.entries.associate {
+                    it.productId to it.displayName
+                }
+                fun sourceLabel(sourceName: String): String = when (sourceName) {
+                    "XSKT_COM_VN" -> "XSKT"
+                    "MINH_CHINH" -> "Minh Chính"
+                    "MINH_NGOC_NET_VN" -> "Minh Ngọc"
+                    else -> sourceName
+                }
+                _uiState.value = _uiState.value.copy(
+                    rawWebsiteCaptureInventory = RawWebsiteCaptureInventoryUiState(
+                        isLoading = false,
+                        hasRun = true,
+                        totalStoredCaptureFiles = report.totalStoredCaptureFiles,
+                        readableCaptureCount = report.readableCaptureCount,
+                        unreadableCaptureCount = report.unreadableCaptureCount,
+                        discoveryCaptureCount = report.discoveryCaptureCount,
+                        datedResultCaptureCount = report.datedResultCaptureCount,
+                        legacyOrMissingProvenanceCount = report.legacyOrMissingProvenanceCount,
+                        rawBodyBlobCount = report.rawBodyBlobCount,
+                        rawStorageBytes = report.rawStorageBytes,
+                        products = report.products.map { row ->
+                            RawWebsiteCaptureProductUiState(
+                                productName = productNames[row.productId] ?: row.productId,
+                                candidateObservationCount = row.candidateObservationCount,
+                                distinctNaturalDrawIdCount = row.distinctNaturalDrawIdCount,
+                                unambiguousNaturalDrawIdCount = row.unambiguousNaturalDrawIdCount,
+                                latestNaturalDrawId = row.latestNaturalDrawId,
+                                contiguousLatestDrawCount = row.contiguousLatestDrawCount,
+                                ambiguousDrawIdCount = row.ambiguousNaturalDrawIds.size,
+                                conflictingPayloadDrawIdCount = row.conflictingPayloadDrawIds.size,
+                                minimumAcceptedDrawCount = row.minimumAcceptedDrawCount,
+                                maximumCaptureDrawCount = row.maximumCaptureDrawCount,
+                                targetReached = row.targetReached
+                            )
+                        },
+                        rows = report.rows.map { row ->
+                            RawWebsiteCaptureSourceRowUiState(
+                                sourceLabel = sourceLabel(row.source.name),
+                                productName = productNames[row.productId] ?: row.productId,
+                                captureCount = row.captureCount,
+                                parsedCandidateCount = row.parsedCandidateCount,
+                                distinctNaturalDrawIdCount = row.distinctNaturalDrawIdCount,
+                                unambiguousNaturalDrawIdCount = row.unambiguousNaturalDrawIdCount,
+                                contiguousLatestDrawCount = row.contiguousLatestDrawCount,
+                                latestNaturalDrawId = row.latestNaturalDrawId,
+                                ambiguousDrawIdCount = row.ambiguousNaturalDrawIds.size,
+                                conflictingPayloadDrawIdCount = row.conflictingPayloadDrawIds.size,
+                                parseFailureCount = row.parseFailureCount,
+                                accessThrottleCaptureCount = row.accessThrottleCaptureCount
+                            )
+                        }
+                    )
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    rawWebsiteCaptureInventory = _uiState.value.rawWebsiteCaptureInventory.copy(
+                        isLoading = false,
+                        error = "Không kiểm kê được RAW Data Lake: " +
+                            (error.message ?: error.javaClass.simpleName)
+                    )
+                )
             }
         }
     }

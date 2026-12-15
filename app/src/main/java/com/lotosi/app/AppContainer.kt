@@ -403,6 +403,10 @@ class AppContainer(context: Context) {
     val rawWebsiteCaptureClient = RawWebsiteCaptureClient(captureStore = rawWebsiteCaptureRepository)
     val primarySourceHttpClient = ApprovedPrimarySourceHttpClient()
     val primarySourceHtmlParser = PrimarySourceHtmlParser()
+    val rawWebsiteCaptureInventory = RawWebsiteCaptureInventory(
+        store = rawWebsiteCaptureRepository,
+        parser = primarySourceHtmlParser
+    )
     val primarySourceAdapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
         HttpPrimarySourceAdapter(source, primarySourceHttpClient, primarySourceHtmlParser, evidenceStore = immutableEvidenceRepository)
     }

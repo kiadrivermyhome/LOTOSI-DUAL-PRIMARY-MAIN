@@ -56,7 +56,8 @@ class DashboardViewModelFactory(
     private val requestG3SessionForecastUseCase: RequestG3SessionForecastUseCase? = null,
     private val auditCanonicalHistoryCoverageUseCase: AuditCanonicalHistoryCoverageUseCase? = null,
     private val runLottoFiveThirtyFiveShadowDiagnosticUseCase: RunLottoFiveThirtyFiveShadowDiagnosticUseCase? = null,
-    private val freezeLottoFiveThirtyFiveShadowForecastUseCase: FreezeLottoFiveThirtyFiveShadowForecastUseCase? = null
+    private val freezeLottoFiveThirtyFiveShadowForecastUseCase: FreezeLottoFiveThirtyFiveShadowForecastUseCase? = null,
+    private val rawWebsiteCaptureInventory: com.lotosi.app.data.RawWebsiteCaptureInventory? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -89,7 +90,8 @@ class DashboardViewModelFactory(
             requestG3SessionForecastUseCase,
             auditCanonicalHistoryCoverageUseCase,
             runLottoFiveThirtyFiveShadowDiagnosticUseCase,
-            freezeLottoFiveThirtyFiveShadowForecastUseCase
+            freezeLottoFiveThirtyFiveShadowForecastUseCase,
+            rawWebsiteCaptureInventory
         ) as T
     }
 }

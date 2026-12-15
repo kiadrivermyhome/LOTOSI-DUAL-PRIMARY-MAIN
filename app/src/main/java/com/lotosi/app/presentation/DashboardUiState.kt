@@ -32,6 +32,52 @@ data class ArchiveOverviewUiState(
     val error: String? = null
 )
 
+
+data class RawWebsiteCaptureSourceRowUiState(
+    val sourceLabel: String,
+    val productName: String,
+    val captureCount: Int,
+    val parsedCandidateCount: Int,
+    val distinctNaturalDrawIdCount: Int,
+    val unambiguousNaturalDrawIdCount: Int,
+    val contiguousLatestDrawCount: Int,
+    val latestNaturalDrawId: String?,
+    val ambiguousDrawIdCount: Int,
+    val conflictingPayloadDrawIdCount: Int,
+    val parseFailureCount: Int,
+    val accessThrottleCaptureCount: Int
+)
+
+data class RawWebsiteCaptureProductUiState(
+    val productName: String,
+    val candidateObservationCount: Int,
+    val distinctNaturalDrawIdCount: Int,
+    val unambiguousNaturalDrawIdCount: Int,
+    val latestNaturalDrawId: String?,
+    val contiguousLatestDrawCount: Int,
+    val ambiguousDrawIdCount: Int,
+    val conflictingPayloadDrawIdCount: Int,
+    val minimumAcceptedDrawCount: Int,
+    val maximumCaptureDrawCount: Int,
+    val targetReached: Boolean
+)
+
+data class RawWebsiteCaptureInventoryUiState(
+    val isLoading: Boolean = false,
+    val hasRun: Boolean = false,
+    val totalStoredCaptureFiles: Int = 0,
+    val readableCaptureCount: Int = 0,
+    val unreadableCaptureCount: Int = 0,
+    val discoveryCaptureCount: Int = 0,
+    val datedResultCaptureCount: Int = 0,
+    val legacyOrMissingProvenanceCount: Int = 0,
+    val rawBodyBlobCount: Int = 0,
+    val rawStorageBytes: Long = 0L,
+    val products: List<RawWebsiteCaptureProductUiState> = emptyList(),
+    val rows: List<RawWebsiteCaptureSourceRowUiState> = emptyList(),
+    val error: String? = null
+)
+
 data class CanonicalHistoryCoverageSlotUiState(
     val productId: String,
     val displayName: String,
@@ -601,6 +647,7 @@ data class DashboardUiState(
     val products: List<ProductRowUiState> = emptyList(),
     val archive: ArchiveOverviewUiState = ArchiveOverviewUiState(),
     val canonicalHistoryCoverage: CanonicalHistoryCoverageUiState = CanonicalHistoryCoverageUiState(),
+    val rawWebsiteCaptureInventory: RawWebsiteCaptureInventoryUiState = RawWebsiteCaptureInventoryUiState(),
     val updateAll: UpdateAllGamesUiState = UpdateAllGamesUiState(),
     val pairwiseOverlap: PairwiseOverlapUiState = PairwiseOverlapUiState(),
     val neuralAudit: NeuralAuditUiState = NeuralAuditUiState(),

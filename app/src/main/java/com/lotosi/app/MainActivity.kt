@@ -102,7 +102,8 @@ class MainActivity : ComponentActivity() {
                 app.container.requestG3SessionForecast,
                 app.container.auditCanonicalHistoryCoverage,
                 app.container.runLottoFiveThirtyFiveShadowDiagnostic,
-                app.container.freezeLottoFiveThirtyFiveShadowForecast
+                app.container.freezeLottoFiveThirtyFiveShadowForecast,
+                app.container.rawWebsiteCaptureInventory
             )
         )[DashboardViewModel::class.java]
 
