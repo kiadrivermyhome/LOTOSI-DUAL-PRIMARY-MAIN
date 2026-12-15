@@ -40,7 +40,9 @@ class BulkSourceReservoirCoordinator(
     private val historyReader: ProductSlotCanonicalHistoryReader,
     private val clock: Clock = LOTOSITime.systemClock(),
     private val maxRecordsPerProduct: Int = DEFAULT_RECORDS_PER_PRODUCT,
-    private val onDataChanged: () -> Unit = {}
+    private val onDataChanged: () -> Unit = {},
+    private val sourceIndexPollingGate: SourceIndexPollingGate = InMemorySourceIndexPollingGate(),
+    private val exactDrawLookupGate: ExactDrawLookupGate = InMemoryExactDrawLookupGate()
 ) : UpdateAllGamesRunner {
     private val runMutex = Mutex()
 
@@ -163,6 +165,39 @@ class BulkSourceReservoirCoordinator(
                     continue
                 }
             }
+            val nowLocal = clock.instant().atZone(LOTOSITime.zoneId)
+            val localDate = nowLocal.toLocalDate()
+            val localTime = nowLocal.toLocalTime()
+            val isInitialBootstrap = records.isEmpty()
+            val pollingWindow = if (product == LotteryProduct.LOTTO_5_35) {
+                if (isInitialBootstrap) {
+                    "INITIAL"
+                } else when {
+                    localTime.isBefore(java.time.LocalTime.of(13, 10)) -> "NIGHT_21"
+                    localTime.isBefore(java.time.LocalTime.of(21, 10)) -> "DAY_13"
+                    else -> "NIGHT_21"
+                }
+            } else {
+                "DAILY"
+            }
+            val pollingDate = when {
+                isInitialBootstrap -> localDate
+                product == LotteryProduct.LOTTO_5_35 &&
+                    localTime.isBefore(java.time.LocalTime.of(13, 10)) -> localDate.minusDays(1)
+                product != LotteryProduct.LOTTO_5_35 &&
+                    localTime.isBefore(java.time.LocalTime.of(21, 10)) -> localDate.minusDays(1)
+                else -> localDate
+            }
+            if (!sourceIndexPollingGate.tryAcquire(
+                    productId = product.productId,
+                    source = source,
+                    window = pollingWindow,
+                    date = pollingDate
+                )
+            ) {
+                indexOutcomes[source] = "SKIPPED_DAILY_LIMIT:$pollingWindow:$pollingDate"
+                continue
+            }
             indexPagesRequested++
             val fetch = try {
                 fetchSource(source, product.productId, url, RawWebsiteCaptureRole.DISCOVERY_INDEX, null)
@@ -207,6 +242,20 @@ class BulkSourceReservoirCoordinator(
                 is PrimarySourceHttpResult.Invalid ->
                     indexOutcomes[source] = "INDEX_INVALID: ${fetch.reason}"
             }
+        }
+
+        // A repeated manual tap or a second scheduler wake in the same source window
+        // is a no-network result, not a failed intake.
+        if (indexPagesRequested == 0 &&
+            PrimarySource.ACTIVE_PRIMARY_SOURCES.all { source ->
+                indexOutcomes[source]?.startsWith("SKIPPED_DAILY_LIMIT:") == true
+            }
+        ) {
+            return UpdateAllGamesSessionOutcome(
+                disposition = UpdateAllGamesDisposition.ALREADY_CURRENT,
+                plan = initialPlan,
+                summaryMessage = "ĐÃ GIỚI HẠN TẦN SUẤT: cửa sổ nguồn này đã được lấy; không gọi website lặp lại."
+            )
         }
 
         // Persist every successfully parsed discovery capture into the existing Raw Evidence
@@ -353,6 +402,18 @@ class BulkSourceReservoirCoordinator(
             )) {
                 if (verification.status == VerificationStatus.TRUE) break
                 if (source in captures) continue
+                // Historical identities are admitted only from the bounded initial
+                // indexes. Dated-page corroboration is reserved for current/recent draws;
+                // it is never used to crawl the 200-row history one page at a time.
+                val currentLocalDate = clock.instant().atZone(LOTOSITime.zoneId).toLocalDate()
+                if (drawDate.isBefore(currentLocalDate.minusDays(1))) {
+                    outcomes[source] = "HISTORICAL_EXACT_LOOKUP_SUPPRESSED"
+                    continue
+                }
+                if (!exactDrawLookupGate.tryAcquire(identity, source)) {
+                    outcomes[source] = "EXACT_LOOKUP_ALREADY_ATTEMPTED"
+                    continue
+                }
                 val route = PrimarySourceEndpointResolver.resolveDiscovery(
                     source = source,
                     productId = identity.productId,
