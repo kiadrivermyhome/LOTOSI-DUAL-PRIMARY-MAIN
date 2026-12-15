@@ -96,7 +96,7 @@ jobs:
           name: LOTOSI-Approved-Provider-Historical-Capture
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          run-id: ${{ steps.live_capture.outputs.run_id }}
+          run-id: ${{ steps.capture.outputs.run_id }}
           path: provider-capture
 
       - name: Extract SHA-256-verified parser DOM fixtures
