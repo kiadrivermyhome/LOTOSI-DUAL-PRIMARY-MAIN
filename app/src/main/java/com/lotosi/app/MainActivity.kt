@@ -150,7 +150,10 @@ class MainActivity : ComponentActivity() {
             onInspectBackupFile = { inspectBackupFileOnDevice() },
             githubSyncConfigured = app.container.githubDeviceAuthRepository.isConfigured,
             githubSyncAuthorized = app.container.githubDeviceAuthRepository.isAuthorized(),
-            onConnectGitHubSync = { connectGitHubSync() }
+            onConnectGitHubSync = { connectGitHubSync() },
+            onAuditRawWebsiteCaptureInventory = {
+                viewModel.onEvent(DashboardUiEvent.AuditRawWebsiteCaptureInventory)
+            }
         )
         setContentView(screen.root)
         ViewCompat.setOnApplyWindowInsetsListener(screen.root) { view, insets ->
