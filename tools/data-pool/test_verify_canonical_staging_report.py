@@ -128,7 +128,7 @@ class CanonicalStagingProvenanceTests(unittest.TestCase):
         report = ready_report()
         tampered = self.root / "tampered.db"
         tampered.write_bytes(DATABASE_BYTES + b"-tampered")
-        with self.assertRaisesRegex(validator.StagingReportRejected, "byte count"):
+        with self.assertRaisesRegex(validator.StagingReportRejected, "file size"):
             self.verify(report, database=tampered)
         tampered.write_bytes(b"x" * len(DATABASE_BYTES))
         with self.assertRaisesRegex(validator.StagingReportRejected, "SHA-256"):
