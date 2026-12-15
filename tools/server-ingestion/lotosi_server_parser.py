@@ -231,3 +231,180 @@ def three_digit_result(product: str, groups: dict[str, list[str]]) -> dict[str, 
             raise ParseError(f"{product} {name} requires exactly {count} three-digit strings.")
         normalized[name] = sorted(values)
     return {"prizeGroups": normalized}
+
+def normalized_result(product: str, result: dict[str, Any]) -> str:
+    if product in {"MEGA_6_45", "POWER_6_55", "LOTTO_5_35"}:
+        value = ",".join(result["mainNumbers"])
+        if result.get("specialNumber") is not None:
+            value += "|S:" + result["specialNumber"]
+        return value
+    return "|".join(
+        name + ":" + ",".join(result["prizeGroups"][name])
+        for name in sorted(result["prizeGroups"])
+    )
+
+
+def parse_3d_rows(table: Tag, source: str, product: str) -> dict[str, list[str]]:
+    groups: dict[str, list[str]] = {}
+    for row in table.select("tr"):
+        cells = row.find_all("td", recursive=False)
+        if len(cells) < 2:
+            continue
+        label = compact(cells[0]).lower()
+        if cells[0].has_attr("colspan") or "trùng" in label or "max 3d+" in label or label.startswith("g. phụ đb") or "đb phụ" in label or "phụ đb" in label:
+            continue
+        if source == "XSKT_COM_VN":
+            if product == "MAX_3D":
+                markers = (("giải nhất", "SPECIAL"), ("giải nhì", "FIRST"), ("giải ba", "SECOND"), ("giải tư", "THIRD"))
+            else:
+                markers = (("giải đb", "SPECIAL"), ("đb", "SPECIAL"), ("giải nhất", "FIRST"), ("giải nhì", "SECOND"), ("giải ba", "THIRD"))
+        else:
+            markers = (("đặc biệt", "SPECIAL"), ("giải nhất", "FIRST"), ("giải nhì", "SECOND"), ("giải ba", "THIRD"))
+        group = next((name for marker, name in markers if marker in label or label == marker), None)
+        if not group:
+            continue
+        values = THREE_DIGIT_RE.findall(compact(cells[1]))
+        if values:
+            if group in groups:
+                raise ParseError(f"{source} {product} has a duplicate 3D prize group {group}.")
+            groups[group] = values
+    return groups
+
+
+def append_card_rejection(
+    rejections: list[dict[str, Any]] | None,
+    source: str,
+    product: str,
+    identity_text: str,
+    error: ParseError,
+) -> None:
+    if rejections is None:
+        return
+    match = DRAW_ID_RE.search(identity_text or "")
+    rejected_id = None
+    if match:
+        try:
+            rejected_id = normalize_draw_id(match.group(1))
+        except ParseError:
+            pass
+    rejections.append({
+        "source": source,
+        "product": product,
+        "drawId": rejected_id,
+        "providerLabel": (identity_text or "")[:300],
+        "reason": str(error),
+        "canonicalAdmission": False,
+    })
+
+
+def parse_xskt_page(
+    raw_html: bytes, source_url: str, product_scope: str,
+    rejections: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    soup = BeautifulSoup(raw_html, "html.parser")
+    heading = compact(soup.select_one("#center-content > .box-kq-toanquoc > h1"))
+    page_product = product_from_text(heading)
+    if page_product and page_product != product_scope:
+        raise ParseError(f"XSKT page heading identifies {page_product}, not {product_scope}.")
+    records: list[dict[str, Any]] = []
+
+    def append_record(identity_text: str, context: str, table: Tag, date_element: Tag, product: str, slot: str):
+        did = draw_id(identity_text)
+        day = xskt_issue_date(date_element, source_url) or draw_date(context)
+        if product == "LOTTO_5_35":
+            cells = table.select("td.megaresult")
+            values = TWO_DIGIT_RE.findall(compact(cells[0])) if cells else []
+            if len(values) != 6:
+                raise ParseError("XSKT Lotto requires five main numbers and one bonus.")
+            result = number_result(product, values[:5], values[-1])
+        elif product in {"MEGA_6_45", "POWER_6_55"}:
+            cells = table.select("td.megaresult")
+            main_cell = next((cell for cell in cells if not (cell.parent and "jp2" in (cell.parent.get("class") or []))), None)
+            if main_cell is None:
+                raise ParseError(f"XSKT {product} main-number cell is missing.")
+            main = TWO_DIGIT_RE.findall(compact(main_cell))
+            if product == "MEGA_6_45":
+                result = number_result(product, main, None)
+            else:
+                special_cell = table.select_one("tr.jp2 td.megaresult")
+                specials = TWO_DIGIT_RE.findall(compact(special_cell))
+                if len(specials) != 1:
+                    raise ParseError("XSKT Power requires exactly one separate special number.")
+                result = number_result(product, main, specials[0])
+        else:
+            result = three_digit_result(product, parse_3d_rows(table, "XSKT_COM_VN", product))
+        records.append({"product_id": product, "draw_id": did, "draw_date": day, "draw_slot": slot, "result": result})
+
+    if product_scope == "LOTTO_5_35":
+        for table in soup.select("table.result"):
+            meta = compact(table.select_one(".kmt"))
+            container = table.find_parent("div", class_="box-ketqua")
+            context = compact(container) if container else compact(table)
+            card_product = page_product or product_from_text(context)
+            if card_product != product_scope:
+                continue
+            try:
+                slot = lotto_slot(meta + " " + context)
+                append_record(meta, context, table, table, product_scope, slot)
+            except ParseError as exc:
+                append_card_rejection(rejections, "XSKT_COM_VN", product_scope, meta, exc)
+    else:
+        for container in soup.select("div.box-ketqua"):
+            context = compact(container)
+            card_product = page_product or product_from_text(context)
+            if card_product != product_scope:
+                continue
+            table = container.select_one("table.max3d") if product_scope in {"MAX_3D", "MAX_3D_PRO"} else container.select_one("table.result")
+            if table is None:
+                append_card_rejection(rejections, "XSKT_COM_VN", product_scope, compact(container.select_one(".kmt")), ParseError("XSKT result table is missing."))
+                continue
+            meta = compact(table.select_one(".kmt"))
+            try:
+                append_record(meta, context, table, container, product_scope, "EVENING")
+            except ParseError as exc:
+                append_card_rejection(rejections, "XSKT_COM_VN", product_scope, meta, exc)
+    return records
+
+
+def parse_minh_chinh_page(
+    raw_html: bytes, product_scope: str | None = None,
+    rejections: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    soup = BeautifulSoup(raw_html, "html.parser")
+    records: list[dict[str, Any]] = []
+    for content in soup.select("div.content_vl"):
+        parent = content.parent
+        title = compact(parent.select_one(".title")) if parent else ""
+        product = product_from_text(title)
+        if product not in PRODUCTS or (product_scope and product != product_scope):
+            continue
+        meta = compact(content.select_one(".ngay"))
+        try:
+            did, day = draw_id(meta), draw_date(meta)
+            slot = lotto_slot(meta) if product == "LOTTO_5_35" else "EVENING"
+            box = content.select_one(".box_ketqua")
+            if product in {"MEGA_6_45", "POWER_6_55", "LOTTO_5_35"} and box is None:
+                raise ParseError(f"Minh Chính {product} result-ball container is missing.")
+            if product == "MEGA_6_45":
+                main = [n.get_text(strip=True) for n in box.select("span.ball_mega")]
+                result = number_result(product, main, None)
+            elif product == "POWER_6_55":
+                main = [n.get_text(strip=True) for n in box.select("span.ball_power")]
+                special = [n.get_text(strip=True) for n in box.select("span.ball_power2")]
+                if len(special) != 1:
+                    raise ParseError("Minh Chính Power requires one special number.")
+                result = number_result(product, main, special[0])
+            elif product == "LOTTO_5_35":
+                main = [n.get_text(strip=True) for n in box.select("span.ball_lotto")]
+                special = [n.get_text(strip=True) for n in box.select("span.ball_lotto_2")]
+                if len(special) != 1:
+                    raise ParseError("Minh Chính Lotto requires one special number.")
+                result = number_result(product, main, special[0])
+            else:
+                table = content.select_one("table.table_max3d")
+                if table is None:
+                    raise ParseError(f"Minh Chính {product} 3D result table is missing.")
+                result = three_digit_result(product, parse_3d_rows(table, "MINH_CHINH", product))
+            records.append({"product_id": product, "draw_id": did, "draw_date": day, "draw_slot": slot, "result": result})
+        except ParseError as exc:
+            append_card_rejection(rejections, "MINH_CHINH", product, meta, exc)
