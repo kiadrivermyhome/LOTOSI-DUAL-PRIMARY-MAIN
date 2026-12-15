@@ -21,6 +21,11 @@ ALLOWED_HOSTS = {
     "xosominhngoc.net.vn", "www.xosominhngoc.net.vn",
     "minhchinh.com", "www.minhchinh.com",
 }
+SOURCE_HOSTS = {
+    "XSKT_COM_VN": {"xskt.com.vn", "www.xskt.com.vn"},
+    "MINH_NGOC_NET_VN": {"xosominhngoc.net.vn", "www.xosominhngoc.net.vn"},
+    "MINH_CHINH": {"minhchinh.com", "www.minhchinh.com"},
+}
 CAPTURED_HEADERS = {
     "content-type", "content-length", "content-encoding", "last-modified",
     "etag", "cache-control", "date", "expires", "vary", "server", "age",
@@ -71,10 +76,11 @@ def key(target: dict[str, str]) -> str:
     return f"{target['source']}::{target['product']}::DISCOVERY_INDEX"
 
 
-def validate_url(url: str) -> None:
+def validate_url(url: str, expected_source: str | None = None) -> None:
     parsed = urllib.parse.urlsplit(url)
     host = (parsed.hostname or "").lower()
-    if (parsed.scheme.lower() != "https" or host not in ALLOWED_HOSTS
+    allowed_hosts = SOURCE_HOSTS.get(expected_source, ALLOWED_HOSTS)
+    if (parsed.scheme.lower() != "https" or host not in allowed_hosts
             or parsed.username is not None or parsed.password is not None
             or parsed.port not in (None, 443) or parsed.fragment):
         raise ValueError(f"URL outside approved HTTPS provider policy: {url}")
@@ -84,7 +90,7 @@ def validate_target(target: dict[str, str]) -> None:
     expected = next((item for item in TARGETS if item["name"] == target.get("name")), None)
     if expected is None or any(target.get(field) != expected[field] for field in ("source", "product", "url")):
         raise ValueError(f"Not one of the 15 approved discovery endpoints: {target!r}")
-    validate_url(target["url"])
+    validate_url(target["url"], target["source"])
 
 
 def empty_manifest() -> dict[str, Any]:
@@ -123,12 +129,16 @@ def safe_headers(headers: Any) -> dict[str, str]:
 
 
 class SafeRedirect(urllib.request.HTTPRedirectHandler):
+    def __init__(self, source: str):
+        super().__init__()
+        self.source = source
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        validate_url(newurl)
+        validate_url(newurl, self.source)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def read_response(request: urllib.request.Request, opener: Any):
+def read_response(request: urllib.request.Request, opener: Any, source: str):
     try:
         response = opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS)
     except urllib.error.HTTPError as error:
@@ -136,7 +146,7 @@ def read_response(request: urllib.request.Request, opener: Any):
     try:
         status = int(response.getcode())
         final_url = response.geturl()
-        validate_url(final_url)
+        validate_url(final_url, source)
         body = response.read(MAX_RESPONSE_BYTES + 1)
         if len(body) > MAX_RESPONSE_BYTES:
             raise ValueError(f"Response exceeds {MAX_RESPONSE_BYTES} bytes; refusing a truncated capture.")
@@ -194,10 +204,10 @@ def collect_target(target, manifest, bodies, *, now=None, opener=None):
     if checkpoint.get("lastModified"):
         headers["If-Modified-Since"] = checkpoint["lastModified"]
     request = urllib.request.Request(target["url"], headers=headers, method="GET")
-    opener = opener or urllib.request.build_opener(SafeRedirect())
+    opener = opener or urllib.request.build_opener(SafeRedirect(target["source"]))
 
     try:
-        status, body, response_headers, final_url = read_response(request, opener)
+        status, body, response_headers, final_url = read_response(request, opener, target["source"])
         meta = safe_headers(response_headers)
         previous_sha = checkpoint.get("lastCaptureSha256")
         if status == 304:
