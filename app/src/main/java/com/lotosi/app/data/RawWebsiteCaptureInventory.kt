@@ -45,8 +45,8 @@ class RawWebsiteCaptureInventory(
         }
         val discovery = captures.filter {
             it.role == RawWebsiteCaptureRole.DISCOVERY_INDEX &&
-                it.source in PrimarySource.ACTIVE_PRIMARY_SOURCES &&
-                it.productId in LotteryProduct.entries.map(LotteryProduct::productId)
+                it.source != null && it.source in PrimarySource.ACTIVE_PRIMARY_SOURCES &&
+                it.productId != null && it.productId in LotteryProduct.entries.map(LotteryProduct::productId)
         }
         val dated = captures.count { it.role == RawWebsiteCaptureRole.DATED_RESULT }
         val rows = PrimarySource.ACTIVE_PRIMARY_SOURCES.flatMap { source ->
