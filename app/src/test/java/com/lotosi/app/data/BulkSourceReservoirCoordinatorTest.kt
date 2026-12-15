@@ -215,18 +215,35 @@ class BulkSourceReservoirCoordinatorTest {
                 requestedUrl: String,
                 httpStatusCode: Int,
                 responseHeaders: Map<String, String>
-            ): SourceFetchResult = SourceFetchResult.Found(
-                capture(
-                    source = source,
-                    identity = identity(query.productId, query.targetDrawId!!, query.drawSlot),
-                    url = sourceUrl,
-                    raw = rawEvidence,
-                    retrievedAt = retrievedAt,
-                    requestedUrl = requestedUrl,
-                    status = httpStatusCode,
-                    headers = responseHeaders
+            ): SourceFetchResult {
+                // Existing-history incremental refresh supplies an exact local date,
+                // not targetDrawId. The provider-issued Draw ID comes from the
+                // dated-page fixture; the date/slot remain separate identity fields.
+                val drawIdentity = if (query.localDate != null) {
+                    DrawIdentity(
+                        productId = query.productId,
+                        drawId = "01432",
+                        drawAt = query.localDate.atTime(18, 0)
+                            .atZone(com.lotosi.app.domain.LOTOSITime.zoneId)
+                            .toInstant(),
+                        drawSlot = query.drawSlot
+                    )
+                } else {
+                    identity(query.productId, requireNotNull(query.targetDrawId), query.drawSlot)
+                }
+                return SourceFetchResult.Found(
+                    capture(
+                        source = source,
+                        identity = drawIdentity,
+                        url = sourceUrl,
+                        raw = rawEvidence,
+                        retrievedAt = retrievedAt,
+                        requestedUrl = requestedUrl,
+                        status = httpStatusCode,
+                        headers = responseHeaders
+                    )
                 )
-            )
+            }
         }
         val manual = RecordingManualRefreshRunner()
         val history = CanonicalHistoryFixtureReader(
@@ -262,23 +279,31 @@ class BulkSourceReservoirCoordinatorTest {
         val summary = (result as UpdateAllGamesRunResult.Completed).summary
 
         assertEquals(5, summary.completedTasks)
-        assertEquals(4, summary.counts.saved)
-        assertEquals(2, summary.counts.alreadyCurrent)
+        // Existing Canonical products never re-download their 200-draw indexes.
+        // Only Saturday Power receives one dated result-page request per provider.
+        // Products without local history still perform their one-time initial intake.
+        assertEquals(5, summary.counts.saved)
+        assertEquals(0, summary.counts.alreadyCurrent)
         assertEquals(0, summary.counts.failed)
-        assertEquals(4, manual.calls.size)
+        assertEquals(5, manual.calls.size)
         assertTrue(manual.calls.none { it.identity in identities })
+        assertTrue(manual.calls.any {
+            it.identity.productId == "POWER_6_55" && it.identity.drawId == "01432"
+        })
 
-        // Every parsed discovery capture is retained in Raw Evidence before quorum.
-        // The two pre-existing XSKT records are reused; 16 other source/identity
-        // observations are appended, while Canonical TRUE rows remain unchanged.
-        assertEquals(16, evidenceStore.appendedRecords.size)
+        // Raw source observations are retained before the unchanged 2-of-3 gate.
+        // Three remaining products bootstrap their indexes; Power uses the
+        // three dated result pages only; Mega is not scheduled on Saturday.
+        assertEquals(15, evidenceStore.appendedRecords.size)
         assertEquals(
             setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH, PrimarySource.MINH_NGOC_NET_VN),
             evidenceStore.appendedRecords.map { it.observation.source }.toSet()
         )
-        assertEquals(18, evidenceStore.listRecordIds().size)
-        assertEquals(listOf(18), callbackObservedEvidenceCounts)
-        assertEquals(5, requests.count { it.first == PrimarySource.MINH_CHINH })
+        assertEquals(17, evidenceStore.listRecordIds().size)
+        assertEquals(listOf(17), callbackObservedEvidenceCounts)
+        assertEquals(4, requests.count { it.first == PrimarySource.MINH_CHINH })
+        assertTrue(requests.none { (_, url) -> url.contains("xsmega645/200-ngay") })
+        assertTrue(requests.none { (_, url) -> url.contains("xspower/200-ngay") })
     }
 
     @Test
