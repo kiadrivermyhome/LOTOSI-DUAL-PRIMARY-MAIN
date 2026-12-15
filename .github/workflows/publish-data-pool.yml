@@ -81,9 +81,12 @@ jobs:
           set -euo pipefail
           report="$STAGING_DIR/LOTOSI_CANONICAL_BUILD_REPORT.json"
           test -s "$report"
+          database="$STAGING_DIR/database/lotosi-canonical-history.db"
+          test -s "$database"
           python tools/data-pool/verify_canonical_staging_report.py \
             --report "$report" \
-            --source-commit "$SOURCE_COMMIT_SHA"
+            --source-commit "$SOURCE_COMMIT_SHA" \
+            --database "$database"
 
       - name: Build and validate the immutable 161-draw pool
         id: pool
