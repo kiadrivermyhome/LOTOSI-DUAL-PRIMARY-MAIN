@@ -158,9 +158,12 @@ class LOTOSIAutomaticDrawSyncWorker(
         } catch (_: Exception) {
             Result.retry()
         } finally {
-            // Chain the next post-result run after this unique work item finishes.
-            // The source gates make retries/restarts idempotent and prevent repeated HTTP calls.
-            runCatching { LOTOSIAutomaticDrawSyncScheduler.scheduleNext(applicationContext) }
+            // Do not resurrect the unique chain when WorkManager or a test fixture
+            // explicitly cancels this worker. Normal completion still schedules
+            // the next post-result slot; source gates keep it idempotent.
+            if (!isStopped) {
+                runCatching { LOTOSIAutomaticDrawSyncScheduler.scheduleNext(applicationContext) }
+            }
         }
     }
 }

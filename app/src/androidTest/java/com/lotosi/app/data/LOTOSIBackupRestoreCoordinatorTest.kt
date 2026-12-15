@@ -2,6 +2,7 @@ package com.lotosi.app.data
 
 import android.content.ContentUris
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -38,8 +39,9 @@ class LOTOSIBackupRestoreCoordinatorTest {
 
     @Before
     fun setUp() {
-        clearFixedBackupRows()
+        // Stop the Application.onCreate background chain before touching fixtures.
         stopAutomaticSyncForTest()
+        clearFixedBackupRows()
         context.deleteDatabase(DATABASE_NAME)
         repository = SqliteCanonicalDrawHistoryRepository(context)
         preferences = context.getSharedPreferences(CHECKPOINT_PREFERENCES_NAME, android.content.Context.MODE_PRIVATE)
@@ -51,13 +53,15 @@ class LOTOSIBackupRestoreCoordinatorTest {
 
     @After
     fun tearDown() {
-        stopAutomaticSyncForTest()
-        repository.close()
+        // JUnit invokes @After even when @Before fails. Avoid masking the original
+        // setup error with an uninitialized lateinit fixture.
+        runCatching { stopAutomaticSyncForTest() }
+        if (::repository.isInitialized) runCatching { repository.close() }
         context.deleteDatabase(DATABASE_NAME)
-        fixtureDirectory.deleteRecursively()
+        if (::fixtureDirectory.isInitialized) fixtureDirectory.deleteRecursively()
         File(context.filesDir, MasterRawLakeStorage.ROOT_DIRECTORY_NAME).deleteRecursively()
-        preferences.edit().clear().commit()
-        clearFixedBackupRows()
+        if (::preferences.isInitialized) preferences.edit().clear().commit()
+        runCatching { clearFixedBackupRows() }
     }
 
     @Test
@@ -316,20 +320,42 @@ class LOTOSIBackupRestoreCoordinatorTest {
      * that work before resetting the fixture or asserting an exact restored map.
      */
     private fun stopAutomaticSyncForTest() {
-        WorkManager.getInstance(context)
-            .cancelUniqueWork(LOTOSIAutomaticDrawSyncScheduler.UNIQUE_WORK_NAME)
-            .result
-            .get(WORK_MANAGER_OPERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        val manager = WorkManager.getInstance(context)
+        val deadline = SystemClock.elapsedRealtime() +
+            TimeUnit.SECONDS.toMillis(WORK_MANAGER_OPERATION_TIMEOUT_SECONDS)
+        var consecutiveQuietReads = 0
+        var activeWork = emptyList<String>()
 
-        val remaining = WorkManager.getInstance(context)
-            .getWorkInfosForUniqueWork(LOTOSIAutomaticDrawSyncScheduler.UNIQUE_WORK_NAME)
-            .get(WORK_MANAGER_OPERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        // A worker can append its next run from finally while cancellation is in
+        // flight. Re-cancel and re-read until the unique chain is quiescent.
+        while (SystemClock.elapsedRealtime() < deadline) {
+            manager.cancelUniqueWork(LOTOSIAutomaticDrawSyncScheduler.UNIQUE_WORK_NAME)
+                .result.get(5, TimeUnit.SECONDS)
+            manager.cancelUniqueWork(LOTOSIAutomaticDrawSyncScheduler.LEGACY_UNIQUE_WORK_NAME)
+                .result.get(5, TimeUnit.SECONDS)
 
-        check(remaining.none { it.state == androidx.work.WorkInfo.State.ENQUEUED ||
-            it.state == androidx.work.WorkInfo.State.BLOCKED ||
-            it.state == androidx.work.WorkInfo.State.RUNNING }) {
-            "Automatic draw sync must be stopped before checkpoint restore instrumentation."
+            val remaining = manager
+                .getWorkInfosForUniqueWork(LOTOSIAutomaticDrawSyncScheduler.UNIQUE_WORK_NAME)
+                .get(5, TimeUnit.SECONDS)
+            activeWork = remaining.filter {
+                it.state == androidx.work.WorkInfo.State.ENQUEUED ||
+                    it.state == androidx.work.WorkInfo.State.BLOCKED ||
+                    it.state == androidx.work.WorkInfo.State.RUNNING
+            }.map { "${it.id}:${it.state}" }
+
+            if (activeWork.isEmpty()) {
+                consecutiveQuietReads++
+                if (consecutiveQuietReads >= REQUIRED_QUIET_WORK_MANAGER_READS) return
+            } else {
+                consecutiveQuietReads = 0
+            }
+            SystemClock.sleep(WORK_MANAGER_QUIET_READ_INTERVAL_MS)
         }
+
+        error(
+            "Automatic draw sync did not become idle before checkpoint restore instrumentation. " +
+                "Active work: " + activeWork.joinToString()
+        )
     }
 
     private fun createBackupWithCanonicalDraw(): File {
@@ -444,6 +470,8 @@ class LOTOSIBackupRestoreCoordinatorTest {
         const val ATTEMPT_KEY = "attempt:POWER_6_55:EVENING:2026-12-05"
         const val NOT_PUBLISHED_KEY = "not_published:MAX_3D:EVENING:2026-12-05"
         const val WORK_MANAGER_OPERATION_TIMEOUT_SECONDS = 30L
+        const val REQUIRED_QUIET_WORK_MANAGER_READS = 3
+        const val WORK_MANAGER_QUIET_READ_INTERVAL_MS = 100L
     }
 
     @Test
