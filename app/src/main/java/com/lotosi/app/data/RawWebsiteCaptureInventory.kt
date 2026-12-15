@@ -37,10 +37,14 @@ data class RawWebsiteCaptureProductCoverage(
     val contiguousLatestDrawCount: Int,
     val ambiguousNaturalDrawIds: List<String>,
     val conflictingPayloadDrawIds: List<String>,
-    val targetDrawCount: Int = TARGET_RAW_DRAW_COUNT
+    /** Minimum continuous RAW window accepted for this stage. */
+    val minimumAcceptedDrawCount: Int = MINIMUM_ACCEPTED_RAW_DRAW_COUNT,
+    /** Hard ceiling; collecting more history is outside this intake scope. */
+    val maximumCaptureDrawCount: Int = MAXIMUM_RAW_DRAW_COUNT
 ) {
     val targetReached: Boolean
-        get() = contiguousLatestDrawCount >= targetDrawCount
+        get() = contiguousLatestDrawCount >= minimumAcceptedDrawCount &&
+            contiguousLatestDrawCount <= maximumCaptureDrawCount
 }
 
 data class RawWebsiteCaptureInventoryReport(
@@ -268,7 +272,7 @@ class RawWebsiteCaptureInventory(
         val newest = ids.maxOrNull() ?: return 0
         var expected = newest
         var count = 0
-        while (expected in ids && count < TARGET_RAW_DRAW_COUNT) {
+        while (expected in ids && count < MAXIMUM_RAW_DRAW_COUNT) {
             count++
             expected -= BigInteger.ONE
         }
@@ -276,6 +280,7 @@ class RawWebsiteCaptureInventory(
     }
 
     private companion object {
-        const val TARGET_RAW_DRAW_COUNT = 200
+        const val MINIMUM_ACCEPTED_RAW_DRAW_COUNT = 199
+        const val MAXIMUM_RAW_DRAW_COUNT = 200
     }
 }

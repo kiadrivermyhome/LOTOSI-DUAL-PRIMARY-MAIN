@@ -230,4 +230,37 @@ class RawWebsiteCaptureInventoryTest {
     }
 
     }
+    @Test
+    fun rawReservoirAccepts199ConsecutiveDrawIdsAndKeeps200AsTheMaximum() {
+        val acceptedAt199 = RawWebsiteCaptureProductCoverage(
+            productId = "MEGA_6_45",
+            candidateObservationCount = 199,
+            distinctNaturalDrawIdCount = 199,
+            unambiguousNaturalDrawIdCount = 199,
+            latestNaturalDrawId = "01596",
+            contiguousLatestDrawCount = 199,
+            ambiguousNaturalDrawIds = emptyList(),
+            conflictingPayloadDrawIds = emptyList()
+        )
+        val acceptedAt200 = acceptedAt199.copy(
+            candidateObservationCount = 200,
+            distinctNaturalDrawIdCount = 200,
+            unambiguousNaturalDrawIdCount = 200,
+            contiguousLatestDrawCount = 200
+        )
+        val notAcceptedAt198 = acceptedAt199.copy(
+            candidateObservationCount = 198,
+            distinctNaturalDrawIdCount = 198,
+            unambiguousNaturalDrawIdCount = 198,
+            contiguousLatestDrawCount = 198
+        )
+
+        assertEquals(199, acceptedAt199.minimumAcceptedDrawCount)
+        assertEquals(200, acceptedAt199.maximumCaptureDrawCount)
+        assertTrue(acceptedAt199.targetReached)
+        assertTrue(acceptedAt200.targetReached)
+        assertTrue(!notAcceptedAt198.targetReached)
+    }
+
+
 }
