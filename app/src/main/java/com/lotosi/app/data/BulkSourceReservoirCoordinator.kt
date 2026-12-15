@@ -162,6 +162,10 @@ class BulkSourceReservoirCoordinator(
 
         if (isInitialBootstrap) {
             for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+                if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
+                    indexOutcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
+                    continue
+                }
                 // Re-parse the newest persisted raw index before considering a
                 // network request. This is the retry-safe resume path.
                 val storedRaw = rawCaptureClient?.readLatestDiscoveryCapture(source, product.productId)
@@ -171,7 +175,14 @@ class BulkSourceReservoirCoordinator(
                     // 24 hours from its capture before another request is eligible.
                     indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_PAGE"
                     val retryNotBefore = storedRaw.retrievedAt.plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS)
-                    if (clock.instant().isBefore(retryNotBefore)) continue
+                    if (clock.instant().isBefore(retryNotBefore)) {
+                        sourceIndexPollingGate.markSourceThrottled(
+                            source,
+                            storedRaw.retrievedAt.toEpochMilli()
+                        )
+                        indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_PAGE"
+                        continue
+                    }
                 } else if (storedRaw != null) {
                     sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
                     val batch = parseDiscoveryIndexCapture(
@@ -250,6 +261,7 @@ class BulkSourceReservoirCoordinator(
                         // It is preserved in UNPARSED but never counts as a completed
                         // history index or a lottery result.
                         if (isProviderAccessThrottlePage(fetch.response.body)) {
+                            sourceIndexPollingGate.markSourceThrottled(source, clock.millis())
                             indexOutcomes[source] = "SOURCE_ACCESS_THROTTLED_HTTP200"
                             continue
                         }
@@ -281,8 +293,10 @@ class BulkSourceReservoirCoordinator(
                     }
                     PrimarySourceHttpResult.NotPublished ->
                         indexOutcomes[source] = "INDEX_NOT_PUBLISHED"
-                    is PrimarySourceHttpResult.Unavailable ->
+                    is PrimarySourceHttpResult.Unavailable -> {
+                        markSourceCooldownForHttpRefusal(source, fetch.reason)
                         indexOutcomes[source] = "INDEX_UNAVAILABLE: ${fetch.reason}"
+                    }
                     is PrimarySourceHttpResult.Invalid ->
                         indexOutcomes[source] = "INDEX_INVALID: ${fetch.reason}"
                 }
@@ -292,6 +306,10 @@ class BulkSourceReservoirCoordinator(
             // It asks each approved provider only for today's dated result page,
             // on the configured draw day and after the result-available time.
             for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+                if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
+                    indexOutcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
+                    continue
+                }
                 if (!sourceIndexPollingGate.tryAcquire(
                         productId = product.productId,
                         source = source,
@@ -328,6 +346,7 @@ class BulkSourceReservoirCoordinator(
                     is PrimarySourceHttpResult.Success -> {
                         if (rawCaptureClient != null) onDataChanged()
                         if (isProviderAccessThrottlePage(fetch.response.body)) {
+                            sourceIndexPollingGate.markSourceThrottled(source, clock.millis())
                             indexOutcomes[source] = "DAILY_SOURCE_ACCESS_THROTTLED_HTTP200"
                             continue
                         }
@@ -370,8 +389,10 @@ class BulkSourceReservoirCoordinator(
                     }
                     PrimarySourceHttpResult.NotPublished ->
                         indexOutcomes[source] = "DAILY_RESULT_NOT_PUBLISHED"
-                    is PrimarySourceHttpResult.Unavailable ->
+                    is PrimarySourceHttpResult.Unavailable -> {
+                        markSourceCooldownForHttpRefusal(source, fetch.reason)
                         indexOutcomes[source] = "DAILY_RESULT_UNAVAILABLE: ${fetch.reason}"
+                    }
                     is PrimarySourceHttpResult.Invalid ->
                         indexOutcomes[source] = "DAILY_RESULT_INVALID: ${fetch.reason}"
                 }
@@ -563,6 +584,10 @@ class BulkSourceReservoirCoordinator(
             )) {
                 if (verification.status == VerificationStatus.TRUE) break
                 if (source in captures) continue
+                if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
+                    outcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
+                    continue
+                }
                 // In daily dated-result mode all providers were already requested once.
                 // Never issue a second page request for the same product/session/day.
                 if (dailyDatedResultMode) {
@@ -606,6 +631,11 @@ class BulkSourceReservoirCoordinator(
                 when (fetch) {
                     is PrimarySourceHttpResult.Success -> {
                         if (rawCaptureClient != null) onDataChanged()
+                        if (isProviderAccessThrottlePage(fetch.response.body)) {
+                            sourceIndexPollingGate.markSourceThrottled(source, clock.millis())
+                            outcomes[source] = "EXACT_SOURCE_ACCESS_THROTTLED_HTTP200"
+                            continue
+                        }
                         val parsed = parser.parseDiscovery(
                             source = source,
                             query = PrimarySourceDiscoveryQuery(
@@ -642,8 +672,10 @@ class BulkSourceReservoirCoordinator(
                     }
                     PrimarySourceHttpResult.NotPublished ->
                         outcomes[source] = "EXACT_ID_NOT_PUBLISHED"
-                    is PrimarySourceHttpResult.Unavailable ->
+                    is PrimarySourceHttpResult.Unavailable -> {
+                        markSourceCooldownForHttpRefusal(source, fetch.reason)
                         outcomes[source] = "EXACT_ID_UNAVAILABLE: ${fetch.reason}"
+                    }
                     is PrimarySourceHttpResult.Invalid ->
                         outcomes[source] = "EXACT_ID_INVALID: ${fetch.reason}"
                 }
@@ -778,6 +810,11 @@ class BulkSourceReservoirCoordinator(
         )
     }
 
+    private fun markSourceCooldownForHttpRefusal(source: PrimarySource, reason: String) {
+        if (Regex("""HTTP\s*(403|429|503)\b""", RegexOption.IGNORE_CASE).containsMatchIn(reason)) {
+            sourceIndexPollingGate.markSourceThrottled(source, clock.millis())
+        }
+    }
     private fun parseDiscoveryIndexCapture(
         source: PrimarySource,
         query: LatestDrawDiscoveryQuery,

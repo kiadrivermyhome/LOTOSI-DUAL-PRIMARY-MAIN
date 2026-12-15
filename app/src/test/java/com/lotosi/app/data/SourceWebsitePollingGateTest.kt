@@ -70,6 +70,25 @@ class SourceWebsitePollingGateTest {
     }
 
     @Test
+    fun providerWideChallengeCooldownStopsOtherProductRequestsForTwentyFourHours() {
+        val gate = InMemorySourceIndexPollingGate()
+        val now = 1_800_000_000_000L
+
+        gate.markSourceThrottled(PrimarySource.MINH_CHINH, now)
+
+        assertTrue(gate.isSourceCoolingDown(PrimarySource.MINH_CHINH, now))
+        assertTrue(gate.isSourceCoolingDown(
+            PrimarySource.MINH_CHINH,
+            now + SOURCE_ACCESS_THROTTLE_COOLDOWN_MS - 1
+        ))
+        assertFalse(gate.isSourceCoolingDown(
+            PrimarySource.MINH_CHINH,
+            now + SOURCE_ACCESS_THROTTLE_COOLDOWN_MS
+        ))
+        assertFalse(gate.isSourceCoolingDown(PrimarySource.XSKT_COM_VN, now))
+    }
+
+    @Test
     fun normalProductsAllowOnlyOneSourceRequestPerDay() {
         val gate = InMemorySourceIndexPollingGate()
 

@@ -20,6 +20,10 @@ interface SourceIndexPollingGate {
     fun tryBeginInitialBootstrap(productId: String, source: PrimarySource, nowEpochMs: Long): Boolean
     fun markInitialBootstrapCaptured(productId: String, source: PrimarySource)
     fun resetInitialBootstrapCaptured(productId: String, source: PrimarySource)
+
+    /** Provider-wide circuit breaker after an explicit access-throttle/challenge response. */
+    fun isSourceCoolingDown(source: PrimarySource, nowEpochMs: Long): Boolean
+    fun markSourceThrottled(source: PrimarySource, nowEpochMs: Long)
 }
 
 class SharedPreferencesSourceIndexPollingGate(
@@ -87,6 +91,28 @@ class SharedPreferencesSourceIndexPollingGate(
         }
     }
 
+    @Synchronized
+    override fun isSourceCoolingDown(source: PrimarySource, nowEpochMs: Long): Boolean {
+        val key = sourceThrottleKey(source)
+        val until = preferences.getLong(key, Long.MIN_VALUE)
+        if (until == Long.MIN_VALUE) return false
+        if (nowEpochMs < until) return true
+        check(preferences.edit().remove(key).commit()) {
+            "Could not clear expired provider throttle checkpoint."
+        }
+        return false
+    }
+
+    @Synchronized
+    override fun markSourceThrottled(source: PrimarySource, nowEpochMs: Long) {
+        val until = nowEpochMs + SOURCE_ACCESS_THROTTLE_COOLDOWN_MS
+        check(preferences.edit().putLong(sourceThrottleKey(source), until).commit()) {
+            "Could not persist provider-wide access-throttle checkpoint."
+        }
+    }
+
+    private fun sourceThrottleKey(source: PrimarySource) =
+        "provider-throttle-v1:" + source.name + ":until"
     private fun initialCompleteKey(productId: String, source: PrimarySource) =
         "initial-bootstrap-v2:$productId:${source.name}:complete"
 
@@ -150,9 +176,25 @@ class InMemorySourceIndexPollingGate : SourceIndexPollingGate {
     override fun resetInitialBootstrapCaptured(productId: String, source: PrimarySource) {
         completedInitial -= "$productId:${source.name}"
     }
+
+    private val sourceThrottleUntil = mutableMapOf<PrimarySource, Long>()
+
+    @Synchronized
+    override fun isSourceCoolingDown(source: PrimarySource, nowEpochMs: Long): Boolean {
+        val until = sourceThrottleUntil[source] ?: return false
+        if (nowEpochMs < until) return true
+        sourceThrottleUntil.remove(source)
+        return false
+    }
+
+    @Synchronized
+    override fun markSourceThrottled(source: PrimarySource, nowEpochMs: Long) {
+        sourceThrottleUntil[source] = nowEpochMs + SOURCE_ACCESS_THROTTLE_COOLDOWN_MS
+    }
 }
 
 const val INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS: Long = 24L * 60L * 60L * 1000L
+const val SOURCE_ACCESS_THROTTLE_COOLDOWN_MS: Long = 24L * 60L * 60L * 1000L
 const val INITIAL_BOOTSTRAP_MAX_COOLDOWN_MS: Long = 7L * 24L * 60L * 60L * 1000L
 
 /** 24h, 48h, 96h ... capped at 7 days after repeated provider refusals. */

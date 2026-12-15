@@ -4,7 +4,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.Proxy
@@ -70,15 +69,7 @@ class ApprovedPrimarySourceHttpClient(
 
         var redirects = 0
         while (true) {
-            val request = Request.Builder()
-                .url(current.toExternalForm())
-                .get()
-                .header("Cache-Control", "no-cache")
-                .header("Pragma", "no-cache")
-                .header("Accept", "text/html,application/xhtml+xml")
-                .header("Accept-Encoding", "identity")
-                .header("User-Agent", USER_AGENT)
-                .build()
+            val request = PrimarySourceHttpRequestProfile.newGet(current.toExternalForm())
             try {
                 client.newCall(request).execute().use { response ->
                     val status = response.code
@@ -192,7 +183,6 @@ class ApprovedPrimarySourceHttpClient(
     }
 
     private companion object {
-        const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         const val MAX_HEADER_VALUE_CHARS = 4096
         val CAPTURED_RESPONSE_HEADERS = setOf(
             "content-type", "content-length", "content-encoding", "last-modified",

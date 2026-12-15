@@ -5,7 +5,6 @@ import com.lotosi.app.domain.LotteryProduct
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.net.URL
@@ -99,13 +98,7 @@ class RawWebsiteCaptureClient(
             if (!visited.add(current.toExternalForm())) {
                 return RawWebsiteFetchResult.Failure("Phát hiện vòng lặp redirect.")
             }
-            val request = Request.Builder()
-                .url(current)
-                .get()
-                .header("Accept", "*/*")
-                .header("Accept-Encoding", "identity")
-                .header("User-Agent", "LOTOSI-Android-RawCapture/1.0")
-                .build()
+            val request = PrimarySourceHttpRequestProfile.newGet(current.toExternalForm())
             try {
                 httpClient.newCall(request).execute().use { response ->
                     val status = response.code
