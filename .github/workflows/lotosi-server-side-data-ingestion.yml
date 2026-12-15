@@ -34,6 +34,9 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install provider HTML parser dependency
+        run: python -m pip install --disable-pip-version-check -r tools/source-audit/requirements.txt
+
       - name: Compile and test server-side RAW collector
         run: |
           python -m compileall -q tools/server-ingestion
@@ -157,21 +160,30 @@ jobs:
             [[ -z "$old_asset" || "$old_asset" == "$CURRENT_ASSET" ]] && continue
             gh release delete-asset "$tag" "$old_asset" --repo "$GITHUB_REPOSITORY" --yes
           done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
-            --json assets --jq '.assets[].name' | grep -E '^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\.zip$' || true)
-
-      - name: Report RAW-only status and immutable boundaries
+            --json assets --jq '.assets[].name' | grep -E '^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\.zip
+      - name: Report RAW, parser and publication boundaries
         if: always()
         shell: bash
         run: |
           {
-            echo '## LOTOSI Server-Side RAW Ingestion'
+            echo '## LOTOSI Server-Side Ingestion'
             echo
             echo '- Sources: XSKT, Minh Chính and Minh Ngọc; five product indexes each.'
-            echo '- Persistent destination: GitHub Release `raw-evidence-lake-current`.'
-            echo '- Deep History: observed provider links only; current pages remain UNPARSED.'
-            echo '- Parser: NOT APPLIED; source captures remain UNPARSED.'
-            echo '- Canonical SQLite rows created: 0.'
-            echo '- Quorum: NOT EVALUATED; existing 2-of-3 verifier is not bypassed.'
-            echo '- Data Pool `data-pool-current`: unchanged.'
+            echo '- RAW/deep-history persistence: GitHub Release raw-evidence-lake-current.'
+            echo '- Parser: provider DOM contracts on GitHub; malformed cards stay rejected and auditable.'
+            echo '- Reconciliation identity: Product ID + natural Draw ID + date + slot + normalized result.'
+            echo '- Quorum: fixed at 2 of 3 active sources.'
+            if [[ -s "$RUNNER_TEMP/lotosi-reconciliation-dist/LOTOSI_SOURCE_RECONCILIATION_REPORT.json" ]]; then
+              report="$RUNNER_TEMP/lotosi-reconciliation-dist/LOTOSI_SOURCE_RECONCILIATION_REPORT.json"
+              echo "- Parsed observations: $(jq -r '.sourceObservations' "$report")"
+              echo "- Distinct draw identities: $(jq -r '.distinctDrawIdentities' "$report")"
+              echo "- TRUE / PENDING / CONFLICT: $(jq -r '.trueIdentities' "$report") / $(jq -r '.pendingIdentities' "$report") / $(jq -r '.conflictIdentities' "$report")"
+              echo "- 161-TRUE-per-stream quorum window ready: $(jq -r '.sourceQuorumWindowReady' "$report")"
+            else
+              echo '- Parser report: unavailable; inspect the preceding failed step.'
+            fi
+            echo '- Reconciliation destination: separate GitHub Release source-reconciliation-current.'
+            echo '- Canonical SQLite rows created: 0; Canonical database ready: false.'
+            echo '- Data Pool data-pool-current: unchanged; Data Pool ready: false.'
             echo '- APK runtime and AI Training: unchanged.'
           } >> "$GITHUB_STEP_SUMMARY"
