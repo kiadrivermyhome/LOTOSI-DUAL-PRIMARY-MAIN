@@ -138,3 +138,12 @@ LOTOSI_LIVE_INDEX_FIXTURE=/path/to/LOTOSI_Live_Discovery_Index_Fixtures.bin \
 python tools/server-ingestion/lotosi_server_parser.py \
   --live-index-fixtures /path/to/LOTOSI_Live_Discovery_Index_Fixtures.bin
 ```
+
+
+## Latest-TRUE window anchor
+
+The 161-consecutive-TRUE diagnostic is anchored at the **highest provider-observed natural Draw ID**, not at the highest TRUE row. The anchor set includes parsed identities, rejected result-card IDs, and Draw ID labels already observed by the RAW history crawler. The latter two are unverified labels and can only block readiness; they can never create a TRUE vote.
+
+This prevents a stale run of 161 older TRUE draws from passing while a newer observed Draw ID is still PENDING, CONFLICT, incomplete, or rejected. The report exposes both `latestObservedDrawId` and `latestTrueDrawId`; `latestContiguousTrueDrawCount` counts down from the former. A source-quorum window becomes ready only when all 161 natural IDs beginning at the latest observed ID are TRUE without a gap.
+
+This is still only a source-quorum coverage diagnostic. Canonical SQLite, Data Pool publication, APK synchronization and AI training remain blocked until the separate canonical evidence/provenance gate has been implemented and passed.
