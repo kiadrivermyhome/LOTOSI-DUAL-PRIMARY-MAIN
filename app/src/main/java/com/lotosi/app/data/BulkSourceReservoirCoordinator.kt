@@ -242,6 +242,10 @@ class BulkSourceReservoirCoordinator(
                 }
                 when (fetch) {
                     is PrimarySourceHttpResult.Success -> {
+                        // The raw client has already committed the exact HTTP response
+                        // (including challenge pages) into UNPARSED. Request one end-of-run
+                        // GitHub snapshot even when parsing produces zero candidates.
+                        if (rawCaptureClient != null) onDataChanged()
                         // HTTP 200 may still be a provider challenge/throttle page.
                         // It is preserved in UNPARSED but never counts as a completed
                         // history index or a lottery result.
@@ -322,6 +326,7 @@ class BulkSourceReservoirCoordinator(
                 }
                 when (fetch) {
                     is PrimarySourceHttpResult.Success -> {
+                        if (rawCaptureClient != null) onDataChanged()
                         if (isProviderAccessThrottlePage(fetch.response.body)) {
                             indexOutcomes[source] = "DAILY_SOURCE_ACCESS_THROTTLED_HTTP200"
                             continue
@@ -591,6 +596,7 @@ class BulkSourceReservoirCoordinator(
                 }
                 when (fetch) {
                     is PrimarySourceHttpResult.Success -> {
+                        if (rawCaptureClient != null) onDataChanged()
                         val parsed = parser.parseDiscovery(
                             source = source,
                             query = PrimarySourceDiscoveryQuery(
