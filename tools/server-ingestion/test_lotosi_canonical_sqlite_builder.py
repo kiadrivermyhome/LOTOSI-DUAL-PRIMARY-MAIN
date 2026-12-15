@@ -5,6 +5,7 @@ import sqlite3
 import tempfile
 import unittest
 import sys
+from unittest.mock import patch
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -141,6 +142,55 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                 self.assertEqual([], db.execute("PRAGMA foreign_key_check").fetchall())
             finally:
                 db.close()
+
+    def test_real_build_entrypoint_stops_before_creating_sqlite_when_any_stream_is_short(self):
+        manifest = raw_lake.empty_manifest()
+        with tempfile.TemporaryDirectory(prefix="lotosi-blocked-build-") as temp:
+            root = Path(temp)
+            base_dir = root / "raw-base"
+            base_dir.mkdir()
+            base_archive, _, _ = raw_lake.write_bundle(
+                manifest, {}, base_dir,
+                {"workflow": "blocked-build-test", "canonicalRowsCreated": 0},
+            )
+            output_dir = root / "canonical-staging"
+            incomplete_streams = {
+                name: {
+                    "latestObservedDrawId": "00162" if name == "LOTTO_5_35::ALL_SESSIONS" else "00161",
+                    "latestTrueDrawId": "00161",
+                    "latestContiguousTrueDrawCount": 0 if name == "LOTTO_5_35::ALL_SESSIONS" else 161,
+                    "minimumRequired": 161,
+                    "quorumWindowReady": name != "LOTTO_5_35::ALL_SESSIONS",
+                }
+                for name in parser.STREAMS
+            }
+            source_report = {
+                "sourceObservations": 900,
+                "distinctDrawIdentities": 800,
+                "trueIdentities": 700,
+                "pendingIdentities": 100,
+                "conflictIdentities": 0,
+                "invalidCaptureOrCardCount": 1,
+                "streams": incomplete_streams,
+                "sourceQuorumWindowReady": False,
+            }
+            with (
+                patch.object(parser, "parse_raw_archive", return_value=([], [], {})),
+                patch.object(parser, "verify_reconciliation", return_value=[]),
+                patch.object(parser, "write_staging", return_value=source_report),
+            ):
+                result = builder.build_from_raw_archive(
+                    base_archive, output_dir, "a" * 40
+                )
+
+            self.assertEqual("BLOCKED_SOURCE_QUORUM_WINDOW", result["status"])
+            self.assertFalse(result["canonicalDatabaseReady"])
+            self.assertFalse(result["dataPoolReady"])
+            self.assertEqual(0, result["canonicalRowsCreated"])
+            self.assertTrue(result["blockingReasons"])
+            self.assertTrue((output_dir / "LOTOSI_CANONICAL_BUILD_REPORT.json").is_file())
+            self.assertFalse((output_dir / "database" / "lotosi-canonical-history.db").exists())
+            self.assertFalse((output_dir / "app_files").exists())
 
     def test_latest_observed_anchor_blocks_stale_true_window(self):
         source_report = {
