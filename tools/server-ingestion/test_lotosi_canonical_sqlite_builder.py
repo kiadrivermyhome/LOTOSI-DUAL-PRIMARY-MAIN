@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(TOOLS_DIR.parent / "data-pool"))
+sys.path.insert(0, str(TOOLS_DIR / "data-pool"))
 
 import build_data_pool as pool
 import lotosi_server_parser as parser
