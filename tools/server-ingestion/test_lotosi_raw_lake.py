@@ -1,0 +1,153 @@
+from __future__ import annotations
+import json
+import tempfile
+import unittest
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+import lotosi_raw_lake as lake
+
+
+class FakeResponse:
+    def __init__(self, status=200, body=b"<html>raw</html>", headers=None, url=None):
+        self.status = status
+        self.body = body
+        self.headers = headers or {"Content-Type": "text/html", "ETag": '"v1"'}
+        self.url = url or lake.TARGETS[0]["url"]
+    def getcode(self): return self.status
+    def geturl(self): return self.url
+    def read(self, size=-1): return self.body if size < 0 else self.body[:size]
+    def close(self): pass
+
+
+class FakeOpener:
+    def __init__(self, response=None, error=None):
+        self.response, self.error, self.request = response, error, None
+    def open(self, request, timeout=None):
+        self.request = request
+        if self.error:
+            raise self.error
+        return self.response
+
+
+class RawLakeTests(unittest.TestCase):
+    def test_exactly_fifteen_approved_targets_cover_three_sources_and_five_products(self):
+        self.assertEqual(len(lake.TARGETS), 15)
+        self.assertEqual({x["source"] for x in lake.TARGETS},
+                         {"XSKT_COM_VN", "MINH_NGOC_NET_VN", "MINH_CHINH"})
+        self.assertEqual({x["product"] for x in lake.TARGETS},
+                         {"MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35"})
+        for target in lake.TARGETS:
+            lake.validate_target(target)
+
+    def test_rejects_http_unapproved_and_spoofed_hosts(self):
+        urls = [
+            "http://xskt.com.vn/xsmega645/200-ngay",
+            "https://xskt.com.vn.evil.example/xsmega645/200-ngay",
+            "https://evil-xskt.com.vn/xsmega645/200-ngay",
+            "https://example.com/",
+        ]
+        for url in urls:
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                lake.validate_url(url)
+
+    def test_rejects_modified_target(self):
+        altered = dict(lake.TARGETS[0], url="https://example.com/fake")
+        with self.assertRaises(ValueError):
+            lake.validate_target(altered)
+
+    def test_dedupe_is_scoped_to_source_and_product(self):
+        manifest, bodies = lake.empty_manifest(), {}
+        now = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+        first = lake.TARGETS[0]
+        second = next(x for x in lake.TARGETS
+                      if x["source"] == "MINH_NGOC_NET_VN" and x["product"] == first["product"])
+        body = b"<html>same bytes</html>"
+        self.assertEqual(lake.collect_target(first, manifest, bodies, now=now,
+                         opener=FakeOpener(FakeResponse(body=body, url=first["url"]))),
+                         "RAW_CAPTURE_APPENDED")
+        self.assertEqual(lake.collect_target(first, manifest, bodies, now=now,
+                         opener=FakeOpener(FakeResponse(body=body, url=first["url"]))),
+                         "RAW_CAPTURE_REUSED")
+        self.assertEqual(lake.collect_target(second, manifest, bodies, now=now,
+                         opener=FakeOpener(FakeResponse(body=body, url=second["url"]))),
+                         "RAW_CAPTURE_APPENDED")
+        self.assertEqual(len(manifest["captures"]), 2)
+        self.assertEqual(len(bodies), 2)
+        self.assertNotEqual(manifest["captures"][0]["source"], manifest["captures"][1]["source"])
+
+    def test_304_reuses_body_and_sends_etag(self):
+        manifest, bodies = lake.empty_manifest(), {}
+        target = lake.TARGETS[0]
+        now = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+        lake.collect_target(target, manifest, bodies, now=now,
+                            opener=FakeOpener(FakeResponse(url=target["url"])))
+        fake = FakeOpener(FakeResponse(status=304, body=b"", headers={"ETag": '"v1"'}, url=target["url"]))
+        self.assertEqual(lake.collect_target(target, manifest, bodies, now=now, opener=fake),
+                         "NOT_MODIFIED_REUSED_RAW")
+        self.assertEqual(len(manifest["captures"]), 1)
+        self.assertEqual(fake.request.get_header("If-none-match"), '"v1"')
+
+    def test_blocked_http_body_remains_unparsed_and_enters_cooldown(self):
+        manifest, bodies = lake.empty_manifest(), {}
+        target = lake.TARGETS[0]
+        fake = FakeOpener(FakeResponse(status=403, body=b"<html>blocked</html>",
+                                       headers={"Content-Type": "text/html"}, url=target["url"]))
+        state = lake.collect_target(target, manifest, bodies,
+                    now=datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc), opener=fake)
+        self.assertEqual(state, "RAW_CAPTURE_APPENDED")
+        record = manifest["captures"][0]
+        self.assertEqual(record["classification"], "UNPARSED_HTTP_RESPONSE")
+        self.assertFalse(record["canonicalAdmission"])
+        self.assertIn("cooldownUntilUtc", manifest["sourceCheckpoints"][lake.key(target)])
+
+    def test_cooldown_skips_request(self):
+        manifest, bodies = lake.empty_manifest(), {}
+        target = lake.TARGETS[0]
+        manifest["sourceCheckpoints"][lake.key(target)] = {"cooldownUntilUtc": "2026-12-15T11:00:00Z"}
+        fake = FakeOpener(FakeResponse(url=target["url"]))
+        self.assertEqual(lake.collect_target(target, manifest, bodies,
+                         now=datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc), opener=fake),
+                         "SKIPPED_COOLDOWN")
+        self.assertIsNone(fake.request)
+
+    def test_archive_readback_verifies_sha256(self):
+        manifest, bodies = lake.empty_manifest(), {}
+        target = lake.TARGETS[0]
+        lake.collect_target(target, manifest, bodies,
+                            opener=FakeOpener(FakeResponse(url=target["url"])))
+        with tempfile.TemporaryDirectory() as temp:
+            archive, _, external = lake.write_bundle(manifest, bodies, Path(temp), {"canonicalRowsCreated": 0})
+            reloaded, reread = lake.load_archive(archive)
+            self.assertEqual(len(reloaded["captures"]), 1)
+            self.assertEqual(len(reread), 1)
+            self.assertFalse(external["canonicalAdmissionEnabled"])
+
+    def test_tampered_raw_body_is_rejected(self):
+        manifest = lake.empty_manifest()
+        body = b"<html>intact</html>"
+        sha = lake.digest(body)
+        body_path = f"raw/XSKT_COM_VN/MEGA_6_45/{sha}.body"
+        manifest["captures"].append({"bodyPath": body_path, "bodyBytes": len(body), "sha256": sha})
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "tampered.zip"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("manifest.json", json.dumps(manifest))
+                archive.writestr(body_path, b"tampered")
+            with self.assertRaises(ValueError):
+                lake.load_archive(path)
+
+    def test_discovery_index_cannot_admit_canonical(self):
+        manifest, bodies = lake.empty_manifest(), {}
+        target = lake.TARGETS[0]
+        lake.collect_target(target, manifest, bodies,
+                            opener=FakeOpener(FakeResponse(url=target["url"])))
+        capture = manifest["captures"][0]
+        self.assertEqual(capture["parserStatus"], "NOT_APPLIED")
+        self.assertEqual(capture["quorumStatus"], "NOT_EVALUATED")
+        self.assertFalse(capture["canonicalAdmission"])
+        self.assertNotIn("canonicalRows", manifest)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
