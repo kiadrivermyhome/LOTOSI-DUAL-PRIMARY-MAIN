@@ -577,9 +577,12 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                 source,
                 query.copy(localDate = null, targetDrawId = null),
                 document,
-                excludeAmbiguousDrawIds = true
+                // Preserve ambiguous provider observations for the caller's
+                // audit. The coordinator, not the parser, excludes them from
+                // Canonical admission after recording the conflict.
+                excludeAmbiguousDrawIds = false
             )
-            discovered.visibleIdentities.distinct().mapNotNull { identity ->
+            discovered.visibleIdentities.mapNotNull { identity ->
                 when (val parsed = parse(
                     source = source,
                     identity = identity,
@@ -679,10 +682,14 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                     ?.let { runCatching { normalizeDrawId(it) }.getOrNull() }
                 val context = candidateContext(candidate, document)
                 val candidateSlot = runCatching { lottoSlot(candidateMeta + " " + context) }.getOrNull()
+                val candidateDate = runCatching {
+                    xsktIssueDate(candidate, document.location()) ?: drawDate(context)
+                }.getOrNull()
                 val cardProductId = pageProductId ?: productFromText(context)
                 cardProductId == product &&
                     candidateId == expectedId &&
-                    candidateSlot == identity.drawSlot
+                    candidateSlot == identity.drawSlot &&
+                    candidateDate == expectedDate(identity)
             } ?: reject("XSKT Lotto has no result table for the requested draw ID and slot.")
             val meta = table.selectFirst(".kmt")?.text().orEmpty()
             val context = candidateContext(table, document)
@@ -700,7 +707,10 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                 val cardProductId = pageProductId ?: productFromText(candidate.text())
                 cardProductId == product &&
                     runCatching {
-                        drawId(candidate.selectFirst(".kmt")?.text().orEmpty()) == expectedId
+                        val candidateId = drawId(candidate.selectFirst(".kmt")?.text().orEmpty())
+                        val candidateDate = xsktIssueDate(candidate, document.location())
+                            ?: drawDate(candidate.text())
+                        candidateId == expectedId && candidateDate == expectedDate(identity)
                     }.getOrDefault(false)
             }
             ?: reject("XSKT page has no result block for draw ID " + expectedId + ".")

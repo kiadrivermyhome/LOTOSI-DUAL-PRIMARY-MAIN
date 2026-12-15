@@ -438,7 +438,16 @@ class BulkSourceReservoirCoordinator(
             .groupBy { it.observation.identity.drawId.toBigInteger() }
         val ambiguousNumericDrawIds = identitiesByNumericDrawId
             .filterValues { captures ->
-                captures.map { it.observation.identity }.distinct().size > 1
+                val identityConflict = captures.map { it.observation.identity }.distinct().size > 1
+                val sameProviderConflict = captures
+                    .groupBy { it.observation.source }
+                    .values
+                    .any { providerCaptures ->
+                        providerCaptures.map {
+                            it.observation.identity to it.observation.normalizedResult
+                        }.distinct().size > 1
+                    }
+                identityConflict || sameProviderConflict
             }
             .keys
         // Numeric keys are for conflict grouping only. Keep provider-issued ID strings
