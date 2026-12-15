@@ -338,5 +338,36 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertFalse(report["dataPoolReady"])
 
 
+    def test_rejected_newest_draw_id_also_blocks_stale_true_window(self):
+        true_ids = [str(value).zfill(5) for value in range(1000, 839, -1)]
+        audits = [
+            parser.DrawAudit(
+                product_id="LOTTO_5_35", draw_id=draw_id, draw_date="2026-12-15",
+                draw_slot="DAY_13", status="TRUE",
+                agreeing_sources=("MINH_CHINH", "XSKT_COM_VN"),
+                dissenting_sources=(), unusable_sources=(),
+                observed_sources=("MINH_CHINH", "XSKT_COM_VN"),
+                result={"mainNumbers": ["1", "5", "10", "14", "35"], "specialNumber": "9"},
+                evidence_record_ids_by_source={"MINH_CHINH": ("a" * 64,), "XSKT_COM_VN": ("b" * 64,)},
+                detail="test TRUE",
+            )
+            for draw_id in true_ids
+        ]
+        rejected = [{
+            "source": "XSKT_COM_VN", "product": "LOTTO_5_35",
+            "drawId": "01001", "reason": "Malformed latest source card",
+            "canonicalAdmission": False,
+        }]
+        with tempfile.TemporaryDirectory(prefix="lotosi-rejected-anchor-") as temp:
+            report = parser.write_staging(
+                records=[], invalid=rejected, audits=audits,
+                metadata={"observedDrawIdsByProduct": {}}, output_dir=Path(temp),
+            )
+        stream = report["streams"]["LOTTO_5_35::ALL_SESSIONS"]
+        self.assertEqual("01001", stream["latestObservedDrawId"])
+        self.assertEqual(0, stream["latestContiguousTrueDrawCount"])
+        self.assertFalse(stream["quorumWindowReady"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
