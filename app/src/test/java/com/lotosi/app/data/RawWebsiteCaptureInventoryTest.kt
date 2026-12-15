@@ -229,7 +229,6 @@ class RawWebsiteCaptureInventoryTest {
         assertTrue(!product.targetReached)
     }
 
-    }
     @Test
     fun rawReservoirAccepts199ConsecutiveDrawIdsAndKeeps200AsTheMaximum() {
         val acceptedAt199 = RawWebsiteCaptureProductCoverage(
