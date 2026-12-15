@@ -42,6 +42,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.pool_artifact_run_id }}
+          ARTIFACT_NAME: ${{ inputs.pool_artifact_name }}
         shell: bash
         run: |
           set -euo pipefail
@@ -50,11 +51,14 @@ jobs:
           conclusion="$(jq -r '.conclusion' <<<"$run_json")"
           source_branch="$(jq -r '.headBranch' <<<"$run_json")"
           source_event="$(jq -r '.event' <<<"$run_json")"
+          source_workflow="$(jq -r '.workflowName' <<<"$run_json")"
           source_commit="$(jq -r '.headSha' <<<"$run_json")"
           [[ "$conclusion" == "success" ]]
           [[ "$source_branch" == "main" ]]
-          [[ "$source_event" != "pull_request" ]]
+          [[ "$source_event" == "schedule" || "$source_event" == "workflow_dispatch" || "$source_event" == "push" ]]
+          [[ "$source_workflow" == "LOTOSI Server-Side Data Ingestion" ]]
           [[ "$source_commit" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$ARTIFACT_NAME" == "LOTOSI-Canonical-Data-Pool-Staging" ]]
           echo "source_commit_sha=$source_commit" >> "$GITHUB_OUTPUT"
           echo "Trusted source artifact run: $run_json"
 
@@ -68,6 +72,18 @@ jobs:
           mkdir -p "$RUNNER_TEMP/lotosi-pool-staging"
           gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name "$ARTIFACT_NAME" --dir "$RUNNER_TEMP/lotosi-pool-staging"
+
+      - name: Verify Canonical staging report against trusted source run and all five 161 gates
+        env:
+          STAGING_DIR: ${{ runner.temp }}/lotosi-pool-staging
+          SOURCE_COMMIT_SHA: ${{ steps.provenance.outputs.source_commit_sha }}
+        run: |
+          set -euo pipefail
+          report="$STAGING_DIR/LOTOSI_CANONICAL_BUILD_REPORT.json"
+          test -s "$report"
+          python tools/data-pool/verify_canonical_staging_report.py \
+            --report "$report" \
+            --source-commit "$SOURCE_COMMIT_SHA"
 
       - name: Build and validate the immutable 161-draw pool
         id: pool
