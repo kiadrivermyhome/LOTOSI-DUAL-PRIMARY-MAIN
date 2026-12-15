@@ -390,7 +390,10 @@ def stored_evidence_admission_blockers(
     rows_by_identity = _group_records(records)
 
     recomputed = parser.verify_reconciliation(records)
-    recomputed_by_key = {row.key: row for row in recomputed}
+    recomputed_by_key = {
+        (row.product_id, row.draw_id, row.draw_date, row.draw_slot): row
+        for row in recomputed
+    }
     for audit in audits:
         if audit.status != "TRUE":
             continue
