@@ -508,7 +508,7 @@ internal class DashboardScreenRenderer(
                 )
                 rawInventoryCard.addView(
                     styledText(
-                        "MỤC TIÊU RAW: ĐỦ 200 ID TỰ NHIÊN LIÊN TỤC. CANONICAL CẦN 161 ID TRUE RIÊNG. CANONICAL VẪN CẦN 161 ID TRUE RIÊNG.",
+                        "MỤC TIÊU RAW: TỐI THIỂU 199 ID TỰ NHIÊN LIÊN TỤC · TỐI ĐA 200. CANONICAL CẦN 161 ID TRUE RIÊNG.",
                         10f,
                         cyanColor,
                         true
