@@ -15,7 +15,7 @@ const PRODUCTS = [
   {id:"POWER_6_55", xskt:"https://xskt.com.vn/xspower/200-ngay", mn:"https://xosominhngoc.net.vn/kqxs-power-655", mc:"https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-power-655.html"},
   {id:"MAX_3D", xskt:"https://xskt.com.vn/xsmax3d/200-ngay", mn:"https://xosominhngoc.net.vn/kqxs-max3d", mc:"https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-max-3d.html"},
   {id:"MAX_3D_PRO", xskt:"https://xskt.com.vn/xsmax3dpro/200-ngay", mn:"https://xosominhngoc.net.vn/kqxs-max3d-pro", mc:"https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-max3d-pro.html"},
-  {id:"LOTTO_5_35", xskt:"https://xskt.com.vn/xslotto-5-35/200-ngay", mn:"https://xosominhngoc.net.vn/kqxs-lotto-535", mc:"https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-lotto-5-35.html"}
+  {id:"LOTTO_5_35", xskt:"https://xskt.com.vn/xslotto-5-35/200-ngay", mn:"https://xosominhngoc.net.vn/kqxs-lotto-535", mc:"https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-lotto-535.html"}
 ];
 function allowed(host) { host=String(host||"").toLowerCase(); return ROOTS.some(root=>host===root||host.endsWith("."+root)); }
 function safeUrl(value) {
