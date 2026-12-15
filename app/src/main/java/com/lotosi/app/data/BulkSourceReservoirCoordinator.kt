@@ -165,7 +165,14 @@ class BulkSourceReservoirCoordinator(
                 // Re-parse the newest persisted raw index before considering a
                 // network request. This is the retry-safe resume path.
                 val storedRaw = rawCaptureClient?.readLatestDiscoveryCapture(source, product.productId)
-                if (storedRaw != null) {
+                if (storedRaw != null && isProviderAccessThrottlePage(storedRaw.body)) {
+                    // Keep the challenge response in UNPARSED, but do not treat
+                    // HTTP 200 as a successful provider index. Respect at least
+                    // 24 hours from its capture before another request is eligible.
+                    indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_PAGE"
+                    val retryNotBefore = storedRaw.retrievedAt.plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS)
+                    if (clock.instant().isBefore(retryNotBefore)) continue
+                } else if (storedRaw != null) {
                     sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
                     val batch = parseDiscoveryIndexCapture(
                         source = source,
@@ -235,6 +242,13 @@ class BulkSourceReservoirCoordinator(
                 }
                 when (fetch) {
                     is PrimarySourceHttpResult.Success -> {
+                        // HTTP 200 may still be a provider challenge/throttle page.
+                        // It is preserved in UNPARSED but never counts as a completed
+                        // history index or a lottery result.
+                        if (isProviderAccessThrottlePage(fetch.response.body)) {
+                            indexOutcomes[source] = "SOURCE_ACCESS_THROTTLED_HTTP200"
+                            continue
+                        }
                         // RawWebsiteCaptureClient commits bytes + metadata before
                         // returning Success. Mark capture-complete before parsing:
                         // parser failures must not cause another anti-bot-prone fetch.
@@ -308,6 +322,10 @@ class BulkSourceReservoirCoordinator(
                 }
                 when (fetch) {
                     is PrimarySourceHttpResult.Success -> {
+                        if (isProviderAccessThrottlePage(fetch.response.body)) {
+                            indexOutcomes[source] = "DAILY_SOURCE_ACCESS_THROTTLED_HTTP200"
+                            continue
+                        }
                         val parsed = parser.parseDiscovery(
                             source = source,
                             query = PrimarySourceDiscoveryQuery(
@@ -863,3 +881,19 @@ class BulkSourceReservoirCoordinator(
         const val DEFAULT_RECORDS_PER_PRODUCT = 200
     }
 }
+/**
+ * Recognizes an explicit access-throttling/challenge document returned with
+ * HTTP 200. Such a body remains immutable UNPARSED evidence but is not a draw
+ * index and must never close the bootstrap checkpoint.
+ */
+internal fun isProviderAccessThrottlePage(body: ByteArray): Boolean {
+    if (body.isEmpty()) return false
+    val text = String(body, Charsets.UTF_8).lowercase()
+    val minhChinhChallenge = text.contains("đang kiểm tra truy cập") &&
+        text.contains("phát hiện nhiều truy cập cùng lúc từ thiết bị của bạn")
+    val commonChallenge = text.contains("verify you are human") ||
+        text.contains("checking your browser") ||
+        text.contains("access denied") && text.contains("captcha")
+    return minhChinhChallenge || commonChallenge
+}
+

@@ -39,15 +39,34 @@ class SourceWebsitePollingGateTest {
 
         assertTrue(gate.tryBeginInitialBootstrap("MAX_3D", source, now))
         assertFalse(gate.tryBeginInitialBootstrap(
-            "MAX_3D", source, now + INITIAL_BOOTSTRAP_RETRY_COOLDOWN_MS - 1
+            "MAX_3D", source, now + INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS - 1
         ))
         assertTrue(gate.tryBeginInitialBootstrap(
-            "MAX_3D", source, now + INITIAL_BOOTSTRAP_RETRY_COOLDOWN_MS
+            "MAX_3D", source, now + INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS
+        ))
+        // After a second failed attempt the cool-down doubles to 48 hours.
+        assertFalse(gate.tryBeginInitialBootstrap(
+            "MAX_3D", source, now + 3 * INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS - 1
+        ))
+        assertTrue(gate.tryBeginInitialBootstrap(
+            "MAX_3D", source, now + 3 * INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS
         ))
         gate.markInitialBootstrapCaptured("MAX_3D", source)
         assertFalse(gate.tryBeginInitialBootstrap(
-            "MAX_3D", source, now + 10 * INITIAL_BOOTSTRAP_RETRY_COOLDOWN_MS
+            "MAX_3D", source, now + 20 * INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS
         ))
+    }
+
+    @Test
+    fun explicitMinhChinhThrottlePageIsNotTreatedAsAResultPage() {
+        val challenge = """
+            <html><head><title>Đang kiểm tra truy cập...</title></head>
+            <body><p>Phát hiện nhiều truy cập cùng lúc từ thiết bị của bạn.</p></body></html>
+        """.trimIndent().toByteArray()
+        val resultPage = "<html><body>Kết quả QSMT kỳ #01171</body></html>".toByteArray()
+
+        assertTrue(isProviderAccessThrottlePage(challenge))
+        assertFalse(isProviderAccessThrottlePage(resultPage))
     }
 
     @Test

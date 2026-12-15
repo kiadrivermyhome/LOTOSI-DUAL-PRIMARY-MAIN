@@ -56,15 +56,26 @@ class SharedPreferencesSourceIndexPollingGate(
         if (isInitialBootstrapCaptured(productId, source)) return false
         val attemptedKey = initialAttemptKey(productId, source)
         val previousAttempt = preferences.getLong(attemptedKey, 0L)
-        if (previousAttempt > 0L && nowEpochMs - previousAttempt < INITIAL_BOOTSTRAP_RETRY_COOLDOWN_MS) {
+        val attemptCount = preferences.getInt(initialAttemptCountKey(productId, source), 0)
+        if (previousAttempt > 0L &&
+            nowEpochMs - previousAttempt < initialBootstrapRetryCooldownMs(attemptCount)
+        ) {
             return false
         }
-        return preferences.edit().putLong(attemptedKey, nowEpochMs).commit()
+        return preferences.edit()
+            .putLong(attemptedKey, nowEpochMs)
+            .putInt(initialAttemptCountKey(productId, source), attemptCount + 1)
+            .commit()
     }
 
     @Synchronized
     override fun markInitialBootstrapCaptured(productId: String, source: PrimarySource) {
-        check(preferences.edit().putBoolean(initialCompleteKey(productId, source), true).commit()) {
+        check(preferences.edit()
+            .putBoolean(initialCompleteKey(productId, source), true)
+            .remove(initialAttemptKey(productId, source))
+            .remove(initialAttemptCountKey(productId, source))
+            .commit()
+        ) {
             "Could not persist initial provider capture checkpoint."
         }
     }
@@ -81,6 +92,9 @@ class SharedPreferencesSourceIndexPollingGate(
 
     private fun initialAttemptKey(productId: String, source: PrimarySource) =
         "initial-bootstrap-v2:$productId:${source.name}:attempted-at"
+
+    private fun initialAttemptCountKey(productId: String, source: PrimarySource) =
+        "initial-bootstrap-v2:$productId:${source.name}:attempt-count"
 }
 
 /** Allows deterministic unit fixtures without Android SharedPreferences. */
@@ -88,6 +102,7 @@ class InMemorySourceIndexPollingGate : SourceIndexPollingGate {
     private val acquired = mutableSetOf<String>()
     private val completedInitial = mutableSetOf<String>()
     private val initialAttemptedAt = mutableMapOf<String, Long>()
+    private val initialAttemptCount = mutableMapOf<String, Int>()
 
     @Synchronized
     override fun tryAcquire(
@@ -114,14 +129,21 @@ class InMemorySourceIndexPollingGate : SourceIndexPollingGate {
         val key = "$productId:${source.name}"
         if (key in completedInitial) return false
         val previous = initialAttemptedAt[key]
-        if (previous != null && nowEpochMs - previous < INITIAL_BOOTSTRAP_RETRY_COOLDOWN_MS) return false
+        val attemptCount = initialAttemptCount[key] ?: 0
+        if (previous != null &&
+            nowEpochMs - previous < initialBootstrapRetryCooldownMs(attemptCount)
+        ) return false
         initialAttemptedAt[key] = nowEpochMs
+        initialAttemptCount[key] = attemptCount + 1
         return true
     }
 
     @Synchronized
     override fun markInitialBootstrapCaptured(productId: String, source: PrimarySource) {
-        completedInitial += "$productId:${source.name}"
+        val key = "$productId:${source.name}"
+        completedInitial += key
+        initialAttemptedAt.remove(key)
+        initialAttemptCount.remove(key)
     }
 
     @Synchronized
@@ -130,7 +152,20 @@ class InMemorySourceIndexPollingGate : SourceIndexPollingGate {
     }
 }
 
-const val INITIAL_BOOTSTRAP_RETRY_COOLDOWN_MS: Long = 24L * 60L * 60L * 1000L
+const val INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS: Long = 24L * 60L * 60L * 1000L
+const val INITIAL_BOOTSTRAP_MAX_COOLDOWN_MS: Long = 7L * 24L * 60L * 60L * 1000L
+
+/** 24h, 48h, 96h ... capped at 7 days after repeated provider refusals. */
+fun initialBootstrapRetryCooldownMs(previousAttemptCount: Int): Long {
+    val exponent = (previousAttemptCount - 1).coerceIn(0, 30)
+    val multiplier = 1L shl exponent
+    val candidate = if (INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS > Long.MAX_VALUE / multiplier) {
+        Long.MAX_VALUE
+    } else {
+        INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS * multiplier
+    }
+    return candidate.coerceAtMost(INITIAL_BOOTSTRAP_MAX_COOLDOWN_MS)
+}
 
 /** Exact dated-result pages are permitted once per provider-issued draw identity. */
 interface ExactDrawLookupGate {
