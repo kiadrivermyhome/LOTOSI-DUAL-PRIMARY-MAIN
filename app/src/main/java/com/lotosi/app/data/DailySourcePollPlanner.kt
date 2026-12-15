@@ -1,7 +1,7 @@
 package com.lotosi.app.data
 
 import com.lotosi.app.domain.LotteryProduct
-import com.lotosi.app.domain.isScheduled
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -35,8 +35,22 @@ object DailySourcePollPlanner {
 
         val slot = product.drawSlots.singleOrNull() ?: return null
         if (localTime.isBefore(slot.resultAvailableAt)) return null
-        @Suppress("DEPRECATION")
-        if (!product.isScheduled(localDate.dayOfWeek, slot.slotId)) return null
+        // Source-acquisition cadence is intentionally independent from the
+        // deprecated forecast/OOS isScheduled() compatibility helper.
+        val sourceDrawDays = when (product) {
+            LotteryProduct.POWER_6_55,
+            LotteryProduct.MAX_3D_PRO -> setOf(
+                DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SATURDAY
+            )
+            LotteryProduct.MEGA_6_45 -> setOf(
+                DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY, DayOfWeek.SUNDAY
+            )
+            LotteryProduct.MAX_3D -> setOf(
+                DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY
+            )
+            LotteryProduct.LOTTO_5_35 -> return DailySourceDrawTarget(localDate, "DAY_13")
+        }
+        if (localDate.dayOfWeek !in sourceDrawDays) return null
         return DailySourceDrawTarget(localDate, slot.slotId)
     }
 }
