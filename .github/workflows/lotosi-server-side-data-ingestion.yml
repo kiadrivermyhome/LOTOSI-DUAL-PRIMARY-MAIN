@@ -159,7 +159,7 @@ jobs:
           while IFS= read -r old_asset; do
             [[ -z "$old_asset" || "$old_asset" == "$CURRENT_ASSET" ]] && continue
             gh release delete-asset "$tag" "$old_asset" --repo "$GITHUB_REPOSITORY" --yes
-          done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -E '^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\\.zip$' || true)
+          done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -E '^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\.zip$' || true)
 
       - name: Parse RAW HTML and reconcile exact source identities on GitHub
         env:
@@ -185,7 +185,7 @@ jobs:
           manifest="$dist/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json"
           test -s "$manifest"
           asset="$(jq -er '.archiveName' "$manifest")"
-          [[ "$asset" =~ ^LOTOSI_SOURCE_RECONCILIATION_STAGING_[a-f0-9]{16}\\.zip$ ]]
+          [[ "$asset" =~ ^LOTOSI_SOURCE_RECONCILIATION_STAGING_[a-f0-9]{16}\.zip$ ]]
           expected_sha="$(jq -er '.archiveSha256' "$manifest")"
           expected_bytes="$(jq -er '.archiveBytes' "$manifest")"
           actual_sha="$(sha256sum "$dist/$asset" | awk '{print $1}')"
@@ -196,7 +196,7 @@ jobs:
           [[ "$(jq -er '.canonicalDatabaseReady' "$manifest")" == "false" ]]
           [[ "$(jq -er '.dataPoolReady' "$manifest")" == "false" ]]
           unzip -t "$dist/$asset"
-          if unzip -Z1 "$dist/$asset" | grep -Eq '^database/.*\\.db$'; then
+          if unzip -Z1 "$dist/$asset" | grep -Eq '^database/.*\.db$'; then
             echo "::error::Source reconciliation staging must not contain a Canonical SQLite database."
             exit 1
           fi
@@ -233,7 +233,7 @@ jobs:
           while IFS= read -r old_asset; do
             [[ -z "$old_asset" || "$old_asset" == "$CURRENT_ASSET" ]] && continue
             gh release delete-asset "$tag" "$old_asset" --repo "$GITHUB_REPOSITORY" --yes
-          done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -E '^LOTOSI_SOURCE_RECONCILIATION_STAGING_[a-f0-9]{16}\\.zip$' || true)
+          done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -E '^LOTOSI_SOURCE_RECONCILIATION_STAGING_[a-f0-9]{16}\.zip$' || true)
 
       - name: Report RAW, parser and publication boundaries
         if: always()
