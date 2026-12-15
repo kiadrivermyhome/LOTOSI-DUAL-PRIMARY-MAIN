@@ -1,0 +1,219 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+import tempfile
+import unittest
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import build_data_pool as pool
+import lotosi_server_parser as parser
+import lotosi_canonical_sqlite_builder as builder
+
+
+def make_parsed_row(source: str, product: str, draw_id: int, day: str, slot: str, result: dict):
+    draw_at = parser.slot_anchor_utc(day, slot)
+    retrieved = draw_at + timedelta(minutes=20)
+    body = f"raw-evidence:{source}:{product}:{draw_id}:{day}:{slot}:{json.dumps(result, sort_keys=True)}".encode()
+    raw_sha = parser.sha256(body)
+    url = f"https://{ {'XSKT_COM_VN':'xskt.com.vn','MINH_CHINH':'www.minhchinh.com','MINH_NGOC_NET_VN':'xosominhngoc.net.vn'}[source] }/fixture/{product}/{draw_id}"
+    row = parser.ParsedDraw(
+        source=source,
+        product_id=product,
+        draw_id=str(draw_id).zfill(5),
+        draw_date=day,
+        draw_slot=slot,
+        result=result,
+        normalized_result=parser.normalized_result(product, result),
+        draw_at_utc=draw_at.isoformat().replace("+00:00", "Z"),
+        retrieved_at_utc=retrieved.isoformat().replace("+00:00", "Z"),
+        raw_sha256=raw_sha,
+        raw_bytes=len(body),
+        requested_url=url,
+        final_url=url,
+        http_status=200,
+        response_headers={"content-type": "text/html; charset=utf-8"},
+        capture_id=f"CAPTURE:{source}:{product}:{draw_id}:{raw_sha}",
+        evidence_record_id="",
+    )
+    evidence_id = parser.sha256(parser.encode_evidence_v4(row))
+    row = replace(row, evidence_record_id=evidence_id)
+    body_path = f"raw/{source}/{product}/{raw_sha}.body"
+    capture = {
+        "captureId": row.capture_id,
+        "source": source,
+        "product": product,
+        "role": "OBSERVED_HISTORY_PAGE",
+        "classification": "UNPARSED_OBSERVED_HISTORY_PAGE",
+        "parserStatus": "NOT_APPLIED",
+        "quorumStatus": "NOT_EVALUATED",
+        "canonicalAdmission": False,
+        "requestedUrl": url,
+        "finalUrl": url,
+        "httpStatus": 200,
+        "retrievedAtUtc": row.retrieved_at_utc,
+        "responseHeaders": row.response_headers,
+        "bodyBytes": len(body),
+        "sha256": raw_sha,
+        "bodyPath": body_path,
+    }
+    return row, body, capture
+
+
+def payload_for(product: str, variant: int = 0):
+    if product == "MEGA_6_45":
+        start = 1 + variant
+        return {"mainNumbers": [str(x) for x in range(start, start + 6)], "specialNumber": None}
+    if product == "POWER_6_55":
+        start = 1 + variant
+        return {"mainNumbers": [str(x) for x in range(start, start + 6)], "specialNumber": str(start + 6)}
+    if product == "LOTTO_5_35":
+        start = 1 + variant
+        return {"mainNumbers": [str(x) for x in range(start, start + 5)], "specialNumber": str(start + 5)}
+    return {
+        "prizeGroups": {
+            "SPECIAL": ["001", "002"],
+            "FIRST": ["003", "004", "005", "006"],
+            "SECOND": ["007", "008", "009", "010", "011", "012"],
+            "THIRD": ["013", "014", "015", "016", "017", "018", "019", "020"],
+        }
+    }
+
+
+class CanonicalSqliteBuilderTests(unittest.TestCase):
+    def test_sqlite_v3_admits_only_true_pair_and_keeps_pending_conflict_and_dissent_in_audit(self):
+        records = []
+        true_day = "2026-12-15"
+        for source, variant in (("XSKT_COM_VN", 0), ("MINH_CHINH", 0), ("MINH_NGOC_NET_VN", 1)):
+            row, _, _ = make_parsed_row(source, "LOTTO_5_35", 1, true_day, "DAY_13", payload_for("LOTTO_5_35", variant))
+            records.append(row)
+        row, _, _ = make_parsed_row("XSKT_COM_VN", "LOTTO_5_35", 2, "2026-12-15", "NIGHT_21", payload_for("LOTTO_5_35"))
+        records.append(row)
+        for source, variant in (("XSKT_COM_VN", 0), ("MINH_CHINH", 1)):
+            row, _, _ = make_parsed_row(source, "LOTTO_5_35", 3, "2026-12-16", "DAY_13", payload_for("LOTTO_5_35", variant))
+            records.append(row)
+
+        audits = parser.verify_reconciliation(records)
+        self.assertEqual(["CONFLICT", "PENDING", "TRUE"], sorted(a.status for a in audits))
+
+        with tempfile.TemporaryDirectory(prefix="lotosi-canonical-audit-") as temp:
+            database = Path(temp) / "database" / "lotosi-canonical-history.db"
+            counts = builder.build_sqlite_database(records, audits, [], database)
+            self.assertEqual(1, counts["canonicalRows"])
+            self.assertEqual(2, counts["canonicalEvidenceReferences"])
+            self.assertEqual(3, counts["auditAttempts"])
+            self.assertEqual(9, counts["sourceAuditRows"])
+
+            db = sqlite3.connect(database)
+            try:
+                self.assertEqual(3, db.execute("PRAGMA user_version").fetchone()[0])
+                self.assertEqual(1, db.execute("SELECT COUNT(*) FROM canonical_draws").fetchone()[0])
+                canonical_sources = {
+                    row[0] for row in db.execute("SELECT source_id FROM canonical_draw_evidence")
+                }
+                self.assertEqual({"XSKT_COM_VN", "MINH_CHINH"}, canonical_sources)
+                audit_rows = db.execute(
+                    "SELECT verification_status, training_eligible, agreeing_sources, dissenting_sources "
+                    "FROM source_reconciliation_audits ORDER BY draw_id"
+                ).fetchall()
+                self.assertEqual(
+                    [("CONFLICT", 0, "", ""), ("PENDING", 0, "", ""), ("TRUE", 0, "MINH_CHINH,XSKT_COM_VN", "MINH_NGOC_NET_VN")],
+                    audit_rows,
+                )
+                dissent = db.execute(
+                    "SELECT outcome, evidence_record_id FROM source_reconciliation_source_audits "
+                    "WHERE source_id='MINH_NGOC_NET_VN' AND attempt_id IN "
+                    "(SELECT attempt_id FROM source_reconciliation_audits WHERE draw_id='00001')"
+                ).fetchone()
+                self.assertEqual("CAPTURED", dissent[0])
+                self.assertIsNotNone(dissent[1])
+                self.assertEqual([], db.execute("PRAGMA foreign_key_check").fetchall())
+            finally:
+                db.close()
+
+    def test_latest_observed_anchor_blocks_stale_true_window(self):
+        source_report = {
+            "sourceQuorumWindowReady": False,
+            "streams": {
+                name: {
+                    "latestObservedDrawId": "00162" if name == "LOTTO_5_35::ALL_SESSIONS" else "00161",
+                    "latestContiguousTrueDrawCount": 0 if name == "LOTTO_5_35::ALL_SESSIONS" else 161,
+                    "quorumWindowReady": name != "LOTTO_5_35::ALL_SESSIONS",
+                }
+                for name in parser.STREAMS
+            },
+        }
+        blockers = builder.source_window_blockers(source_report)
+        self.assertTrue(blockers)
+        self.assertTrue(any("LOTTO_5_35::ALL_SESSIONS" in item for item in blockers))
+        self.assertTrue(any("00162" in item for item in blockers))
+
+    def test_natural_draw_id_with_two_dates_or_slots_blocks_sqlite_build(self):
+        records = []
+        for day, slot in (("2026-12-15", "DAY_13"), ("2026-12-15", "NIGHT_21")):
+            row, _, _ = make_parsed_row("XSKT_COM_VN", "LOTTO_5_35", 1070, day, slot, payload_for("LOTTO_5_35"))
+            records.append(row)
+        audits = parser.verify_reconciliation(records)
+        with tempfile.TemporaryDirectory(prefix="lotosi-ambiguous-id-") as temp:
+            with self.assertRaisesRegex(builder.CanonicalBuildBlocked, "more than one date/session"):
+                builder.build_sqlite_database(records, audits, [], Path(temp) / "lotosi.db")
+
+    def test_production_pool_validator_accepts_builder_database_for_all_five_161_draw_streams(self):
+        products = ["POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"]
+        records = []
+        bodies = {}
+        captures = []
+        observed = {}
+        start = datetime(2025, 1, 1)
+        for product in products:
+            observed[product] = []
+            for index in range(161):
+                draw_number = index + 1
+                if product == "LOTTO_5_35":
+                    slot = "DAY_13" if index % 2 == 0 else "NIGHT_21"
+                    draw_date = (start + timedelta(days=index // 2)).date().isoformat()
+                else:
+                    slot = "EVENING"
+                    draw_date = (start + timedelta(days=index)).date().isoformat()
+                observed[product].append(str(draw_number).zfill(5))
+                result = payload_for(product)
+                for source in ("XSKT_COM_VN", "MINH_CHINH"):
+                    row, body, capture = make_parsed_row(
+                        source, product, draw_number, draw_date, slot, result
+                    )
+                    records.append(row)
+                    body_path = f"raw/{source}/{product}/{row.raw_sha256}.body"
+                    bodies[body_path] = body
+                    capture["bodyPath"] = body_path
+                    captures.append(capture)
+
+        audits = parser.verify_reconciliation(records)
+        self.assertEqual(805, len(audits))
+        self.assertTrue(all(a.status == "TRUE" for a in audits))
+        metadata = {"observedDrawIdsByProduct": observed}
+
+        with tempfile.TemporaryDirectory(prefix="lotosi-canonical-full-pool-") as temp:
+            root = Path(temp)
+            staging = root / "staging"
+            source_report = parser.write_staging(records, [], audits, metadata, staging)
+            self.assertTrue(source_report["sourceQuorumWindowReady"])
+            manifest = {"lakeId": "LOTOSI_RAW_EVIDENCE_LAKE", "captures": captures}
+            parser.add_raw_blobs(records, manifest, bodies, staging)
+            database = staging / "database" / "lotosi-canonical-history.db"
+            counts = builder.build_sqlite_database(records, audits, [], database)
+            self.assertEqual(805, counts["canonicalRows"])
+            self.assertEqual(1610, counts["canonicalEvidenceReferences"])
+            evidence_dir = staging / "app_files" / "master-raw-lake" / "verified-source-evidence"
+            archive = root / "LOTOSI_DATA_POOL_VALIDATION.zip"
+            pool.build_archive(database, evidence_dir, archive)
+            validation = pool.validate_archive(archive, min_draws=161)
+            self.assertEqual("READY", validation["status"])
+            self.assertEqual(805, validation["totalCanonicalRecords"])
+            self.assertEqual(1610, validation["totalEvidenceReferences"])
+            self.assertTrue(all(count == 161 for count in validation["streamCounts"].values()))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
