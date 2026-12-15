@@ -147,3 +147,30 @@ The 161-consecutive-TRUE diagnostic is anchored at the **highest provider-observ
 This prevents a stale run of 161 older TRUE draws from passing while a newer observed Draw ID is still PENDING, CONFLICT, incomplete, or rejected. The report exposes both `latestObservedDrawId` and `latestTrueDrawId`; `latestContiguousTrueDrawCount` counts down from the former. A source-quorum window becomes ready only when all 161 natural IDs beginning at the latest observed ID are TRUE without a gap.
 
 This is still only a source-quorum coverage diagnostic. Canonical SQLite, Data Pool publication, APK synchronization and AI training remain blocked until the separate canonical evidence/provenance gate has been implemented and passed.
+
+
+## Phase 3 — Canonical SQLite v3 builder (strictly gated)
+
+`lotosi_canonical_sqlite_builder.py` builds the single database file consumed by the Android canonical-history repository. It uses the production schema unchanged:
+
+- `canonical_draws`
+- `canonical_draw_evidence`
+- `source_reconciliation_audits`
+- `source_reconciliation_source_audits`
+
+The schema remains SQLite `user_version=3`. Product routing uses the existing LOTOSI pool IDs; Lotto 5/35 remains one natural-ID stream across DAY_13 and NIGHT_21. The database stores only TRUE rows, with evidence references for the exact agreeing pair/trio. PENDING and CONFLICT identities and their source outcomes remain in the two append-only reconciliation audit tables. Dissenting/unusable observations remain in evidence staging and source audit; they are not inserted into canonical evidence links.
+
+Before the first SQLite write, the builder requires all five stream windows to contain 161 consecutive TRUE natural Draw IDs beginning exactly at the latest provider-observed ID. A stale older TRUE run cannot pass if a newer observed, rejected, PENDING or CONFLICT ID exists. Duplicate natural Draw IDs mapped to more than one date/session block the whole build.
+
+The server builder also mirrors the relevant Kotlin `EvaluateStoredTrainingAdmissionUseCase` / `TrainingAdmissionPolicy` checks for every TRUE identity: recompute the source decision, exactly one selected observation for each agreeing source, exact normalized payload match, non-empty raw body, SHA-256 and byte-count match, HTTP 200 HTML, HTTPS provider provenance, parser-version presence and retrieval chronology. Duplicate same-source observations among the agreeing pair are rejected rather than silently discarded. The resulting audit still records `training_eligible=0`; this is historical Canonical admission, not AI training authorization.
+
+After SQLite creation, the builder packages the DB and V4 metadata/raw blobs into a temporary validation backup and runs the existing production `tools/data-pool/build_data_pool.py` validator. Only if that validator returns `READY` does the job upload `LOTOSI-Canonical-Data-Pool-Staging`. The existing `publish-data-pool.yml` remains a separate main-only manual Release publisher; the ingestion job never publishes `data-pool-current` automatically.
+
+Offline regression tests create a synthetic 161-row window for each of the five streams, verify the exact SQLite v3 tables and audit behavior, and pass the same production Data Pool validator. These synthetic draws are test fixtures only and are never inputs to the live RAW Lake or any Release.
+
+Commands:
+
+```bash
+python -m compileall -q tools/server-ingestion
+python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
+```
