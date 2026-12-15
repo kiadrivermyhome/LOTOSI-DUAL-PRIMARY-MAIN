@@ -166,6 +166,14 @@ jobs:
       - name: Scan extracted live Discovery Index fixture and admission paths
         run: python tools/source-audit/scan_operational_sources.py --extra-path app/src/test/resources/provider-fixtures/LOTOSI_Live_Discovery_Index_Fixtures.bin
 
+      - name: Parse and reconcile exact captured provider HTML on GitHub
+        env:
+          LOTOSI_LIVE_INDEX_FIXTURE: app/src/test/resources/provider-fixtures/LOTOSI_Live_Discovery_Index_Fixtures.bin
+        run: |
+          python -m compileall -q tools/server-ingestion
+          python -m unittest discover -s tools/server-ingestion -p 'test_lotosi_server_parser.py' -v
+          python tools/server-ingestion/lotosi_server_parser.py --live-index-fixtures "$LOTOSI_LIVE_INDEX_FIXTURE"
+
       - name: Run unit tests including captured provider DOM contracts
         run: gradle --no-daemon :app:testDebugUnitTest
 
