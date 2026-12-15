@@ -65,6 +65,18 @@ def capture(source: str, product: str, *, draw_id="01069", draw_date="2026-12-15
 
 
 class ServerParserSchemaTests(unittest.TestCase):
+    def test_vietnamese_and_english_http_200_challenge_markers_are_not_result_pages(self):
+        for body in (
+            "Đang kiểm tra truy cập. Phát hiện nhiều truy cập cùng lúc.".encode("utf-8"),
+            b"<html><title>Security verification</title>Checking your browser</html>",
+            b"Access denied. Verify you are human.",
+        ):
+            with self.subTest(body=body):
+                self.assertTrue(parser.is_access_challenge(body))
+        self.assertFalse(parser.is_access_challenge(
+            "<html><title>Kết quả Lotto 5/35</title>Kết quả QSMT kỳ #01069</html>".encode("utf-8")
+        ))
+
     def test_draw_id_normalization_uses_natural_numeric_identity(self):
         self.assertEqual("01069", parser.normalize_draw_id("1069"))
         self.assertEqual("00001", parser.normalize_draw_id("1"))
