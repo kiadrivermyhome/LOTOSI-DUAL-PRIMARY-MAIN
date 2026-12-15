@@ -461,7 +461,7 @@ def stored_evidence_admission_blockers(
             if retrieved < draw_at or retrieved > evaluated_at:
                 blockers.append(f"{key}/{source}: source retrieval chronology failed.")
                 continue
-            if not row.parser_version if hasattr(row, "parser_version") else False:
+            if not parser.PARSER_VERSION:
                 blockers.append(f"{key}/{source}: parser version is missing.")
                 continue
             if row.normalized_result != expected_normalized:
