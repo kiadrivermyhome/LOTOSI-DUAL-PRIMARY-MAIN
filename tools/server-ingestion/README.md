@@ -46,3 +46,29 @@ real Canonical database can be built. The existing Data Pool builder's
 python -m compileall -q tools/server-ingestion
 python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
 ```
+
+
+## Phase 2 — Deep history by provider-observed links
+
+The same GitHub Actions job now runs `lotosi_history_crawl.py` after the 15 discovery-index captures. It reads the exact raw index bytes from the preceding archive and follows only links actually present in those captured HTML documents.
+
+Provider-specific behavior:
+
+- **XSKT:** each 200-day index already exposes 200 issue/result links for the product. The crawler records the linked Draw ID/date/slot labels and the 200-ID contiguous candidate count from that raw index; it does not issue 200 redundant detail requests.
+- **Minh Ngọc:** follows the product result links and the provider's visible previous-draw navigation. The Draw ID parser stops before an adjacent displayed date so a label such as `Kỳ #0160011/12/2026` is not treated as one oversized ID.
+- **Minh Chính:** follows the daily result-page URLs listed in the mini-history table. A date URL can represent both Lotto 5/35 sessions; the date table's 13h/21h labels are retained separately, while the result-card link title supplies its exact date/session alongside the provider-issued Draw ID.
+
+The crawler validates HTTPS source identity and product-specific route shape, but does not manufacture date routes, query parameters, pagination cursors or IDs. Per source/product stream it fetches at most four detail URLs per scheduled run and persists the remaining exact URLs in `historyCrawl.pendingUrls`. Cooldown and retry state is stored per observed URL. HTTP 200 anti-bot/challenge pages are retained as `UNPARSED_HTTP_RESPONSE`, placed on cooldown and kept pending for a later attempt; they do not count as Draw IDs.
+
+Every extracted ID/date/session is explicitly labelled `UNVERIFIED_PROVIDER_LINK_LABELS`. These are link-label candidates, not parsed result records and not Canonical identities. Raw pages retain their own URL, HTTP status, timestamp, response headers, byte count and SHA-256. This phase creates zero Canonical rows, performs no 2-of-3 quorum decision, publishes no `data-pool-current` and cannot start AI training.
+
+The 199–200 contiguous-ID target is reported only as a *linked candidate depth* diagnostic. Passing it is not proof that 199–200 valid result pages or 161 verified Canonical draws exist. The existing Data Pool builder remains the sole publication gate: at least 161 consecutive TRUE canonical records per required stream, each with at least two independent active-source evidence references and matching immutable raw blobs.
+
+New regression coverage includes XSKT 200-link extraction, Minh Ngọc adjacent ID/date labels, Minh Chính two-session date links and ID/title metadata, provider/product URL rejection, HTTP 200 challenge retention/retry, and checkpoint continuation.
+
+Manual test commands:
+
+```bash
+python -m compileall -q tools/server-ingestion
+python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
+```
