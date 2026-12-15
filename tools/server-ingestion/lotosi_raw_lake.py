@@ -48,7 +48,7 @@ TARGETS = [
     ("MINH_CHINH", "POWER_6_55", "minhchinh_index_power", "https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-power-655.html"),
     ("MINH_CHINH", "MAX_3D", "minhchinh_index_max3d", "https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-max-3d.html"),
     ("MINH_CHINH", "MAX_3D_PRO", "minhchinh_index_max3dpro", "https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-max-3d-pro.html"),
-    ("MINH_CHINH", "LOTTO_5_35", "minhchinh_index_lotto535", "https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-lotto-5-35.html"),
+    ("MINH_CHINH", "LOTTO_5_35", "minhchinh_index_lotto535", "https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-lotto-535.html"),
 ]
 TARGETS = [{"source": s, "product": p, "name": n, "url": u} for s, p, n, u in TARGETS]
 
