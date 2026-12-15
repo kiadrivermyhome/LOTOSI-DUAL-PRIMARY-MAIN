@@ -291,5 +291,52 @@ class ServerParserSchemaTests(unittest.TestCase):
         )
 
 
+    def test_161_true_window_must_start_at_latest_provider_observed_draw_id(self):
+        true_ids = [str(value).zfill(5) for value in range(1000, 839, -1)]
+        self.assertEqual(161, parser.contiguous_true_from_latest_observed("01000", true_ids))
+        # A newer provider-observed ID that is not TRUE must block a stale run.
+        self.assertEqual(0, parser.contiguous_true_from_latest_observed("01001", true_ids))
+        self.assertEqual(1, parser.contiguous_true_from_latest_observed("01000", true_ids[::160]))
+        self.assertEqual(0, parser.contiguous_true_from_latest_observed(None, true_ids))
+
+    def test_staging_report_does_not_mark_stale_161_true_ids_ready(self):
+        true_ids = [str(value).zfill(5) for value in range(1000, 839, -1)]
+        audits = [
+            parser.DrawAudit(
+                product_id="LOTTO_5_35",
+                draw_id=draw_id,
+                draw_date="2026-12-15",
+                draw_slot="DAY_13",
+                status="TRUE",
+                agreeing_sources=("MINH_CHINH", "XSKT_COM_VN"),
+                dissenting_sources=(),
+                unusable_sources=(),
+                observed_sources=("MINH_CHINH", "XSKT_COM_VN"),
+                result={"mainNumbers": ["1", "5", "10", "14", "35"], "specialNumber": "9"},
+                evidence_record_ids_by_source={"MINH_CHINH": ("a" * 64,), "XSKT_COM_VN": ("b" * 64,)},
+                detail="test TRUE",
+            )
+            for draw_id in true_ids
+        ]
+        with tempfile.TemporaryDirectory(prefix="lotosi-stale-window-") as temp:
+            report = parser.write_staging(
+                records=[],
+                invalid=[],
+                audits=audits,
+                metadata={"observedDrawIdsByProduct": {"LOTTO_5_35": ["01001"]}},
+                output_dir=Path(temp),
+            )
+        stream = report["streams"]["LOTTO_5_35::ALL_SESSIONS"]
+        self.assertEqual(161, stream["trueDrawCount"])
+        self.assertEqual("01001", stream["latestObservedDrawId"])
+        self.assertEqual("01000", stream["latestTrueDrawId"])
+        self.assertEqual(0, stream["latestContiguousTrueDrawCount"])
+        self.assertFalse(stream["quorumWindowReady"])
+        self.assertFalse(report["sourceQuorumWindowReady"])
+        self.assertEqual(0, report["canonicalRowsCreated"])
+        self.assertFalse(report["canonicalDatabaseReady"])
+        self.assertFalse(report["dataPoolReady"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
