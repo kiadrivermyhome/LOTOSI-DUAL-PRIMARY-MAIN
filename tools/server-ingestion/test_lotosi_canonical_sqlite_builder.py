@@ -15,6 +15,7 @@ sys.path.insert(0, str(TOOLS_DIR / "data-pool"))
 
 import build_data_pool as pool
 import lotosi_server_parser as parser
+import lotosi_raw_lake as raw_lake
 import lotosi_canonical_sqlite_builder as builder
 
 
