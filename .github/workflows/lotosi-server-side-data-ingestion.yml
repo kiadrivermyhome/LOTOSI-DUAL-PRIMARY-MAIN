@@ -235,6 +235,39 @@ jobs:
             gh release delete-asset "$tag" "$old_asset" --repo "$GITHUB_REPOSITORY" --yes
           done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -E '^LOTOSI_SOURCE_RECONCILIATION_STAGING_[a-f0-9]{16}\.zip$' || true)
 
+      - name: Build Canonical SQLite v3 behind five-stream 161 TRUE gate
+        id: canonical
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          raw_dir="$RUNNER_TEMP/lotosi-history-dist"
+          raw_manifest="$raw_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
+          raw_archive="$raw_dir/$(jq -er '.archiveName' "$raw_manifest")"
+          [[ -f "$raw_archive" ]]
+          python -m compileall -q tools/server-ingestion
+          python tools/server-ingestion/lotosi_canonical_sqlite_builder.py \
+            --base-archive "$raw_archive" \
+            --output-dir "$RUNNER_TEMP/lotosi-canonical-pool-staging" \
+            --source-commit "$GITHUB_SHA"
+          report="$RUNNER_TEMP/lotosi-canonical-pool-staging/LOTOSI_CANONICAL_BUILD_REPORT.json"
+          test -s "$report"
+          echo "Canonical build status: $(jq -r '.status' "$report")"
+          echo "Data Pool ready: $(jq -r '.dataPoolReady' "$report")"
+
+      - name: Upload Canonical Data Pool staging artifact only when all gates pass
+        if: success() && steps.canonical.outputs.data_pool_ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: LOTOSI-Canonical-Data-Pool-Staging
+          path: |
+            ${{ runner.temp }}/lotosi-canonical-pool-staging/database/lotosi-canonical-history.db
+            ${{ runner.temp }}/lotosi-canonical-pool-staging/app_files/master-raw-lake/verified-source-evidence/**
+            ${{ runner.temp }}/lotosi-canonical-pool-staging/LOTOSI_CANONICAL_BUILD_REPORT.json
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Report RAW, parser and publication boundaries
         if: always()
         shell: bash
@@ -257,7 +290,16 @@ jobs:
               echo '- Parser report: unavailable; inspect the preceding failed step.'
             fi
             echo '- Reconciliation destination: separate GitHub Release source-reconciliation-current.'
-            echo '- Canonical SQLite rows created: 0; Canonical database ready: false.'
-            echo '- Data Pool data-pool-current: unchanged; Data Pool ready: false.'
+            canonical_report="$RUNNER_TEMP/lotosi-canonical-pool-staging/LOTOSI_CANONICAL_BUILD_REPORT.json"
+            if [[ -s "$canonical_report" ]]; then
+              echo "- Canonical build: $(jq -r '.status' "$canonical_report")"
+              echo "- Canonical TRUE rows created: $(jq -r '.canonicalRowsCreated' "$canonical_report")"
+              echo "- Canonical database ready: $(jq -r '.canonicalDatabaseReady' "$canonical_report")"
+              echo "- Data Pool ready: $(jq -r '.dataPoolReady' "$canonical_report")"
+              echo '- Release publication: not automatic; use the main-only manual publisher after reviewing the staging artifact.'
+            else
+              echo '- Canonical SQLite: blocked/not produced; inspect the builder step.'
+              echo '- Data Pool data-pool-current: unchanged.'
+            fi
             echo '- APK runtime and AI Training: unchanged.'
           } >> "$GITHUB_STEP_SUMMARY"
