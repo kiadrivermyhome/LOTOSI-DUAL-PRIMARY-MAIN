@@ -808,3 +808,128 @@ def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audi
     report_path = output_dir / "LOTOSI_SOURCE_RECONCILIATION_REPORT.json"
     report_path.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     return report
+
+
+
+def add_raw_blobs(records: list[ParsedDraw], manifest: dict[str, Any], bodies: dict[str, bytes], output_dir: Path) -> None:
+    evidence_dir = output_dir / "app_files" / "master-raw-lake" / "verified-source-evidence"
+    for row in records:
+        body = next((bodies.get(c.get("bodyPath", "")) for c in manifest.get("captures", []) if c.get("captureId") == row.capture_id), None)
+        if body is None or sha256(body) != row.raw_sha256:
+            raise ParseError(f"Cannot resolve verified raw blob for evidence {row.evidence_record_id}.")
+        raw_path = evidence_dir / f"{row.raw_sha256}.raw.gz"
+        if not raw_path.exists():
+            raw_path.write_bytes(gzip.compress(body, compresslevel=9, mtime=0))
+
+
+def archive_staging(output_dir: Path) -> tuple[Path, dict[str, Any]]:
+    temporary_archive = output_dir / ".LOTOSI_SOURCE_RECONCILIATION_STAGING.tmp.zip"
+    temporary_archive.unlink(missing_ok=True)
+    members = []
+    for path in sorted(output_dir.rglob("*")):
+        if (
+            path.is_file()
+            and path not in {temporary_archive}
+            and not path.name.endswith(".tmp")
+            and path.name != "LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json"
+            and not path.name.endswith(".zip")
+        ):
+            members.append((path.relative_to(output_dir).as_posix(), path))
+    with zipfile.ZipFile(temporary_archive, "w") as archive:
+        for name, path in members:
+            compressed = zipfile.ZIP_STORED if name.endswith(".gz") else zipfile.ZIP_DEFLATED
+            archive.write(
+                path, name, compress_type=compressed,
+                compresslevel=9 if compressed == zipfile.ZIP_DEFLATED else None,
+            )
+    blob = temporary_archive.read_bytes()
+    archive_sha = sha256(blob)
+    archive_name = f"LOTOSI_SOURCE_RECONCILIATION_STAGING_{archive_sha[:16]}.zip"
+    archive_path = output_dir / archive_name
+    if archive_path.exists():
+        archive_path.unlink()
+    temporary_archive.replace(archive_path)
+    report_path = output_dir / "LOTOSI_SOURCE_RECONCILIATION_REPORT.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    meta = {
+        "schemaVersion": 1,
+        "archiveName": archive_path.name,
+        "archiveBytes": archive_path.stat().st_size,
+        "archiveSha256": archive_sha,
+        "metadataRecordCount": sum(1 for name, _ in members if name.endswith(".evidence.gz")),
+        "rawBlobCount": sum(1 for name, _ in members if name.endswith(".raw.gz")),
+        "sourceObservations": report["sourceObservations"],
+        "distinctDrawIdentities": report["distinctDrawIdentities"],
+        "trueIdentities": report["trueIdentities"],
+        "pendingIdentities": report["pendingIdentities"],
+        "conflictIdentities": report["conflictIdentities"],
+        "sourceQuorumWindowReady": report["sourceQuorumWindowReady"],
+        "canonicalDatabaseReady": False,
+        "dataPoolReady": False,
+        "canonicalRowsCreated": 0,
+        "canonicalAdmission": "NOT_RUN",
+    }
+    (output_dir / "LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json").write_text(
+        json.dumps(meta, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return archive_path, meta
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-archive", type=Path)
+    parser.add_argument("--live-index-fixtures", type=Path)
+    parser.add_argument("--output-dir", type=Path)
+    args = parser.parse_args(argv)
+    if args.live_index_fixtures is not None:
+        records, audits, summary = parse_live_index_fixture_zip(args.live_index_fixtures)
+        print(json.dumps({
+            "status": "LIVE_INDEX_PARSER_CONTRACT_PASS",
+            "verifiedIndexPages": summary["verifiedIndexPages"],
+            "sourceObservations": len(records),
+            "distinctDrawIdentities": len(audits),
+            "trueIdentities": sum(a.status == "TRUE" for a in audits),
+            "pendingIdentities": sum(a.status == "PENDING" for a in audits),
+            "conflictIdentities": sum(a.status == "CONFLICT" for a in audits),
+            "trueIdentityKeys": [
+                {"productId": a.product_id, "drawId": a.draw_id, "drawDate": a.draw_date, "drawSlot": a.draw_slot, "agreeingSources": list(a.agreeing_sources)}
+                for a in audits if a.status == "TRUE"
+            ],
+            "parsedObservationsBySourceProduct": summary["parsedObservationsBySourceProduct"],
+            "rejectedCards": summary["rejectedCards"],
+            "canonicalRowsCreated": 0,
+        }, ensure_ascii=False, indent=2))
+        return 0
+    if args.base_archive is None or args.output_dir is None:
+        parser.error("--base-archive and --output-dir are required for production RAW Lake reconciliation.")
+    manifest, bodies = load_raw_archive(args.base_archive)
+    records, invalid, summary = parse_raw_archive(args.base_archive)
+    audits = verify_reconciliation(records)
+    summary["sourceCommitSha"] = __import__("os").environ.get("GITHUB_SHA")
+    summary["rawLakeArchiveSha256"] = sha256(args.base_archive.read_bytes())
+    report = write_staging(records, invalid, audits, summary, args.output_dir)
+    add_raw_blobs(records, manifest, bodies, args.output_dir)
+    archive_path, archive_meta = archive_staging(args.output_dir)
+    print(json.dumps({
+        "status": "SOURCE_QUORUM_WINDOW_READY_AWAITING_CANONICAL_DB" if report["sourceQuorumWindowReady"] else "SOURCE_RECONCILIATION_INCOMPLETE",
+        "sourceQuorumWindowReady": report["sourceQuorumWindowReady"],
+        "canonicalDatabaseReady": False,
+        "dataPoolReady": False,
+        "sourceObservations": report["sourceObservations"],
+        "trueIdentities": report["trueIdentities"],
+        "pendingIdentities": report["pendingIdentities"],
+        "conflictIdentities": report["conflictIdentities"],
+        "invalidCaptureOrCardCount": report["invalidCaptureOrCardCount"],
+        "streams": report["streams"],
+        "canonicalRowsCreated": 0,
+        **archive_meta,
+    }, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (ParseError, ValueError, RuntimeError) as exc:
+        raise SystemExit(f"SOURCE RECONCILIATION FAILED: {exc}")
