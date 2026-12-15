@@ -148,107 +148,185 @@ class BulkSourceReservoirCoordinator(
         var indexPagesRequested = 0
         var indexPagesParsed = 0
 
-        // All three approved providers expose a product-history discovery index.
-        // Candidate identities are still admitted only after exact identity and
-        // payload agreement through the unchanged 2-of-3 verifier.
-        for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
-            val route = PrimarySourceEndpointResolver.resolveDiscovery(
-                source = source,
-                productId = product.productId,
-                localDate = null,
-                drawSlot = query.drawSlot
-            )
-            val url = when (route) {
-                is PrimarySourceEndpointResolution.Resolved -> route.url
-                is PrimarySourceEndpointResolution.Rejected -> {
-                    indexOutcomes[source] = "INVALID_INDEX_ROUTE: ${route.reason}"
-                    continue
-                }
-            }
-            val nowLocal = clock.instant().atZone(LOTOSITime.zoneId)
-            val localDate = nowLocal.toLocalDate()
-            val localTime = nowLocal.toLocalTime()
-            val isInitialBootstrap = records.isEmpty()
-            val pollingWindow = if (product == LotteryProduct.LOTTO_5_35) {
-                if (isInitialBootstrap) {
-                    "INITIAL"
-                } else when {
-                    localTime.isBefore(java.time.LocalTime.of(13, 10)) -> "NIGHT_21"
-                    localTime.isBefore(java.time.LocalTime.of(21, 10)) -> "DAY_13"
-                    else -> "NIGHT_21"
-                }
-            } else {
-                "DAILY"
-            }
-            val pollingDate = when {
-                isInitialBootstrap -> localDate
-                product == LotteryProduct.LOTTO_5_35 &&
-                    localTime.isBefore(java.time.LocalTime.of(13, 10)) -> localDate.minusDays(1)
-                product != LotteryProduct.LOTTO_5_35 &&
-                    localTime.isBefore(java.time.LocalTime.of(21, 10)) -> localDate.minusDays(1)
-                else -> localDate
-            }
-            if (!sourceIndexPollingGate.tryAcquire(
-                    productId = product.productId,
+        val isInitialBootstrap = records.isEmpty() &&
+            sourceIndexPollingGate.tryBeginInitialBootstrap(product.productId)
+        val dailyTarget = if (isInitialBootstrap) null else {
+            val localNow = clock.instant().atZone(LOTOSITime.zoneId)
+            DailySourcePollPlanner.resolve(product, localNow.toLocalDate(), localNow.toLocalTime())
+        }
+        val dailyDatedResultMode = !isInitialBootstrap && dailyTarget != null
+
+        if (isInitialBootstrap) {
+            // One-time new-install bootstrap: read the bounded 200-draw discovery
+            // indexes once. The persistent product marker prevents re-downloading
+            // this history on subsequent days or after process restart.
+            for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+                val route = PrimarySourceEndpointResolver.resolveDiscovery(
                     source = source,
-                    window = pollingWindow,
-                    date = pollingDate
+                    productId = product.productId,
+                    localDate = null,
+                    drawSlot = query.drawSlot
                 )
-            ) {
-                indexOutcomes[source] = "SKIPPED_DAILY_LIMIT:$pollingWindow:$pollingDate"
-                continue
-            }
-            indexPagesRequested++
-            val fetch = try {
-                fetchSource(source, product.productId, url, RawWebsiteCaptureRole.DISCOVERY_INDEX, null)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                indexOutcomes[source] = "INDEX_UNAVAILABLE: ${error.message ?: error.javaClass.simpleName}"
-                continue
-            }
-            when (fetch) {
-                is PrimarySourceHttpResult.Success -> {
-                    if (HttpAgeHeaderValidator.inspect(fetch.response.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
-                        indexOutcomes[source] = "INDEX_INVALID: malformed Age metadata"
+                val url = when (route) {
+                    is PrimarySourceEndpointResolution.Resolved -> route.url
+                    is PrimarySourceEndpointResolution.Rejected -> {
+                        indexOutcomes[source] = "INVALID_INDEX_ROUTE: ${route.reason}"
                         continue
                     }
-                    val batch = parser.parseDiscoveryBatch(
+                }
+                if (!sourceIndexPollingGate.tryAcquire(
+                        productId = product.productId,
                         source = source,
-                        query = PrimarySourceDiscoveryQuery(
-                            productId = query.productId,
-                            localDate = null,
-                            drawSlot = query.drawSlot
-                        ),
-                        sourceUrl = fetch.response.finalUrl,
-                        rawEvidence = fetch.response.body,
-                        retrievedAt = clock.instant(),
-                        requestedUrl = fetch.response.requestedUrl,
-                        httpStatusCode = fetch.response.statusCode,
-                        responseHeaders = fetch.response.responseHeaders
+                        window = "INITIAL",
+                        date = LocalDate.of(1970, 1, 1)
                     )
-                    if (batch.isEmpty()) {
-                        indexOutcomes[source] = "INDEX_NO_PARSEABLE_RECORDS"
-                    } else {
-                        indexPagesParsed++
-                        indexCaptures += batch
-                        indexOutcomes[source] = "INDEX_BATCH_CAPTURED:${batch.size}"
+                ) {
+                    indexOutcomes[source] = "INITIAL_BOOTSTRAP_ALREADY_ATTEMPTED"
+                    continue
+                }
+                indexPagesRequested++
+                val fetch = try {
+                    fetchSource(source, product.productId, url, RawWebsiteCaptureRole.DISCOVERY_INDEX, null)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    indexOutcomes[source] = "INDEX_UNAVAILABLE: ${error.message ?: error.javaClass.simpleName}"
+                    continue
+                }
+                when (fetch) {
+                    is PrimarySourceHttpResult.Success -> {
+                        if (HttpAgeHeaderValidator.inspect(fetch.response.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                            indexOutcomes[source] = "INDEX_INVALID: malformed Age metadata"
+                            continue
+                        }
+                        val batch = parser.parseDiscoveryBatch(
+                            source = source,
+                            query = PrimarySourceDiscoveryQuery(
+                                productId = query.productId,
+                                localDate = null,
+                                drawSlot = query.drawSlot
+                            ),
+                            sourceUrl = fetch.response.finalUrl,
+                            rawEvidence = fetch.response.body,
+                            retrievedAt = clock.instant(),
+                            requestedUrl = fetch.response.requestedUrl,
+                            httpStatusCode = fetch.response.statusCode,
+                            responseHeaders = fetch.response.responseHeaders
+                        )
+                        if (batch.isEmpty()) {
+                            indexOutcomes[source] = "INDEX_NO_PARSEABLE_RECORDS"
+                        } else {
+                            indexPagesParsed++
+                            indexCaptures += batch
+                            indexOutcomes[source] = "INITIAL_200_CANDIDATES_CAPTURED:${batch.size}"
+                        }
+                    }
+                    PrimarySourceHttpResult.NotPublished ->
+                        indexOutcomes[source] = "INDEX_NOT_PUBLISHED"
+                    is PrimarySourceHttpResult.Unavailable ->
+                        indexOutcomes[source] = "INDEX_UNAVAILABLE: ${fetch.reason}"
+                    is PrimarySourceHttpResult.Invalid ->
+                        indexOutcomes[source] = "INDEX_INVALID: ${fetch.reason}"
+                }
+            }
+        } else if (dailyTarget != null) {
+            // Incremental mode never downloads the 200-draw historical indexes.
+            // It asks each approved provider only for today's dated result page,
+            // on the configured draw day and after the result-available time.
+            for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+                if (!sourceIndexPollingGate.tryAcquire(
+                        productId = product.productId,
+                        source = source,
+                        window = dailyTarget.drawSlot,
+                        date = dailyTarget.localDate
+                    )
+                ) {
+                    indexOutcomes[source] = "SKIPPED_DAILY_LIMIT:${dailyTarget.drawSlot}:${dailyTarget.localDate}"
+                    continue
+                }
+                val route = PrimarySourceEndpointResolver.resolveDiscovery(
+                    source = source,
+                    productId = product.productId,
+                    localDate = dailyTarget.localDate,
+                    drawSlot = dailyTarget.drawSlot
+                )
+                val url = when (route) {
+                    is PrimarySourceEndpointResolution.Resolved -> route.url
+                    is PrimarySourceEndpointResolution.Rejected -> {
+                        indexOutcomes[source] = "INVALID_DAILY_RESULT_ROUTE: ${route.reason}"
+                        continue
                     }
                 }
-                PrimarySourceHttpResult.NotPublished ->
-                    indexOutcomes[source] = "INDEX_NOT_PUBLISHED"
-                is PrimarySourceHttpResult.Unavailable ->
-                    indexOutcomes[source] = "INDEX_UNAVAILABLE: ${fetch.reason}"
-                is PrimarySourceHttpResult.Invalid ->
-                    indexOutcomes[source] = "INDEX_INVALID: ${fetch.reason}"
+                indexPagesRequested++
+                val fetch = try {
+                    fetchSource(source, product.productId, url, RawWebsiteCaptureRole.DISCOVERY_INDEX, null)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    indexOutcomes[source] = "DAILY_RESULT_UNAVAILABLE: ${error.message ?: error.javaClass.simpleName}"
+                    continue
+                }
+                when (fetch) {
+                    is PrimarySourceHttpResult.Success -> {
+                        val parsed = parser.parseDiscovery(
+                            source = source,
+                            query = PrimarySourceDiscoveryQuery(
+                                productId = product.productId,
+                                localDate = dailyTarget.localDate,
+                                drawSlot = dailyTarget.drawSlot
+                            ),
+                            sourceUrl = fetch.response.finalUrl,
+                            rawEvidence = fetch.response.body,
+                            retrievedAt = clock.instant(),
+                            requestedUrl = fetch.response.requestedUrl,
+                            httpStatusCode = fetch.response.statusCode,
+                            responseHeaders = fetch.response.responseHeaders
+                        )
+                        when (parsed) {
+                            is SourceFetchResult.Found -> {
+                                val identity = parsed.capture.observation.identity
+                                if (identity.productId == product.productId &&
+                                    identity.drawSlot == dailyTarget.drawSlot &&
+                                    identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() == dailyTarget.localDate &&
+                                    parsed.capture.observation.source == source
+                                ) {
+                                    indexPagesParsed++
+                                    indexCaptures += parsed.capture
+                                    indexOutcomes[source] = "DAILY_RESULT_CAPTURED:${identity.drawId}"
+                                } else {
+                                    indexOutcomes[source] = "DAILY_RESULT_IDENTITY_MISMATCH"
+                                }
+                            }
+                            SourceFetchResult.NotPublished ->
+                                indexOutcomes[source] = "DAILY_RESULT_NOT_PUBLISHED"
+                            is SourceFetchResult.Unavailable ->
+                                indexOutcomes[source] = "DAILY_RESULT_UNAVAILABLE: ${parsed.reason}"
+                            is SourceFetchResult.Invalid ->
+                                indexOutcomes[source] = "DAILY_RESULT_INVALID: ${parsed.reason}"
+                        }
+                    }
+                    PrimarySourceHttpResult.NotPublished ->
+                        indexOutcomes[source] = "DAILY_RESULT_NOT_PUBLISHED"
+                    is PrimarySourceHttpResult.Unavailable ->
+                        indexOutcomes[source] = "DAILY_RESULT_UNAVAILABLE: ${fetch.reason}"
+                    is PrimarySourceHttpResult.Invalid ->
+                        indexOutcomes[source] = "DAILY_RESULT_INVALID: ${fetch.reason}"
+                }
             }
+        } else {
+            return UpdateAllGamesSessionOutcome(
+                disposition = UpdateAllGamesDisposition.ALREADY_CURRENT,
+                plan = initialPlan,
+                summaryMessage = "CHƯA ĐẾN NGÀY/GIỜ CÔNG BỐ KẾT QUẢ; không gọi website."
+            )
         }
 
         // A repeated manual tap or a second scheduler wake in the same source window
         // is a no-network result, not a failed intake.
         if (indexPagesRequested == 0 &&
             PrimarySource.ACTIVE_PRIMARY_SOURCES.all { source ->
-                indexOutcomes[source]?.startsWith("SKIPPED_DAILY_LIMIT:") == true
+                indexOutcomes[source]?.startsWith("SKIPPED_DAILY_LIMIT:") == true ||
+                    indexOutcomes[source] == "INITIAL_BOOTSTRAP_ALREADY_ATTEMPTED"
             }
         ) {
             return UpdateAllGamesSessionOutcome(
@@ -315,6 +393,16 @@ class BulkSourceReservoirCoordinator(
             .take(maxRecordsPerProduct)
 
         if (selectedNumericDrawIdsLatestFirst.isEmpty()) {
+            if (dailyDatedResultMode && indexCaptures.isEmpty()) {
+                return UpdateAllGamesSessionOutcome(
+                    disposition = UpdateAllGamesDisposition.NO_DATA,
+                    plan = initialPlan,
+                    summaryMessage = "Không có trang kết quả hợp lệ trong cửa sổ hôm nay; dữ liệu hiện có được giữ nguyên. " +
+                        PrimarySource.ACTIVE_PRIMARY_SOURCES.joinToString { source ->
+                            "${source.name}=${indexOutcomes[source] ?: "NOT_REQUESTED"}"
+                        }
+                )
+            }
             return UpdateAllGamesSessionOutcome(
                 disposition = UpdateAllGamesDisposition.FAILED,
                 plan = initialPlan,
@@ -402,6 +490,12 @@ class BulkSourceReservoirCoordinator(
             )) {
                 if (verification.status == VerificationStatus.TRUE) break
                 if (source in captures) continue
+                // In daily dated-result mode all providers were already requested once.
+                // Never issue a second page request for the same product/session/day.
+                if (dailyDatedResultMode) {
+                    outcomes[source] = outcomes[source] ?: "DAILY_PAGE_ALREADY_ATTEMPTED"
+                    continue
+                }
                 // Historical identities are admitted only from the bounded initial
                 // indexes. Dated-page corroboration is reserved for current/recent draws;
                 // it is never used to crawl the 200-row history one page at a time.
@@ -578,6 +672,7 @@ class BulkSourceReservoirCoordinator(
             else -> UpdateAllGamesDisposition.PENDING
         }
         val detail = buildString {
+            append(if (isInitialBootstrap) "KHỞI TẠO BỂ RAW 200 KỲ: " else "CẬP NHẬT THEO NGÀY: ")
             append("BỂ RAW RESERVOIR: ")
             append(indexPagesParsed)
             append("/")
