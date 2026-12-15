@@ -149,8 +149,11 @@ class BulkSourceReservoirCoordinator(
         var indexPagesRequested = 0
         var indexPagesParsed = 0
 
-        val isInitialBootstrap = records.isEmpty() &&
-            sourceIndexPollingGate.tryBeginInitialBootstrap(product.productId)
+        // RAW bootstrap readiness is independent of Canonical History. A single
+        // Canonical row must never suppress the initial 200-draw reservoir capture.
+        // Each provider/product has its own durable checkpoint and 24-hour retry
+        // cooldown, so an unavailable source does not trigger repeated requests.
+        val isInitialBootstrap = sourceIndexPollingGate.hasPendingInitialBootstrap(product.productId)
         val dailyTarget = if (isInitialBootstrap) null else {
             val localNow = clock.instant().atZone(LOTOSITime.zoneId)
             DailySourcePollPlanner.resolve(product, localNow.toLocalDate(), localNow.toLocalTime())
@@ -158,10 +161,56 @@ class BulkSourceReservoirCoordinator(
         val dailyDatedResultMode = !isInitialBootstrap && dailyTarget != null
 
         if (isInitialBootstrap) {
-            // One-time new-install bootstrap: read the bounded 200-draw discovery
-            // indexes once. The persistent product marker prevents re-downloading
-            // this history on subsequent days or after process restart.
             for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+                // Re-parse the newest persisted raw index before considering a
+                // network request. This is the retry-safe resume path.
+                val storedRaw = rawCaptureClient?.readLatestDiscoveryCapture(source, product.productId)
+                if (storedRaw != null) {
+                    sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
+                    val batch = parseDiscoveryIndexCapture(
+                        source = source,
+                        query = query,
+                        requestedUrl = storedRaw.requestedUrl,
+                        finalUrl = storedRaw.finalUrl,
+                        retrievedAt = storedRaw.retrievedAt,
+                        statusCode = storedRaw.httpStatus,
+                        responseHeaders = storedRaw.responseHeaders,
+                        body = storedRaw.body
+                    )
+                    if (batch.isEmpty()) {
+                        indexOutcomes[source] = "STORED_RAW_REUSED_PARSE_EMPTY"
+                    } else {
+                        indexPagesParsed++
+                        indexCaptures += batch
+                        indexOutcomes[source] = "STORED_RAW_REUSED:${batch.size}"
+                    }
+                    continue
+                }
+
+                // If the completion marker survived but the raw body did not,
+                // invalidate only that source/product checkpoint and reacquire
+                // after the persistent cooldown. Never infer data from Canonical.
+                if (rawCaptureClient != null &&
+                    sourceIndexPollingGate.isInitialBootstrapCaptured(product.productId, source)
+                ) {
+                    sourceIndexPollingGate.resetInitialBootstrapCaptured(product.productId, source)
+                } else if (rawCaptureClient == null &&
+                    sourceIndexPollingGate.isInitialBootstrapCaptured(product.productId, source)
+                ) {
+                    indexOutcomes[source] = "INITIAL_BOOTSTRAP_ALREADY_CAPTURED"
+                    continue
+                }
+
+                if (!sourceIndexPollingGate.tryBeginInitialBootstrap(
+                        product.productId,
+                        source,
+                        clock.millis()
+                    )
+                ) {
+                    indexOutcomes[source] = "INITIAL_BOOTSTRAP_COOLDOWN"
+                    continue
+                }
+
                 val route = PrimarySourceEndpointResolver.resolveDiscovery(
                     source = source,
                     productId = product.productId,
@@ -175,16 +224,6 @@ class BulkSourceReservoirCoordinator(
                         continue
                     }
                 }
-                if (!sourceIndexPollingGate.tryAcquire(
-                        productId = product.productId,
-                        source = source,
-                        window = "INITIAL",
-                        date = LocalDate.of(1970, 1, 1)
-                    )
-                ) {
-                    indexOutcomes[source] = "INITIAL_BOOTSTRAP_ALREADY_ATTEMPTED"
-                    continue
-                }
                 indexPagesRequested++
                 val fetch = try {
                     fetchSource(source, product.productId, url, RawWebsiteCaptureRole.DISCOVERY_INDEX, null)
@@ -196,30 +235,30 @@ class BulkSourceReservoirCoordinator(
                 }
                 when (fetch) {
                     is PrimarySourceHttpResult.Success -> {
+                        // RawWebsiteCaptureClient commits bytes + metadata before
+                        // returning Success. Mark capture-complete before parsing:
+                        // parser failures must not cause another anti-bot-prone fetch.
+                        sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
                         if (HttpAgeHeaderValidator.inspect(fetch.response.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
-                            indexOutcomes[source] = "INDEX_INVALID: malformed Age metadata"
+                            indexOutcomes[source] = "RAW_CAPTURED_INVALID_AGE_METADATA"
                             continue
                         }
-                        val batch = parser.parseDiscoveryBatch(
+                        val batch = parseDiscoveryIndexCapture(
                             source = source,
-                            query = PrimarySourceDiscoveryQuery(
-                                productId = query.productId,
-                                localDate = null,
-                                drawSlot = query.drawSlot
-                            ),
-                            sourceUrl = fetch.response.finalUrl,
-                            rawEvidence = fetch.response.body,
-                            retrievedAt = clock.instant(),
+                            query = query,
                             requestedUrl = fetch.response.requestedUrl,
-                            httpStatusCode = fetch.response.statusCode,
-                            responseHeaders = fetch.response.responseHeaders
+                            finalUrl = fetch.response.finalUrl,
+                            retrievedAt = clock.instant(),
+                            statusCode = fetch.response.statusCode,
+                            responseHeaders = fetch.response.responseHeaders,
+                            body = fetch.response.body
                         )
                         if (batch.isEmpty()) {
-                            indexOutcomes[source] = "INDEX_NO_PARSEABLE_RECORDS"
+                            indexOutcomes[source] = "RAW_CAPTURED_PARSE_EMPTY"
                         } else {
                             indexPagesParsed++
                             indexCaptures += batch
-                            indexOutcomes[source] = "INITIAL_200_CANDIDATES_CAPTURED:${batch.size}"
+                            indexOutcomes[source] = "INITIAL_RAW_CANDIDATES_CAPTURED:${batch.size}"
                         }
                     }
                     PrimarySourceHttpResult.NotPublished ->
@@ -324,16 +363,17 @@ class BulkSourceReservoirCoordinator(
 
         // A repeated manual tap or a second scheduler wake in the same source window
         // is a no-network result, not a failed intake.
-        if (indexPagesRequested == 0 &&
-            PrimarySource.ACTIVE_PRIMARY_SOURCES.all { source ->
-                indexOutcomes[source]?.startsWith("SKIPPED_DAILY_LIMIT:") == true ||
-                    indexOutcomes[source] == "INITIAL_BOOTSTRAP_ALREADY_ATTEMPTED"
-            }
+        if (indexPagesRequested == 0 && indexCaptures.isEmpty() &&
+            (isInitialBootstrap || dailyTarget != null)
         ) {
             return UpdateAllGamesSessionOutcome(
                 disposition = UpdateAllGamesDisposition.ALREADY_CURRENT,
                 plan = initialPlan,
-                summaryMessage = "ĐÃ GIỚI HẠN TẦN SUẤT: cửa sổ nguồn này đã được lấy; không gọi website lặp lại."
+                summaryMessage = if (isInitialBootstrap) {
+                    "RAW BOOTSTRAP ĐANG CHỜ: các nguồn đã được lưu hoặc còn trong thời gian nghỉ; không gọi website lặp lại."
+                } else {
+                    "ĐÃ GIỚI HẠN TẦN SUẤT: cửa sổ nguồn này đã được lấy; không gọi website lặp lại."
+                }
             )
         }
 
@@ -704,6 +744,30 @@ class BulkSourceReservoirCoordinator(
             summaryMessage = detail
         )
     }
+
+    private fun parseDiscoveryIndexCapture(
+        source: PrimarySource,
+        query: LatestDrawDiscoveryQuery,
+        requestedUrl: String,
+        finalUrl: String,
+        retrievedAt: java.time.Instant,
+        statusCode: Int,
+        responseHeaders: Map<String, String>,
+        body: ByteArray
+    ): List<PrimarySourceCapture> = parser.parseDiscoveryBatch(
+        source = source,
+        query = PrimarySourceDiscoveryQuery(
+            productId = query.productId,
+            localDate = null,
+            drawSlot = query.drawSlot
+        ),
+        sourceUrl = finalUrl,
+        rawEvidence = body,
+        retrievedAt = retrievedAt,
+        requestedUrl = requestedUrl,
+        httpStatusCode = statusCode,
+        responseHeaders = responseHeaders
+    )
 
     /**
      * Persist every HTTP response in the UNPARSED Raw Lake before parser admission.

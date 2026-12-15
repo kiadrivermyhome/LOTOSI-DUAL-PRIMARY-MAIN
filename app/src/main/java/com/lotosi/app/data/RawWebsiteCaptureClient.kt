@@ -157,6 +157,24 @@ class RawWebsiteCaptureClient(
         return RawWebsiteFetchResult.Failure("Không hoàn tất redirect.")
     }
 
+    /**
+     * Returns the newest integrity-verified UNPARSED discovery capture for a
+     * source/product pair. Reusing this body avoids another provider request
+     * when bootstrap is resumed after process death or another source's outage.
+     */
+    fun readLatestDiscoveryCapture(source: PrimarySource, productId: String): RawWebsiteCapture? {
+        val store = captureStore ?: return null
+        return store.listCaptureIds().asSequence()
+            .mapNotNull(store::read)
+            .filter {
+                it.source == source &&
+                    it.productId == productId &&
+                    it.role == RawWebsiteCaptureRole.DISCOVERY_INDEX &&
+                    it.identity == null
+            }
+            .maxByOrNull { it.retrievedAt }
+    }
+
     internal fun isAllowedHttps(url: URL, source: PrimarySource): Boolean {
         val host = url.host.lowercase()
         val approvedHost = approvedHost(source) ?: return false

@@ -260,6 +260,15 @@ class BulkSourceReservoirCoordinatorTest {
                 )
             }
         )
+        val completedBootstrapGate = InMemorySourceIndexPollingGate().apply {
+            // This fixture represents a device that already has the required
+            // historical index captures; the test below exercises daily enrichment.
+            listOf("MEGA_6_45", "POWER_6_55").forEach { productId ->
+                PrimarySource.ACTIVE_PRIMARY_SOURCES.forEach { source ->
+                    markInitialBootstrapCaptured(productId, source)
+                }
+            }
+        }
         val coordinator = BulkSourceReservoirCoordinator(
             getProductCatalog = GetProductCatalogUseCase(),
             httpFetcher = fetcher,
@@ -269,6 +278,7 @@ class BulkSourceReservoirCoordinatorTest {
             historyReader = history,
             clock = clock,
             maxRecordsPerProduct = 200,
+            sourceIndexPollingGate = completedBootstrapGate,
             onDataChanged = {
                 // One callback after the complete run must see every persisted record.
                 callbackObservedEvidenceCounts += evidenceStore.listRecordIds().size

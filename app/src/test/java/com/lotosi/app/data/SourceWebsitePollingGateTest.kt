@@ -11,12 +11,43 @@ class SourceWebsitePollingGateTest {
     private val date = LocalDate.parse("2026-12-15")
 
     @Test
-    fun oneTimeInitialBootstrapCannotRunAgainOnLaterDays() {
+    fun initialBootstrapIsTrackedIndependentlyPerSourceAndProduct() {
         val gate = InMemorySourceIndexPollingGate()
+        val now = 1_800_000_000_000L
 
-        assertTrue(gate.tryBeginInitialBootstrap("MEGA_6_45"))
-        assertFalse(gate.tryBeginInitialBootstrap("MEGA_6_45"))
-        assertTrue(gate.tryBeginInitialBootstrap("POWER_6_55"))
+        assertTrue(gate.hasPendingInitialBootstrap("MEGA_6_45"))
+        assertTrue(gate.tryBeginInitialBootstrap("MEGA_6_45", PrimarySource.XSKT_COM_VN, now))
+        assertFalse(gate.tryBeginInitialBootstrap("MEGA_6_45", PrimarySource.XSKT_COM_VN, now + 1))
+        assertTrue(gate.tryBeginInitialBootstrap("MEGA_6_45", PrimarySource.MINH_NGOC_NET_VN, now))
+        assertTrue(gate.hasPendingInitialBootstrap("MEGA_6_45"))
+
+        gate.markInitialBootstrapCaptured("MEGA_6_45", PrimarySource.XSKT_COM_VN)
+        gate.markInitialBootstrapCaptured("MEGA_6_45", PrimarySource.MINH_NGOC_NET_VN)
+        assertFalse(gate.isInitialBootstrapCaptured("MEGA_6_45", PrimarySource.MINH_CHINH))
+        assertTrue(gate.hasPendingInitialBootstrap("MEGA_6_45"))
+
+        gate.markInitialBootstrapCaptured("MEGA_6_45", PrimarySource.MINH_CHINH)
+        assertFalse(gate.hasPendingInitialBootstrap("MEGA_6_45"))
+        assertTrue(gate.hasPendingInitialBootstrap("POWER_6_55"))
+    }
+
+    @Test
+    fun failedInitialBootstrapCanRetryOnlyAfterTwentyFourHourCooldown() {
+        val gate = InMemorySourceIndexPollingGate()
+        val now = 1_800_000_000_000L
+        val source = PrimarySource.MINH_CHINH
+
+        assertTrue(gate.tryBeginInitialBootstrap("MAX_3D", source, now))
+        assertFalse(gate.tryBeginInitialBootstrap(
+            "MAX_3D", source, now + INITIAL_BOOTSTRAP_RETRY_COOLDOWN_MS - 1
+        ))
+        assertTrue(gate.tryBeginInitialBootstrap(
+            "MAX_3D", source, now + INITIAL_BOOTSTRAP_RETRY_COOLDOWN_MS
+        ))
+        gate.markInitialBootstrapCaptured("MAX_3D", source)
+        assertFalse(gate.tryBeginInitialBootstrap(
+            "MAX_3D", source, now + 10 * INITIAL_BOOTSTRAP_RETRY_COOLDOWN_MS
+        ))
     }
 
     @Test
@@ -25,9 +56,7 @@ class SourceWebsitePollingGateTest {
 
         assertTrue(gate.tryAcquire("MEGA_6_45", PrimarySource.XSKT_COM_VN, "DAILY", date))
         assertFalse(gate.tryAcquire("MEGA_6_45", PrimarySource.XSKT_COM_VN, "DAILY", date))
-        // A different approved provider has its own single daily request.
         assertTrue(gate.tryAcquire("MEGA_6_45", PrimarySource.MINH_NGOC_NET_VN, "DAILY", date))
-        // A new local day opens the next daily request window.
         assertTrue(gate.tryAcquire("MEGA_6_45", PrimarySource.XSKT_COM_VN, "DAILY", date.plusDays(1)))
     }
 
@@ -54,7 +83,6 @@ class SourceWebsitePollingGateTest {
         assertTrue(gate.tryAcquire(identity, PrimarySource.XSKT_COM_VN))
         assertFalse(gate.tryAcquire(identity, PrimarySource.XSKT_COM_VN))
         assertTrue(gate.tryAcquire(identity, PrimarySource.MINH_CHINH))
-        // Provider-issued leading zeroes remain part of the exact identity.
         assertTrue(gate.tryAcquire(identity.copy(drawId = "123"), PrimarySource.XSKT_COM_VN))
     }
 }
