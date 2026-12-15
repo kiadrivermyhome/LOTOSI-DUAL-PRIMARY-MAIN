@@ -159,6 +159,52 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         self.assertTrue(any("LOTTO_5_35::ALL_SESSIONS" in item for item in blockers))
         self.assertTrue(any("00162" in item for item in blockers))
 
+    def test_stored_admission_rejects_multiple_matching_captures_from_one_agreeing_source(self):
+        records = []
+        captures = []
+        bodies = {}
+        for source in ("XSKT_COM_VN", "MINH_CHINH"):
+            row, body, capture = make_parsed_row(
+                source, "LOTTO_5_35", 1, "2026-12-15", "DAY_13", payload_for("LOTTO_5_35")
+            )
+            records.append(row)
+            captures.append(capture)
+            bodies[capture["bodyPath"]] = body
+        duplicate, duplicate_body, duplicate_capture = make_parsed_row(
+            "XSKT_COM_VN", "LOTTO_5_35", 1, "2026-12-15", "DAY_13", payload_for("LOTTO_5_35")
+        )
+        # Make the second capture a distinct immutable response for the same source/draw.
+        duplicate_body = duplicate_body + b"-second-capture"
+        duplicate = replace(
+            duplicate,
+            raw_sha256=parser.sha256(duplicate_body),
+            raw_bytes=len(duplicate_body),
+            capture_id=duplicate.capture_id + ":second",
+            evidence_record_id="",
+        )
+        duplicate = replace(
+            duplicate,
+            evidence_record_id=parser.sha256(parser.encode_evidence_v4(duplicate)),
+        )
+        duplicate_capture.update({
+            "captureId": duplicate.capture_id,
+            "sha256": duplicate.raw_sha256,
+            "bodyBytes": duplicate.raw_bytes,
+            "bodyPath": f"raw/XSKT_COM_VN/LOTTO_5_35/{duplicate.raw_sha256}.body",
+        })
+        records.append(duplicate)
+        captures.append(duplicate_capture)
+        bodies[duplicate_capture["bodyPath"]] = duplicate_body
+        audits = parser.verify_reconciliation(records)
+        self.assertEqual("TRUE", audits[0].status)
+
+        blockers = builder.stored_evidence_admission_blockers(
+            records, audits,
+            {"captures": captures},
+            bodies,
+        )
+        self.assertTrue(any("XSKT_COM_VN" in item and "exactly one matching observation" in item for item in blockers))
+
     def test_natural_draw_id_with_two_dates_or_slots_blocks_sqlite_build(self):
         records = []
         for day, slot in (("2026-12-15", "DAY_13"), ("2026-12-15", "NIGHT_21")):
@@ -209,6 +255,10 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             source_report = parser.write_staging(records, [], audits, metadata, staging)
             self.assertTrue(source_report["sourceQuorumWindowReady"])
             manifest = {"lakeId": "LOTOSI_RAW_EVIDENCE_LAKE", "captures": captures}
+            admission_blockers = builder.stored_evidence_admission_blockers(
+                records, audits, manifest, bodies
+            )
+            self.assertEqual([], admission_blockers)
             parser.add_raw_blobs(records, manifest, bodies, staging)
             database = staging / "database" / "lotosi-canonical-history.db"
             counts = builder.build_sqlite_database(records, audits, [], database)
