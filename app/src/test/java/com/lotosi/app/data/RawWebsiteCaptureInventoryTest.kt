@@ -78,6 +78,7 @@ class RawWebsiteCaptureInventoryTest {
             it.source == PrimarySource.XSKT_COM_VN && it.productId == "MEGA_6_45"
         }.captureCount)
         assertEquals(1, parserCalls)
+    }
 
     @Test
     fun inventoryReportsPerSourceAndUnionCoverageWithoutHidingAmbiguousNaturalDrawIds() {
@@ -230,7 +231,7 @@ class RawWebsiteCaptureInventoryTest {
     }
 
     @Test
-    fun rawReservoirAccepts199ConsecutiveDrawIdsAndKeeps200AsTheMaximum() {
+    fun rawReservoirRequires200ConsecutiveDrawIds() {
         val acceptedAt199 = RawWebsiteCaptureProductCoverage(
             productId = "MEGA_6_45",
             candidateObservationCount = 199,
@@ -254,9 +255,9 @@ class RawWebsiteCaptureInventoryTest {
             contiguousLatestDrawCount = 198
         )
 
-        assertEquals(199, acceptedAt199.minimumAcceptedDrawCount)
+        assertEquals(200, acceptedAt199.minimumAcceptedDrawCount)
         assertEquals(200, acceptedAt199.maximumCaptureDrawCount)
-        assertTrue(acceptedAt199.targetReached)
+        assertTrue(!acceptedAt199.targetReached)
         assertTrue(acceptedAt200.targetReached)
         assertTrue(!notAcceptedAt198.targetReached)
     }
