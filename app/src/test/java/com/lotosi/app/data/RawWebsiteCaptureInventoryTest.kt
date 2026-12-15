@@ -72,9 +72,162 @@ class RawWebsiteCaptureInventoryTest {
         assertEquals(0, report.datedResultCaptureCount)
         assertEquals(0, report.legacyOrMissingProvenanceCount)
         assertEquals(15, report.rows.size)
+        assertEquals(5, report.products.size)
+        assertEquals(0, report.rawBodyBlobCount)
         assertEquals(1, report.rows.single {
             it.source == PrimarySource.XSKT_COM_VN && it.productId == "MEGA_6_45"
         }.captureCount)
         assertEquals(1, parserCalls)
+
+    @Test
+    fun inventoryReportsPerSourceAndUnionCoverageWithoutHidingAmbiguousNaturalDrawIds() {
+        val stored = linkedMapOf<String, RawWebsiteCapture>()
+        val parsedByBody = linkedMapOf<String, List<PrimarySourceCapture>>()
+
+        fun identity(drawId: String, day: Int): DrawIdentity =
+            DrawIdentity(
+                productId = "MEGA_6_45",
+                drawId = drawId,
+                drawAt = Instant.parse("2026-12-${day.toString().padStart(2, '0')}T11:00:00Z"),
+                drawSlot = "EVENING"
+            )
+
+        fun parsed(
+            source: PrimarySource,
+            draw: DrawIdentity,
+            result: String
+        ): PrimarySourceCapture {
+            val payload = com.lotosi.app.domain.LotteryResultPayload.NumberDraw(
+                productId = "MEGA_6_45",
+                mainNumbers = listOf("1", "2", "3", "4", "5", "6")
+            )
+            val raw = result.toByteArray()
+            val digest = MessageDigest.getInstance("SHA-256").digest(raw)
+                .joinToString("") { "%02x".format(it) }
+            return PrimarySourceCapture(
+                observation = com.lotosi.app.domain.SourceObservation(
+                    source = source,
+                    identity = draw,
+                    normalizedResult = result,
+                    retrievedAt = Instant.parse("2026-12-15T00:00:00Z"),
+                    parserVersion = "inventory-fixture-v1",
+                    sha256 = digest
+                ),
+                sourceUrl = when (source) {
+                    PrimarySource.XSKT_COM_VN -> "https://xskt.com.vn/xsmega645/200-ngay"
+                    PrimarySource.MINH_NGOC_NET_VN -> "https://xosominhngoc.net.vn/kqxs-mega-645"
+                    else -> "https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-mega-645.html"
+                },
+                rawEvidence = raw,
+                payload = payload,
+                requestedUrl = when (source) {
+                    PrimarySource.XSKT_COM_VN -> "https://xskt.com.vn/xsmega645/200-ngay"
+                    PrimarySource.MINH_NGOC_NET_VN -> "https://xosominhngoc.net.vn/kqxs-mega-645"
+                    else -> "https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-mega-645.html"
+                },
+                httpStatusCode = 200,
+                responseHeaders = emptyMap()
+            )
+        }
+
+        fun addCapture(source: PrimarySource, token: String, candidates: List<PrimarySourceCapture>) {
+            val body = token.toByteArray()
+            val digest = MessageDigest.getInstance("SHA-256").digest(body)
+                .joinToString("") { "%02x".format(it) }
+            val url = when (source) {
+                PrimarySource.XSKT_COM_VN -> "https://xskt.com.vn/xsmega645/200-ngay"
+                PrimarySource.MINH_NGOC_NET_VN -> "https://xosominhngoc.net.vn/kqxs-mega-645"
+                else -> "https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-mega-645.html"
+            }
+            val id = "capture-${stored.size}"
+            stored[id] = RawWebsiteCapture(
+                requestedUrl = url,
+                finalUrl = url,
+                retrievedAt = Instant.parse("2026-12-15T00:00:00Z"),
+                httpStatus = 200,
+                contentType = "text/html",
+                responseHeaders = emptyMap(),
+                body = body,
+                sha256 = digest,
+                source = source,
+                productId = "MEGA_6_45",
+                role = RawWebsiteCaptureRole.DISCOVERY_INDEX
+            )
+            parsedByBody[token] = candidates
+        }
+
+        val xsk = PrimarySource.XSKT_COM_VN
+        val mn = PrimarySource.MINH_NGOC_NET_VN
+        addCapture(
+            xsk,
+            "xsk-index",
+            listOf(
+                parsed(xsk, identity("00100", 13), "1,2,3,4,5,6"),
+                parsed(xsk, identity("00099", 12), "1,2,3,4,5,6"),
+                parsed(xsk, identity("00099", 11), "6,5,4,3,2,1")
+            )
+        )
+        addCapture(
+            mn,
+            "mn-index",
+            listOf(
+                parsed(mn, identity("00100", 13), "1,2,3,4,5,6"),
+                parsed(mn, identity("00099", 12), "1,2,3,4,5,6"),
+                parsed(mn, identity("00098", 10), "6,5,4,3,2,1")
+            )
+        )
+
+        val store = object : RawWebsiteCaptureStore {
+            override fun append(capture: RawWebsiteCapture): String = error("read-only")
+            override fun read(captureId: String): RawWebsiteCapture? = stored[captureId]
+            override fun listCaptureIds(): List<String> = stored.keys.toList()
+        }
+        val parser = object : PrimarySourceBatchParser {
+            override fun parseDiscoveryBatch(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): List<PrimarySourceCapture> =
+                parsedByBody[rawEvidence.toString(Charsets.UTF_8)].orEmpty()
+
+            override fun parseDiscovery(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): SourceFetchResult = error("discovery inventory does not parse dated captures")
+        }
+
+        val report = RawWebsiteCaptureInventory(store, parser).inspect()
+        val xsktRow = report.rows.single {
+            it.source == xsk && it.productId == "MEGA_6_45"
+        }
+        val product = report.products.single { it.productId == "MEGA_6_45" }
+
+        assertEquals(3, xsktRow.parsedCandidateCount)
+        assertEquals(2, xsktRow.distinctNaturalDrawIdCount)
+        assertEquals(1, xsktRow.unambiguousNaturalDrawIdCount)
+        assertEquals(listOf("00099"), xsktRow.ambiguousNaturalDrawIds)
+
+        // Union coverage includes IDs observed by both approved providers, but
+        // the conflicting #00099 identity blocks a false 100,99,98 continuous run.
+        assertEquals(6, product.candidateObservationCount)
+        assertEquals(3, product.distinctNaturalDrawIdCount)
+        assertEquals(2, product.unambiguousNaturalDrawIdCount)
+        assertEquals(listOf("00099"), product.ambiguousNaturalDrawIds)
+        assertEquals(1, product.contiguousLatestDrawCount)
+        assertEquals("00100", product.latestNaturalDrawId)
+        assertTrue(!product.targetReached)
+    }
+
     }
 }

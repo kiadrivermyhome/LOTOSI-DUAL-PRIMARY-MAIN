@@ -2,7 +2,9 @@ package com.lotosi.app.data
 
 import com.lotosi.app.domain.DatasetSnapshotScope
 import com.lotosi.app.domain.DrawIdSequenceAuditor
+import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LotteryProduct
+import java.math.BigInteger
 import java.time.Instant
 
 /**
@@ -15,12 +17,31 @@ data class RawWebsiteCaptureInventoryRow(
     val source: PrimarySource,
     val productId: String,
     val captureCount: Int,
-    val unreadableCaptureCount: Int,
     val parsedCandidateCount: Int,
     val distinctNaturalDrawIdCount: Int,
+    val unambiguousNaturalDrawIdCount: Int,
+    val contiguousLatestDrawCount: Int,
+    val latestNaturalDrawId: String?,
     val ambiguousNaturalDrawIds: List<String>,
-    val parseFailureCount: Int
+    val conflictingPayloadDrawIds: List<String>,
+    val parseFailureCount: Int,
+    val accessThrottleCaptureCount: Int
 )
+
+data class RawWebsiteCaptureProductCoverage(
+    val productId: String,
+    val candidateObservationCount: Int,
+    val distinctNaturalDrawIdCount: Int,
+    val unambiguousNaturalDrawIdCount: Int,
+    val latestNaturalDrawId: String?,
+    val contiguousLatestDrawCount: Int,
+    val ambiguousNaturalDrawIds: List<String>,
+    val conflictingPayloadDrawIds: List<String>,
+    val targetDrawCount: Int = TARGET_RAW_DRAW_COUNT
+) {
+    val targetReached: Boolean
+        get() = contiguousLatestDrawCount >= targetDrawCount
+}
 
 data class RawWebsiteCaptureInventoryReport(
     val totalStoredCaptureFiles: Int,
@@ -29,7 +50,10 @@ data class RawWebsiteCaptureInventoryReport(
     val discoveryCaptureCount: Int,
     val datedResultCaptureCount: Int,
     val legacyOrMissingProvenanceCount: Int,
-    val rows: List<RawWebsiteCaptureInventoryRow>
+    val rawBodyBlobCount: Int,
+    val rawStorageBytes: Long,
+    val rows: List<RawWebsiteCaptureInventoryRow>,
+    val products: List<RawWebsiteCaptureProductCoverage>
 )
 
 class RawWebsiteCaptureInventory(
@@ -38,65 +62,101 @@ class RawWebsiteCaptureInventory(
 ) {
     fun inspect(): RawWebsiteCaptureInventoryReport {
         val ids = store.listCaptureIds()
-        val captures = ids.mapNotNull { id -> store.read(id) }
+        val captures = ids.mapNotNull(store::read)
         val unreadable = ids.size - captures.size
         val legacy = captures.count {
             it.source == null || it.productId == null || it.role == null
         }
+        val products = LotteryProduct.entries
+        val allowedProductIds = products.map(LotteryProduct::productId).toSet()
         val discovery = captures.filter {
             it.role == RawWebsiteCaptureRole.DISCOVERY_INDEX &&
                 it.source != null && it.source in PrimarySource.ACTIVE_PRIMARY_SOURCES &&
-                it.productId != null && it.productId in LotteryProduct.entries.map(LotteryProduct::productId)
+                it.productId != null && it.productId in allowedProductIds &&
+                it.identity == null
         }
         val dated = captures.count { it.role == RawWebsiteCaptureRole.DATED_RESULT }
-        val rows = PrimarySource.ACTIVE_PRIMARY_SOURCES.flatMap { source ->
-            LotteryProduct.entries.map { product ->
+
+        // Parse each persisted body exactly once. Inventory is offline and read-only;
+        // the same production parser is used, including its full DrawIdentity rules.
+        val parsedBySourceProduct = linkedMapOf<Pair<PrimarySource, String>, List<PrimarySourceCapture>>()
+        val rowCaptureCounts = linkedMapOf<Pair<PrimarySource, String>, Int>()
+        val rowParseFailures = linkedMapOf<Pair<PrimarySource, String>, Int>()
+        val rowThrottleCounts = linkedMapOf<Pair<PrimarySource, String>, Int>()
+
+        PrimarySource.ACTIVE_PRIMARY_SOURCES.forEach { source ->
+            products.forEach { product ->
+                val key = source to product.productId
                 val matching = discovery.filter {
                     it.source == source && it.productId == product.productId
                 }
-                val parsed = matching.mapNotNull { capture ->
-                    runCatching {
-                        parser.parseDiscoveryBatch(
-                            source = source,
-                            query = PrimarySourceDiscoveryQuery(
-                                productId = product.productId,
-                                localDate = null,
-                                drawSlot = if (product == LotteryProduct.LOTTO_5_35) {
-                                    DatasetSnapshotScope.ALL_SESSIONS
-                                } else {
-                                    product.drawSlots.single().slotId
-                                }
-                            ),
-                            sourceUrl = capture.finalUrl,
-                            rawEvidence = capture.body,
-                            retrievedAt = capture.retrievedAt,
-                            requestedUrl = capture.requestedUrl,
-                            httpStatusCode = capture.httpStatus,
-                            responseHeaders = capture.responseHeaders
-                        )
-                    }.getOrNull()
+                rowCaptureCounts[key] = matching.size
+                var failures = 0
+                var throttles = 0
+                val parsed = mutableListOf<PrimarySourceCapture>()
+                matching.forEach { capture ->
+                    if (isProviderAccessThrottlePage(capture.body)) {
+                        throttles++
+                    } else {
+                        val result = runCatching {
+                            parser.parseDiscoveryBatch(
+                                source = source,
+                                query = PrimarySourceDiscoveryQuery(
+                                    productId = product.productId,
+                                    localDate = null,
+                                    drawSlot = if (product == LotteryProduct.LOTTO_5_35) {
+                                        DatasetSnapshotScope.ALL_SESSIONS
+                                    } else {
+                                        product.drawSlots.single().slotId
+                                    }
+                                ),
+                                sourceUrl = capture.finalUrl,
+                                rawEvidence = capture.body,
+                                retrievedAt = capture.retrievedAt,
+                                requestedUrl = capture.requestedUrl,
+                                httpStatusCode = capture.httpStatus,
+                                responseHeaders = capture.responseHeaders
+                            )
+                        }
+                        if (result.isSuccess) {
+                            val pageCandidates = result.getOrDefault(emptyList())
+                            if (pageCandidates.isEmpty()) failures++
+                            parsed += pageCandidates
+                        } else {
+                            failures++
+                        }
+                    }
                 }
-                val parseFailures = matching.size - parsed.size
-                val candidates = parsed.flatten()
-                    .filter { DrawIdSequenceAuditor.isNaturalDrawId(it.observation.identity.drawId) }
-                val byNumericId = candidates.groupBy {
-                    it.observation.identity.drawId.toBigInteger()
-                }
-                val ambiguous = byNumericId.filterValues { entries ->
-                    entries.map { it.observation.identity }.distinct().size > 1
-                }.keys.map { it.toString() }.sorted()
-                RawWebsiteCaptureInventoryRow(
+                parsedBySourceProduct[key] = parsed
+                rowParseFailures[key] = failures
+                rowThrottleCounts[key] = throttles
+            }
+        }
+
+        val rows = PrimarySource.ACTIVE_PRIMARY_SOURCES.flatMap { source ->
+            products.map { product ->
+                val key = source to product.productId
+                summarize(
                     source = source,
                     productId = product.productId,
-                    captureCount = matching.size,
-                    unreadableCaptureCount = 0,
-                    parsedCandidateCount = candidates.size,
-                    distinctNaturalDrawIdCount = byNumericId.size,
-                    ambiguousNaturalDrawIds = ambiguous,
-                    parseFailureCount = parseFailures
+                    captureCount = rowCaptureCounts[key] ?: 0,
+                    captures = parsedBySourceProduct[key].orEmpty(),
+                    parseFailureCount = rowParseFailures[key] ?: 0,
+                    accessThrottleCaptureCount = rowThrottleCounts[key] ?: 0
                 )
             }
         }
+
+        val productCoverage = products.map { product ->
+            summarizeProduct(
+                productId = product.productId,
+                captures = PrimarySource.ACTIVE_PRIMARY_SOURCES.flatMap { source ->
+                    parsedBySourceProduct[source to product.productId].orEmpty()
+                }
+            )
+        }
+
+        val fileStore = store as? FileRawWebsiteCaptureRepository
         return RawWebsiteCaptureInventoryReport(
             totalStoredCaptureFiles = ids.size,
             readableCaptureCount = captures.size,
@@ -104,7 +164,118 @@ class RawWebsiteCaptureInventory(
             discoveryCaptureCount = discovery.size,
             datedResultCaptureCount = dated,
             legacyOrMissingProvenanceCount = legacy,
-            rows = rows
+            rawBodyBlobCount = fileStore?.bodyBlobCount() ?: 0,
+            rawStorageBytes = fileStore?.storageBytes() ?: 0L,
+            rows = rows,
+            products = productCoverage
         )
+    }
+
+    private fun summarize(
+        source: PrimarySource,
+        productId: String,
+        captureCount: Int,
+        captures: List<PrimarySourceCapture>,
+        parseFailureCount: Int,
+        accessThrottleCaptureCount: Int
+    ): RawWebsiteCaptureInventoryRow {
+        val candidates = naturalCandidates(captures)
+        val byNumericId = candidates.groupBy {
+            it.observation.identity.drawId.toBigInteger()
+        }
+        val ambiguous = ambiguousIds(byNumericId)
+        val unambiguous = byNumericId.keys.filterNot { it in ambiguous }.toSet()
+        val contiguous = contiguousLatestCount(unambiguous)
+        val latestId = latestDrawId(candidates)
+        return RawWebsiteCaptureInventoryRow(
+            source = source,
+            productId = productId,
+            captureCount = captureCount,
+            parsedCandidateCount = candidates.size,
+            distinctNaturalDrawIdCount = byNumericId.size,
+            unambiguousNaturalDrawIdCount = unambiguous.size,
+            contiguousLatestDrawCount = contiguous,
+            latestNaturalDrawId = latestId,
+            ambiguousNaturalDrawIds = labelsForIds(byNumericId, ambiguous),
+            conflictingPayloadDrawIds = conflictingPayloadIds(candidates),
+            parseFailureCount = parseFailureCount,
+            accessThrottleCaptureCount = accessThrottleCaptureCount
+        )
+    }
+
+    private fun summarizeProduct(
+        productId: String,
+        captures: List<PrimarySourceCapture>
+    ): RawWebsiteCaptureProductCoverage {
+        val candidates = naturalCandidates(captures)
+        val byNumericId = candidates.groupBy {
+            it.observation.identity.drawId.toBigInteger()
+        }
+        val ambiguous = ambiguousIds(byNumericId)
+        val unambiguous = byNumericId.keys.filterNot { it in ambiguous }.toSet()
+        return RawWebsiteCaptureProductCoverage(
+            productId = productId,
+            candidateObservationCount = candidates.size,
+            distinctNaturalDrawIdCount = byNumericId.size,
+            unambiguousNaturalDrawIdCount = unambiguous.size,
+            latestNaturalDrawId = latestDrawId(candidates),
+            contiguousLatestDrawCount = contiguousLatestCount(unambiguous),
+            ambiguousNaturalDrawIds = labelsForIds(byNumericId, ambiguous),
+            conflictingPayloadDrawIds = conflictingPayloadIds(candidates)
+        )
+    }
+
+    private fun naturalCandidates(
+        captures: List<PrimarySourceCapture>
+    ): List<PrimarySourceCapture> = captures.filter {
+        DrawIdSequenceAuditor.isNaturalDrawId(it.observation.identity.drawId)
+    }
+
+    /**
+     * A numeric Draw ID is ambiguous when approved providers assign it to
+     * different exact product/date/session identities. Leading-zero strings
+     * are preserved in labels and are not rewritten.
+     */
+    private fun ambiguousIds(
+        byNumericId: Map<BigInteger, List<PrimarySourceCapture>>
+    ): Set<BigInteger> = byNumericId.filterValues { entries ->
+        entries.map { it.observation.identity }.distinct().size > 1
+    }.keys
+
+    private fun labelsForIds(
+        byNumericId: Map<BigInteger, List<PrimarySourceCapture>>,
+        ambiguous: Set<BigInteger>
+    ): List<String> = ambiguous.flatMap { numericId ->
+        byNumericId[numericId].orEmpty().map { it.observation.identity.drawId }
+    }.distinct().sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
+
+    private fun conflictingPayloadIds(
+        captures: List<PrimarySourceCapture>
+    ): List<String> = captures.groupBy { it.observation.identity }
+        .filterValues { entries ->
+            entries.map { it.observation.normalizedResult }.distinct().size > 1
+        }
+        .keys.map { it.drawId }
+        .distinct()
+        .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
+
+    private fun latestDrawId(captures: List<PrimarySourceCapture>): String? =
+        captures.maxByOrNull {
+            it.observation.identity.drawId.toBigInteger()
+        }?.observation?.identity?.drawId
+
+    private fun contiguousLatestCount(ids: Set<BigInteger>): Int {
+        val newest = ids.maxOrNull() ?: return 0
+        var expected = newest
+        var count = 0
+        while (expected in ids && count < TARGET_RAW_DRAW_COUNT) {
+            count++
+            expected -= BigInteger.ONE
+        }
+        return count
+    }
+
+    private companion object {
+        const val TARGET_RAW_DRAW_COUNT = 200
     }
 }
