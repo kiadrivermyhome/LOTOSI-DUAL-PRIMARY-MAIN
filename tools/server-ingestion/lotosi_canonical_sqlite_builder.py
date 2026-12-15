@@ -374,6 +374,105 @@ def source_window_blockers(source_report: dict[str, Any]) -> list[str]:
     return blockers
 
 
+def stored_evidence_admission_blockers(
+    records: list[parser.ParsedDraw],
+    audits: list[parser.DrawAudit],
+    manifest: dict[str, Any],
+    bodies: dict[str, bytes],
+) -> list[str]:
+    """Mirror the Kotlin stored-evidence admission checks before SQLite writes."""
+    blockers: list[str] = []
+    captures = {
+        row.get("captureId"): row
+        for row in manifest.get("captures", [])
+        if row.get("captureId")
+    }
+    rows_by_identity = _group_records(records)
+
+    recomputed = parser.verify_reconciliation(records)
+    recomputed_by_key = {row.key: row for row in recomputed}
+    for audit in audits:
+        if audit.status != "TRUE":
+            continue
+        key = (audit.product_id, audit.draw_id, audit.draw_date, audit.draw_slot)
+        verified_again = recomputed_by_key.get(key)
+        if (
+            verified_again is None
+            or verified_again.status != "TRUE"
+            or verified_again.agreeing_sources != audit.agreeing_sources
+            or verified_again.dissenting_sources != audit.dissenting_sources
+            or verified_again.unusable_sources != audit.unusable_sources
+            or verified_again.result != audit.result
+        ):
+            blockers.append(f"{key}: source quorum does not reproduce exactly from stored observations.")
+            continue
+
+        by_source = rows_by_identity.get(key, {})
+        selected_rows = [
+            row for source_rows in by_source.values() for row in source_rows
+        ]
+        if not selected_rows:
+            blockers.append(f"{key}: no source observations are available for stored-evidence admission.")
+            continue
+        evaluated_at = max(
+            datetime.fromisoformat(row.retrieved_at_utc.replace("Z", "+00:00"))
+            for row in selected_rows
+        ).astimezone(timezone.utc)
+        draw_at = parser.slot_anchor_utc(audit.draw_date, audit.draw_slot)
+
+        expected_normalized = parser.normalized_result(audit.product_id, audit.result or {})
+        payload_kind, payload_data = _payload_json(audit.product_id, audit.result or {})
+        if not pool._payload_is_valid(audit.product_id, payload_kind, payload_data):
+            blockers.append(f"{key}: canonical payload fails the production Data Pool schema.")
+            continue
+
+        for source in sorted(audit.agreeing_sources):
+            source_rows = by_source.get(source, [])
+            if len(source_rows) != 1:
+                blockers.append(
+                    f"{key}/{source}: stored admission requires exactly one matching observation; got {len(source_rows)}."
+                )
+                continue
+            row = source_rows[0]
+            capture = captures.get(row.capture_id)
+            if capture is None:
+                blockers.append(f"{key}/{source}: immutable RAW capture metadata is missing.")
+                continue
+            body = bodies.get(capture.get("bodyPath", ""))
+            if body is None or not body:
+                blockers.append(f"{key}/{source}: immutable RAW body is missing or empty.")
+                continue
+            if parser.sha256(body) != row.raw_sha256 or len(body) != row.raw_bytes:
+                blockers.append(f"{key}/{source}: immutable RAW SHA-256 or byte count does not match the observation.")
+                continue
+            if capture.get("httpStatus") != 200:
+                blockers.append(f"{key}/{source}: stored evidence did not originate from HTTP 200.")
+                continue
+            content_type = str(capture.get("responseHeaders", {}).get("content-type", "")).lower()
+            if "text/html" not in content_type and "application/xhtml+xml" not in content_type:
+                blockers.append(f"{key}/{source}: stored evidence is not an HTML response.")
+                continue
+            try:
+                parser.approved_url(source, row.final_url)
+            except parser.ParseError as error:
+                blockers.append(f"{key}/{source}: {error}")
+                continue
+            retrieved = datetime.fromisoformat(row.retrieved_at_utc.replace("Z", "+00:00")).astimezone(timezone.utc)
+            if retrieved < draw_at or retrieved > evaluated_at:
+                blockers.append(f"{key}/{source}: source retrieval chronology failed.")
+                continue
+            if not row.parser_version if hasattr(row, "parser_version") else False:
+                blockers.append(f"{key}/{source}: parser version is missing.")
+                continue
+            if row.normalized_result != expected_normalized:
+                blockers.append(f"{key}/{source}: observation does not match the canonical normalized result.")
+                continue
+            encoded = parser.encode_evidence_v4(row)
+            if parser.sha256(encoded) != row.evidence_record_id:
+                blockers.append(f"{key}/{source}: V4 immutable evidence metadata ID mismatch.")
+    return blockers
+
+
 def _write_report(output_dir: Path, report: dict[str, Any]) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "LOTOSI_CANONICAL_BUILD_REPORT.json").write_text(
@@ -433,6 +532,15 @@ def build_from_raw_archive(
             readiness["blockingReasons"].append(
                 "Natural Draw ID collisions across dates/sessions: " + "; ".join(collisions[:20])
             )
+            _write_report(output_dir, readiness)
+            _set_github_output(False, readiness["status"])
+            return readiness
+
+        admission_blockers = stored_evidence_admission_blockers(records, audits, manifest, bodies)
+        if admission_blockers:
+            readiness["status"] = "BLOCKED_STORED_EVIDENCE_ADMISSION"
+            readiness["blockingReasons"].extend(admission_blockers[:100])
+            readiness["storedEvidenceAdmissionBlockerCount"] = len(admission_blockers)
             _write_report(output_dir, readiness)
             _set_github_output(False, readiness["status"])
             return readiness
