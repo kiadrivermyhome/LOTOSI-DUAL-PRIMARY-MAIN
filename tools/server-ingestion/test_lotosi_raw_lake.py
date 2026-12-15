@@ -31,6 +31,15 @@ class FakeOpener:
 
 
 class RawLakeTests(unittest.TestCase):
+    def test_min_chinh_lotto_target_uses_the_live_verified_url_path(self):
+        target = next(x for x in lake.TARGETS
+                      if x["source"] == "MINH_CHINH" and x["product"] == "LOTTO_5_35")
+        self.assertEqual(
+            target["url"],
+            "https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-lotto-535.html",
+        )
+        self.assertNotIn("lotto-5-35.html", target["url"])
+
     def test_exactly_fifteen_approved_targets_cover_three_sources_and_five_products(self):
         self.assertEqual(len(lake.TARGETS), 15)
         self.assertEqual({x["source"] for x in lake.TARGETS},
