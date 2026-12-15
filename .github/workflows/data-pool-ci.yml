@@ -45,6 +45,9 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install provider HTML parser dependency
+        run: python -m pip install --disable-pip-version-check -r tools/source-audit/requirements.txt
+
       - name: Compile data-pool and server-ingestion tools
         run: |
           python -m compileall -q tools/data-pool
