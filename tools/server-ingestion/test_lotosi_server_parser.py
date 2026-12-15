@@ -166,3 +166,118 @@ class ServerParserSchemaTests(unittest.TestCase):
         audits = parser.verify_reconciliation(rows)
         self.assertEqual(2, len(audits))
         self.assertTrue(all(a.status == "PENDING" for a in audits))
+
+
+    def test_v4_metadata_is_accepted_by_production_data_pool_decoder(self):
+        if data_pool_builder is None:
+            self.skipTest("Production tools/data-pool/build_data_pool.py is not present in this local test checkout.")
+        item, candidate, body = capture("MINH_CHINH", "LOTTO_5_35")
+        row = parser.build_observation(item, candidate, body)
+        encoded = parser.encode_evidence_v4(row)
+        decoded = data_pool_builder._parse_evidence_metadata(encoded)
+        self.assertEqual((
+            row.source, row.product_id, row.draw_id,
+            int(parser.slot_anchor_utc(row.draw_date, row.draw_slot).timestamp()) * 1000,
+            row.draw_slot, row.raw_sha256, row.raw_bytes, row.normalized_result,
+        ), decoded)
+
+    def test_real_fixture_builds_verified_v4_source_evidence_but_no_canonical_database(self):
+        fixture = os.environ.get("LOTOSI_LIVE_INDEX_FIXTURE")
+        if not fixture:
+            self.skipTest("Set LOTOSI_LIVE_INDEX_FIXTURE to the SHA-256-verified Android CI fixture ZIP.")
+        if data_pool_builder is None:
+            self.skipTest("Production Data Pool validator is not present in this local test checkout.")
+
+        with tempfile.TemporaryDirectory(prefix="lotosi-server-parser-test-") as temp:
+            root = Path(temp)
+            manifest = (getattr(raw_lake, "empty_manifest", None) or raw_lake.initial_manifest)()
+            bodies = {}
+            with zipfile.ZipFile(fixture, "r") as source:
+                rows = list(csv.DictReader(source.read("manifest.tsv").decode("utf-8").splitlines(), delimiter="\t"))
+                for item in rows:
+                    body = source.read(item["fixture"])
+                    body_sha = hashlib.sha256(body).hexdigest()
+                    body_path = f"raw/{item['source']}/{item['productIds']}/{body_sha}.body"
+                    bodies[body_path] = body
+                    manifest["captures"].append({
+                        "captureId": f"LIVE_FIXTURE:{item['source']}:{item['productIds']}:{body_sha}",
+                        "source": item["source"], "product": item["productIds"],
+                        "role": "DISCOVERY_INDEX", "classification": "UNPARSED_DISCOVERY_INDEX",
+                        "parserStatus": "NOT_APPLIED", "quorumStatus": "NOT_EVALUATED",
+                        "canonicalAdmission": False, "requestedUrl": item["requestedUrl"],
+                        "finalUrl": item["finalUrl"], "httpStatus": 200,
+                        "retrievedAtUtc": datetime.fromtimestamp(int(item["retrievedAtEpoch"]), timezone.utc).isoformat().replace("+00:00", "Z"),
+                        "responseHeaders": {"content-type": item["contentType"]},
+                        "bodyBytes": len(body), "sha256": body_sha, "bodyPath": body_path,
+                    })
+            base_dir = root / "raw-base"
+            base_dir.mkdir()
+            written = raw_lake.write_bundle(
+                manifest, bodies, base_dir,
+                {"workflow": "parser-contract-test", "canonicalRowsCreated": 0},
+            )
+            base_archive = written[0] if isinstance(written, tuple) else written["archive"]
+
+            records, invalid, summary = parser.parse_raw_archive(base_archive)
+            audits = parser.verify_reconciliation(records)
+            staging_dir = root / "staging"
+            report = parser.write_staging(records, invalid, audits, summary, staging_dir)
+            raw_manifest, verified_bodies = parser.load_raw_archive(base_archive)
+            parser.add_raw_blobs(records, raw_manifest, verified_bodies, staging_dir)
+            staging_archive, archive_manifest = parser.archive_staging(staging_dir)
+
+            self.assertEqual(1009, report["sourceObservations"])
+            self.assertEqual(5, report["trueIdentities"])
+            self.assertFalse(report["sourceQuorumWindowReady"])
+            self.assertFalse(report["canonicalDatabaseReady"])
+            self.assertFalse(report["dataPoolReady"])
+            self.assertEqual(0, report["canonicalRowsCreated"])
+            self.assertFalse(archive_manifest["dataPoolReady"])
+
+            with zipfile.ZipFile(staging_archive, "r") as staged:
+                names = staged.namelist()
+                self.assertNotIn("database/lotosi-canonical-history.db", names)
+                metadata_names = [name for name in names if name.endswith(".evidence.gz")]
+                raw_names = [name for name in names if name.endswith(".raw.gz")]
+                self.assertEqual(1009, len(metadata_names))
+                self.assertGreaterEqual(len(raw_names), 1)
+                for name in metadata_names:
+                    record_id = Path(name).name.removesuffix(".evidence.gz")
+                    encoded = gzip.decompress(staged.read(name))
+                    self.assertEqual(record_id, hashlib.sha256(encoded).hexdigest())
+                    parsed_metadata = data_pool_builder._parse_evidence_metadata(encoded)
+                    self.assertEqual(8, len(parsed_metadata))
+                for name in raw_names:
+                    digest = Path(name).name.removesuffix(".raw.gz")
+                    self.assertEqual(digest, hashlib.sha256(gzip.decompress(staged.read(name))).hexdigest())
+
+    def test_latest_contiguous_count_stops_at_first_natural_id_gap(self):
+        self.assertEqual(3, parser.latest_contiguous(["01069", "01068", "01067", "01065", "01064"]))
+        self.assertEqual(0, parser.latest_contiguous([]))
+        self.assertEqual(161, parser.latest_contiguous([str(x).zfill(5) for x in range(1000, 839, -1)]))
+
+    def test_real_15_page_fixture_reconciles_without_synthesizing_rejected_lotto_card(self):
+        fixture = os.environ.get("LOTOSI_LIVE_INDEX_FIXTURE")
+        if not fixture:
+            self.skipTest("Set LOTOSI_LIVE_INDEX_FIXTURE to the SHA-256-verified Android CI fixture ZIP.")
+        records, audits, summary = parser.parse_live_index_fixture_zip(Path(fixture))
+        self.assertEqual(15, summary["verifiedIndexPages"])
+        self.assertEqual(1009, len(records))
+        self.assertEqual(999, len(audits))
+        self.assertEqual(5, sum(a.status == "TRUE" for a in audits))
+        self.assertEqual(994, sum(a.status == "PENDING" for a in audits))
+        self.assertEqual(0, sum(a.status == "CONFLICT" for a in audits))
+        self.assertEqual(1, len(summary["rejectedCards"]))
+        rejected = summary["rejectedCards"][0]
+        self.assertEqual("00964", rejected["drawId"])
+        self.assertEqual("XSKT_COM_VN", rejected["source"])
+        self.assertIn("five main numbers and one bonus", rejected["reason"])
+        self.assertFalse(rejected["canonicalAdmission"])
+        self.assertEqual(
+            {"LOTTO_5_35", "MAX_3D", "MAX_3D_PRO", "MEGA_6_45", "POWER_6_55"},
+            {a.product_id for a in audits if a.status == "TRUE"},
+        )
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
