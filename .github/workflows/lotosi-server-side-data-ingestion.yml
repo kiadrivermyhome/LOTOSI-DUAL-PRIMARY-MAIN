@@ -49,12 +49,10 @@ jobs:
           tag='raw-evidence-lake-current'
           base_dir="$RUNNER_TEMP/lotosi-raw-lake-base"
           mkdir -p "$base_dir"
-
           set +e
           release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>&1)"
           release_status=$?
           set -e
-
           if [[ "$release_status" -eq 0 ]]; then
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
               --pattern 'LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json' --dir "$base_dir"
@@ -76,7 +74,7 @@ jobs:
             exit 1
           fi
 
-      - name: Collect the 15 approved source/product indexes and append RAW bytes
+      - name: Collect 15 approved source/product indexes and append RAW bytes
         env:
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_SHA: ${{ github.sha }}
@@ -123,11 +121,26 @@ jobs:
               --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "$title" --notes "$notes"
           else
-            gh release create "$tag" "$dist/$ASSET" --repo "$GITHUB_REPOSITORY" \
-              --target main --title "$title" --notes "$notes"
-            gh release upload "$tag" "$dist/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json" \
-              --repo "$GITHUB_REPOSITORY" --clobber
+            # Publish both assets on initial creation so a half-created release
+            # cannot be mistaken for a usable persistent RAW Lake on the next run.
+            gh release create "$tag" "$dist/$ASSET" \
+              "$dist/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json" \
+              --repo "$GITHUB_REPOSITORY" --target main --title "$title" --notes "$notes"
           fi
+
+      - name: Remove superseded full-snapshot ZIP assets after manifest commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_ASSET: ${{ steps.bundle.outputs.asset }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag='raw-evidence-lake-current'
+          while IFS= read -r old_asset; do
+            [[ -z "$old_asset" || "$old_asset" == "$CURRENT_ASSET" ]] && continue
+            gh release delete-asset "$tag" "$old_asset" --repo "$GITHUB_REPOSITORY" --yes
+          done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
+            --json assets --jq '.assets[].name' | grep -E '^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\.zip$' || true)
 
       - name: Report RAW-only status and immutable boundaries
         if: always()
