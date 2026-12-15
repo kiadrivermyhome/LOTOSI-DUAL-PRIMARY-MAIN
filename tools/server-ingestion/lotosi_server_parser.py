@@ -615,6 +615,32 @@ def latest_contiguous(ids: list[str], cap: int = MINIMUM_DRAWS_PER_STREAM) -> in
     return count
 
 
+def contiguous_true_from_latest_observed(
+    latest_observed_draw_id: str | None,
+    true_draw_ids: list[str] | set[str],
+    cap: int = MINIMUM_DRAWS_PER_STREAM,
+) -> int:
+    """Count TRUE natural IDs backwards from the newest provider-observed ID.
+
+    A stale 161-ID TRUE run must not pass while a newer observed draw remains
+    PENDING, CONFLICT, or rejected by a source parser.
+    """
+    if latest_observed_draw_id is None or not str(latest_observed_draw_id).isdigit():
+        return 0
+    anchor = int(latest_observed_draw_id)
+    if anchor <= 0:
+        return 0
+    true_values = {
+        int(value) for value in true_draw_ids
+        if str(value).isdigit() and int(value) > 0
+    }
+    count = 0
+    while anchor in true_values and count < cap:
+        count += 1
+        anchor -= 1
+    return count
+
+
 def load_raw_archive(path: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
     loader = getattr(raw, "load_archive", None) or getattr(raw, "load_base_archive")
     manifest, bodies = loader(path)
@@ -683,7 +709,35 @@ def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]
         except Exception as exc:
             invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": f"{type(exc).__name__}: {exc}"})
     unique = {row.evidence_record_id: row for row in observations}
-    return list(unique.values()), invalid, {"rawCaptureCount": len(manifest.get("captures", [])), "htmlPagesParsed": page_count}
+
+    # The crawler's linked Draw ID labels are unverified candidate identities,
+    # but they are useful as a conservative newest-ID anchor. They can block
+    # readiness; they can never create TRUE observations or Canonical records.
+    observed_ids_by_product: dict[str, set[str]] = defaultdict(set)
+    for checkpoint in manifest.get("historyCrawl", {}).values():
+        product = checkpoint.get("product")
+        if product in PRODUCTS:
+            observed_ids_by_product[product].update(
+                value for value in checkpoint.get("linkedNaturalDrawIdCandidates", [])
+                if str(value).isdigit() and int(value) > 0
+            )
+            for reference in checkpoint.get("linkedDrawReferences", []):
+                value = reference.get("drawId")
+                if value is not None and str(value).isdigit() and int(value) > 0:
+                    observed_ids_by_product[product].add(normalize_draw_id(str(value)))
+    for row in invalid:
+        product = row.get("product")
+        value = row.get("drawId")
+        if product in PRODUCTS and value is not None and str(value).isdigit() and int(value) > 0:
+            observed_ids_by_product[product].add(normalize_draw_id(str(value)))
+
+    return list(unique.values()), invalid, {
+        "rawCaptureCount": len(manifest.get("captures", [])),
+        "htmlPagesParsed": page_count,
+        "observedDrawIdsByProduct": {
+            product: sorted(ids, key=int) for product, ids in observed_ids_by_product.items()
+        },
+    }
 
 
 def parse_live_index_fixture_zip(path: Path) -> tuple[list[ParsedDraw], list[DrawAudit], dict[str, Any]]:
@@ -780,13 +834,30 @@ def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audi
     streams: dict[str, Any] = {}
     for scope, (product, slots) in STREAMS.items():
         rows = [a for a in true_audits if a.product_id == product and a.draw_slot in slots]
-        ids = sorted({a.draw_id for a in rows}, key=int)
+        true_ids = sorted({a.draw_id for a in rows}, key=int)
+        audited_ids = {
+            a.draw_id for a in audits if a.product_id == product and a.draw_slot in slots
+        }
+        invalid_ids = {
+            str(item["drawId"]).zfill(5)
+            for item in invalid
+            if item.get("product") == product
+            and item.get("drawId") is not None
+            and str(item["drawId"]).isdigit()
+            and int(item["drawId"]) > 0
+        }
+        linked_ids = set(metadata.get("observedDrawIdsByProduct", {}).get(product, []))
+        observed_ids = audited_ids | invalid_ids | linked_ids
+        latest_observed_id = max(observed_ids, key=int) if observed_ids else None
+        latest_true_id = max(true_ids, key=int) if true_ids else None
+        contiguous_from_latest_observed = contiguous_true_from_latest_observed(latest_observed_id, true_ids)
         streams[scope] = {
-            "trueDrawCount": len(ids),
-            "latestTrueDrawId": max(ids, key=int) if ids else None,
-            "latestContiguousTrueDrawCount": latest_contiguous(ids),
+            "trueDrawCount": len(true_ids),
+            "latestObservedDrawId": latest_observed_id,
+            "latestTrueDrawId": latest_true_id,
+            "latestContiguousTrueDrawCount": contiguous_from_latest_observed,
             "minimumRequired": MINIMUM_DRAWS_PER_STREAM,
-            "quorumWindowReady": latest_contiguous(ids) >= MINIMUM_DRAWS_PER_STREAM,
+            "quorumWindowReady": contiguous_from_latest_observed >= MINIMUM_DRAWS_PER_STREAM,
             "statusCounts": {
                 "TRUE": len(rows),
                 "PENDING": sum(a.product_id == product and a.draw_slot in slots and a.status == "PENDING" for a in audits),
