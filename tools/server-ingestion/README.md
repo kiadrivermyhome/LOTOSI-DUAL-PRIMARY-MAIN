@@ -72,3 +72,69 @@ Manual test commands:
 python -m compileall -q tools/server-ingestion
 python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
 ```
+
+
+## Phase 3 — GitHub-side DOM parsing and exact 2-of-3 reconciliation
+
+The ingestion workflow now persists the RAW Evidence Lake first, then runs
+`lotosi_server_parser.py` over the same SHA-256-verified archive. Parser logic
+is implemented independently in Python on GitHub, but it follows the existing
+Android provider DOM contracts and the existing `TwoOfThreeVerifier` rules:
+
+- Source set is fixed to XSKT, Minh Chính and Minh Ngọc.
+- Identity is Product ID + provider-issued natural Draw ID + Hanoi local draw
+  date + exact session slot. Lotto 5/35 DAY_13 and NIGHT_21 are separate
+  identities in the same combined product stream.
+- Result payload validation is identical to the LOTOSI product schema:
+  Mega 6/45 = six unique mains; Power 6/55 = six unique mains plus a distinct
+  special; Lotto 5/35 = five unique mains plus independent 1–12 special; Max
+  3D/Max 3D Pro = exact 2/4/6/8 groups of three-digit strings. Three-digit
+  leading zeroes and repeated prize lots are preserved.
+- A result becomes source-quorum TRUE only when at least two distinct active
+  providers agree on the full normalized result for the exact same identity.
+  One dissenting source is retained. Conflicting duplicate observations from
+  one source make that source unusable. No matching pair is CONFLICT; fewer
+  than two usable agreeing providers is PENDING.
+- Every admitted source observation is encoded with the production
+  `FileImmutableEvidenceRepository` V4 binary format. Metadata record IDs and
+  raw-body IDs are SHA-256 content-addressed and read-back validated by the
+  existing Data Pool builder.
+
+The output is deliberately a separate source-reconciliation staging package
+under GitHub Release **`source-reconciliation-current`**. It contains V4
+evidence records, content-addressed raw blobs and a reconciliation report.
+It does **not** contain `database/lotosi-canonical-history.db`. Its manifest
+hard-codes `canonicalRowsCreated=0`, `canonicalDatabaseReady=false` and
+`dataPoolReady=false`. The production `data-pool-current` Release is not
+modified by this phase, and the APK/AI Training have no access to this staging
+package.
+
+### First live-index parser baseline (offline, source-captured fixture)
+
+The 15 SHA-256-verified production-UA index pages currently used by Android CI
+were parsed as an offline contract baseline:
+
+- 1,009 provider observations from the captured index DOM.
+- 999 distinct Product ID / Draw ID / local date / slot identities.
+- 5 identities reached 3-of-3 TRUE (one latest observed identity per product).
+- 994 identities are PENDING; 0 CONFLICT were observed in that fixture.
+- One XSKT Lotto candidate (#00964) was explicitly rejected because its result
+  cell contained seven tokens instead of the required five main numbers plus
+  one special number. The token list was not guessed, truncated or rewritten.
+
+This is **not** a 161-draw readiness result and is not a production RAW-Lake run.
+The index capture is only a parser baseline. Full deep-history pages must still
+be fetched, parsed and reconciled to establish at least 161 consecutive TRUE
+Draw IDs in each of the five required streams. The existing Data Pool builder
+then separately validates the complete evidence references, raw-body hashes,
+SQLite schema and chronology before a Canonical Data Pool may be published.
+
+Offline parser tests:
+
+```bash
+python -m compileall -q tools/server-ingestion
+LOTOSI_LIVE_INDEX_FIXTURE=/path/to/LOTOSI_Live_Discovery_Index_Fixtures.bin \
+  python -m unittest discover -s tools/server-ingestion -p 'test_lotosi_server_parser.py' -v
+python tools/server-ingestion/lotosi_server_parser.py \
+  --live-index-fixtures /path/to/LOTOSI_Live_Discovery_Index_Fixtures.bin
+```
