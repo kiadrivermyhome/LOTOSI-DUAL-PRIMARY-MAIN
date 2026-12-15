@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Append-only GitHub-side collector. This module stores UNPARSED index evidence only."""
+"""Append-only GitHub-side collector for UNPARSED index and observed-history evidence."""
 from __future__ import annotations
 import argparse, hashlib, json, os, urllib.error, urllib.parse, urllib.request, zipfile
 from datetime import datetime, timedelta, timezone
@@ -98,17 +98,17 @@ def empty_manifest() -> dict[str, Any]:
     return {
         "schemaVersion": SCHEMA_VERSION,
         "lakeId": "LOTOSI_RAW_EVIDENCE_LAKE",
-        "lakeKind": "UNPARSED_DISCOVERY_INDEX_EVIDENCE",
+        "lakeKind": "UNPARSED_PROVIDER_SOURCE_EVIDENCE",
         "createdAtUtc": stamp,
         "updatedAtUtc": stamp,
         "policy": {
             "approvedSources": ["XSKT_COM_VN", "MINH_NGOC_NET_VN", "MINH_CHINH"],
             "products": ["MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35"],
             "targetCount": 15,
-            "captureRole": "DISCOVERY_INDEX",
+            "captureRoles": ["DISCOVERY_INDEX", "OBSERVED_HISTORY_PAGE"],
             "rawOnly": True,
             "canonicalAdmissionEnabled": False,
-            "rawDrawIdScope": "Latest 199-200 natural Draw IDs per combined stream; not measured by this collector.",
+            "rawDrawIdScope": "Observed provider link-label candidates only; never equivalent to parsed results or Canonical draws.",
             "lotto535Slots": ["DAY_13", "NIGHT_21"],
             "noSyntheticIdentityOrPagination": True,
         },
@@ -326,7 +326,7 @@ def write_bundle(manifest, bodies, output_dir: Path, run_metadata):
         "schemaVersion": SCHEMA_VERSION,
         "captureCount": len(manifest.get("captures", [])), "bodyCount": len(bodies),
         "lastRun": run_metadata, "canonicalAdmissionEnabled": False,
-        "notice": "UNPARSED discovery-index evidence only; never import into APK or AI Training.",
+        "notice": "UNPARSED discovery-index and provider-observed history-page evidence only. No result parser, 2-of-3 reconciliation, Canonical admission or AI Training has run.",
     }
     external_path = output_dir / "LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
     external_path.write_text(json.dumps(external, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
