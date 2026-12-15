@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.lotosi.app.data.UpdateAllGamesEvent
 import com.lotosi.app.data.UpdateAllGamesRunResult
 import com.lotosi.app.data.UpdateAllGamesRunner
+import com.lotosi.app.data.UpdateAllGamesRunProgressSource
 import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
 import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.BuildP9NeuralTrainingAuditReportUseCase
@@ -60,6 +61,7 @@ import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -100,6 +102,20 @@ class DashboardViewModel(
     val uiState: StateFlow<DashboardUiState> = _uiState
 
     init {
+        (updateAllGamesRunner as? UpdateAllGamesRunProgressSource)?.let { progressSource ->
+            viewModelScope.launch {
+                var refreshedRunAt: java.time.Instant? = null
+                progressSource.runProgress.collect { progress ->
+                    if (progress.startedAt != null || progress.summary != "Chưa chạy cập nhật.") {
+                        _uiState.value = stateReducer.updateAllProgress(_uiState.value, progress)
+                        if (progress.completedAt != null && refreshedRunAt != progress.startedAt) {
+                            refreshedRunAt = progress.startedAt
+                            refreshArchive()
+                        }
+                    }
+                }
+            }
+        }
         onEvent(DashboardUiEvent.RefreshArchive)
     }
 
@@ -1157,18 +1173,45 @@ class DashboardViewModel(
 
     private fun updateAllGames() {
         if (_uiState.value.updateAll.isRunning) return
+        val progressSource = updateAllGamesRunner as? UpdateAllGamesRunProgressSource
+        if (progressSource?.runProgress?.value?.isRunning == true) {
+            _uiState.value = stateReducer.updateAllProgress(
+                _uiState.value,
+                progressSource.runProgress.value
+            )
+            return
+        }
         _uiState.value = stateReducer.updateAllStarted(_uiState.value)
 
         viewModelScope.launch {
             try {
-                when (val result = updateAllGamesRunner.run(::applyUpdateAllGamesEvent)) {
+                val result = if (progressSource == null) {
+                    updateAllGamesRunner.run(::applyUpdateAllGamesEvent)
+                } else {
+                    updateAllGamesRunner.run()
+                }
+                when (result) {
                     is UpdateAllGamesRunResult.Completed -> Unit
-                    UpdateAllGamesRunResult.AlreadyRunning -> applyUpdateAllGamesEvent(
-                        UpdateAllGamesEvent.AlreadyRunning
-                    )
-                    is UpdateAllGamesRunResult.Rejected -> applyUpdateAllGamesEvent(
-                        UpdateAllGamesEvent.Rejected(result.reason)
-                    )
+                    UpdateAllGamesRunResult.AlreadyRunning -> {
+                        if (progressSource == null) {
+                            applyUpdateAllGamesEvent(UpdateAllGamesEvent.AlreadyRunning)
+                        } else {
+                            _uiState.value = stateReducer.updateAllProgress(
+                                _uiState.value,
+                                progressSource.runProgress.value
+                            )
+                        }
+                    }
+                    is UpdateAllGamesRunResult.Rejected -> {
+                        if (progressSource == null) {
+                            applyUpdateAllGamesEvent(UpdateAllGamesEvent.Rejected(result.reason))
+                        } else {
+                            _uiState.value = stateReducer.updateAllProgress(
+                                _uiState.value,
+                                progressSource.runProgress.value
+                            )
+                        }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

@@ -1,6 +1,7 @@
 package com.lotosi.app.presentation
 
 import com.lotosi.app.data.UpdateAllGamesEvent
+import com.lotosi.app.data.UpdateAllGamesRunProgress
 import com.lotosi.app.domain.DashboardArchiveOverview
 import com.lotosi.app.domain.ThreeDigitTopTenEvaluationDiagnostics
 import com.lotosi.app.domain.ThreeDigitTopTenMethodEvaluation
@@ -253,6 +254,21 @@ class DashboardUiStateReducer(
                 )
             }
         )
+
+    fun updateAllProgress(
+        state: DashboardUiState,
+        progress: UpdateAllGamesRunProgress
+    ): DashboardUiState = state.copy(
+        updateAll = state.updateAll.copy(
+            isRunning = progress.isRunning,
+            totalSlots = progress.totalTasks,
+            completedSlots = progress.completedTasks,
+            currentSlotLabel = progress.currentTask?.let { "${it.displayName} · ${it.drawSlot}" },
+            startedAt = progress.startedAt?.let { formatEpochMillis(it.toEpochMilli()) },
+            completedAt = progress.completedAt?.let { formatEpochMillis(it.toEpochMilli()) },
+            summary = progress.summary
+        )
+    )
 
     fun canonicalHistoryCoverageLoading(state: DashboardUiState): DashboardUiState =
         state.copy(

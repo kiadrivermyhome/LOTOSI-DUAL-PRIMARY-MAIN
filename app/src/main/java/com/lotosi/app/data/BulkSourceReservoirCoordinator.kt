@@ -16,6 +16,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.time.Clock
 import java.time.LocalDate
 
@@ -44,8 +47,10 @@ class BulkSourceReservoirCoordinator(
     private val onDataChanged: () -> Unit = {},
     private val sourceIndexPollingGate: SourceIndexPollingGate = InMemorySourceIndexPollingGate(),
     private val exactDrawLookupGate: ExactDrawLookupGate = InMemoryExactDrawLookupGate()
-) : UpdateAllGamesRunner {
+) : UpdateAllGamesRunner, UpdateAllGamesRunProgressSource {
     private val runMutex = Mutex()
+    private val _runProgress = MutableStateFlow(UpdateAllGamesRunProgress())
+    override val runProgress: StateFlow<UpdateAllGamesRunProgress> = _runProgress.asStateFlow()
 
     init {
         require(maxRecordsPerProduct == DEFAULT_RECORDS_PER_PRODUCT) {
@@ -60,6 +65,10 @@ class BulkSourceReservoirCoordinator(
         }
         var dataChangedDuringRun = false
         try {
+            val publishEvent: suspend (UpdateAllGamesEvent) -> Unit = { event ->
+                updateRunProgress(event)
+                onEvent(event)
+            }
             val tasks = getProductCatalog().map { product ->
                 val scope = if (product == LotteryProduct.LOTTO_5_35) {
                     DatasetSnapshotScope.ALL_SESSIONS
@@ -73,24 +82,24 @@ class BulkSourceReservoirCoordinator(
             }.distinctBy { it.rowId }
             if (tasks.size != REQUIRED_PRODUCT_SCOPE_COUNT) {
                 val reason = "TỪ CHỐI: danh mục phải có đúng ${REQUIRED_PRODUCT_SCOPE_COUNT} luồng sản phẩm."
-                onEvent(UpdateAllGamesEvent.Rejected(reason))
+                publishEvent(UpdateAllGamesEvent.Rejected(reason))
                 return UpdateAllGamesRunResult.Rejected(reason)
             }
 
             val startedAt = clock.instant()
-            onEvent(UpdateAllGamesEvent.RunStarted(tasks, startedAt))
+            publishEvent(UpdateAllGamesEvent.RunStarted(tasks, startedAt))
             var allCounts = UpdateAllGamesCounts()
             var completed = 0
             var allRemaining = 0
             tasks.forEachIndexed { index, task ->
-                onEvent(UpdateAllGamesEvent.SessionStarted(task, index + 1, tasks.size))
+                publishEvent(UpdateAllGamesEvent.SessionStarted(task, index + 1, tasks.size))
                 val outcome = withContext(Dispatchers.IO) {
-                    collectProduct(task, onEvent) { dataChangedDuringRun = true }
+                    collectProduct(task, publishEvent) { dataChangedDuringRun = true }
                 }
                 completed++
                 allCounts = allCounts.plus(outcome.backfillCounts)
                 allRemaining += outcome.remainingBackfillDraws
-                onEvent(
+                publishEvent(
                     UpdateAllGamesEvent.SessionCompleted(
                         task = task,
                         outcome = outcome,
@@ -108,14 +117,72 @@ class BulkSourceReservoirCoordinator(
                 finishedAt = clock.instant(),
                 remainingBackfillDraws = allRemaining
             )
-            onEvent(UpdateAllGamesEvent.RunCompleted(summary))
+            publishEvent(UpdateAllGamesEvent.RunCompleted(summary))
             return UpdateAllGamesRunResult.Completed(summary)
         } finally {
+            if (_runProgress.value.isRunning) {
+                _runProgress.value = _runProgress.value.copy(
+                    isRunning = false,
+                    currentTask = null,
+                    summary = "ĐỒNG BỘ BỊ DỪNG TRƯỚC KHI XÁC NHẬN HOÀN TẤT. VUI LÒNG KIỂM TRA LẠI."
+                )
+            }
             // One device-sync upload is enough for a whole intake run. Individual
             // draws can append evidence or Canonical rows, but scheduling per row
             // causes WorkManager REPLACE churn and partial-snapshot uploads.
             if (dataChangedDuringRun) runCatching { onDataChanged() }
             runMutex.unlock()
+        }
+    }
+
+    private fun updateRunProgress(event: UpdateAllGamesEvent) {
+        val current = _runProgress.value
+        _runProgress.value = when (event) {
+            is UpdateAllGamesEvent.RunStarted -> UpdateAllGamesRunProgress(
+                isRunning = true,
+                totalTasks = event.tasks.size,
+                completedTasks = 0,
+                startedAt = event.startedAt,
+                summary = "BẮT ĐẦU ĐỒNG BỘ NỀN · ${event.tasks.size} PHIÊN..."
+            )
+            is UpdateAllGamesEvent.SessionStarted -> current.copy(
+                isRunning = true,
+                totalTasks = event.total,
+                completedTasks = event.index - 1,
+                currentTask = event.task,
+                summary = "ĐANG XỬ LÝ ${event.index}/${event.total}: ${event.task.displayName} · ${event.task.drawSlot}"
+            )
+            is UpdateAllGamesEvent.SessionCompleted -> current.copy(
+                isRunning = true,
+                totalTasks = event.totalTasks,
+                completedTasks = event.completedTasks,
+                currentTask = null,
+                counts = event.counts,
+                summary = "ĐÃ XỬ LÝ ${event.completedTasks}/${event.totalTasks} PHIÊN · " +
+                    "LƯU MỚI ${event.counts.saved} · ĐÃ CÓ SẴN ${event.counts.alreadyCurrent} · " +
+                    "CHỜ ${event.counts.pending} · CHƯA CÔNG BỐ ${event.counts.noData} · " +
+                    "MÂU THUẪN ${event.counts.conflicts} · LỖI ${event.counts.failed}"
+            )
+            is UpdateAllGamesEvent.RunCompleted -> current.copy(
+                isRunning = false,
+                totalTasks = event.summary.tasks.size,
+                completedTasks = event.summary.completedTasks,
+                currentTask = null,
+                startedAt = event.summary.startedAt,
+                completedAt = event.summary.finishedAt,
+                counts = event.summary.counts,
+                summary = "HOÀN TẤT ${event.summary.completedTasks}/${event.summary.tasks.size} PHIÊN · " +
+                    "LƯU MỚI ${event.summary.counts.saved} · ĐÃ CÓ SẴN ${event.summary.counts.alreadyCurrent} · " +
+                    "CHỜ ${event.summary.counts.pending} · CHƯA CÔNG BỐ ${event.summary.counts.noData} · " +
+                    "MÂU THUẪN ${event.summary.counts.conflicts} · LỖI ${event.summary.counts.failed} · " +
+                    "CÒN THIẾU ${event.summary.remainingBackfillDraws} MÃ KỲ"
+            )
+            is UpdateAllGamesEvent.Rejected -> current.copy(
+                isRunning = false,
+                currentTask = null,
+                summary = event.reason
+            )
+            else -> current
         }
     }
 

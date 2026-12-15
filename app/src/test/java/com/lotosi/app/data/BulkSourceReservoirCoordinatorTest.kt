@@ -6,7 +6,10 @@ import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceObservation
 import com.lotosi.app.domain.TwoOfThreeVerifier
 import com.lotosi.app.domain.VerificationStatus
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,6 +21,76 @@ import java.time.ZoneOffset
 class BulkSourceReservoirCoordinatorTest {
     private val now = Instant.parse("2026-12-12T16:00:00Z")
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
+
+    @Test
+    fun foregroundAttemptObservesAnActiveBackgroundRunInsteadOfReplacingItsProgress() = runBlocking {
+        val enteredFetch = CompletableDeferred<Unit>()
+        val releaseFetch = CompletableDeferred<Unit>()
+        val body = "<html><body>fixture</body></html>".toByteArray()
+        val coordinator = BulkSourceReservoirCoordinator(
+            getProductCatalog = GetProductCatalogUseCase(),
+            httpFetcher = object : PrimarySourceHttpFetcher {
+                override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
+                    enteredFetch.complete(Unit)
+                    releaseFetch.await()
+                    return PrimarySourceHttpResult.Success(
+                        PrimarySourceHttpResponse(
+                            requestedUrl = requestedUrl,
+                            finalUrl = requestedUrl,
+                            statusCode = 200,
+                            contentType = "text/html",
+                            body = body,
+                            responseHeaders = emptyMap()
+                        )
+                    )
+                }
+            },
+            parser = object : PrimarySourceBatchParser {
+                override fun parseDiscoveryBatch(
+                    source: PrimarySource,
+                    query: PrimarySourceDiscoveryQuery,
+                    sourceUrl: String,
+                    rawEvidence: ByteArray,
+                    retrievedAt: Instant,
+                    requestedUrl: String,
+                    httpStatusCode: Int,
+                    responseHeaders: Map<String, String>
+                ): List<PrimarySourceCapture> = emptyList()
+
+                override fun parseDiscovery(
+                    source: PrimarySource,
+                    query: PrimarySourceDiscoveryQuery,
+                    sourceUrl: String,
+                    rawEvidence: ByteArray,
+                    retrievedAt: Instant,
+                    requestedUrl: String,
+                    httpStatusCode: Int,
+                    responseHeaders: Map<String, String>
+                ): SourceFetchResult = error("Exact draw parsing is not expected for an empty index fixture.")
+            },
+            evidenceStore = RecordingEvidenceStore(),
+            manualRefresh = RecordingManualRefreshRunner(),
+            historyReader = EmptyCanonicalHistoryReader(),
+            clock = clock,
+            maxRecordsPerProduct = 200
+        )
+
+        val background = async { coordinator.run() }
+        withTimeout(5_000) { enteredFetch.await() }
+        assertTrue(coordinator.runProgress.value.isRunning)
+        assertEquals(0, coordinator.runProgress.value.completedTasks)
+        assertEquals(
+            UpdateAllGamesRunResult.AlreadyRunning,
+            coordinator.run()
+        )
+        assertTrue("The rejected overlapping attempt must not clear the active run snapshot.", coordinator.runProgress.value.isRunning)
+
+        releaseFetch.complete(Unit)
+        assertTrue(background.await() is UpdateAllGamesRunResult.Completed)
+        assertTrue(!coordinator.runProgress.value.isRunning)
+        assertEquals(5, coordinator.runProgress.value.completedTasks)
+        assertTrue(coordinator.runProgress.value.completedAt != null)
+    }
 
     @Test
     fun unionsAllThreeValidatedIndexesAndUsesExactXskTWhenOnlyMinhNgocSeeds() = runBlocking {
