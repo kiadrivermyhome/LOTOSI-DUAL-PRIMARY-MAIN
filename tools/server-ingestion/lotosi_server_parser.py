@@ -550,3 +550,125 @@ def build_observation(capture: dict[str, Any], candidate: dict[str, Any], body: 
     )
     metadata = encode_evidence_v4(row)
     return ParsedDraw(**{**asdict(row), "evidence_record_id": sha256(metadata)})
+
+
+def verify_reconciliation(records: list[ParsedDraw]) -> list[DrawAudit]:
+    by_key: dict[tuple[str, str, str, str], list[ParsedDraw]] = defaultdict(list)
+    for row in records:
+        if row.source not in ACTIVE_SOURCES:
+            raise ParseError(f"Inactive source in parsed observations: {row.source}")
+        by_key[row.key].append(row)
+    audits: list[DrawAudit] = []
+    for key in sorted(by_key):
+        rows = by_key[key]
+        by_source: dict[str, list[ParsedDraw]] = defaultdict(list)
+        for row in rows:
+            by_source[row.source].append(row)
+        unusable = {
+            source for source, source_rows in by_source.items()
+            if len({r.normalized_result for r in source_rows}) > 1
+        }
+        usable = {source: rows_for_source[0] for source, rows_for_source in by_source.items() if source not in unusable}
+        result_groups: dict[str, list[str]] = defaultdict(list)
+        for source, row in usable.items():
+            result_groups[row.normalized_result].append(source)
+        quorum_groups = [sources for sources in result_groups.values() if len(set(sources)) >= 2]
+        if quorum_groups:
+            agreeing_sources = set(max(quorum_groups, key=lambda items: len(set(items))))
+            dissenting_sources = set(usable) - agreeing_sources
+            selected = next(row for row in usable.values() if row.normalized_result == next(
+                norm for norm, sources in result_groups.items() if set(sources) == agreeing_sources
+            ))
+            status = "TRUE"
+            result = selected.result
+            detail = "Exact identity + normalized payload matched by at least two active primary sources; training remains separately gated."
+        else:
+            distinct_results = {r.normalized_result for r in usable.values()}
+            if len(distinct_results) >= 2:
+                status, agreeing_sources, dissenting_sources, result = "CONFLICT", set(), set(usable), None
+                detail = "No matching pair among available active primary sources."
+            else:
+                status, agreeing_sources, dissenting_sources, result = "PENDING", set(), set(), None
+                detail = "Fewer than two matching active primary sources are available."
+        record_ids = {
+            source: tuple(sorted({r.evidence_record_id for r in source_rows}))
+            for source, source_rows in by_source.items()
+        }
+        audits.append(DrawAudit(
+            product_id=key[0], draw_id=key[1], draw_date=key[2], draw_slot=key[3], status=status,
+            agreeing_sources=tuple(sorted(agreeing_sources)), dissenting_sources=tuple(sorted(dissenting_sources)),
+            unusable_sources=tuple(sorted(unusable)), observed_sources=tuple(sorted(by_source)),
+            result=result, evidence_record_ids_by_source=record_ids, detail=detail,
+        ))
+    return audits
+
+
+def latest_contiguous(ids: list[str], cap: int = MINIMUM_DRAWS_PER_STREAM) -> int:
+    values = {int(value) for value in ids if str(value).isdigit() and int(value) > 0}
+    if not values:
+        return 0
+    expected = max(values)
+    count = 0
+    while expected in values and count < cap:
+        count += 1
+        expected -= 1
+    return count
+
+
+def load_raw_archive(path: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
+    loader = getattr(raw, "load_archive", None) or getattr(raw, "load_base_archive")
+    manifest, bodies = loader(path)
+    if manifest.get("lakeId") != "LOTOSI_RAW_EVIDENCE_LAKE":
+        raise ParseError("Input archive is not the LOTOSI RAW Evidence Lake.")
+    return manifest, bodies
+
+
+def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]], dict[str, Any]]:
+    manifest, bodies = load_raw_archive(path)
+    observations: list[ParsedDraw] = []
+    invalid: list[dict[str, Any]] = []
+    page_count = 0
+    for capture in manifest.get("captures", []):
+        role = capture.get("role")
+        if role not in {"DISCOVERY_INDEX", "OBSERVED_HISTORY_PAGE"}:
+            continue
+        if capture.get("httpStatus") != 200:
+            continue
+        if capture.get("classification") not in {"UNPARSED_DISCOVERY_INDEX", "UNPARSED_OBSERVED_HISTORY_PAGE"}:
+            continue
+        body = bodies.get(capture.get("bodyPath", ""))
+        if not body:
+            invalid.append({"captureId": capture.get("captureId"), "source": capture.get("source"), "product": capture.get("product"), "reason": "RAW body is missing from verified archive."})
+            continue
+        digest_function = getattr(raw, "digest", None) or getattr(raw, "sha256")
+        if digest_function(body) != capture.get("sha256") or len(body) != capture.get("bodyBytes"):
+            raise ParseError(f"RAW body integrity failed for capture {capture.get('captureId')}")
+        if re.search(rb"(?i)(access denied|security verification|checking your browser|verify you are human|phat hien nhieu truy cap)", body[:200_000]):
+            invalid.append({"captureId": capture.get("captureId"), "source": capture.get("source"), "product": capture.get("product"), "reason": "Access challenge retained as UNPARSED; not parsed."})
+            continue
+        source = capture.get("source")
+        product_scope = capture.get("product")
+        if source not in ACTIVE_SOURCES or product_scope not in PRODUCTS:
+            invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": "Capture source/product not in active allowlist."})
+            continue
+        url = capture.get("finalUrl") or capture.get("requestedUrl")
+        try:
+            card_rejections: list[dict[str, Any]] = []
+            candidates = parse_capture(source, product_scope, role, body, url, card_rejections)
+            page_count += 1
+            for rejected in card_rejections:
+                invalid.append({"captureId": capture.get("captureId"), **rejected})
+            if not candidates:
+                if not card_rejections:
+                    invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": "Provider HTML returned no complete result card matching its DOM contract."})
+                continue
+            for candidate in candidates:
+                try:
+                    row = build_observation(capture, candidate, body)
+                    observations.append(row)
+                except ParseError as exc:
+                    invalid.append({"captureId": capture.get("captureId"), "source": source, "product": candidate.get("product_id"), "drawId": candidate.get("draw_id"), "reason": str(exc)})
+        except Exception as exc:
+            invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": f"{type(exc).__name__}: {exc}"})
+    unique = {row.evidence_record_id: row for row in observations}
+    return list(unique.values()), invalid, {"rawCaptureCount": len(manifest.get("captures", [])), "htmlPagesParsed": page_count}
