@@ -344,6 +344,36 @@ def build_sqlite_database(
     return counts
 
 
+def source_window_blockers(source_report: dict[str, Any]) -> list[str]:
+    """Return strict 161-TRUE gate failures; never accept a stale older TRUE run."""
+    blockers: list[str] = []
+    streams = source_report.get("streams")
+    if not isinstance(streams, dict):
+        return ["Source reconciliation report has no stream diagnostics."]
+    expected = set(parser.STREAMS)
+    if set(streams) != expected:
+        blockers.append(
+            f"Required stream set mismatch: expected={sorted(expected)}, actual={sorted(streams)}"
+        )
+    for name in sorted(expected & set(streams)):
+        row = streams[name]
+        latest_observed = row.get("latestObservedDrawId")
+        contiguous = int(row.get("latestContiguousTrueDrawCount", 0) or 0)
+        if not latest_observed or not str(latest_observed).isdigit():
+            blockers.append(f"{name}: latest provider-observed natural Draw ID is missing.")
+        if contiguous < parser.MINIMUM_DRAWS_PER_STREAM:
+            blockers.append(
+                f"{name}: only {contiguous} consecutive TRUE IDs from latest observed "
+                f"Draw ID {latest_observed!r}; {parser.MINIMUM_DRAWS_PER_STREAM} required."
+            )
+        if row.get("quorumWindowReady") is not True:
+            blockers.append(f"{name}: quorumWindowReady is not true.")
+    if source_report.get("sourceQuorumWindowReady") is not True:
+        if not blockers:
+            blockers.append("Global sourceQuorumWindowReady flag is not true.")
+    return blockers
+
+
 def _write_report(output_dir: Path, report: dict[str, Any]) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "LOTOSI_CANONICAL_BUILD_REPORT.json").write_text(
@@ -390,10 +420,9 @@ def build_from_raw_archive(
             "blockingReasons": [],
         }
 
-        if not source_report["sourceQuorumWindowReady"]:
-            readiness["blockingReasons"].append(
-                "At least one of the five streams does not have 161 consecutive TRUE identities starting at the latest provider-observed natural Draw ID."
-            )
+        blockers = source_window_blockers(source_report)
+        if blockers:
+            readiness["blockingReasons"].extend(blockers)
             _write_report(output_dir, readiness)
             _set_github_output(False, readiness["status"])
             return readiness
