@@ -11,6 +11,8 @@ import java.time.LocalDate
  */
 interface SourceIndexPollingGate {
     fun tryAcquire(productId: String, source: PrimarySource, window: String, date: LocalDate): Boolean
+    /** Atomically reserves the one-time history bootstrap for this installed app/product. */
+    fun tryBeginInitialBootstrap(productId: String): Boolean
 }
 
 class SharedPreferencesSourceIndexPollingGate(
@@ -30,6 +32,14 @@ class SharedPreferencesSourceIndexPollingGate(
         // must not be fetched a second time.
         return preferences.edit().putLong(key, System.currentTimeMillis()).commit()
     }
+
+    @Synchronized
+    override fun tryBeginInitialBootstrap(productId: String): Boolean {
+        require(productId.isNotBlank())
+        val key = "initial-bootstrap-v1:$productId"
+        if (preferences.contains(key)) return false
+        return preferences.edit().putLong(key, System.currentTimeMillis()).commit()
+    }
 }
 
 /** Allows existing unit fixtures to exercise the coordinator without Android preferences. */
@@ -43,6 +53,10 @@ class InMemorySourceIndexPollingGate : SourceIndexPollingGate {
         window: String,
         date: LocalDate
     ): Boolean = acquired.add("$productId:${source.name}:$date:$window")
+
+    @Synchronized
+    override fun tryBeginInitialBootstrap(productId: String): Boolean =
+        acquired.add("initial-bootstrap:$productId")
 }
 
 /** Exact dated-result pages are permitted once per provider-issued draw identity. */
