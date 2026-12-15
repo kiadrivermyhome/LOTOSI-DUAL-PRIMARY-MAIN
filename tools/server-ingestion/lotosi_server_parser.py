@@ -585,7 +585,9 @@ def verify_reconciliation(records: list[ParsedDraw]) -> list[DrawAudit]:
         else:
             distinct_results = {r.normalized_result for r in usable.values()}
             if len(distinct_results) >= 2:
-                status, agreeing_sources, dissenting_sources, result = "CONFLICT", set(), set(usable), None
+                # Match the Kotlin TwoOfThreeVerifier: without a matching pair,
+                # no source is labelled dissenting because no majority exists.
+                status, agreeing_sources, dissenting_sources, result = "CONFLICT", set(), set(), None
                 detail = "No matching pair among available active primary sources."
             else:
                 status, agreeing_sources, dissenting_sources, result = "PENDING", set(), set(), None
