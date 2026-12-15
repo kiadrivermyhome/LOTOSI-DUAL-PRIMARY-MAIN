@@ -623,6 +623,18 @@ def load_raw_archive(path: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
     return manifest, bodies
 
 
+def is_access_challenge(body: bytes) -> bool:
+    text = body[:200_000].decode("utf-8", "replace").lower()
+    return any(marker in text for marker in (
+        "đang kiểm tra truy cập",
+        "phát hiện nhiều truy cập",
+        "access denied",
+        "security verification",
+        "checking your browser",
+        "verify you are human",
+    ))
+
+
 def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]], dict[str, Any]]:
     manifest, bodies = load_raw_archive(path)
     observations: list[ParsedDraw] = []
@@ -643,7 +655,7 @@ def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]
         digest_function = getattr(raw, "digest", None) or getattr(raw, "sha256")
         if digest_function(body) != capture.get("sha256") or len(body) != capture.get("bodyBytes"):
             raise ParseError(f"RAW body integrity failed for capture {capture.get('captureId')}")
-        if re.search(rb"(?i)(access denied|security verification|checking your browser|verify you are human|phat hien nhieu truy cap)", body[:200_000]):
+        if is_access_challenge(body):
             invalid.append({"captureId": capture.get("captureId"), "source": capture.get("source"), "product": capture.get("product"), "reason": "Access challenge retained as UNPARSED; not parsed."})
             continue
         source = capture.get("source")
@@ -856,6 +868,10 @@ def archive_staging(output_dir: Path) -> tuple[Path, dict[str, Any]]:
         "archiveName": archive_path.name,
         "archiveBytes": archive_path.stat().st_size,
         "archiveSha256": archive_sha,
+        "createdAtUtc": report.get("createdAtUtc"),
+        "sourceCommitSha": report.get("rawCaptureSummary", {}).get("sourceCommitSha"),
+        "rawLakeArchiveSha256": report.get("rawCaptureSummary", {}).get("rawLakeArchiveSha256"),
+        "parserVersion": report.get("parserVersion"),
         "metadataRecordCount": sum(1 for name, _ in members if name.endswith(".evidence.gz")),
         "rawBlobCount": sum(1 for name, _ in members if name.endswith(".raw.gz")),
         "sourceObservations": report["sourceObservations"],
@@ -863,7 +879,9 @@ def archive_staging(output_dir: Path) -> tuple[Path, dict[str, Any]]:
         "trueIdentities": report["trueIdentities"],
         "pendingIdentities": report["pendingIdentities"],
         "conflictIdentities": report["conflictIdentities"],
+        "invalidCaptureOrCardCount": report["invalidCaptureOrCardCount"],
         "sourceQuorumWindowReady": report["sourceQuorumWindowReady"],
+        "streams": report["streams"],
         "canonicalDatabaseReady": False,
         "dataPoolReady": False,
         "canonicalRowsCreated": 0,
