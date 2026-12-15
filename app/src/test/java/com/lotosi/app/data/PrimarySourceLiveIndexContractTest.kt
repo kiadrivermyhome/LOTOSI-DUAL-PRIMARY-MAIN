@@ -300,9 +300,10 @@ class PrimarySourceLiveIndexContractTest {
     }
 
     @Test
-    fun bulkIndexBatchExcludesEveryAmbiguousDrawIdAndKeepsUniqueDraws() {
-        // XSKT has two different cards claiming #01600. Both must be excluded
-        // from bulk ingestion; the independent #01599 card remains eligible.
+    fun bulkIndexBatchPreservesAmbiguousDrawIdsForCoordinatorAudit() {
+        // XSKT has two different cards claiming #01600. RAW batch parsing
+        // preserves both observations; the coordinator later excludes this
+        // conflicting numeric ID before Canonical admission.
         val html = """
             <html><body><section id="center-content">
               <div class="box-kq-toanquoc"><h1>Xổ số Mega 6/45 200 ngày</h1></div>
@@ -345,10 +346,19 @@ class PrimarySourceLiveIndexContractTest {
             responseHeaders = mapOf("age" to "0")
         )
 
-        assertEquals(1, captures.size)
-        assertEquals("01599", captures.single().observation.identity.drawId)
-        assertEquals("2026-12-07T11:00:00Z", captures.single().observation.identity.drawAt.toString())
-        assertTrue(captures.none { it.observation.identity.drawId == "01600" })
+        assertEquals(3, captures.size)
+        assertEquals(2, captures.count { it.observation.identity.drawId == "01600" })
+        assertEquals(1, captures.count { it.observation.identity.drawId == "01599" })
+        assertEquals(
+            2,
+            captures.filter { it.observation.identity.drawId == "01600" }
+                .map { it.observation.identity.drawAt }.distinct().size
+        )
+        assertEquals(
+            "2026-12-07T11:00:00Z",
+            captures.single { it.observation.identity.drawId == "01599" }
+                .observation.identity.drawAt.toString()
+        )
     }
 
 }

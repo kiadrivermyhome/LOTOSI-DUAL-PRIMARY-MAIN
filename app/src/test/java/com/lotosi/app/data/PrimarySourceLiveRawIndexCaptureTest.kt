@@ -58,7 +58,7 @@ class PrimarySourceLiveRawIndexCaptureTest {
     }
 
     @Test
-    fun activeBulkIntakeUsesAllThreeValidatedIndexesAndRejectsDuplicateNumericDrawIds() {
+    fun activeBulkIntakePreservesAllVisibleNaturalDrawIdsForAudit() {
         val products = listOf(
             "MEGA_6_45",
             "POWER_6_55",
@@ -106,11 +106,11 @@ class PrimarySourceLiveRawIndexCaptureTest {
                 assertTrue(captures.all { it.observation.sha256 == sha256(fixture.body) })
                 assertTrue(captures.all { it.rawEvidence.contentEquals(fixture.body) })
 
-                val numericIds = captures.map { it.observation.identity.drawId.toBigInteger() }
-                assertEquals(
-                    "$productId/${fixture.source}: each numeric Draw ID must be returned at most once.",
-                    numericIds.size,
-                    numericIds.toSet().size
+                assertTrue(
+                    "$productId/${fixture.source}: RAW candidates must retain provider-issued natural Draw IDs.",
+                    captures.all {
+                        it.observation.identity.drawId.matches(Regex("[0-9]+"))
+                    }
                 )
             }
         }

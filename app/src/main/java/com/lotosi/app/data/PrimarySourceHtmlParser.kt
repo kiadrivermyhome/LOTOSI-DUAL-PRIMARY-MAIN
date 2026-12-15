@@ -398,7 +398,8 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
         source: PrimarySource,
         query: PrimarySourceDiscoveryQuery,
         document: Document,
-        excludeAmbiguousDrawIds: Boolean = false
+        excludeAmbiguousDrawIds: Boolean = false,
+        allowAmbiguousMaximumForBatch: Boolean = false
     ): DiscoveredIndexIdentity {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: reject("Unknown LOTOSI product.")
@@ -523,11 +524,15 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
         } else {
             val maximumId = visibleCandidates.maxOf { it.drawId.toBigInteger() }
             val maximumCandidates = visibleCandidates.filter { it.drawId.toBigInteger() == maximumId }
-            requireData(
-                maximumCandidates.size == 1,
-                "Provider index exposes duplicate or conflicting records for the maximum draw ID."
-            )
-            maximumCandidates.single()
+            if (!allowAmbiguousMaximumForBatch) {
+                requireData(
+                    maximumCandidates.size == 1,
+                    "Provider index exposes duplicate or conflicting records for the maximum draw ID."
+                )
+            }
+            // In batch mode this value is only a required structural anchor;
+            // parseDiscoveryBatch consumes visibleIdentities, not this selection.
+            maximumCandidates.first()
         }
 
         // Draw date/slot remain source-provenance metadata. They do not select
@@ -578,9 +583,10 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                 query.copy(localDate = null, targetDrawId = null),
                 document,
                 // Preserve ambiguous provider observations for the caller's
-                // audit. The coordinator, not the parser, excludes them from
-                // Canonical admission after recording the conflict.
-                excludeAmbiguousDrawIds = false
+                // audit. Batch mode may use the first maximum candidate only as
+                // an unused anchor; every candidate is parsed and returned below.
+                excludeAmbiguousDrawIds = false,
+                allowAmbiguousMaximumForBatch = true
             )
             discovered.visibleIdentities.mapNotNull { identity ->
                 when (val parsed = parse(
