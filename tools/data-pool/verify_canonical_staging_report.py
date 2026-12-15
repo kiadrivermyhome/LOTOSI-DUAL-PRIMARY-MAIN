@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -34,7 +35,11 @@ def _natural_id(value: Any) -> bool:
     return isinstance(value, str) and value.isdigit() and int(value) > 0
 
 
-def validate_staging_report(report: dict[str, Any], expected_source_commit: str) -> dict[str, Any]:
+def validate_staging_report(
+    report: dict[str, Any],
+    expected_source_commit: str,
+    database_path: Path,
+) -> dict[str, Any]:
     require(GIT_SHA.fullmatch(expected_source_commit) is not None,
             "Trusted source run commit is not a full lowercase Git SHA.")
     require(report.get("schemaVersion") == 1, "Unsupported Canonical build report schema.")
@@ -54,6 +59,13 @@ def validate_staging_report(report: dict[str, Any], expected_source_commit: str)
             "Canonical SQLite SHA-256 is missing or invalid.")
     require(isinstance(report.get("canonicalDatabaseBytes"), int) and report["canonicalDatabaseBytes"] > 0,
             "Canonical SQLite byte count is missing or invalid.")
+    require(database_path.is_file(), "Canonical SQLite file is missing from the trusted staging artifact.")
+    actual_bytes = database_path.stat().st_size
+    require(actual_bytes == report["canonicalDatabaseBytes"],
+            "Canonical SQLite file size does not match the build report.")
+    digest = hashlib.sha256(database_path.read_bytes()).hexdigest()
+    require(digest == database_sha,
+            "Canonical SQLite file SHA-256 does not match the build report.")
     canonical_rows = report.get("canonicalRowsCreated")
     evidence_refs = report.get("canonicalEvidenceReferences")
     require(isinstance(canonical_rows, int) and canonical_rows >= MINIMUM_DRAWS * len(EXPECTED_STREAMS),
@@ -114,10 +126,11 @@ def main(argv=None) -> int:
     command = argparse.ArgumentParser(description=__doc__)
     command.add_argument("--report", type=Path, required=True)
     command.add_argument("--source-commit", required=True)
+    command.add_argument("--database", type=Path, required=True)
     args = command.parse_args(argv)
     try:
         report = json.loads(args.report.read_text(encoding="utf-8"))
-        result = validate_staging_report(report, args.source_commit)
+        result = validate_staging_report(report, args.source_commit, args.database)
     except (OSError, json.JSONDecodeError, StagingReportRejected) as error:
         print(f"STAGING_REPORT_REJECTED: {error}", file=sys.stderr)
         return 2
