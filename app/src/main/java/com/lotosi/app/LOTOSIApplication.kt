@@ -13,9 +13,15 @@ class LOTOSIApplication : Application() {
         super.onCreate()
         container = AppContainer(this)
         LOTOSIDataPoolBootstrapScheduler.ensureScheduled(this)
-        // Website bootstrap/daily refresh is available even when no GitHub Data Pool
-        // has been published or GitHub authorization has not yet been completed.
-        LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(this)
+        // If the phone has no Canonical history, run the one-time 200-draw bootstrap
+        // immediately. The worker checks GitHub Data Pool first and uses websites only
+        // when no verified pool is available.
+        val initialWebsiteBootstrapRequired =
+            container.canonicalDrawHistoryRepository.storageStats().recordCount == 0
+        LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(
+            this,
+            initialBootstrapRequired = initialWebsiteBootstrapRequired
+        )
         if (container.githubDeviceAuthRepository.isAuthorized()) {
             LOTOSIDeviceSyncScheduler.ensurePeriodic(this)
         }

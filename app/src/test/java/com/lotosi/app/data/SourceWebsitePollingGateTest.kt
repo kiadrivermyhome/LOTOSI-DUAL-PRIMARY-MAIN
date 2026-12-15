@@ -11,6 +11,15 @@ class SourceWebsitePollingGateTest {
     private val date = LocalDate.parse("2026-12-15")
 
     @Test
+    fun oneTimeInitialBootstrapCannotRunAgainOnLaterDays() {
+        val gate = InMemorySourceIndexPollingGate()
+
+        assertTrue(gate.tryBeginInitialBootstrap("MEGA_6_45"))
+        assertFalse(gate.tryBeginInitialBootstrap("MEGA_6_45"))
+        assertTrue(gate.tryBeginInitialBootstrap("POWER_6_55"))
+    }
+
+    @Test
     fun normalProductsAllowOnlyOneSourceRequestPerDay() {
         val gate = InMemorySourceIndexPollingGate()
 

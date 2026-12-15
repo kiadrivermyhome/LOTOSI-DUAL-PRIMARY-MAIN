@@ -17,14 +17,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  capture-live-index:
-    name: Capture approved-provider live Discovery Index responses
-    uses: ./.github/workflows/source-raw-capture.yml
-    permissions:
-      contents: read
-
   android-tests:
-    needs: capture-live-index
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -119,10 +112,52 @@ jobs:
       - name: Verify Kotlin compilation
         run: gradle --no-daemon :app:compileDebugKotlin
 
-      - name: Download verified live Discovery Index responses
+      - name: Locate a previously verified live Discovery Index artifact
+        id: capture
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          head_branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+
+          find_capture() {
+            local workflow_path="$1"
+            local branch="$2"
+            local runs_json
+            runs_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_path/runs?branch=$branch&status=success&per_page=30")" || return 1
+            while IFS= read -r run_id; do
+              [[ -n "$run_id" ]] || continue
+              local artifacts_json
+              artifacts_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100")" || continue
+              local artifact_id
+              artifact_id="$(jq -r '.artifacts[]? | select(.name == "LOTOSI-Live-Discovery-Index-Capture" and .expired == false) | .id' <<<"$artifacts_json" | head -n 1)"
+              if [[ -n "$artifact_id" ]]; then
+                echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+                echo "Reusing verified source capture artifact $artifact_id from run $run_id ($workflow_path, $branch)."
+                return 0
+              fi
+            done < <(jq -r '.workflow_runs[] | select(.conclusion == "success") | .id' <<<"$runs_json")
+            return 1
+          }
+
+          found=false
+          for workflow_path in main.yml source-raw-capture.yml; do
+            if find_capture "$workflow_path" "$head_branch"; then found=true; break; fi
+            if [[ "$head_branch" != "main" ]] && find_capture "$workflow_path" "main"; then found=true; break; fi
+          done
+          if [[ "$found" != true ]]; then
+            echo "::error::No unexpired verified provider capture artifact exists. Manually run the 'LOTOSI Approved Provider Live Discovery Index Capture' workflow once; PR CI will reuse it and will not query websites."
+            exit 1
+          fi
+
+      - name: Download the reused live Discovery Index artifact
         uses: actions/download-artifact@v4
         with:
           name: LOTOSI-Live-Discovery-Index-Capture
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.capture.outputs.run_id }}
           path: live-index-capture
 
       - name: Build SHA-256-verified live Discovery Index test fixtures
