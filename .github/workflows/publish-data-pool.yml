@@ -27,10 +27,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Checkout canonical main
+      - name: Checkout canonical main with full history for source ancestry verification
         uses: actions/checkout@v4
         with:
           ref: main
+          fetch-depth: 0
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -58,6 +59,8 @@ jobs:
           [[ "$source_event" == "schedule" || "$source_event" == "workflow_dispatch" || "$source_event" == "push" ]]
           [[ "$source_workflow" == "LOTOSI Server-Side Data Ingestion" ]]
           [[ "$source_commit" =~ ^[0-9a-f]{40}$ ]]
+          # Only accept source workflow commits that are part of current canonical main.
+          git merge-base --is-ancestor "$source_commit" HEAD
           [[ "$ARTIFACT_NAME" == "LOTOSI-Canonical-Data-Pool-Staging" ]]
           echo "source_commit_sha=$source_commit" >> "$GITHUB_OUTPUT"
           echo "Trusted source artifact run: $run_json"
