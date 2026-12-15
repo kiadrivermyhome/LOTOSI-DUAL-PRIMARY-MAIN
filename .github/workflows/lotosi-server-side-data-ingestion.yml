@@ -159,8 +159,82 @@ jobs:
           while IFS= read -r old_asset; do
             [[ -z "$old_asset" || "$old_asset" == "$CURRENT_ASSET" ]] && continue
             gh release delete-asset "$tag" "$old_asset" --repo "$GITHUB_REPOSITORY" --yes
-          done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
-            --json assets --jq '.assets[].name' | grep -E '^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\.zip
+          done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -E '^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\\.zip$' || true)
+
+      - name: Parse RAW HTML and reconcile exact source identities on GitHub
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          raw_dir="$RUNNER_TEMP/lotosi-history-dist"
+          raw_manifest="$raw_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
+          raw_archive="$raw_dir/$(jq -er '.archiveName' "$raw_manifest")"
+          [[ -f "$raw_archive" ]]
+          python -m compileall -q tools/server-ingestion
+          python tools/server-ingestion/lotosi_server_parser.py \
+            --base-archive "$raw_archive" \
+            --output-dir "$RUNNER_TEMP/lotosi-reconciliation-dist"
+
+      - name: Verify source reconciliation staging bundle and publication boundary
+        id: reconciliation
+        shell: bash
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/lotosi-reconciliation-dist"
+          manifest="$dist/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json"
+          test -s "$manifest"
+          asset="$(jq -er '.archiveName' "$manifest")"
+          [[ "$asset" =~ ^LOTOSI_SOURCE_RECONCILIATION_STAGING_[a-f0-9]{16}\\.zip$ ]]
+          expected_sha="$(jq -er '.archiveSha256' "$manifest")"
+          expected_bytes="$(jq -er '.archiveBytes' "$manifest")"
+          actual_sha="$(sha256sum "$dist/$asset" | awk '{print $1}')"
+          actual_bytes="$(stat -c '%s' "$dist/$asset")"
+          [[ "$actual_sha" == "$expected_sha" ]]
+          [[ "$actual_bytes" == "$expected_bytes" ]]
+          [[ "$(jq -er '.canonicalRowsCreated' "$manifest")" == "0" ]]
+          [[ "$(jq -er '.canonicalDatabaseReady' "$manifest")" == "false" ]]
+          [[ "$(jq -er '.dataPoolReady' "$manifest")" == "false" ]]
+          unzip -t "$dist/$asset"
+          if unzip -Z1 "$dist/$asset" | grep -Eq '^database/.*\\.db$'; then
+            echo "::error::Source reconciliation staging must not contain a Canonical SQLite database."
+            exit 1
+          fi
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+          echo "Verified source-reconciliation staging: $asset ($actual_sha)"
+
+      - name: Publish separate source-reconciliation staging Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ steps.reconciliation.outputs.asset }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag='source-reconciliation-current'
+          dist="$RUNNER_TEMP/lotosi-reconciliation-dist"
+          title='LOTOSI Source Reconciliation — evidence staging only'
+          notes='Content-addressed V4 source evidence and 2-of-3 reconciliation report. This is not Canonical SQLite, not the LOTOSI Data Pool, and not an APK or AI-training input.'
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "$dist/$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$tag" "$dist/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "$title" --notes "$notes"
+          else
+            gh release create "$tag" "$dist/$ASSET" "$dist/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json" --repo "$GITHUB_REPOSITORY" --target main --title "$title" --notes "$notes"
+          fi
+
+      - name: Remove superseded source-reconciliation ZIP assets after manifest commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_ASSET: ${{ steps.reconciliation.outputs.asset }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag='source-reconciliation-current'
+          while IFS= read -r old_asset; do
+            [[ -z "$old_asset" || "$old_asset" == "$CURRENT_ASSET" ]] && continue
+            gh release delete-asset "$tag" "$old_asset" --repo "$GITHUB_REPOSITORY" --yes
+          done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -E '^LOTOSI_SOURCE_RECONCILIATION_STAGING_[a-f0-9]{16}\\.zip$' || true)
+
       - name: Report RAW, parser and publication boundaries
         if: always()
         shell: bash
