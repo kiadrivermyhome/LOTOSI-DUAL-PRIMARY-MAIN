@@ -485,7 +485,7 @@ def crawl_observed_history(
                 if not body or _is_access_challenge(body):
                     continue
                 page_url = row.get("finalUrl") or row.get("requestedUrl")
-                observed_ids.update(extract_observed_draw_ids(source, product, page_url, body)
+                observed_ids.update(extract_observed_draw_ids(source, product, page_url, body))
                 links = extract_observed_history_links(source, product, page_url, body)
                 for reference in extract_observed_draw_references(source, product, page_url, body):
                     key_ref = (reference["drawId"], reference.get("date"), reference.get("slot"), reference["observedUrl"])
