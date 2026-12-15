@@ -51,6 +51,12 @@ class RawLakeTests(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 lake.validate_url(url)
 
+    def test_provider_redirect_cannot_cross_source_boundary(self):
+        with self.assertRaises(ValueError):
+            lake.validate_url("https://minhchinh.com/some-page", expected_source="XSKT_COM_VN")
+        with self.assertRaises(ValueError):
+            lake.validate_url("https://xskt.com.vn/some-page", expected_source="MINH_NGOC_NET_VN")
+
     def test_rejects_modified_target(self):
         altered = dict(lake.TARGETS[0], url="https://example.com/fake")
         with self.assertRaises(ValueError):
