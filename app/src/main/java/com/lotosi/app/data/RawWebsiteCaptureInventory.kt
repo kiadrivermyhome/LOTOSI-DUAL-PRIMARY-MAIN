@@ -194,7 +194,10 @@ class RawWebsiteCaptureInventory(
         }
         val ambiguous = ambiguousIds(byNumericId)
         val unambiguous = byNumericId.keys.filterNot { it in ambiguous }.toSet()
-        val contiguous = contiguousLatestCount(unambiguous)
+        // RAW coverage measures whether a natural provider Draw ID was observed.
+        // Identity/payload conflicts remain visible in separate audit fields and
+        // are filtered before Canonical admission, not during RAW depth counting.
+        val contiguous = contiguousLatestCount(byNumericId.keys)
         val latestId = latestDrawId(candidates)
         return RawWebsiteCaptureInventoryRow(
             source = source,
@@ -228,7 +231,9 @@ class RawWebsiteCaptureInventory(
             distinctNaturalDrawIdCount = byNumericId.size,
             unambiguousNaturalDrawIdCount = unambiguous.size,
             latestNaturalDrawId = latestDrawId(candidates),
-            contiguousLatestDrawCount = contiguousLatestCount(unambiguous),
+            // Conflict flags do not reduce RAW sequence depth; they remain
+            // independent blockers for the later Canonical verification gate.
+            contiguousLatestDrawCount = contiguousLatestCount(byNumericId.keys),
             ambiguousNaturalDrawIds = labelsForIds(byNumericId, ambiguous),
             conflictingPayloadDrawIds = conflictingPayloadIds(candidates)
         )

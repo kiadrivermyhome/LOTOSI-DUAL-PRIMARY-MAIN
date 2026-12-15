@@ -217,15 +217,16 @@ class RawWebsiteCaptureInventoryTest {
         assertEquals(3, xsktRow.parsedCandidateCount)
         assertEquals(2, xsktRow.distinctNaturalDrawIdCount)
         assertEquals(1, xsktRow.unambiguousNaturalDrawIdCount)
+        assertEquals(2, xsktRow.contiguousLatestDrawCount)
         assertEquals(listOf("00099"), xsktRow.ambiguousNaturalDrawIds)
 
-        // Union coverage includes IDs observed by both approved providers, but
-        // the conflicting #00099 identity blocks a false 100,99,98 continuous run.
+        // RAW depth counts natural ID presence even when an ID has conflicting
+        // date identities. The conflict remains visible for Canonical filtering.
         assertEquals(6, product.candidateObservationCount)
         assertEquals(3, product.distinctNaturalDrawIdCount)
         assertEquals(2, product.unambiguousNaturalDrawIdCount)
         assertEquals(listOf("00099"), product.ambiguousNaturalDrawIds)
-        assertEquals(1, product.contiguousLatestDrawCount)
+        assertEquals(3, product.contiguousLatestDrawCount)
         assertEquals("00100", product.latestNaturalDrawId)
         assertTrue(!product.targetReached)
     }
