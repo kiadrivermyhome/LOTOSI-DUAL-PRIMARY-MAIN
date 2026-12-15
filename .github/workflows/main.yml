@@ -157,7 +157,7 @@ jobs:
           name: LOTOSI-Live-Discovery-Index-Capture
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          run-id: ${{ steps.capture.outputs.run_id }}
+          run-id: ${{ steps.live_capture.outputs.run_id }}
           path: live-index-capture
 
       - name: Build SHA-256-verified live Discovery Index test fixtures
