@@ -482,10 +482,10 @@ def crawl_observed_history(
 
             for row in index_rows:
                 body = bodies.get(row.get("bodyPath", ""))
-                if not body:
+                if not body or _is_access_challenge(body):
                     continue
                 page_url = row.get("finalUrl") or row.get("requestedUrl")
-                observed_ids.update(extract_observed_draw_ids(source, product, page_url, body))
+                observed_ids.update(extract_observed_draw_ids(source, product, page_url, body)
                 links = extract_observed_history_links(source, product, page_url, body)
                 for reference in extract_observed_draw_references(source, product, page_url, body):
                     key_ref = (reference["drawId"], reference.get("date"), reference.get("slot"), reference["observedUrl"])
@@ -510,13 +510,14 @@ def crawl_observed_history(
                 row for row in manifest.get("captures", [])
                 if row.get("source") == source and row.get("product") == product
                 and row.get("role") == "OBSERVED_HISTORY_PAGE" and row.get("httpStatus") == 200
+                and row.get("classification") == "UNPARSED_OBSERVED_HISTORY_PAGE"
             ]
             for row in history_rows:
                 body = bodies.get(row.get("bodyPath", ""))
-                if not body:
+                if not body or _is_access_challenge(body):
                     continue
                 page_url = row.get("finalUrl") or row.get("requestedUrl")
-                observed_ids.update(extract_observed_draw_ids(source, product, page_url, body))
+                observed_ids.update(extract_observed_draw_ids(source, product, page_url, body)
                 for reference in extract_observed_draw_references(source, product, page_url, body):
                     key_ref = (reference["drawId"], reference.get("date"), reference.get("slot"), reference["observedUrl"])
                     observed_references[key_ref] = reference
