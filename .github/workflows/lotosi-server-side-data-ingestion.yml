@@ -22,7 +22,7 @@ jobs:
   collect-and-persist-raw:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - name: Checkout canonical main
         uses: actions/checkout@v4
@@ -87,12 +87,29 @@ jobs:
           fi
           python tools/server-ingestion/lotosi_raw_lake.py "${args[@]}"
 
+      - name: Follow exact result-history links and append raw page evidence
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          raw_dir="$RUNNER_TEMP/lotosi-raw-lake-dist"
+          raw_manifest="$raw_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
+          base_asset="$(jq -er '.archiveName' "$raw_manifest")"
+          base_archive="$raw_dir/$base_asset"
+          [[ -f "$base_archive" ]]
+          python tools/server-ingestion/lotosi_history_crawl.py \
+            --base-archive "$base_archive" \
+            --output-dir "$RUNNER_TEMP/lotosi-history-dist" \
+            --per-stream-budget 4
+
       - name: Verify archive checksum and ZIP structure
         id: bundle
         shell: bash
         run: |
           set -euo pipefail
-          dist="$RUNNER_TEMP/lotosi-raw-lake-dist"
+          dist="$RUNNER_TEMP/lotosi-history-dist"
           manifest="$dist/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
           asset="$(jq -er '.archiveName' "$manifest")"
           expected_sha="$(jq -er '.archiveSha256' "$manifest")"
@@ -151,6 +168,7 @@ jobs:
             echo
             echo '- Sources: XSKT, Minh Chính and Minh Ngọc; five product indexes each.'
             echo '- Persistent destination: GitHub Release `raw-evidence-lake-current`.'
+            echo '- Deep History: observed provider links only; current pages remain UNPARSED.'
             echo '- Parser: NOT APPLIED; source captures remain UNPARSED.'
             echo '- Canonical SQLite rows created: 0.'
             echo '- Quorum: NOT EVALUATED; existing 2-of-3 verifier is not bypassed.'
