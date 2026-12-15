@@ -239,7 +239,10 @@ class HistoryFrontierTests(unittest.TestCase):
             "bodyPath": index_path, "sha256": index_sha,
         })
         target = "https://xosominhngoc.net.vn/kqxs-mega-645-ngay-13-12-2026"
-        challenge = "<html><head><title>Đang kiểm tra truy cập...</title></head><body>Phát hiện nhiều truy cập cùng lúc.</body></html>".encode()
+        challenge = ("<html><head><title>Đang kiểm tra truy cập...</title></head><body>"
+            "<article class='vk vk-niemyet vkt-mega'>"
+            "<a href='/kqxs-mega-645-ngay-15-12-2026'>Kỳ vé #09999</a>"
+            "</article><p>Phát hiện nhiều truy cập cùng lúc.</p></body></html>").encode()
         opener = FakeOpener({target: challenge})
         totals = crawl_observed_history(
             manifest, bodies, opener_factory=lambda _source: opener,
@@ -253,6 +256,17 @@ class HistoryFrontierTests(unittest.TestCase):
         checkpoint = manifest["historyPageCheckpoints"][hashlib.sha256(target.encode()).hexdigest()]
         self.assertEqual("HTTP_200_ACCESS_CHALLENGE_RAW_ONLY", checkpoint["lastState"])
         self.assertIn(target, manifest["historyCrawl"]["MINH_NGOC_NET_VN::MEGA_6_45"]["pendingUrls"])
+
+        # A later run must not parse the retained challenge HTML, even when it
+        # contains markup that imitates a provider result card.
+        retry = crawl_observed_history(
+            manifest, bodies, opener_factory=lambda _source: opener,
+            now=datetime(2026, 12, 15, 11, 0, tzinfo=timezone.utc), per_stream_budget=1,
+        )
+        retry_checkpoint = manifest["historyCrawl"]["MINH_NGOC_NET_VN::MEGA_6_45"]
+        self.assertEqual(1, retry["skippedCooldown"])
+        self.assertNotIn("09999", retry_checkpoint["linkedNaturalDrawIdCandidates"])
+        self.assertIn(target, retry_checkpoint["pendingUrls"])
 
     def test_contiguous_count_stops_at_first_gap(self):
         self.assertEqual(2, latest_contiguous_draw_count({"01070", "01069", "01067", "01066"}))
