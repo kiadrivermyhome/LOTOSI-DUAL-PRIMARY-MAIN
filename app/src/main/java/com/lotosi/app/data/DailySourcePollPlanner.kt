@@ -1,6 +1,7 @@
 package com.lotosi.app.data
 
 import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.isScheduled
 import java.time.LocalDate
 import java.time.LocalTime
 
