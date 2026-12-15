@@ -1,11 +1,8 @@
 name: LOTOSI History Pagination Evidence Probe
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - '.github/workflows/source-history-pagination-probe.yml'
-      - 'tools/source-audit/probe_history_pagination.cjs'
+  # Manual only: this Playwright probe contacts approved providers and must
+  # not repeat on every PR update or Android build.
   workflow_dispatch:
 
 permissions:
