@@ -408,3 +408,145 @@ def parse_minh_chinh_page(
             records.append({"product_id": product, "draw_id": did, "draw_date": day, "draw_slot": slot, "result": result})
         except ParseError as exc:
             append_card_rejection(rejections, "MINH_CHINH", product, meta, exc)
+            append_card_rejection(rejections, "MINH_CHINH", product, meta, exc)
+    return records
+
+
+def parse_minh_ngoc_page(
+    raw_html: bytes, product: str,
+    rejections: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    soup = BeautifulSoup(raw_html, "html.parser")
+    css = MN_CLASSES[product]
+    records: list[dict[str, Any]] = []
+    for article in soup.select(f"article.vk-niemyet.{css}"):
+        text = compact(article)
+        try:
+            did, day = draw_id(text), draw_date(text)
+            slot = lotto_slot(text) if product == "LOTTO_5_35" else "EVENING"
+            if product in {"MEGA_6_45", "POWER_6_55", "LOTTO_5_35"}:
+                balls = article.select(".vk-so ul li")
+                if product == "MEGA_6_45":
+                    tokens = [node.get_text(strip=True) for node in balls]
+                    result = number_result(product, tokens, None)
+                else:
+                    main = [node.get_text(strip=True) for node in balls if "db" not in (node.get("class") or [])]
+                    special = [node.get_text(strip=True) for node in balls if "db" in (node.get("class") or [])]
+                    if len(special) != 1:
+                        raise ParseError(f"Minh Ngọc {product} requires one special number.")
+                    result = number_result(product, main, special[0])
+                    if "số cuối là số đặc biệt" not in text.lower():
+                        raise ParseError(f"Minh Ngọc {product} special-number label is missing.")
+            else:
+                table = article.select_one("table.vk-bo")
+                if table is None:
+                    raise ParseError(f"Minh Ngọc {product} prize-group table is missing.")
+                groups: dict[str, list[str]] = {}
+                for row in table.select("tbody tr"):
+                    heading = row.select_one("th")
+                    value_cell = row.select_one("td")
+                    if not heading or not value_cell:
+                        continue
+                    label = compact(heading).lower()
+                    group = next((name for marker, name in (("đặc biệt", "SPECIAL"), ("giải nhất", "FIRST"), ("nhất", "FIRST"), ("giải nhì", "SECOND"), ("nhì", "SECOND"), ("giải ba", "THIRD"), ("ba", "THIRD")) if label == marker or marker in label), None)
+                    if not group:
+                        continue
+                    if group in groups:
+                        raise ParseError(f"Minh Ngọc {product} has duplicate prize group {group}.")
+                    groups[group] = [span.get("data") or span.get_text(strip=True) for span in value_cell.select("span") if span.get("data") or span.get_text(strip=True)]
+                result = three_digit_result(product, groups)
+            records.append({"product_id": product, "draw_id": did, "draw_date": day, "draw_slot": slot, "result": result})
+        except ParseError as exc:
+            append_card_rejection(rejections, "MINH_NGOC_NET_VN", product, text, exc)
+    return records
+
+def parse_capture(
+    source: str, product_scope: str, role: str, body: bytes, source_url: str,
+    rejections: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    if source not in ACTIVE_SOURCES or product_scope not in PRODUCTS:
+        raise ParseError("Capture source or product is outside the approved active configuration.")
+    approved_url(source, source_url)
+    if source == "XSKT_COM_VN":
+        return parse_xskt_page(body, source_url, product_scope, rejections)
+    if source == "MINH_NGOC_NET_VN":
+        return parse_minh_ngoc_page(body, product_scope, rejections)
+    # Daily Minh Chính history pages can expose multiple product cards. Its
+    # product-specific index page remains restricted to the configured product.
+    return parse_minh_chinh_page(body, product_scope if role == "DISCOVERY_INDEX" else None, rejections)
+
+
+def java_write_utf(value: str) -> bytes:
+    # All metadata text used here is ordinary UTF-8/ASCII, without NUL or
+    # supplementary code points, so its byte layout matches DataOutputStream.writeUTF.
+    encoded = value.encode("utf-8")
+    if len(encoded) > 65535:
+        raise ParseError("Evidence metadata UTF field exceeds Java writeUTF limit.")
+    return struct.pack(">H", len(encoded)) + encoded
+
+
+def java_write_instant(value: datetime) -> bytes:
+    utc = value.astimezone(timezone.utc)
+    seconds = int(utc.timestamp())
+    nanos = utc.microsecond * 1000
+    return struct.pack(">qi", seconds, nanos)
+
+
+def encode_evidence_v4(row: ParsedDraw) -> bytes:
+    pieces = [struct.pack(">ii", MAGIC_EVIDENCE, EVIDENCE_FORMAT_VERSION)]
+    for value in (
+        row.source, row.product_id, row.draw_id,
+    ):
+        pieces.append(java_write_utf(value))
+    pieces.append(java_write_instant(datetime.fromisoformat(row.draw_at_utc.replace("Z", "+00:00"))))
+    pieces.append(java_write_utf(row.draw_slot))
+    pieces.append(java_write_utf(row.normalized_result))
+    pieces.append(java_write_instant(datetime.fromisoformat(row.retrieved_at_utc.replace("Z", "+00:00"))))
+    pieces.append(java_write_utf(PARSER_VERSION))
+    pieces.append(java_write_utf(row.raw_sha256))
+    pieces.append(java_write_utf(row.requested_url))
+    pieces.append(java_write_utf(row.final_url))
+    pieces.append(struct.pack(">ii", row.http_status, len(row.response_headers)))
+    for name, value in sorted(row.response_headers.items()):
+        pieces.append(java_write_utf(name))
+        pieces.append(java_write_utf(value))
+    pieces.append(struct.pack(">i", row.raw_bytes))
+    return b"".join(pieces)
+
+
+def build_observation(capture: dict[str, Any], candidate: dict[str, Any], body: bytes) -> ParsedDraw:
+    source = capture["source"]
+    product = candidate["product_id"]
+    did = candidate["draw_id"]
+    day = candidate["draw_date"]
+    slot = candidate["draw_slot"]
+    if product not in PRODUCTS or source not in ACTIVE_SOURCES:
+        raise ParseError("Parsed candidate has an inactive source or unsupported product.")
+    allowed_slots = {"DAY_13", "NIGHT_21"} if product == "LOTTO_5_35" else {"EVENING"}
+    if slot not in allowed_slots:
+        raise ParseError("Parsed candidate has an invalid product/session slot.")
+    result = candidate["result"]
+    norm = normalized_result(product, result)
+    retrieved = datetime.fromisoformat(capture["retrievedAtUtc"].replace("Z", "+00:00"))
+    draw_at = slot_anchor_utc(day, slot)
+    if retrieved.astimezone(timezone.utc) < draw_at:
+        raise ParseError("RAW response retrieval predates its configured draw-slot anchor.")
+    body_sha = sha256(body)
+    if body_sha != capture["sha256"] or len(body) != capture["bodyBytes"]:
+        raise ParseError("RAW capture body SHA-256/size does not match its manifest.")
+    content_type = capture.get("responseHeaders", {}).get("content-type", "")
+    if "text/html" not in content_type.lower() and "application/xhtml+xml" not in content_type.lower():
+        raise ParseError("RAW capture is not an HTML response.")
+    row = ParsedDraw(
+        source=source, product_id=product, draw_id=did, draw_date=day, draw_slot=slot,
+        result=result, normalized_result=norm,
+        draw_at_utc=draw_at.isoformat().replace("+00:00", "Z"),
+        retrieved_at_utc=retrieved.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+        raw_sha256=body_sha, raw_bytes=len(body),
+        requested_url=capture["requestedUrl"], final_url=capture["finalUrl"],
+        http_status=int(capture["httpStatus"]),
+        response_headers={k.lower(): v for k, v in capture.get("responseHeaders", {}).items() if k.lower() not in {"set-cookie", "set-cookie2", "cookie", "authorization", "proxy-authorization", "www-authenticate", "proxy-authenticate"}},
+        capture_id=capture["captureId"], evidence_record_id="",
+    )
+    metadata = encode_evidence_v4(row)
+    return ParsedDraw(**{**asdict(row), "evidence_record_id": sha256(metadata)})
