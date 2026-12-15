@@ -1,0 +1,146 @@
+name: LOTOSI Server-Side Data Ingestion
+
+on:
+  schedule:
+    # 07:15 Asia/Ho_Chi_Minh (UTC+7); manual refresh is also supported.
+    - cron: '15 0 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/lotosi-server-side-data-ingestion.yml'
+      - 'tools/server-ingestion/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lotosi-raw-evidence-lake-writer
+  cancel-in-progress: false
+
+jobs:
+  collect-and-persist-raw:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout canonical main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Compile and test server-side RAW collector
+        run: |
+          python -m compileall -q tools/server-ingestion
+          python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
+
+      - name: Download and verify current durable RAW Lake, if present
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag='raw-evidence-lake-current'
+          base_dir="$RUNNER_TEMP/lotosi-raw-lake-base"
+          mkdir -p "$base_dir"
+
+          set +e
+          release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>&1)"
+          release_status=$?
+          set -e
+
+          if [[ "$release_status" -eq 0 ]]; then
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+              --pattern 'LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json' --dir "$base_dir"
+            archive_name="$(jq -er '.archiveName' "$base_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json")"
+            [[ "$archive_name" =~ ^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\.zip$ ]]
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+              --pattern "$archive_name" --dir "$base_dir"
+            expected_sha="$(jq -er '.archiveSha256' "$base_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json")"
+            actual_sha="$(sha256sum "$base_dir/$archive_name" | awk '{print $1}')"
+            [[ "$actual_sha" == "$expected_sha" ]]
+            echo "base_archive=$base_dir/$archive_name" >> "$GITHUB_OUTPUT"
+            echo "Verified existing RAW Lake: $archive_name ($actual_sha)"
+          elif grep -qiE 'HTTP 404|Not Found' <<<"$release_json"; then
+            echo "base_archive=" >> "$GITHUB_OUTPUT"
+            echo 'No RAW Lake release exists yet; this run initializes the first version.'
+          else
+            echo "$release_json"
+            echo 'Cannot safely determine current RAW Lake release state; refusing to initialize over an unknown state.' >&2
+            exit 1
+          fi
+
+      - name: Collect the 15 approved source/product indexes and append RAW bytes
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--output-dir "$RUNNER_TEMP/lotosi-raw-lake-dist")
+          if [[ -n "${{ steps.base.outputs.base_archive }}" ]]; then
+            args+=(--base-archive "${{ steps.base.outputs.base_archive }}")
+          fi
+          python tools/server-ingestion/lotosi_raw_lake.py "${args[@]}"
+
+      - name: Verify archive checksum and ZIP structure
+        id: bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/lotosi-raw-lake-dist"
+          manifest="$dist/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
+          asset="$(jq -er '.archiveName' "$manifest")"
+          expected_sha="$(jq -er '.archiveSha256' "$manifest")"
+          expected_bytes="$(jq -er '.archiveBytes' "$manifest")"
+          actual_sha="$(sha256sum "$dist/$asset" | awk '{print $1}')"
+          actual_bytes="$(stat -c '%s' "$dist/$asset")"
+          [[ "$actual_sha" == "$expected_sha" ]]
+          [[ "$actual_bytes" == "$expected_bytes" ]]
+          unzip -t "$dist/$asset"
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+
+      - name: Publish immutable RAW archive, then advance manifest pointer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ steps.bundle.outputs.asset }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag='raw-evidence-lake-current'
+          dist="$RUNNER_TEMP/lotosi-raw-lake-dist"
+          title='LOTOSI RAW Evidence Lake — unparsed source evidence only'
+          notes='Append-only server-side raw evidence from the three approved providers. This release is not Canonical Data Pool and is not an APK/AI input.'
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "$dist/$ASSET" --repo "$GITHUB_REPOSITORY"
+            gh release upload "$tag" "$dist/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "$title" --notes "$notes"
+          else
+            gh release create "$tag" "$dist/$ASSET" --repo "$GITHUB_REPOSITORY" \
+              --target main --title "$title" --notes "$notes"
+            gh release upload "$tag" "$dist/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          fi
+
+      - name: Report RAW-only status and immutable boundaries
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '## LOTOSI Server-Side RAW Ingestion'
+            echo
+            echo '- Sources: XSKT, Minh Chính and Minh Ngọc; five product indexes each.'
+            echo '- Persistent destination: GitHub Release `raw-evidence-lake-current`.'
+            echo '- Parser: NOT APPLIED; source captures remain UNPARSED.'
+            echo '- Canonical SQLite rows created: 0.'
+            echo '- Quorum: NOT EVALUATED; existing 2-of-3 verifier is not bypassed.'
+            echo '- Data Pool `data-pool-current`: unchanged.'
+            echo '- APK runtime and AI Training: unchanged.'
+          } >> "$GITHUB_STEP_SUMMARY"
