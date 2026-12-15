@@ -116,6 +116,14 @@ class AppContainer(context: Context) {
         context.applicationContext,
         githubDeviceAuthRepository
     )
+    // Provider requests are bounded per product/source/day; Lotto keeps distinct
+    // DAY_13 and NIGHT_21 request windows. Exact dated pages are attempted once per Draw ID.
+    val sourceIndexPollingGate = com.lotosi.app.data.SharedPreferencesSourceIndexPollingGate(
+        context.getSharedPreferences("lotosi-source-index-polling-v1", Context.MODE_PRIVATE)
+    )
+    val exactDrawLookupGate = com.lotosi.app.data.SharedPreferencesExactDrawLookupGate(
+        context.getSharedPreferences("lotosi-exact-draw-lookup-v1", Context.MODE_PRIVATE)
+    )
     // Immutable forecast/evaluation journals are passive until an approved predictor caller supplies a receipt.
     val forecastReceiptRepository: ForecastReceiptStore = FileForecastReceiptRepository(
         java.io.File(context.filesDir, "forecast-receipts")
@@ -422,6 +430,8 @@ class AppContainer(context: Context) {
         // after the complete run, rather than replacing WorkManager work per draw.
         onDataChanged = {
             com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(context.applicationContext)
-        }
+        },
+        sourceIndexPollingGate = sourceIndexPollingGate,
+        exactDrawLookupGate = exactDrawLookupGate
     )
 }
