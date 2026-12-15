@@ -128,7 +128,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                     "FROM source_reconciliation_audits ORDER BY draw_id"
                 ).fetchall()
                 self.assertEqual(
-                    [("CONFLICT", 0, "", ""), ("PENDING", 0, "", ""), ("TRUE", 0, "MINH_CHINH,XSKT_COM_VN", "MINH_NGOC_NET_VN")],
+                    [("TRUE", 0, "MINH_CHINH,XSKT_COM_VN", "MINH_NGOC_NET_VN"), ("PENDING", 0, "", ""), ("CONFLICT", 0, "", "")],
                     audit_rows,
                 )
                 dissent = db.execute(
