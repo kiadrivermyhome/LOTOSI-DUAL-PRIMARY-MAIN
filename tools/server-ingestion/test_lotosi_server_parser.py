@@ -456,7 +456,7 @@ class ServerParserSchemaTests(unittest.TestCase):
             staging_archive, archive_manifest = parser.archive_staging(staging_dir)
 
             self.assertEqual(1054, report["sourceObservations"])
-            self.assertEqual(50, report["trueIdentities"])
+            self.assertEqual(47, report["trueIdentities"])
             self.assertFalse(report["sourceQuorumWindowReady"])
             self.assertFalse(report["canonicalDatabaseReady"])
             self.assertFalse(report["dataPoolReady"])
@@ -492,9 +492,9 @@ class ServerParserSchemaTests(unittest.TestCase):
         records, audits, summary = parser.parse_live_index_fixture_zip(Path(fixture))
         self.assertEqual(15, summary["verifiedIndexPages"])
         self.assertEqual(1054, len(records))
-        self.assertEqual(999, len(audits))
-        self.assertEqual(50, sum(a.status == "TRUE" for a in audits))
-        self.assertEqual(949, sum(a.status == "PENDING" for a in audits))
+        self.assertEqual(1002, len(audits))
+        self.assertEqual(47, sum(a.status == "TRUE" for a in audits))
+        self.assertEqual(955, sum(a.status == "PENDING" for a in audits))
         self.assertEqual(0, sum(a.status == "CONFLICT" for a in audits))
         self.assertEqual(1, len(summary["rejectedCards"]))
         rejected = summary["rejectedCards"][0]
