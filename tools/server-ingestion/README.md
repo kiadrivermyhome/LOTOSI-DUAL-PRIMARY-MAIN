@@ -229,6 +229,7 @@ are the only record identity evidence.
 - Per-source/product depth is computed from parser-confirmed result-card Draw
   IDs, with chronology and product-payload validation. Link labels, page counts
   and HTTP 200 counts do not contribute.
+- The reconciliation report also lists same product/date/session/payload observations carrying different source Draw IDs. These are diagnostic only: source IDs are preserved, no automatic remapping occurs, and exact-identity 2-of-3 quorum remains unchanged.
 - The 199–200 source-depth target is separate from the 161 consecutive TRUE
   quorum gate. No Canonical SQLite rows or AI Training records are created by
   the result-search collector.
