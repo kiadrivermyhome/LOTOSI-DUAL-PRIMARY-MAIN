@@ -1,0 +1,337 @@
+name: LOTOSI GitHub Source Artifact Recovery
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: lotosi-raw-evidence-lake-writer
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout canonical main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Verify main source provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Recovery source commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install parser dependency
+        run: python -m pip install --disable-pip-version-check -r tools/source-audit/requirements.txt
+
+      - name: Compile and test recovery, RAW and parser tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m compileall -q tools/server-ingestion
+          python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
+
+      - name: Discover all eligible unexpired GitHub source artifacts
+        id: inventory
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          inventory="$RUNNER_TEMP/lotosi-github-source-artifact-inventory.json"
+          python tools/server-ingestion/lotosi_github_artifact_inventory.py "$inventory"
+          test -s "$inventory"
+          echo "path=$inventory" >> "$GITHUB_OUTPUT"
+          echo "artifact_count=$(jq -er '.eligibleArtifactCount' "$inventory")" >> "$GITHUB_OUTPUT"
+          echo "### GitHub source artifact inventory" >> "$GITHUB_STEP_SUMMARY"
+          jq -r '"- Total GitHub Actions artifacts: " + (.githubArtifactTotalCount|tostring),
+                 "- Eligible source artifacts: " + (.eligibleArtifactCount|tostring),
+                 (.artifactKinds|to_entries[]|"- " + .key + ": " + (.value|tostring))' \
+            "$inventory" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Download and verify current durable RAW Lake base
+        id: base
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag='raw-evidence-lake-current'
+          dir="$RUNNER_TEMP/lotosi-raw-recovery-base"
+          mkdir -p "$dir"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json' --dir "$dir"
+          manifest="$dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
+          test -s "$manifest"
+          archive_name="$(jq -er '.archiveName' "$manifest")"
+          [[ "$archive_name" =~ ^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\.zip$ ]]
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$archive_name" --dir "$dir"
+          archive="$dir/$archive_name"
+          expected_sha="$(jq -er '.archiveSha256' "$manifest")"
+          expected_bytes="$(jq -er '.archiveBytes' "$manifest")"
+          actual_sha="$(sha256sum "$archive" | awk '{print $1}')"
+          actual_bytes="$(stat -c '%s' "$archive")"
+          [[ "$actual_sha" == "$expected_sha" ]]
+          [[ "$actual_bytes" == "$expected_bytes" ]]
+          unzip -t "$archive"
+          echo "path=$archive" >> "$GITHUB_OUTPUT"
+          echo "name=$archive_name" >> "$GITHUB_OUTPUT"
+          echo "Verified existing RAW Lake base: $archive_name ($actual_sha)"
+
+      - name: Download all inventoried GitHub artifacts and verify outer SHA-256
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INVENTORY: ${{ steps.inventory.outputs.path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact_dir="$RUNNER_TEMP/lotosi-github-source-artifacts"
+          mkdir -p "$artifact_dir"
+          count=0
+          while IFS=$'\t' read -r artifact_id expected_sha expected_bytes; do
+            [[ "$artifact_id" =~ ^[0-9]+$ ]]
+            [[ "$expected_sha" =~ ^[a-f0-9]{64}$ ]]
+            [[ "$expected_bytes" =~ ^[0-9]+$ ]]
+            destination="$artifact_dir/$artifact_id.zip"
+            curl --fail --location --silent --show-error \
+              --retry 3 --retry-delay 2 --retry-all-errors \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" \
+              -o "$destination"
+            actual_sha="$(sha256sum "$destination" | awk '{print $1}')"
+            actual_bytes="$(stat -c '%s' "$destination")"
+            [[ "$actual_sha" == "$expected_sha" ]]
+            [[ "$actual_bytes" == "$expected_bytes" ]]
+            count=$((count + 1))
+          done < <(jq -r '.artifacts[] | [.artifactId, .sha256, .sizeBytes] | @tsv' "$INVENTORY")
+          [[ "$count" == "${{ steps.inventory.outputs.artifact_count }}" ]]
+          echo "Verified $count GitHub source artifact ZIPs by GitHub SHA-256 and byte length."
+
+      - name: Recover verified historical source artifacts into RAW Lake
+        id: recovery
+        env:
+          BASE_ARCHIVE: ${{ steps.base.outputs.path }}
+          INVENTORY: ${{ steps.inventory.outputs.path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/lotosi-recovered-raw-lake"
+          python tools/server-ingestion/lotosi_historical_artifact_recovery.py \
+            --base-archive "$BASE_ARCHIVE" \
+            --artifact-dir "$RUNNER_TEMP/lotosi-github-source-artifacts" \
+            --inventory "$INVENTORY" \
+            --output-dir "$out" > "$RUNNER_TEMP/lotosi-recovery-result.json"
+          cat "$RUNNER_TEMP/lotosi-recovery-result.json"
+          manifest="$out/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
+          test -s "$manifest"
+          archive_name="$(jq -er '.archiveName' "$manifest")"
+          [[ "$archive_name" =~ ^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\.zip$ ]]
+          archive="$out/$archive_name"
+          expected_sha="$(jq -er '.archiveSha256' "$manifest")"
+          expected_bytes="$(jq -er '.archiveBytes' "$manifest")"
+          [[ "$(sha256sum "$archive" | awk '{print $1}')" == "$expected_sha" ]]
+          [[ "$(stat -c '%s' "$archive")" == "$expected_bytes" ]]
+          unzip -t "$archive"
+          [[ "$(jq -er '.networkRequests' "$RUNNER_TEMP/lotosi-recovery-result.json")" == "0" ]]
+          [[ "$(jq -er '.canonicalRowsCreated' "$RUNNER_TEMP/lotosi-recovery-result.json")" == "0" ]]
+          echo "path=$archive" >> "$GITHUB_OUTPUT"
+          echo "name=$archive_name" >> "$GITHUB_OUTPUT"
+          echo "sha256=$expected_sha" >> "$GITHUB_OUTPUT"
+          echo "### RAW artifact recovery" >> "$GITHUB_STEP_SUMMARY"
+          jq -r '"- Recovered GitHub artifacts: " + (.artifactCount|tostring),
+                 "- RAW captures: " + (.captureCount|tostring),
+                 "- RAW bodies: " + (.bodyCount|tostring),
+                 "- Network requests to providers: " + (.networkRequests|tostring),
+                 "- Captures appended: " + ((.artifactResults|map(.capturesAppended)|add)|tostring),
+                 "- Captures reused: " + ((.artifactResults|map(.capturesReused)|add)|tostring),
+                 "- Canonical rows created: " + (.canonicalRowsCreated|tostring)' \
+            "$RUNNER_TEMP/lotosi-recovery-result.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Parse recovered RAW HTML and recompute exact 2-of-3 receipts on canonical main
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m compileall -q tools/server-ingestion
+          python tools/server-ingestion/lotosi_server_parser.py \
+            --base-archive "${{ steps.recovery.outputs.path }}" \
+            --output-dir "$RUNNER_TEMP/lotosi-reconciliation-dist" \
+            --checkpoint-output-dir "$RUNNER_TEMP/lotosi-raw-checkpoint-dist" \
+            > "$RUNNER_TEMP/lotosi-reconciliation-result.json"
+          cat "$RUNNER_TEMP/lotosi-reconciliation-result.json"
+
+      - name: Verify persisted parsed cache, immutable TRUE receipts and reconciliation archive
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          raw_dir="$RUNNER_TEMP/lotosi-raw-checkpoint-dist"
+          raw_manifest="$raw_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
+          test -s "$raw_manifest"
+          raw_asset="$(jq -er '.archiveName' "$raw_manifest")"
+          [[ "$raw_asset" =~ ^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\.zip$ ]]
+          raw_sha="$(jq -er '.archiveSha256' "$raw_manifest")"
+          raw_bytes="$(jq -er '.archiveBytes' "$raw_manifest")"
+          [[ "$(sha256sum "$raw_dir/$raw_asset" | awk '{print $1}')" == "$raw_sha" ]]
+          [[ "$(stat -c '%s' "$raw_dir/$raw_asset")" == "$raw_bytes" ]]
+          unzip -t "$raw_dir/$raw_asset"
+          unzip -p "$raw_dir/$raw_asset" manifest.json | jq -e \
+            '(.verificationReceipts | type == "object") and (.captures | type == "array")' >/dev/null
+
+          rec_dir="$RUNNER_TEMP/lotosi-reconciliation-dist"
+          rec_manifest="$rec_dir/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json"
+          test -s "$rec_manifest"
+          rec_asset="$(jq -er '.archiveName' "$rec_manifest")"
+          [[ "$rec_asset" =~ ^LOTOSI_SOURCE_RECONCILIATION_STAGING_[a-f0-9]{16}\.zip$ ]]
+          rec_sha="$(jq -er '.archiveSha256' "$rec_manifest")"
+          rec_bytes="$(jq -er '.archiveBytes' "$rec_manifest")"
+          [[ "$(sha256sum "$rec_dir/$rec_asset" | awk '{print $1}')" == "$rec_sha" ]]
+          [[ "$(stat -c '%s' "$rec_dir/$rec_asset")" == "$rec_bytes" ]]
+          [[ "$(jq -er '.canonicalRowsCreated' "$rec_manifest")" == "0" ]]
+          [[ "$(jq -er '.canonicalDatabaseReady' "$rec_manifest")" == "false" ]]
+          [[ "$(jq -er '.dataPoolReady' "$rec_manifest")" == "false" ]]
+          unzip -t "$rec_dir/$rec_asset"
+          if unzip -Z1 "$rec_dir/$rec_asset" | grep -Eq '^database/.*\.db$'; then
+            echo "::error::Reconciliation staging must not contain Canonical SQLite."
+            exit 1
+          fi
+          echo "raw_asset=$raw_asset" >> "$GITHUB_OUTPUT"
+          echo "rec_asset=$rec_asset" >> "$GITHUB_OUTPUT"
+
+      - name: Persist recovered RAW Lake and parser receipts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ASSET: ${{ steps.verify.outputs.raw_asset }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag='raw-evidence-lake-current'
+          dist="$RUNNER_TEMP/lotosi-raw-checkpoint-dist"
+          gh release upload "$tag" "$dist/$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$tag" "$dist/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json" \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          while IFS= read -r old_asset; do
+            [[ -z "$old_asset" || "$old_asset" == "$ASSET" ]] && continue
+            gh release delete-asset "$tag" "$old_asset" --repo "$GITHUB_REPOSITORY" --yes
+          done < <(
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
+              --jq '.assets[].name' |
+              grep -E '^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\.zip$' || true
+          )
+
+      - name: Publish separate Source Reconciliation staging Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ASSET: ${{ steps.verify.outputs.rec_asset }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag='source-reconciliation-current'
+          dist="$RUNNER_TEMP/lotosi-reconciliation-dist"
+          gh release upload "$tag" "$dist/$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$tag" "$dist/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json" \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          while IFS= read -r old_asset; do
+            [[ -z "$old_asset" || "$old_asset" == "$ASSET" ]] && continue
+            gh release delete-asset "$tag" "$old_asset" --repo "$GITHUB_REPOSITORY" --yes
+          done < <(
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
+              --jq '.assets[].name' |
+              grep -E '^LOTOSI_SOURCE_RECONCILIATION_STAGING_[a-f0-9]{16}\.zip$' || true
+          )
+
+      - name: Build Canonical SQLite behind the five-stream 161 TRUE gate
+        id: canonical
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          raw_dir="$RUNNER_TEMP/lotosi-raw-checkpoint-dist"
+          raw_manifest="$raw_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
+          raw_archive="$raw_dir/$(jq -er '.archiveName' "$raw_manifest")"
+          python tools/server-ingestion/lotosi_canonical_sqlite_builder.py \
+            --base-archive "$raw_archive" \
+            --output-dir "$RUNNER_TEMP/lotosi-canonical-pool-staging" \
+            --source-commit "$GITHUB_SHA"
+          report="$RUNNER_TEMP/lotosi-canonical-pool-staging/LOTOSI_CANONICAL_BUILD_REPORT.json"
+          test -s "$report"
+          echo "status=$(jq -r '.status' "$report")" >> "$GITHUB_OUTPUT"
+          echo "data_pool_ready=$(jq -r '.dataPoolReady' "$report")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Canonical staging artifact only when all five gates pass
+        if: success() && steps.canonical.outputs.data_pool_ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: LOTOSI-Canonical-Data-Pool-Staging
+          path: |
+            ${{ runner.temp }}/lotosi-canonical-pool-staging/database/lotosi-canonical-history.db
+            ${{ runner.temp }}/lotosi-canonical-pool-staging/app_files/master-raw-lake/verified-source-evidence/**
+            ${{ runner.temp }}/lotosi-canonical-pool-staging/LOTOSI_CANONICAL_BUILD_REPORT.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload recovery audit bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: LOTOSI-GitHub-Source-Recovery-Audit-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/lotosi-github-source-artifact-inventory.json
+            ${{ runner.temp }}/lotosi-recovery-result.json
+            ${{ runner.temp }}/lotosi-reconciliation-result.json
+            ${{ runner.temp }}/lotosi-reconciliation-dist/LOTOSI_SOURCE_RECONCILIATION_REPORT.json
+            ${{ runner.temp }}/lotosi-canonical-pool-staging/LOTOSI_CANONICAL_BUILD_REPORT.json
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Report recovered history and readiness without enabling training
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '## LOTOSI GitHub Source Artifact Recovery'
+            echo
+            echo '- Source providers: XSKT, Minh Chính and Minh Ngọc only.'
+            echo '- Recovery source: existing GitHub Actions artifacts; no provider website requests.'
+            echo '- All recovered content is first stored as immutable UNPARSED RAW evidence.'
+            echo '- Probe candidate Draw IDs and PR branch reconciliation reports are audit metadata, not admission.'
+            echo '- Lotto requested slot is stored as request context only; actual slot must be parsed from each source response.'
+            echo '- Canonical TRUE requires exact identity/payload agreement from at least two of three active sources.'
+            echo '- AI Training remains separately gated and is not started by this workflow.'
+            if [[ -s "$RUNNER_TEMP/lotosi-reconciliation-result.json" ]]; then
+              report="$RUNNER_TEMP/lotosi-reconciliation-result.json"
+              echo "- Source observations: $(jq -r '.sourceObservations' "$report")"
+              echo "- Distinct Draw identities: $(jq -r '.distinctDrawIdentities' "$report")"
+              echo "- TRUE / PENDING / CONFLICT: $(jq -r '.trueIdentities' "$report") / $(jq -r '.pendingIdentities' "$report") / $(jq -r '.conflictIdentities' "$report")"
+              echo "- 161 consecutive TRUE window ready: $(jq -r '.sourceQuorumWindowReady' "$report")"
+            fi
+            canonical_report="$RUNNER_TEMP/lotosi-canonical-pool-staging/LOTOSI_CANONICAL_BUILD_REPORT.json"
+            if [[ -s "$canonical_report" ]]; then
+              echo "- Canonical builder status: $(jq -r '.status' "$canonical_report")"
+              echo "- Canonical rows created: $(jq -r '.canonicalRowsCreated' "$canonical_report")"
+              echo "- Canonical database ready: $(jq -r '.canonicalDatabaseReady' "$canonical_report")"
+              echo "- Data Pool ready: $(jq -r '.dataPoolReady' "$canonical_report")"
+              echo "- AI Training eligible: $(jq -r '.trainingEligible' "$canonical_report")"
+              window_count="$(jq -r '(.canonicalWindowSelection // {}) | length' "$canonical_report")"
+              if [[ "$window_count" -gt 0 ]]; then
+                jq -r '(.canonicalWindowSelection // {}) | to_entries[] | "- \(.key): \(.value.drawCount), latest=\(.value.latestDrawId), oldest=\(.value.oldestDrawId)"' "$canonical_report"
+              else
+                jq -r '.blockingReasons[]? | "- Blocking: " + .' "$canonical_report"
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
