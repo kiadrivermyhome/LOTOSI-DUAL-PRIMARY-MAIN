@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Server-side LOTOSI provider parser and exact 2-of-3 reconciliation.
+"""Server-side LOTOSI provider parser and exact 2-of-4 reconciliation.
 
 Reads only immutable raw captures from the LOTOSI RAW Evidence Lake archive.
 It writes content-addressed V4 source-evidence records and a reconciliation
@@ -27,7 +27,7 @@ from bs4 import BeautifulSoup, Tag
 
 import lotosi_raw_lake as raw
 
-ACTIVE_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN"}
+ACTIVE_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN", "VIETVUDANH_GITHUB"}
 PRODUCTS = {"MEGA_6_45", "POWER_6_55", "LOTTO_5_35", "MAX_3D", "MAX_3D_PRO"}
 STREAMS = {
     "POWER_6_55::EVENING": ("POWER_6_55", {"EVENING"}),
@@ -52,7 +52,7 @@ TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 PARSER_VERSION = "approved-html-dom-v2"
 MAGIC_EVIDENCE = 0x4C4F5445
 EVIDENCE_FORMAT_VERSION = 4
-MINIMUM_DRAWS_PER_STREAM = 161
+TRAINING_WINDOW_DRAWS = 161
 RAW_DRAW_WINDOW_SIZE = 200
 PARSED_CAPTURE_CACHE_SCHEMA = 1
 RECONCILIATION_RECEIPT_SCHEMA = 1
@@ -896,7 +896,7 @@ def verify_with_persisted_receipts(
     }
 
 
-def latest_contiguous(ids: list[str], cap: int = MINIMUM_DRAWS_PER_STREAM) -> int:
+def latest_contiguous(ids: list[str], cap: int = TRAINING_WINDOW_DRAWS) -> int:
     values = {int(value) for value in ids if str(value).isdigit() and int(value) > 0}
     if not values:
         return 0
