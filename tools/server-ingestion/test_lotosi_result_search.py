@@ -11,7 +11,6 @@ import lotosi_server_parser as result_parser
 from lotosi_result_search import (
     _capture_result_page,
     _load_parsed_ids,
-    _contiguous_from_latest_observed,
     result_search_urls,
     search_result_pages,
 )
@@ -356,7 +355,7 @@ class DirectResultSearchTests(unittest.TestCase):
                 with self.subTest(source=source, product=product):
                     self.assertIn(source + "::" + product, cursors)
 
-    def test_parsed_result_cards_from_index_and_result_pages_contribute_to_depth(self):
+    def test_parsed_result_cards_from_index_and_result_pages_contribute_to_collection(self):
         manifest = raw.empty_manifest()
         index_capture = {
             "captureId": "index-capture",
@@ -402,7 +401,7 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual({"01600", "01601"}, parsed["XSKT_COM_VN"]["MEGA_6_45"])
         self.assertEqual(set(), rejected["XSKT_COM_VN"]["MEGA_6_45"])
 
-    def test_link_only_draw_labels_do_not_contribute_to_result_search_depth(self):
+    def test_link_only_draw_labels_do_not_contribute_to_raw_draw_collection(self):
         manifest = raw.empty_manifest()
         manifest["historyCrawl"] = {
             "XSKT_COM_VN::MEGA_6_45": {
@@ -415,24 +414,19 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual(set(), parsed["XSKT_COM_VN"]["MEGA_6_45"])
         self.assertEqual(set(), rejected["XSKT_COM_VN"]["MEGA_6_45"])
 
-    def test_rejected_newest_draw_id_blocks_stale_source_depth(self):
-        parsed = {str(value).zfill(5) for value in range(1100, 900, -1)}
-        rejected = {"01101"}
-        self.assertEqual(200, len(parsed))
-        self.assertEqual(0, _contiguous_from_latest_observed(parsed, rejected))
-
-    def test_current_page_parse_failure_blocks_stale_depth_even_when_200_ids_available(self):
+    def test_200_raw_draw_collection_window_has_no_continuity_readiness_gate(self):
         products = ("MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35")
         sources = ("XSKT_COM_VN", "MINH_NGOC_NET_VN", "MINH_CHINH")
         parsed = {source: {product: set() for product in products} for source in sources}
         rejected = {source: {product: set() for product in products} for source in sources}
-        parsed["XSKT_COM_VN"]["MEGA_6_45"] = {
-            str(value).zfill(5) for value in range(1000, 800, -1)
-        }
+        ids = {str(value).zfill(5) for value in range(1000, 800, -1)}
+        ids.remove("00920")
+        ids.add("00799")  # 200 distinct observed draw IDs, with a gap in the sequence.
+        parsed["XSKT_COM_VN"]["MEGA_6_45"] = ids
 
         with patch("lotosi_result_search._load_parsed_ids", return_value=(parsed, rejected)), patch(
             "lotosi_result_search._capture_result_page",
-            return_value=("PAGE_REJECTED", [], [], "Unexpected HTML structure"),
+            return_value=("NO_RESULT_ON_SEARCHED_DATE", [], [], None),
         ):
             report = search_result_pages(
                 raw.empty_manifest(),
@@ -444,12 +438,15 @@ class DirectResultSearchTests(unittest.TestCase):
 
         key = "XSKT_COM_VN::MEGA_6_45"
         stream = report["streams"][key]
-        depth = report["sourceProductDepth"][key]
-        self.assertEqual(200, stream["latestContiguousParsedDrawIds"])
-        self.assertTrue(stream["currentDateBlocked"])
-        self.assertFalse(stream["targetReached"])
-        self.assertEqual("PAUSED_PROVIDER_RESPONSE", stream["state"])
-        self.assertFalse(depth["targetReached"])
+        collection = report["sourceProductCollection"][key]
+        self.assertEqual(200, stream["uniqueDrawIdsCollected"])
+        self.assertEqual(200, collection["uniqueDrawIdsCollected"])
+        self.assertEqual(200, collection["rawDrawWindowLimit"])
+        self.assertEqual(0, stream["remainingDrawIdsInWindow"])
+        self.assertEqual(0, stream["datesSearchedThisRun"])
+        self.assertEqual("RAW_COLLECTION_WINDOW_FILLED", stream["state"])
+        self.assertNotIn("targetReached", stream)
+        self.assertNotIn("latestContiguousParsedDrawIds", stream)
 
     def test_unparseable_current_result_page_blocks_stale_depth_backfill(self):
         manifest = raw.empty_manifest()
@@ -591,19 +588,6 @@ class DirectResultSearchTests(unittest.TestCase):
             "2026-12-13",
             restored_manifest["resultSearch"]["cursors"][key]["nextDate"],
         )
-
-
-    def test_raw_reservoir_requires_200_consecutive_ids_before_canonical_161_stage(self):
-        import lotosi_result_search as search
-        self.assertEqual(200, search.MINIMUM_CONTIGUOUS_IDS)
-        self.assertEqual(200, search.TARGET_CONTIGUOUS_IDS)
-        ids = {str(value).zfill(5) for value in range(1000, 800, -1)}
-        self.assertEqual(200, _contiguous_from_latest_observed(ids, set()))
-        # 199 is not the full raw-reservoir target.
-        self.assertEqual(199, _contiguous_from_latest_observed(ids - {"00801"}, set()))
-        # Any gap inside the latest window shortens the measured depth.
-        ids.remove("00920")
-        self.assertLess(_contiguous_from_latest_observed(ids, set()), 200)
 
 
 
