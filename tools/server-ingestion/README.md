@@ -7,7 +7,7 @@ Vietlott products on the three fixed third-party providers. It does not follow
 HTML anchors, previous-draw navigation, Draw-ID links or pagination links.
 
 - XSKT: product/date result pages; Lotto 5/35 uses separate 13h and 21h result pages.
-- Minh Ngọc: product/date result pages; the parser reads every result article in the response.
+- Minh Ngọc: product/date result pages; the parser reads the current result article and all visible `a.vlitem` history-result cards in the same response. It reads card text only and never requests the card `href`.
 - Minh Chính: one dated result page per product; the Lotto 5/35 page can contain two result cards (13:00 and 21:00), which are parsed as separate draw identities.
 - Calendar dates are page-query locators only. A date with no result card is not a missing draw and does not create an expected Draw ID.
 - Only complete parsed result cards contribute to per-source/product depth. Link text, link counts, page counts and HTTP 200 responses never contribute.
