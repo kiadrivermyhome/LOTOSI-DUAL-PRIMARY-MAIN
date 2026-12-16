@@ -96,8 +96,14 @@ class ApprovedPrimarySourceHttpClient(
                         return PrimarySourceHttpResult.Unavailable("Provider returned HTTP $status.")
                     }
                     val contentType = response.header("Content-Type").orEmpty()
-                    if (!contentType.substringBefore(';').trim().equals("text/html", true)) {
-                        return PrimarySourceHttpResult.Invalid("Provider response is not text/html.")
+                    val mediaType = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
+                    val contentTypeAllowed = if (source == PrimarySource.VIETVUDANH_GITHUB) {
+                        mediaType in setOf("text/plain", "application/json", "application/x-ndjson", "application/octet-stream")
+                    } else {
+                        mediaType == "text/html" || mediaType == "application/xhtml+xml"
+                    }
+                    if (!contentTypeAllowed) {
+                        return PrimarySourceHttpResult.Invalid("Provider response content type is not allowed for $source.")
                     }
                     val responseBody = response.body
                         ?: return PrimarySourceHttpResult.Invalid("Provider returned an empty response body.")
