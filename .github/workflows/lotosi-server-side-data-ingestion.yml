@@ -281,7 +281,7 @@ jobs:
             echo '## LOTOSI Server-Side Ingestion'
             echo
             echo '- Sources: XSKT, Minh Chính and Minh Ngọc; five product indexes each.'
-            echo '- RAW/deep-history persistence: GitHub Release raw-evidence-lake-current; direct dated result-page search, no HTML-link traversal.'
+            echo '- Rolling raw input: latest 200 draw identities per product across five products; only new dated results are appended.'
             echo '- Parser: provider DOM contracts on GitHub; malformed cards stay rejected and auditable.'
             echo '- Reconciliation identity: Product ID + natural Draw ID + date + slot + normalized result.'
             echo '- Quorum: fixed at 2 of 3 active sources.'
@@ -291,7 +291,9 @@ jobs:
               echo "- Distinct draw identities: $(jq -r '.distinctDrawIdentities' "$report")"
               echo "- TRUE / PENDING / CONFLICT: $(jq -r '.trueIdentities' "$report") / $(jq -r '.pendingIdentities' "$report") / $(jq -r '.conflictIdentities' "$report")"
               echo "- Cross-source Draw ID mismatch groups: $(jq -r '.identityMismatchCount // 0' "$report")"
-              echo "- 161-TRUE-per-stream quorum window ready: $(jq -r '.sourceQuorumWindowReady' "$report")"
+              echo "- 161-TRUE-per-stream Canonical selection ready: $(jq -r '.sourceQuorumWindowReady' "$report")"
+              echo '### Latest 200 raw inputs by product' 
+              jq -r '.rawCaptureSummary.rawDrawWindow | to_entries[] | "- (.key): (.value.drawCount)/(.value.windowLimit), latest=(.value.latestDrawId), oldest=(.value.oldestDrawId)"' "$report"
             else
               echo '- Parser report: unavailable; inspect the preceding failed step.'
             fi
@@ -300,6 +302,8 @@ jobs:
             if [[ -s "$canonical_report" ]]; then
               echo "- Canonical build: $(jq -r '.status' "$canonical_report")"
               echo "- Canonical TRUE rows created: $(jq -r '.canonicalRowsCreated' "$canonical_report")"
+              echo '### Active Canonical 161 window per product'
+              jq -r '.canonicalWindowSelection | to_entries[] | "- (.key): (.value.drawCount), latest=(.value.latestDrawId), oldest=(.value.oldestDrawId)"' "$canonical_report"
               echo "- Canonical database ready: $(jq -r '.canonicalDatabaseReady' "$canonical_report")"
               echo "- Data Pool ready: $(jq -r '.dataPoolReady' "$canonical_report")"
               echo '- Release publication: not automatic; use the main-only manual publisher after reviewing the staging artifact.'
