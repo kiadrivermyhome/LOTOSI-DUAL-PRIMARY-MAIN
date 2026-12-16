@@ -549,6 +549,31 @@ class ServerParserSchemaTests(unittest.TestCase):
         )
 
 
+    def test_raw_processing_window_keeps_latest_200_ids_and_discards_older_from_active_set(self):
+        rows = []
+        for value in range(1300, 1095, -1):
+            item, candidate, body = capture(
+                "XSKT_COM_VN", "LOTTO_5_35", draw_id=str(value).zfill(5),
+                draw_date="2026-12-15", slot="DAY_13",
+            )
+            rows.append(parser.build_observation(item, candidate, body))
+        invalid = [
+            {"source": "XSKT_COM_VN", "product": "LOTTO_5_35", "drawId": "01301", "reason": "Malformed duplicate observation"},
+            {"source": "XSKT_COM_VN", "product": "LOTTO_5_35", "drawId": "01090", "reason": "Outside rolling window"},
+        ]
+        selected, selected_invalid, metadata = parser.select_latest_raw_window(
+            rows, invalid, {"observedDrawIdsByProduct": {"LOTTO_5_35": [row.draw_id for row in rows]}}
+        )
+        active_ids = {row.draw_id for row in selected}
+        self.assertEqual(200, len(active_ids))
+        self.assertEqual("01300", max(active_ids, key=int))
+        self.assertEqual("01101", min(active_ids, key=int))
+        self.assertNotIn("01100", active_ids)
+        self.assertEqual(["01300"], metadata["rawDrawWindow"]["LOTTO_5_35"]["latestDrawId":"LOTTO_5_35"])
+        self.assertEqual(200, metadata["rawDrawWindow"]["LOTTO_5_35"]["drawCount"])
+        self.assertEqual(5, metadata["oldDrawsExcludedFromActiveWindow"])
+        self.assertEqual(["01301"], [row["drawId"] for row in selected_invalid])
+
     def test_161_true_window_must_start_at_latest_provider_observed_draw_id(self):
         true_ids = [str(value).zfill(5) for value in range(1000, 839, -1)]
         self.assertEqual(161, parser.contiguous_true_from_latest_observed("01000", true_ids))
