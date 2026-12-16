@@ -320,16 +320,16 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
     dates = 0
     paused = False
     while dates < max_dates_per_stream and day >= anchor:
-        pending = [p for p in PRODUCTS if _contiguous(parsed["MINH_CHINH"][p]) < MINIMUM_CONTIGUOUS_IDS]
+        pending = [p for p in PRODUCTS if _contiguous_from_latest_observed(parsed["MINH_CHINH"][p], rejected_ids["MINH_CHINH"][p]) < MINIMUM_CONTIGUOUS_IDS]
         if not pending:
             break
         url = result_search_urls("MINH_CHINH", pending[0], day)[0]
         result = query_page("MINH_CHINH", "ALL_PRODUCTS", url)
         mc["lastAttemptedDate"] = day.isoformat()
         mc["parsedDrawIdCountByProduct"] = {p: len(parsed["MINH_CHINH"][p]) for p in PRODUCTS}
-        mc["latestContiguousParsedDrawIdsByProduct"] = {p: _contiguous(parsed["MINH_CHINH"][p]) for p in PRODUCTS}
+        mc["latestContiguousParsedDrawIdsByProduct"] = {p: _contiguous_from_latest_observed(parsed["MINH_CHINH"][p], rejected_ids["MINH_CHINH"][p]) for p in PRODUCTS}
         mc["targetReachedByProduct"] = {
-            p: _contiguous(parsed["MINH_CHINH"][p]) >= MINIMUM_CONTIGUOUS_IDS for p in PRODUCTS
+            p: _contiguous_from_latest_observed(parsed["MINH_CHINH"][p], rejected_ids["MINH_CHINH"][p]) >= MINIMUM_CONTIGUOUS_IDS for p in PRODUCTS
         }
         mc["lastUpdatedAtUtc"] = raw.iso(current)
         dates += 1
