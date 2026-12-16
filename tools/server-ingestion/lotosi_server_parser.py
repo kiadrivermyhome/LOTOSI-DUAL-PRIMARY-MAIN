@@ -373,8 +373,11 @@ def parse_minh_chinh_page(
     soup = BeautifulSoup(raw_html, "html.parser")
     records: list[dict[str, Any]] = []
     for content in soup.select("div.content_vl"):
-        parent = content.parent
-        title = compact(parent.select_one(".title")) if parent else ""
+        # Minh Chính's dated page can place several product blocks under one
+        # shared <center>. The product label belongs to the immediately
+        # preceding sibling title, not the first .title in the shared parent.
+        title_node = content.find_previous_sibling("div", class_="title")
+        title = compact(title_node)
         product = product_from_text(title)
         if product not in PRODUCTS or (product_scope and product != product_scope):
             continue
