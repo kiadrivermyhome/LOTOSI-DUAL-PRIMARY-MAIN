@@ -626,6 +626,10 @@ def build_from_raw_archive(
             return readiness
 
         staged_evidence = preflight_dir / "app_files" / "master-raw-lake" / "verified-source-evidence"
+        # The preflight report evaluates all observations in the 200-draw input
+        # window. Rebuild the APK-facing evidence directory from only the active
+        # 161 TRUE rows per product so older rows slide out of the working Data Pool.
+        shutil.rmtree(staged_evidence, ignore_errors=True)
         parser.add_raw_blobs(canonical_records, manifest, bodies, preflight_dir)
         final_evidence = output_dir / "app_files" / "master-raw-lake" / "verified-source-evidence"
         final_evidence.parent.mkdir(parents=True, exist_ok=True)
