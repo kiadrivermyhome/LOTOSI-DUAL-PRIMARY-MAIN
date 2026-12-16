@@ -44,10 +44,11 @@ MINH_CHINH_ROUTES = {
     "MAX_3D_PRO": "xs-max3d-pro-ket-qua-max3d-pro",
     "LOTTO_5_35": "xs-lotto-535-ket-qua-lotto-535",
 }
-# Project decision (2026-12-16): depth is 161 consecutive natural Draw IDs
-# counted backwards from the newest provider-observed draw in each stream.
-MINIMUM_CONTIGUOUS_IDS = 161
-TARGET_CONTIGUOUS_IDS = 161
+# Project decision (2026-12-16): seed the RAW reservoir with 200 consecutive
+# natural Draw IDs from the newest provider-observed draw. Canonical admission
+# is a separate 161-TRUE gate enforced by lotosi_server_parser.py/builder.
+MINIMUM_CONTIGUOUS_IDS = 200
+TARGET_CONTIGUOUS_IDS = 200
 USER_AGENT = raw.PRODUCTION_USER_AGENT
 
 
