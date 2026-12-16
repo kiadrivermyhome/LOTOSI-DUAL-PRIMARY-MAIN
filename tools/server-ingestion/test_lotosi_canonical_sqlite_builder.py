@@ -383,7 +383,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                     for window in windows.values()
                 ))
 
-    def test_canonical_selection_waits_until_all_five_200_input_windows_are_collected(self):
+    def test_canonical_selection_does_not_require_200_raw_records(self):
         audits = []
         for product, slots in parser.STREAMS.values():
             for value in range(200, 39, -1):
@@ -404,29 +404,29 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                     evidence_record_ids_by_source={"MINH_CHINH": ("a" * 64,), "XSKT_COM_VN": ("b" * 64,)},
                     detail="test TRUE",
                 ))
-        source_report = {
-            "streams": {
-                scope: {"latestObservedDrawId": "00200"}
-                for scope in parser.STREAMS
-            },
-            "rawCaptureSummary": {
-                "rawDrawWindow": {
-                    product: {"windowLimit": 200, "drawCount": 199, "latestDrawId": "00200", "oldestDrawId": "00002"}
-                    for product in parser.PRODUCTS
-                }
-            },
-        }
-        blockers = builder.raw_input_window_blockers(source_report)
-        self.assertEqual(5, len(blockers))
-        self.assertTrue(all("199/200 distinct Draw IDs" in item for item in blockers))
-        source_report["rawCaptureSummary"]["rawDrawWindow"] = {
-            product: {"windowLimit": 200, "drawCount": 200, "latestDrawId": "00200", "oldestDrawId": "00001"}
-            for product in parser.PRODUCTS
-        }
-        self.assertEqual([], builder.raw_input_window_blockers(source_report))
-        selected, windows = builder.select_latest_canonical_window(audits, source_report)
-        self.assertEqual(805, len(selected))
-        self.assertEqual(5, len(windows))
+        for raw_count in (200, 199, 198, 161):
+            source_report = {
+                "streams": {
+                    scope: {"latestObservedDrawId": "00200",
+                            "latestContiguousTrueDrawCount": 161,
+                            "quorumWindowReady": True}
+                    for scope in parser.STREAMS
+                },
+                "sourceQuorumWindowReady": True,
+                "rawCaptureSummary": {
+                    "rawDrawWindow": {
+                        product: {"windowLimit": 200, "drawCount": raw_count,
+                                  "latestDrawId": "00200",
+                                  "oldestDrawId": str(201-raw_count).zfill(5)}
+                        for product in parser.PRODUCTS
+                    }
+                },
+            }
+            with self.subTest(raw_count=raw_count):
+                self.assertEqual([], builder.source_window_blockers(source_report))
+                selected, windows = builder.select_latest_canonical_window(audits, source_report)
+                self.assertEqual(805, len(selected))
+                self.assertEqual(5, len(windows))
 
     def test_production_pool_validator_accepts_builder_database_for_all_five_161_draw_streams(self):
         products = ["POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"]
