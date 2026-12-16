@@ -96,7 +96,10 @@ def _load_parsed_ids(manifest, bodies):
     result = {source: {product: set() for product in PRODUCTS} for source in SOURCES}
     rejected_ids = {source: {product: set() for product in PRODUCTS} for source in SOURCES}
     for capture in manifest.get("captures", []):
-        if capture.get("role") != "RESULT_SEARCH_PAGE" or capture.get("httpStatus") != 200:
+        role = capture.get("role")
+        if role not in {"DISCOVERY_INDEX", "OBSERVED_HISTORY_PAGE", "RESULT_SEARCH_PAGE"}:
+            continue
+        if capture.get("httpStatus") != 200:
             continue
         body = bodies.get(capture.get("bodyPath", ""))
         if not body or result_parser.is_access_challenge(body):
@@ -107,7 +110,7 @@ def _load_parsed_ids(manifest, bodies):
         try:
             rejected = []
             candidates = result_parser.parse_capture(
-                source, scope, "RESULT_SEARCH_PAGE", body,
+                source, scope, role, body,
                 capture.get("finalUrl") or capture.get("requestedUrl", ""), rejected,
             )
         except Exception:
