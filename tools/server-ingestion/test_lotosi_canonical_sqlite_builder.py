@@ -266,6 +266,62 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             with self.assertRaisesRegex(builder.CanonicalBuildBlocked, "more than one date/session"):
                 builder.build_sqlite_database(records, audits, [], Path(temp) / "lotosi.db")
 
+    def test_latest_200_raw_and_latest_161_canonical_windows_are_independent_for_five_products(self):
+        products = ["POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"]
+        records = []
+        observed = {}
+        start = datetime(2026, 1, 1)
+        for product in products:
+            observed[product] = []
+            for index in range(200):
+                draw_id = index + 1
+                if product == "LOTTO_5_35":
+                    slot = "DAY_13" if index % 2 == 0 else "NIGHT_21"
+                    draw_date = (start + timedelta(days=index // 2)).date().isoformat()
+                else:
+                    slot = "EVENING"
+                    draw_date = (start + timedelta(days=index)).date().isoformat()
+                observed[product].append(str(draw_id).zfill(5))
+                for source in ("XSKT_COM_VN", "MINH_CHINH"):
+                    row, _, _ = make_parsed_row(
+                        source, product, draw_id, draw_date, slot, payload_for(product)
+                    )
+                    records.append(row)
+
+        raw_records, raw_invalid, raw_metadata = parser.select_latest_raw_window(
+            records, [], {"observedDrawIdsByProduct": observed}
+        )
+        self.assertEqual(1000, len(raw_records))
+        self.assertEqual(1000, raw_metadata["rawDrawWindowTotal"])
+        self.assertEqual(0, raw_invalid)
+        self.assertEqual(5, len(raw_metadata["rawDrawWindow"]))
+        for product in products:
+            with self.subTest(product=product):
+                window = raw_metadata["rawDrawWindow"][product]
+                self.assertEqual(200, window["drawCount"])
+                self.assertEqual("00200", window["latestDrawId"])
+                self.assertEqual("00001", window["oldestDrawId"])
+
+        audits = parser.verify_reconciliation(raw_records)
+        self.assertEqual(1000, len(audits))
+        self.assertTrue(all(row.status == "TRUE" for row in audits))
+        source_report = {
+            "streams": {
+                scope: {"latestObservedDrawId": "00200"}
+                for scope in parser.STREAMS
+            }
+        }
+        selected, windows = builder.select_latest_canonical_window(audits, source_report)
+        self.assertEqual(805, len(selected))
+        self.assertEqual(5, len(windows))
+        for scope, window in windows.items():
+            with self.subTest(scope=scope):
+                rows = [row for row in selected if row.product_id == parser.STREAMS[scope][0]]
+                self.assertEqual(161, len(rows))
+                self.assertEqual("00200", window["latestDrawId"])
+                self.assertEqual("00040", window["oldestDrawId"])
+                self.assertTrue(all(row.status == "TRUE" for row in rows))
+
     def test_production_pool_validator_accepts_builder_database_for_all_five_161_draw_streams(self):
         products = ["POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"]
         records = []
