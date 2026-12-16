@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 
 /**
  * Legacy compatibility shim. The APK no longer pulls or pushes Data Pool
