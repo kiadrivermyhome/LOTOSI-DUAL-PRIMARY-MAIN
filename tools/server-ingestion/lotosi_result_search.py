@@ -174,16 +174,16 @@ def _has_verified_true_for_date(source, product, day, url, manifest):
         else:
             expected_slots = {"DAY_13", "NIGHT_21"}
     marked_slots = set()
-    for receipt in manifest.get("verificationReceipts", {}).values():
+    for key, receipt in manifest.get("verificationReceipts", {}).items():
         if not isinstance(receipt, dict) or receipt.get("status") != "TRUE":
             continue
-        identity = receipt.get("identity", {})
+        audit = result_parser._validate_reconciliation_receipt(key, receipt)
         if (
-            identity.get("productId") == product
-            and identity.get("drawDate") == day.isoformat()
-            and identity.get("drawSlot") in expected_slots
+            audit.product_id == product
+            and audit.draw_date == day.isoformat()
+            and audit.draw_slot in expected_slots
         ):
-            marked_slots.add(identity["drawSlot"])
+            marked_slots.add(audit.draw_slot)
     return expected_slots.issubset(marked_slots)
 
 
