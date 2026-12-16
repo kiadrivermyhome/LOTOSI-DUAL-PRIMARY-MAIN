@@ -88,7 +88,7 @@ Interpretation:
 - The counts are parser-produced source observations from those index pages, not Canonical TRUE rows.
 - XSKT supplied 999 parsed observations across five products. Each other provider supplied only one parser observation per product in this snapshot.
 - One additional XSKT Lotto card, Draw ID `00964`, was rejected because the payload did not contain exactly five main numbers plus one special number. It remains rejected; no values were inferred or truncated.
-- This disproves any claim that all three providers already supplied 199–200 parsed Draw IDs per product. The two secondary providers need deeper evidence capture from provider-published links/navigation; do not synthesize URL pagination or Draw IDs.
+- This disproves any claim that all three providers already supplied 199–200 parsed Draw IDs per product. The two secondary providers need deeper evidence from direct product/date result-page queries, not link-following. Do not synthesize URL pagination or Draw IDs.
 
 The same validation produced 1,009 observations, 999 distinct identity keys, 5 exact 3-of-3 TRUE identities, 994 PENDING and 0 CONFLICT. The five TRUE identities were:
 - LOTTO_5_35 — `01069`, 2026-12-15, `DAY_13`.
@@ -109,3 +109,49 @@ On PR head `b4d6361b20bf9f32955bad891b756b8894832986`:
 - CodeQL run `49693036063` was still pending at the time of this report. Clean Source Guard most recently passed on ancestor head `9e068ec9607bd2e7af106793e19262af62297bcb`; Android CI also has a prior successful run on older head `08b25219bfa3685c7fefc90113a17c48bf96f56d`. Do not describe all four checks as passing on `b4d6361...`.
 
 The PR is still OPEN/DRAFT and unmerged. Canonical `main` remains `bbb37b0b353aeaef0bc822b36c24ac276d2dafb7`. No production Release or `data-pool-current` has been published.
+
+## 9. Direct result-search live audit — first PR-only run
+
+**Run:** [49712755282 — LOTOSI Server-Side Data Ingestion](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/49712755282)  
+**Checked-out source commit:** `f905927cfc3a410bcdfad0f75ded9c3db92384e3`  
+**Artifact:** `LOTOSI-PR-Live-Result-Search-49712755282` (artifact ID `16959847493`)  
+**Outer artifact SHA-256:** `4990150ce83865fc9b329766b90b73674b97044a7b2a2c2592766665fc4abe71`  
+**Inner RAW archive SHA-256:** `346e7379979988ef5fabca71309cb669621d02c16110f2116626f8423a89720d`
+
+This PR-only run captured 15 discovery indexes and made 29 direct date-page requests, yielding 44 immutable captures and 40 raw bodies. It parsed results from every complete card in index pages and dated result pages. It did not follow any HTML `href`.
+
+### Parsed depth by source × product
+
+| Source | MEGA 6/45 | POWER 6/55 | MAX 3D | MAX 3D PRO | LOTTO 5/35 |
+|---|---:|---:|---:|---:|---:|
+| XSKT — parsed / contiguous | 204 / 4 | 203 / 200 | 200 / 200 | 202 / 200 | 199 / 106 |
+| Minh Ngọc — parsed / contiguous | 10 / 10 | 10 / 10 | 10 / 10 | 10 / 10 | 10 / 10 |
+| Minh Chính — parsed / contiguous | 5 / 5 | 5 / 5 | 5 / 5 | 5 / 5 | 6 / 6 |
+
+The 199–200 target was reached by XSKT Power, Max 3D and Max 3D Pro in this sample only. The remaining 12 streams did not reach the 199 target. These are parser result-card counts, not URL/page counts and not Canonical TRUE counts.
+
+### Reconciliation and admission
+
+- Source observations: `1,123`.
+- Distinct identities: `1,012`.
+- Exact 2-of-3 TRUE: `50`.
+- PENDING: `962`.
+- CONFLICT: `0`.
+- Invalid capture/card count: `1` — XSKT Lotto Draw ID `00964`.
+- 161-consecutive-TRUE source window: `false`.
+- Canonical rows created: `0`.
+- Canonical database ready: `false`.
+- Data Pool ready: `false`.
+- AI Training admission: `false`.
+
+### Outstanding identities requiring direct dated queries
+
+1. **XSKT Mega:** 204 parsed observations, but only 4 consecutive from latest Draw ID `01601`. The first gap is `01597`. Direct date-page backfill is required to establish the provider-issued identity/result; do not infer it from another provider or from a link.
+2. **XSKT Lotto:** 199 parsed observations, but only 106 consecutive from latest Draw ID `01070`. Draw ID `00964` remains rejected because the captured XSKT result card contains seven numeric tokens, not the required five main numbers plus one special number. No token was removed or rewritten.
+3. **Minh Ngọc:** visible `a.vlitem` history cards are now parsed from the same HTML response. The parser reads card text/Draw ID/date/slot/result and never requests `href`. This raised the parsed depth from 1 to 10 per product in the sample.
+4. **Minh Chính:** the dated result pages are product-specific; the Lotto page can return both 13h and 21h cards. The first one-day direct search found 5–6 parsed IDs per stream.
+
+This one-day run is a live parser/capture validation, not a completed 20-day historical backfill. A later PR-only run is configured to search 20 calendar dates per stream. That run remains RAW-only and uploads a PR artifact; it does not publish a Release, Canonical SQLite or Data Pool.
+
+At this audit point PR #31 is still OPEN/DRAFT and unmerged. `main` remains `bbb37b0b353aeaef0bc822b36c24ac276d2dafb7`.
+
