@@ -4,6 +4,7 @@ enum class PrimarySource {
     XSKT_COM_VN,
     MINH_CHINH,
     MINH_NGOC_NET_VN,
+    VIETVUDANH_GITHUB,
 
     /**
      * Historical enum literal used by previously persisted evidence records.
@@ -26,7 +27,8 @@ enum class PrimarySource {
         val ACTIVE_PRIMARY_SOURCES: Set<PrimarySource> = setOf(
             XSKT_COM_VN,
             MINH_CHINH,
-            MINH_NGOC_NET_VN
+            MINH_NGOC_NET_VN,
+            VIETVUDANH_GITHUB
         )
     }
 }
