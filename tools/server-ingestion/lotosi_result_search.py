@@ -274,6 +274,7 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         anchor = PRODUCT_ANCHORS[product]
         dates = 0
         paused = False
+        current_date_recheck = False
         while dates < max_dates_per_stream and day >= anchor and _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product]) < MINIMUM_CONTIGUOUS_IDS:
             states = [query_page(source, product, url) for url in result_search_urls(source, product, day)]
             checkpoint["lastAttemptedDate"] = day.isoformat()
@@ -297,7 +298,7 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
                 # Recheck today's page on the next run: a second Lotto session
                 # or a later result may be published after the first capture.
                 checkpoint["nextDate"] = day.isoformat()
-                checkpoint["state"] = "CURRENT_DATE_RECHECK_REQUIRED"
+                current_date_recheck = True
                 paused = True
                 break
             checkpoint["datesSearched"] += 1
@@ -305,6 +306,7 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
             checkpoint["nextDate"] = day.isoformat()
         checkpoint["state"] = (
             "RESULT_DEPTH_TARGET_REACHED" if checkpoint.get("targetReached") else
+            "CURRENT_DATE_RECHECK_REQUIRED" if current_date_recheck else
             "PAUSED_PROVIDER_RESPONSE" if paused else
             "SOURCE_SCAN_ANCHOR_REACHED_BEFORE_TARGET" if day < anchor else
             "SEARCHING_DATED_RESULT_PAGES"
@@ -331,6 +333,7 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
     anchor = min(PRODUCT_ANCHORS.values())
     dates = 0
     paused = False
+    current_date_recheck = False
     while dates < max_dates_per_stream and day >= anchor:
         pending = [p for p in PRODUCTS if _contiguous_from_latest_observed(parsed["MINH_CHINH"][p], rejected_ids["MINH_CHINH"][p]) < MINIMUM_CONTIGUOUS_IDS]
         if not pending:
@@ -353,7 +356,7 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         mc["datesSearched"] += 1
         if day == today:
             mc["nextDate"] = day.isoformat()
-            mc["state"] = "CURRENT_DATE_RECHECK_REQUIRED"
+            current_date_recheck = True
             paused = True
             break
         day -= timedelta(days=1)
@@ -361,6 +364,7 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
     mc_pending = [p for p in PRODUCTS if not mc.get("targetReachedByProduct", {}).get(p, False)]
     mc["state"] = (
         "RESULT_DEPTH_TARGET_REACHED" if not mc_pending else
+        "CURRENT_DATE_RECHECK_REQUIRED" if current_date_recheck else
         "PAUSED_PROVIDER_RESPONSE" if paused else
         "SOURCE_SCAN_ANCHOR_REACHED_BEFORE_TARGET" if day < anchor else
         "SEARCHING_DATED_RESULT_PAGES"
