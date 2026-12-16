@@ -124,7 +124,7 @@ jobs:
               item = {
                   "source": target["name"],
                   "product": "LOTTO_5_35",
-                  "drawSlot": slot,
+                  "requestedSlot": slot,
                   "requestedUrl": target["url"],
               }
               try:
@@ -175,13 +175,16 @@ jobs:
                   if available >= 2 else "INSUFFICIENT_HTTP_RESPONSES"
               ),
               "warning": (
-                  "HTTP availability is not a result match. No parsing, 2-of-3 result "
-                  "reconciliation, Canonical History write, training admission or "
+                  "HTTP availability is not a result match. requestedSlot is request context only, "
+                  "not evidence of the slot in a date-wide page. Parse product, natural Draw ID, " 
+              "date, actual slot and result from each provider response before " 
+              "reconciliation. No 2-of-3 reconciliation, Canonical History write, "
                   "Data Pool publication is performed by this workflow."
               ),
               "product": "LOTTO_5_35",
-              "drawSlot": slot,
-              "sessionHourVietnam": session_hour,
+              "requestedSlot": slot,
+              "slotEvidencePolicy": "REQUESTED_SLOT_IS_NOT_RESULT_EVIDENCE",
+              "requestedSessionHourVietnam": session_hour,
               "timezone": "Asia/Ho_Chi_Minh",
               "localDrawDate": local_now.strftime("%Y-%m-%d"),
               "captureStartedAtVietnam": local_now.isoformat(),
@@ -203,7 +206,7 @@ jobs:
                   if member.is_file():
                       archive.write(member, member.name)
           print(
-              f"RAW CAPTURE ONLY: {slot}; {local_now.date()}; "
+              f"RAW CAPTURE ONLY: requestedSlot={slot}; {local_now.date()}; "
               f"{available}/3 provider pages available; ZIP DEFLATE level 9."
           )
           PY
