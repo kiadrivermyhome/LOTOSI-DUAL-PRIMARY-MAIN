@@ -2,6 +2,7 @@ package com.lotosi.app.data
 
 import android.content.ContentUris
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -9,6 +10,7 @@ import androidx.work.WorkManager
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -22,6 +24,7 @@ import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceObservation
+import com.lotosi.app.domain.StoredSourceEvidence
 import com.lotosi.app.domain.TwoOfThreeVerifier
 import com.lotosi.app.domain.VerifiedPoolRecord
 
@@ -36,24 +39,29 @@ class LOTOSIBackupRestoreCoordinatorTest {
 
     @Before
     fun setUp() {
-        clearFixedBackupRows()
+        // Stop the Application.onCreate background chain before touching fixtures.
         stopAutomaticSyncForTest()
+        clearFixedBackupRows()
         context.deleteDatabase(DATABASE_NAME)
         repository = SqliteCanonicalDrawHistoryRepository(context)
         preferences = context.getSharedPreferences(CHECKPOINT_PREFERENCES_NAME, android.content.Context.MODE_PRIVATE)
         preferences.edit().clear().commit()
         fixtureDirectory = File(context.filesDir, "restore-fixtures")
         fixtureDirectory.deleteRecursively()
+        File(context.filesDir, MasterRawLakeStorage.ROOT_DIRECTORY_NAME).deleteRecursively()
     }
 
     @After
     fun tearDown() {
-        stopAutomaticSyncForTest()
-        repository.close()
+        // JUnit invokes @After even when @Before fails. Avoid masking the original
+        // setup error with an uninitialized lateinit fixture.
+        runCatching { stopAutomaticSyncForTest() }
+        if (::repository.isInitialized) runCatching { repository.close() }
         context.deleteDatabase(DATABASE_NAME)
-        fixtureDirectory.deleteRecursively()
-        preferences.edit().clear().commit()
-        clearFixedBackupRows()
+        if (::fixtureDirectory.isInitialized) fixtureDirectory.deleteRecursively()
+        File(context.filesDir, MasterRawLakeStorage.ROOT_DIRECTORY_NAME).deleteRecursively()
+        if (::preferences.isInitialized) preferences.edit().clear().commit()
+        runCatching { clearFixedBackupRows() }
     }
 
     @Test
@@ -312,20 +320,42 @@ class LOTOSIBackupRestoreCoordinatorTest {
      * that work before resetting the fixture or asserting an exact restored map.
      */
     private fun stopAutomaticSyncForTest() {
-        WorkManager.getInstance(context)
-            .cancelUniqueWork(LOTOSIAutomaticDrawSyncScheduler.UNIQUE_WORK_NAME)
-            .result
-            .get(WORK_MANAGER_OPERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        val manager = WorkManager.getInstance(context)
+        val deadline = SystemClock.elapsedRealtime() +
+            TimeUnit.SECONDS.toMillis(WORK_MANAGER_OPERATION_TIMEOUT_SECONDS)
+        var consecutiveQuietReads = 0
+        var activeWork = emptyList<String>()
 
-        val remaining = WorkManager.getInstance(context)
-            .getWorkInfosForUniqueWork(LOTOSIAutomaticDrawSyncScheduler.UNIQUE_WORK_NAME)
-            .get(WORK_MANAGER_OPERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        // A worker can append its next run from finally while cancellation is in
+        // flight. Re-cancel and re-read until the unique chain is quiescent.
+        while (SystemClock.elapsedRealtime() < deadline) {
+            manager.cancelUniqueWork(LOTOSIAutomaticDrawSyncScheduler.UNIQUE_WORK_NAME)
+                .result.get(5, TimeUnit.SECONDS)
+            manager.cancelUniqueWork(LOTOSIAutomaticDrawSyncScheduler.LEGACY_UNIQUE_WORK_NAME)
+                .result.get(5, TimeUnit.SECONDS)
 
-        check(remaining.none { it.state == androidx.work.WorkInfo.State.ENQUEUED ||
-            it.state == androidx.work.WorkInfo.State.BLOCKED ||
-            it.state == androidx.work.WorkInfo.State.RUNNING }) {
-            "Automatic draw sync must be stopped before checkpoint restore instrumentation."
+            val remaining = manager
+                .getWorkInfosForUniqueWork(LOTOSIAutomaticDrawSyncScheduler.UNIQUE_WORK_NAME)
+                .get(5, TimeUnit.SECONDS)
+            activeWork = remaining.filter {
+                it.state == androidx.work.WorkInfo.State.ENQUEUED ||
+                    it.state == androidx.work.WorkInfo.State.BLOCKED ||
+                    it.state == androidx.work.WorkInfo.State.RUNNING
+            }.map { "${it.id}:${it.state}" }
+
+            if (activeWork.isEmpty()) {
+                consecutiveQuietReads++
+                if (consecutiveQuietReads >= REQUIRED_QUIET_WORK_MANAGER_READS) return
+            } else {
+                consecutiveQuietReads = 0
+            }
+            SystemClock.sleep(WORK_MANAGER_QUIET_READ_INTERVAL_MS)
         }
+
+        error(
+            "Automatic draw sync did not become idle before checkpoint restore instrumentation. " +
+                "Active work: " + activeWork.joinToString()
+        )
     }
 
     private fun createBackupWithCanonicalDraw(): File {
@@ -440,5 +470,90 @@ class LOTOSIBackupRestoreCoordinatorTest {
         const val ATTEMPT_KEY = "attempt:POWER_6_55:EVENING:2026-12-05"
         const val NOT_PUBLISHED_KEY = "not_published:MAX_3D:EVENING:2026-12-05"
         const val WORK_MANAGER_OPERATION_TIMEOUT_SECONDS = 30L
+        const val REQUIRED_QUIET_WORK_MANAGER_READS = 3
+        const val WORK_MANAGER_QUIET_READ_INTERVAL_MS = 100L
     }
+
+    @Test
+    fun encryptedBackupRoundTripsBothMasterRawLakeNamespacesWithoutCanonicalInjection() {
+        val lake = MasterRawLakeStorage(context.filesDir)
+        val verifiedRaw = "verified parser evidence body".toByteArray()
+        val verifiedDigest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(verifiedRaw).joinToString("") { "%02x".format(it) }
+        val identity = DrawIdentity(
+            productId = LotteryProduct.MEGA_6_45.productId,
+            drawId = "01601",
+            drawAt = Instant.parse("2026-12-10T11:00:00Z"),
+            drawSlot = "EVENING"
+        )
+        val evidence = StoredSourceEvidence(
+            observation = SourceObservation(
+                source = PrimarySource.XSKT_COM_VN,
+                identity = identity,
+                normalizedResult = "01,02,03,04,05,06",
+                retrievedAt = Instant.parse("2026-12-10T11:15:00Z"),
+                parserVersion = "backup-master-raw-lake-v1",
+                sha256 = verifiedDigest
+            ),
+            sourceUrl = "https://xskt.com.vn/result/01601",
+            rawEvidence = verifiedRaw,
+            requestedUrl = "https://xskt.com.vn/result/01601",
+            httpStatusCode = 200,
+            responseHeaders = mapOf("content-type" to "text/html")
+        )
+        val evidenceId = lake.immutableEvidenceRepository.append(evidence)
+
+        val unparsedBody = "<html>UNPARSED backup capture</html>".toByteArray()
+        val unparsedCapture = RawWebsiteCapture(
+            requestedUrl = "https://xskt.com.vn/xsmega645/200-ngay",
+            finalUrl = "https://xskt.com.vn/xsmega645/200-ngay",
+            retrievedAt = Instant.parse("2026-12-14T02:00:00Z"),
+            httpStatus = 200,
+            contentType = "text/html",
+            responseHeaders = mapOf("content-type" to "text/html"),
+            body = unparsedBody,
+            sha256 = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(unparsedBody).joinToString("") { "%02x".format(it) },
+            source = PrimarySource.XSKT_COM_VN,
+            productId = LotteryProduct.MEGA_6_45.productId,
+            role = RawWebsiteCaptureRole.DISCOVERY_INDEX,
+            identity = null
+        )
+        val captureId = lake.rawWebsiteCaptureRepository.append(unparsedCapture)
+
+        val before = repository.storageStats()
+        assertEquals(0, before.recordCount)
+        assertEquals(0, before.evidenceReferenceCount)
+
+        val backupBytes = java.io.ByteArrayOutputStream()
+        LOTOSIBackupCoordinator(context, repository)
+            .exportTo(backupBytes, TEST_PASSWORD.toCharArray())
+
+        // Simulate an empty device store before restore. The archive is the only copy.
+        repository.close()
+        context.deleteDatabase(DATABASE_NAME)
+        check(lake.rootDirectory.deleteRecursively())
+        repository = SqliteCanonicalDrawHistoryRepository(context)
+
+        val restored = LOTOSIBackupRestoreCoordinator(context, repository)
+            .restoreFrom(
+                java.io.ByteArrayInputStream(backupBytes.toByteArray()),
+                TEST_PASSWORD.toCharArray()
+            )
+
+        assertTrue(restored.databaseRestored)
+        assertEquals(0, restored.recordCount)
+        assertEquals(0, restored.evidenceReferenceCount)
+        val restoredLake = MasterRawLakeStorage(context.filesDir)
+        val restoredEvidence = restoredLake.immutableEvidenceRepository.read(evidenceId)
+        assertNotNull(restoredEvidence)
+        assertTrue(verifiedRaw.contentEquals(restoredEvidence!!.rawEvidence))
+        val restoredCapture = restoredLake.rawWebsiteCaptureRepository.read(captureId)
+        assertNotNull(restoredCapture)
+        assertTrue(unparsedBody.contentEquals(restoredCapture!!.body))
+        assertEquals(0, repository.storageStats().recordCount)
+        assertEquals(0, repository.storageStats().evidenceReferenceCount)
+    }
+
+
 }

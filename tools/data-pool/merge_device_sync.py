@@ -19,6 +19,8 @@ import build_data_pool as pool
 
 DATABASE_PATH = pool.DATABASE_PATH
 EVIDENCE_PREFIX = pool.EVIDENCE_PREFIX
+LEGACY_EVIDENCE_PREFIX = pool.LEGACY_EVIDENCE_PREFIX
+RAW_CAPTURE_PREFIX = pool.RAW_CAPTURE_PREFIX
 REQUIRED_TABLES = (
     "canonical_draws",
     "canonical_draw_evidence",
@@ -63,9 +65,13 @@ def extract_backup_archive(archive: Path, destination: Path) -> dict[str, Path]:
         for entry in entries:
             name = entry.get("path")
             safe_path(name or "")
+            allowed_evidence = (
+                name.startswith(EVIDENCE_PREFIX) or name.startswith(LEGACY_EVIDENCE_PREFIX)
+            )
+            allowed_unparsed = name.startswith(RAW_CAPTURE_PREFIX)
             pool.require(
-                name == DATABASE_PATH or name.startswith(EVIDENCE_PREFIX),
-                f"Device sync contains data outside canonical history/evidence: {name}",
+                name == DATABASE_PATH or allowed_evidence or allowed_unparsed,
+                f"Device sync contains data outside Canonical History and the typed Master Raw Lake namespaces: {name}",
             )
             size = entry.get("sizeBytes")
             digest = entry.get("sha256")
@@ -84,17 +90,40 @@ def extract_backup_archive(archive: Path, destination: Path) -> dict[str, Path]:
         pool.require(set(names) - {"backup-manifest.json"} == set(expected),
                      "Device sync archive contents do not match its manifest.")
         pool.require(DATABASE_PATH in expected, "Device sync is missing canonical SQLite.")
-        for name in expected:
-            output = destination.joinpath(*PurePosixPath(name).parts)
-            output.parent.mkdir(parents=True, exist_ok=True)
-            output.write_bytes(zf.read(name))
+        evidence_names = [
+            name for name in expected
+            if name.startswith(EVIDENCE_PREFIX) or name.startswith(LEGACY_EVIDENCE_PREFIX)
+        ]
+        raw_capture_names = [name for name in expected if name.startswith(RAW_CAPTURE_PREFIX)]
+        for name in evidence_names:
+            filename = name.removeprefix(EVIDENCE_PREFIX).removeprefix(LEGACY_EVIDENCE_PREFIX)
+            pool.require(pool.EVIDENCE_FILE_RE.fullmatch(filename) is not None,
+                         f"Unexpected phone verified-evidence file: {name}")
+        for name in raw_capture_names:
+            filename = name.removeprefix(RAW_CAPTURE_PREFIX)
+            pool.require(pool.RAW_CAPTURE_FILE_RE.fullmatch(filename) is not None,
+                         f"Unexpected phone UNPARSED capture file: {name}")
+        pool.verify_raw_capture_files(zf, raw_capture_names)
+
         database = destination / DATABASE_PATH
-        validate_sqlite(database)
+        database.parent.mkdir(parents=True, exist_ok=True)
+        database.write_bytes(zf.read(DATABASE_PATH))
         evidence_dir = destination / EVIDENCE_PREFIX
+        raw_capture_dir = destination / RAW_CAPTURE_PREFIX
         evidence_dir.mkdir(parents=True, exist_ok=True)
+        raw_capture_dir.mkdir(parents=True, exist_ok=True)
+        for name in evidence_names:
+            filename = name.removeprefix(EVIDENCE_PREFIX).removeprefix(LEGACY_EVIDENCE_PREFIX)
+            (evidence_dir / filename).write_bytes(zf.read(name))
+        for name in raw_capture_names:
+            filename = name.removeprefix(RAW_CAPTURE_PREFIX)
+            (raw_capture_dir / filename).write_bytes(zf.read(name))
+
+        validate_sqlite(database)
         return {
             "database": database,
             "evidence_dir": evidence_dir,
+            "raw_capture_dir": raw_capture_dir,
             "manifest": manifest,
         }
 
@@ -191,6 +220,38 @@ def merge_evidence_files(target_dir: Path, incoming_dir: Path) -> int:
     return copied
 
 
+
+def merge_raw_capture_files(target_dir: Path, incoming_dir: Path) -> int:
+    """Append-merge UNPARSED HTTP captures, without parsing or changing their bytes."""
+    target_dir.mkdir(parents=True, exist_ok=True)
+    copied = 0
+    for source in sorted(incoming_dir.iterdir()):
+        if not source.is_file():
+            continue
+        if not pool.RAW_CAPTURE_FILE_RE.fullmatch(source.name):
+            raise pool.PoolValidationError(f"Unexpected phone UNPARSED Raw Lake file: {source.name}")
+        destination = target_dir / source.name
+        if destination.exists():
+            if source.name.endswith(".body.gz"):
+                try:
+                    pool.require(
+                        __import__("gzip").decompress(destination.read_bytes()) ==
+                        __import__("gzip").decompress(source.read_bytes()),
+                        f"Immutable UNPARSED body collision: {source.name}",
+                    )
+                except (OSError, EOFError) as exc:
+                    raise pool.PoolValidationError(
+                        f"Cannot verify UNPARSED body collision {source.name}: {exc}"
+                    ) from exc
+            else:
+                pool.require(destination.read_bytes() == source.read_bytes(),
+                             f"Immutable UNPARSED capture metadata collision: {source.name}")
+        else:
+            shutil.copyfile(source, destination)
+            copied += 1
+    return copied
+
+
 def stream_counts(database: Path) -> dict[str, int]:
     connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
     try:
@@ -222,11 +283,13 @@ def build_latest_pool(
             base = extract_backup_archive(base_pool, root / "base")
             target_db = base["database"]
             target_evidence = base["evidence_dir"]
+            target_raw_captures = base["raw_capture_dir"]
             incoming_to_merge = incoming_archives
         else:
             base = extract_backup_archive(incoming_archives[0], root / "initial")
             target_db = base["database"]
             target_evidence = base["evidence_dir"]
+            target_raw_captures = base["raw_capture_dir"]
             incoming_to_merge = incoming_archives[1:]
 
         merge_summary = []
@@ -234,10 +297,14 @@ def build_latest_pool(
             extracted = extract_backup_archive(incoming_archive, root / f"incoming-{index}")
             db_counts = merge_sqlite(target_db, extracted["database"])
             evidence_count = merge_evidence_files(target_evidence, extracted["evidence_dir"])
+            unparsed_file_count = merge_raw_capture_files(
+                target_raw_captures, extracted["raw_capture_dir"]
+            )
             merge_summary.append({
                 "asset": incoming_archive.name,
                 "databaseRowsInserted": db_counts,
                 "evidenceFilesCopied": evidence_count,
+                "unparsedRawFilesCopied": unparsed_file_count,
             })
 
         counts = stream_counts(target_db)
@@ -254,7 +321,7 @@ def build_latest_pool(
         output_dir.mkdir(parents=True, exist_ok=True)
         archive = output_dir / "LOTOSI_DATA_POOL.zip"
         manifest_path = output_dir / "LOTOSI_DATA_POOL_MANIFEST.json"
-        pool.build_archive(target_db, target_evidence, archive)
+        pool.build_archive(target_db, target_evidence, archive, target_raw_captures)
         manifest = pool.validate_archive(archive)
         digest = manifest["archiveSha256"]
         asset_name = f"LOTOSI_DATA_POOL_{digest[:16]}.zip"

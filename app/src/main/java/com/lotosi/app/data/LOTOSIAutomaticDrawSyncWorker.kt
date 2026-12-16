@@ -4,18 +4,22 @@ import android.content.Context
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequest
-import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.OneTimeWorkRequest
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.lotosi.app.LOTOSIApplication
 import com.lotosi.app.domain.G3SessionWorkflowResult
+import com.lotosi.app.domain.LOTOSITime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
 
@@ -36,9 +40,31 @@ class LOTOSIAutomaticDrawSyncWorker(
         val application = applicationContext.applicationContext as? LOTOSIApplication
             ?: return Result.failure()
         val container = runCatching { application.container }.getOrNull()
-            ?: return Result.retry()
+        if (container == null) {
+            runCatching { LOTOSIAutomaticDrawSyncScheduler.scheduleNext(applicationContext) }
+            return Result.retry()
+        }
 
         return try {
+            // Prefer a verified GitHub pool when available. If no pool is published
+            // or GitHub is unreachable, continue with the local checkpoint and the
+            // bounded website path; website intake must not depend on GitHub auth.
+            try {
+                withContext(Dispatchers.IO) {
+                    val mutex = LOTOSIGitHubDataSyncLock.mutex
+                    mutex.lock()
+                    try {
+                        val token = container.githubDeviceAuthRepository.getValidAccessToken()
+                        container.githubDataPoolBootstrapper.synchronizeLatestFromGitHub(token)
+                    } finally {
+                        mutex.unlock()
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // No GitHub pool/network must not block approved website acquisition.
+            }
             when (container.updateAllGamesCoordinator.run()) {
                 is UpdateAllGamesRunResult.Completed -> {
                     withContext(Dispatchers.IO) {
@@ -131,15 +157,23 @@ class LOTOSIAutomaticDrawSyncWorker(
             throw cancelled
         } catch (_: Exception) {
             Result.retry()
+        } finally {
+            // Do not resurrect the unique chain when WorkManager or a test fixture
+            // explicitly cancels this worker. Normal completion still schedules
+            // the next post-result slot; source gates keep it idempotent.
+            if (!isStopped) {
+                runCatching { LOTOSIAutomaticDrawSyncScheduler.scheduleNext(applicationContext) }
+            }
         }
     }
 }
 
-/** Stable, side-effect-free work specification used by CI contract tests. */
+/** Stable, side-effect-free contract for two local daily provider polling windows. */
 internal data class LOTOSIAutomaticDrawSyncWorkContract(
     val uniqueName: String,
     val tag: String,
-    val intervalMinutes: Long,
+    val firstPollTime: LocalTime,
+    val secondPollTime: LocalTime,
     val requiredNetworkType: NetworkType,
     val backoffPolicy: BackoffPolicy,
     val backoffDelayMinutes: Long
@@ -147,34 +181,56 @@ internal data class LOTOSIAutomaticDrawSyncWorkContract(
     fun validate() {
         require(uniqueName.isNotBlank())
         require(tag.isNotBlank())
-        require(intervalMinutes >= PeriodicWorkRequest.MIN_PERIODIC_INTERVAL_MILLIS / 60_000L)
+        require(firstPollTime == LocalTime.of(13, 20))
+        require(secondPollTime == LocalTime.of(21, 20))
+        require(secondPollTime.isAfter(firstPollTime))
         require(requiredNetworkType == NetworkType.CONNECTED)
         require(backoffPolicy == BackoffPolicy.EXPONENTIAL)
         require(backoffDelayMinutes >= 15L)
     }
 }
 
-/** Enqueues exactly one durable periodic worker for all configured product/slot streams. */
+/**
+ * Single recurring chain: 13:20 and 21:20 Asia/Ho_Chi_Minh.
+ * The persistent source gate allows non-Lotto products once per draw-day and
+ * Lotto 5/35 once in each DAY_13/NIGHT_21 window.
+ */
 object LOTOSIAutomaticDrawSyncScheduler {
-    const val UNIQUE_WORK_NAME = "lotosi-automatic-draw-sync-v1"
-    const val WORK_TAG = "lotosi-automatic-draw-sync"
-    const val INTERVAL_MINUTES = 15L
+    const val LEGACY_UNIQUE_WORK_NAME = "lotosi-automatic-draw-sync-v1"
+    const val UNIQUE_WORK_NAME = "lotosi-automatic-draw-sync-daily-v2"
+    const val WORK_TAG = "lotosi-automatic-draw-sync-daily"
+    val FIRST_POLL_TIME: LocalTime = LocalTime.of(13, 20)
+    val SECOND_POLL_TIME: LocalTime = LocalTime.of(21, 20)
 
     internal fun workContract() = LOTOSIAutomaticDrawSyncWorkContract(
         uniqueName = UNIQUE_WORK_NAME,
         tag = WORK_TAG,
-        intervalMinutes = INTERVAL_MINUTES,
+        firstPollTime = FIRST_POLL_TIME,
+        secondPollTime = SECOND_POLL_TIME,
         requiredNetworkType = NetworkType.CONNECTED,
         backoffPolicy = BackoffPolicy.EXPONENTIAL,
         backoffDelayMinutes = 15L
     ).also { it.validate() }
 
-    internal fun buildRequest(): PeriodicWorkRequest {
+    /** Returns the next post-result slot in the configured LOTOSI timezone. */
+    internal fun nextRunAt(now: Instant): Instant {
+        val zone = LOTOSITime.zoneId
+        val localNow = now.atZone(zone)
+        val today = localNow.toLocalDate()
+        val first = today.atTime(FIRST_POLL_TIME).atZone(zone)
+        val second = today.atTime(SECOND_POLL_TIME).atZone(zone)
+        return when {
+            localNow.isBefore(first) -> first.toInstant()
+            localNow.isBefore(second) -> second.toInstant()
+            else -> today.plusDays(1).atTime(FIRST_POLL_TIME).atZone(zone).toInstant()
+        }
+    }
+
+    internal fun buildRequest(now: Instant): OneTimeWorkRequest {
         val contract = workContract()
-        return PeriodicWorkRequestBuilder<LOTOSIAutomaticDrawSyncWorker>(
-            contract.intervalMinutes,
-            TimeUnit.MINUTES
-        )
+        val delay = Duration.between(now, nextRunAt(now)).toMillis().coerceAtLeast(1L)
+        return OneTimeWorkRequestBuilder<LOTOSIAutomaticDrawSyncWorker>()
+            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(contract.requiredNetworkType)
@@ -189,12 +245,42 @@ object LOTOSIAutomaticDrawSyncScheduler {
             .build()
     }
 
-    fun ensureScheduled(context: Context) {
-        WorkManager.getInstance(context.applicationContext)
-            .enqueueUniquePeriodicWork(
-                UNIQUE_WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
-                buildRequest()
+    /** Called on app start; a new/empty phone gets one immediate bootstrap. */
+    fun ensureScheduled(context: Context, initialBootstrapRequired: Boolean = false) {
+        val manager = WorkManager.getInstance(context.applicationContext)
+        // Remove the former 15-minute periodic poll installed by older APK builds.
+        manager.cancelUniqueWork(LEGACY_UNIQUE_WORK_NAME)
+        val request = if (initialBootstrapRequired) buildImmediateRequest() else buildRequest(Instant.now())
+        manager.enqueueUniqueWork(
+            UNIQUE_WORK_NAME,
+            ExistingWorkPolicy.KEEP,
+            request
+        )
+    }
+
+    internal fun buildImmediateRequest(): OneTimeWorkRequest {
+        val contract = workContract()
+        return OneTimeWorkRequestBuilder<LOTOSIAutomaticDrawSyncWorker>()
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(contract.requiredNetworkType)
+                    .build()
             )
+            .setBackoffCriteria(
+                contract.backoffPolicy,
+                contract.backoffDelayMinutes,
+                TimeUnit.MINUTES
+            )
+            .addTag(contract.tag)
+            .build()
+    }
+
+    /** Called by the running worker to append exactly one next daily time slot. */
+    fun scheduleNext(context: Context) {
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            UNIQUE_WORK_NAME,
+            ExistingWorkPolicy.APPEND_OR_REPLACE,
+            buildRequest(Instant.now())
+        )
     }
 }

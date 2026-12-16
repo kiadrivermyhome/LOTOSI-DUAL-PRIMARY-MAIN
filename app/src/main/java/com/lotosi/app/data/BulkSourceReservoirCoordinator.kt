@@ -16,7 +16,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.time.Clock
+import java.time.LocalDate
 
 /**
  * Local bulk source reservoir acquisition.
@@ -33,17 +37,25 @@ import java.time.Clock
 class BulkSourceReservoirCoordinator(
     private val getProductCatalog: GetProductCatalogUseCase,
     private val httpFetcher: PrimarySourceHttpFetcher,
+    private val rawCaptureClient: RawWebsiteCaptureClient? = null,
     private val parser: PrimarySourceBatchParser,
     private val evidenceStore: SourceEvidenceStore,
     private val manualRefresh: ManualRefreshRunner,
     private val historyReader: ProductSlotCanonicalHistoryReader,
     private val clock: Clock = LOTOSITime.systemClock(),
-    private val maxRecordsPerProduct: Int = DEFAULT_RECORDS_PER_PRODUCT
-) : UpdateAllGamesRunner {
+    private val maxRecordsPerProduct: Int = DEFAULT_RECORDS_PER_PRODUCT,
+    private val onDataChanged: () -> Unit = {},
+    private val sourceIndexPollingGate: SourceIndexPollingGate = InMemorySourceIndexPollingGate(),
+    private val exactDrawLookupGate: ExactDrawLookupGate = InMemoryExactDrawLookupGate()
+) : UpdateAllGamesRunner, UpdateAllGamesRunProgressSource {
     private val runMutex = Mutex()
+    private val _runProgress = MutableStateFlow(UpdateAllGamesRunProgress())
+    override val runProgress: StateFlow<UpdateAllGamesRunProgress> = _runProgress.asStateFlow()
 
     init {
-        require(maxRecordsPerProduct in 161..500)
+        require(maxRecordsPerProduct == DEFAULT_RECORDS_PER_PRODUCT) {
+            "LOTOSI intake is capped at exactly 200 latest candidate draws per product stream."
+        }
     }
 
     override suspend fun run(onEvent: suspend (UpdateAllGamesEvent) -> Unit): UpdateAllGamesRunResult {
@@ -51,7 +63,12 @@ class BulkSourceReservoirCoordinator(
             onEvent(UpdateAllGamesEvent.AlreadyRunning)
             return UpdateAllGamesRunResult.AlreadyRunning
         }
+        var dataChangedDuringRun = false
         try {
+            val publishEvent: suspend (UpdateAllGamesEvent) -> Unit = { event ->
+                updateRunProgress(event)
+                onEvent(event)
+            }
             val tasks = getProductCatalog().map { product ->
                 val scope = if (product == LotteryProduct.LOTTO_5_35) {
                     DatasetSnapshotScope.ALL_SESSIONS
@@ -65,22 +82,24 @@ class BulkSourceReservoirCoordinator(
             }.distinctBy { it.rowId }
             if (tasks.size != REQUIRED_PRODUCT_SCOPE_COUNT) {
                 val reason = "TỪ CHỐI: danh mục phải có đúng ${REQUIRED_PRODUCT_SCOPE_COUNT} luồng sản phẩm."
-                onEvent(UpdateAllGamesEvent.Rejected(reason))
+                publishEvent(UpdateAllGamesEvent.Rejected(reason))
                 return UpdateAllGamesRunResult.Rejected(reason)
             }
 
             val startedAt = clock.instant()
-            onEvent(UpdateAllGamesEvent.RunStarted(tasks, startedAt))
+            publishEvent(UpdateAllGamesEvent.RunStarted(tasks, startedAt))
             var allCounts = UpdateAllGamesCounts()
             var completed = 0
             var allRemaining = 0
             tasks.forEachIndexed { index, task ->
-                onEvent(UpdateAllGamesEvent.SessionStarted(task, index + 1, tasks.size))
-                val outcome = withContext(Dispatchers.IO) { collectProduct(task, onEvent) }
+                publishEvent(UpdateAllGamesEvent.SessionStarted(task, index + 1, tasks.size))
+                val outcome = withContext(Dispatchers.IO) {
+                    collectProduct(task, publishEvent) { dataChangedDuringRun = true }
+                }
                 completed++
                 allCounts = allCounts.plus(outcome.backfillCounts)
                 allRemaining += outcome.remainingBackfillDraws
-                onEvent(
+                publishEvent(
                     UpdateAllGamesEvent.SessionCompleted(
                         task = task,
                         outcome = outcome,
@@ -98,16 +117,79 @@ class BulkSourceReservoirCoordinator(
                 finishedAt = clock.instant(),
                 remainingBackfillDraws = allRemaining
             )
-            onEvent(UpdateAllGamesEvent.RunCompleted(summary))
+            publishEvent(UpdateAllGamesEvent.RunCompleted(summary))
             return UpdateAllGamesRunResult.Completed(summary)
         } finally {
+            if (_runProgress.value.isRunning) {
+                _runProgress.value = _runProgress.value.copy(
+                    isRunning = false,
+                    currentTask = null,
+                    summary = "ĐỒNG BỘ BỊ DỪNG TRƯỚC KHI XÁC NHẬN HOÀN TẤT. VUI LÒNG KIỂM TRA LẠI."
+                )
+            }
+            // One device-sync upload is enough for a whole intake run. Individual
+            // draws can append evidence or Canonical rows, but scheduling per row
+            // causes WorkManager REPLACE churn and partial-snapshot uploads.
+            if (dataChangedDuringRun) runCatching { onDataChanged() }
             runMutex.unlock()
+        }
+    }
+
+    private fun updateRunProgress(event: UpdateAllGamesEvent) {
+        val current = _runProgress.value
+        _runProgress.value = when (event) {
+            is UpdateAllGamesEvent.RunStarted -> UpdateAllGamesRunProgress(
+                isRunning = true,
+                totalTasks = event.tasks.size,
+                completedTasks = 0,
+                startedAt = event.startedAt,
+                summary = "BẮT ĐẦU ĐỒNG BỘ NỀN · ${event.tasks.size} PHIÊN..."
+            )
+            is UpdateAllGamesEvent.SessionStarted -> current.copy(
+                isRunning = true,
+                totalTasks = event.total,
+                completedTasks = event.index - 1,
+                currentTask = event.task,
+                summary = "ĐANG XỬ LÝ ${event.index}/${event.total}: ${event.task.displayName} · ${event.task.drawSlot}"
+            )
+            is UpdateAllGamesEvent.SessionCompleted -> current.copy(
+                isRunning = true,
+                totalTasks = event.totalTasks,
+                completedTasks = event.completedTasks,
+                currentTask = null,
+                counts = event.counts,
+                summary = "ĐÃ XỬ LÝ ${event.completedTasks}/${event.totalTasks} PHIÊN · " +
+                    "LƯU MỚI ${event.counts.saved} · ĐÃ CÓ SẴN ${event.counts.alreadyCurrent} · " +
+                    "CHỜ ${event.counts.pending} · CHƯA CÔNG BỐ ${event.counts.noData} · " +
+                    "MÂU THUẪN ${event.counts.conflicts} · LỖI ${event.counts.failed}"
+            )
+            is UpdateAllGamesEvent.RunCompleted -> current.copy(
+                isRunning = false,
+                totalTasks = event.summary.tasks.size,
+                completedTasks = event.summary.completedTasks,
+                currentTask = null,
+                startedAt = event.summary.startedAt,
+                completedAt = event.summary.finishedAt,
+                counts = event.summary.counts,
+                summary = "HOÀN TẤT ${event.summary.completedTasks}/${event.summary.tasks.size} PHIÊN · " +
+                    "LƯU MỚI ${event.summary.counts.saved} · ĐÃ CÓ SẴN ${event.summary.counts.alreadyCurrent} · " +
+                    "CHỜ ${event.summary.counts.pending} · CHƯA CÔNG BỐ ${event.summary.counts.noData} · " +
+                    "MÂU THUẪN ${event.summary.counts.conflicts} · LỖI ${event.summary.counts.failed} · " +
+                    "CÒN THIẾU ${event.summary.remainingBackfillDraws} MÃ KỲ"
+            )
+            is UpdateAllGamesEvent.Rejected -> current.copy(
+                isRunning = false,
+                currentTask = null,
+                summary = event.reason
+            )
+            else -> current
         }
     }
 
     private suspend fun collectProduct(
         task: UpdateAllGamesTask,
-        onEvent: suspend (UpdateAllGamesEvent) -> Unit
+        onEvent: suspend (UpdateAllGamesEvent) -> Unit,
+        onDataChanged: () -> Unit
     ): UpdateAllGamesSessionOutcome {
         val product = LotteryProduct.entries.singleOrNull { it.productId == task.productId }
             ?: return failed("Unknown LOTOSI product: ${task.productId}")
@@ -131,94 +213,378 @@ class BulkSourceReservoirCoordinator(
 
         val indexCaptures = mutableListOf<PrimarySourceCapture>()
         val indexOutcomes = linkedMapOf<PrimarySource, String>()
-        var pagesFetched = 0
+        var indexPagesRequested = 0
+        var indexPagesParsed = 0
 
-        // The approved provider set and endpoint resolver are reused unchanged.
-        for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
-            val route = PrimarySourceEndpointResolver.resolveDiscovery(
-                source = source,
-                productId = product.productId,
-                localDate = null,
-                drawSlot = query.drawSlot
-            )
-            val url = when (route) {
-                is PrimarySourceEndpointResolution.Resolved -> route.url
-                is PrimarySourceEndpointResolution.Rejected -> {
-                    indexOutcomes[source] = "INVALID_INDEX_ROUTE: ${route.reason}"
+        // RAW bootstrap readiness is independent of Canonical History. A single
+        // Canonical row must never suppress the initial 200-draw reservoir capture.
+        // Each provider/product has its own durable checkpoint and 24-hour retry
+        // cooldown, so an unavailable source does not trigger repeated requests.
+        val isInitialBootstrap = sourceIndexPollingGate.hasPendingInitialBootstrap(product.productId)
+        val dailyTarget = if (isInitialBootstrap) null else {
+            val localNow = clock.instant().atZone(LOTOSITime.zoneId)
+            DailySourcePollPlanner.resolve(product, localNow.toLocalDate(), localNow.toLocalTime())
+        }
+        val dailyDatedResultMode = !isInitialBootstrap && dailyTarget != null
+
+        if (isInitialBootstrap) {
+            for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+                if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
+                    indexOutcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
                     continue
                 }
-            }
-            val fetch = try {
-                httpFetcher.fetch(source, url)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                indexOutcomes[source] = "INDEX_UNAVAILABLE: ${error.message ?: error.javaClass.simpleName}"
-                continue
-            }
-            when (fetch) {
-                is PrimarySourceHttpResult.Success -> {
-                    if (HttpAgeHeaderValidator.inspect(fetch.response.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
-                        indexOutcomes[source] = "INDEX_INVALID: malformed Age metadata"
+                // Re-parse the newest persisted raw index before considering a
+                // network request. This is the retry-safe resume path.
+                val storedRaw = rawCaptureClient?.readLatestDiscoveryCapture(source, product.productId)
+                if (storedRaw != null && isProviderAccessThrottlePage(storedRaw.body)) {
+                    // Keep the challenge response in UNPARSED, but do not treat
+                    // HTTP 200 as a successful provider index. Respect at least
+                    // 24 hours from its capture before another request is eligible.
+                    indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_PAGE"
+                    val retryNotBefore = storedRaw.retrievedAt.plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS)
+                    if (clock.instant().isBefore(retryNotBefore)) {
+                        sourceIndexPollingGate.markSourceThrottled(
+                            source,
+                            storedRaw.retrievedAt.toEpochMilli()
+                        )
+                        indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_PAGE"
                         continue
                     }
-                    val batch = parser.parseDiscoveryBatch(
+                } else if (storedRaw != null) {
+                    sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
+                    val batch = parseDiscoveryIndexCapture(
                         source = source,
-                        query = PrimarySourceDiscoveryQuery(
-                            productId = query.productId,
-                            localDate = null,
-                            drawSlot = query.drawSlot
-                        ),
-                        sourceUrl = fetch.response.finalUrl,
-                        rawEvidence = fetch.response.body,
-                        retrievedAt = clock.instant(),
-                        requestedUrl = fetch.response.requestedUrl,
-                        httpStatusCode = fetch.response.statusCode,
-                        responseHeaders = fetch.response.responseHeaders
+                        query = query,
+                        requestedUrl = storedRaw.requestedUrl,
+                        finalUrl = storedRaw.finalUrl,
+                        retrievedAt = storedRaw.retrievedAt,
+                        statusCode = storedRaw.httpStatus,
+                        responseHeaders = storedRaw.responseHeaders,
+                        body = storedRaw.body
                     )
                     if (batch.isEmpty()) {
-                        indexOutcomes[source] = "INDEX_NO_PARSEABLE_RECORDS"
+                        indexOutcomes[source] = "STORED_RAW_REUSED_PARSE_EMPTY"
                     } else {
-                        pagesFetched++
+                        indexPagesParsed++
                         indexCaptures += batch
-                        indexOutcomes[source] = "INDEX_BATCH_CAPTURED:${batch.size}"
+                        indexOutcomes[source] = "STORED_RAW_REUSED:${batch.size}"
+                    }
+                    continue
+                }
+
+                // If the completion marker survived but the raw body did not,
+                // invalidate only that source/product checkpoint and reacquire
+                // after the persistent cooldown. Never infer data from Canonical.
+                if (rawCaptureClient != null &&
+                    sourceIndexPollingGate.isInitialBootstrapCaptured(product.productId, source)
+                ) {
+                    sourceIndexPollingGate.resetInitialBootstrapCaptured(product.productId, source)
+                } else if (rawCaptureClient == null &&
+                    sourceIndexPollingGate.isInitialBootstrapCaptured(product.productId, source)
+                ) {
+                    indexOutcomes[source] = "INITIAL_BOOTSTRAP_ALREADY_CAPTURED"
+                    continue
+                }
+
+                if (!sourceIndexPollingGate.tryBeginInitialBootstrap(
+                        product.productId,
+                        source,
+                        clock.millis()
+                    )
+                ) {
+                    indexOutcomes[source] = "INITIAL_BOOTSTRAP_COOLDOWN"
+                    continue
+                }
+
+                val route = PrimarySourceEndpointResolver.resolveDiscovery(
+                    source = source,
+                    productId = product.productId,
+                    localDate = null,
+                    drawSlot = query.drawSlot
+                )
+                val url = when (route) {
+                    is PrimarySourceEndpointResolution.Resolved -> route.url
+                    is PrimarySourceEndpointResolution.Rejected -> {
+                        indexOutcomes[source] = "INVALID_INDEX_ROUTE: ${route.reason}"
+                        continue
                     }
                 }
-                PrimarySourceHttpResult.NotPublished ->
-                    indexOutcomes[source] = "INDEX_NOT_PUBLISHED"
-                is PrimarySourceHttpResult.Unavailable ->
-                    indexOutcomes[source] = "INDEX_UNAVAILABLE: ${fetch.reason}"
-                is PrimarySourceHttpResult.Invalid ->
-                    indexOutcomes[source] = "INDEX_INVALID: ${fetch.reason}"
+                indexPagesRequested++
+                val fetch = try {
+                    fetchSource(source, product.productId, url, RawWebsiteCaptureRole.DISCOVERY_INDEX, null)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    indexOutcomes[source] = "INDEX_UNAVAILABLE: ${error.message ?: error.javaClass.simpleName}"
+                    continue
+                }
+                when (fetch) {
+                    is PrimarySourceHttpResult.Success -> {
+                        // The raw client has already committed the exact HTTP response
+                        // (including challenge pages) into UNPARSED. Request one end-of-run
+                        // GitHub snapshot even when parsing produces zero candidates.
+                        if (rawCaptureClient != null) onDataChanged()
+                        // HTTP 200 may still be a provider challenge/throttle page.
+                        // It is preserved in UNPARSED but never counts as a completed
+                        // history index or a lottery result.
+                        if (isProviderAccessThrottlePage(fetch.response.body)) {
+                            sourceIndexPollingGate.markSourceThrottled(source, clock.millis())
+                            indexOutcomes[source] = "SOURCE_ACCESS_THROTTLED_HTTP200"
+                            continue
+                        }
+                        // RawWebsiteCaptureClient commits bytes + metadata before
+                        // returning Success. Mark capture-complete before parsing:
+                        // parser failures must not cause another anti-bot-prone fetch.
+                        sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
+                        if (HttpAgeHeaderValidator.inspect(fetch.response.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                            indexOutcomes[source] = "RAW_CAPTURED_INVALID_AGE_METADATA"
+                            continue
+                        }
+                        val batch = parseDiscoveryIndexCapture(
+                            source = source,
+                            query = query,
+                            requestedUrl = fetch.response.requestedUrl,
+                            finalUrl = fetch.response.finalUrl,
+                            retrievedAt = clock.instant(),
+                            statusCode = fetch.response.statusCode,
+                            responseHeaders = fetch.response.responseHeaders,
+                            body = fetch.response.body
+                        )
+                        if (batch.isEmpty()) {
+                            indexOutcomes[source] = "RAW_CAPTURED_PARSE_EMPTY"
+                        } else {
+                            indexPagesParsed++
+                            indexCaptures += batch
+                            indexOutcomes[source] = "INITIAL_RAW_CANDIDATES_CAPTURED:${batch.size}"
+                        }
+                    }
+                    PrimarySourceHttpResult.NotPublished ->
+                        indexOutcomes[source] = "INDEX_NOT_PUBLISHED"
+                    is PrimarySourceHttpResult.Unavailable -> {
+                        markSourceCooldownForHttpRefusal(source, fetch.reason)
+                        indexOutcomes[source] = "INDEX_UNAVAILABLE: ${fetch.reason}"
+                    }
+                    is PrimarySourceHttpResult.Invalid ->
+                        indexOutcomes[source] = "INDEX_INVALID: ${fetch.reason}"
+                }
             }
+        } else if (dailyTarget != null) {
+            // Incremental mode never downloads the 200-draw historical indexes.
+            // It asks each approved provider only for today's dated result page,
+            // on the configured draw day and after the result-available time.
+            for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+                if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
+                    indexOutcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
+                    continue
+                }
+                if (!sourceIndexPollingGate.tryAcquire(
+                        productId = product.productId,
+                        source = source,
+                        window = dailyTarget.drawSlot,
+                        date = dailyTarget.localDate
+                    )
+                ) {
+                    indexOutcomes[source] = "SKIPPED_DAILY_LIMIT:${dailyTarget.drawSlot}:${dailyTarget.localDate}"
+                    continue
+                }
+                val route = PrimarySourceEndpointResolver.resolveDiscovery(
+                    source = source,
+                    productId = product.productId,
+                    localDate = dailyTarget.localDate,
+                    drawSlot = dailyTarget.drawSlot
+                )
+                val url = when (route) {
+                    is PrimarySourceEndpointResolution.Resolved -> route.url
+                    is PrimarySourceEndpointResolution.Rejected -> {
+                        indexOutcomes[source] = "INVALID_DAILY_RESULT_ROUTE: ${route.reason}"
+                        continue
+                    }
+                }
+                indexPagesRequested++
+                val fetch = try {
+                    fetchSource(source, product.productId, url, RawWebsiteCaptureRole.DISCOVERY_INDEX, null)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    indexOutcomes[source] = "DAILY_RESULT_UNAVAILABLE: ${error.message ?: error.javaClass.simpleName}"
+                    continue
+                }
+                when (fetch) {
+                    is PrimarySourceHttpResult.Success -> {
+                        if (rawCaptureClient != null) onDataChanged()
+                        if (isProviderAccessThrottlePage(fetch.response.body)) {
+                            sourceIndexPollingGate.markSourceThrottled(source, clock.millis())
+                            indexOutcomes[source] = "DAILY_SOURCE_ACCESS_THROTTLED_HTTP200"
+                            continue
+                        }
+                        val parsed = parser.parseDiscovery(
+                            source = source,
+                            query = PrimarySourceDiscoveryQuery(
+                                productId = product.productId,
+                                localDate = dailyTarget.localDate,
+                                drawSlot = dailyTarget.drawSlot
+                            ),
+                            sourceUrl = fetch.response.finalUrl,
+                            rawEvidence = fetch.response.body,
+                            retrievedAt = clock.instant(),
+                            requestedUrl = fetch.response.requestedUrl,
+                            httpStatusCode = fetch.response.statusCode,
+                            responseHeaders = fetch.response.responseHeaders
+                        )
+                        when (parsed) {
+                            is SourceFetchResult.Found -> {
+                                val identity = parsed.capture.observation.identity
+                                if (identity.productId == product.productId &&
+                                    identity.drawSlot == dailyTarget.drawSlot &&
+                                    identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() == dailyTarget.localDate &&
+                                    parsed.capture.observation.source == source
+                                ) {
+                                    indexPagesParsed++
+                                    indexCaptures += parsed.capture
+                                    indexOutcomes[source] = "DAILY_RESULT_CAPTURED:${identity.drawId}"
+                                } else {
+                                    indexOutcomes[source] = "DAILY_RESULT_IDENTITY_MISMATCH"
+                                }
+                            }
+                            SourceFetchResult.NotPublished ->
+                                indexOutcomes[source] = "DAILY_RESULT_NOT_PUBLISHED"
+                            is SourceFetchResult.Unavailable ->
+                                indexOutcomes[source] = "DAILY_RESULT_UNAVAILABLE: ${parsed.reason}"
+                            is SourceFetchResult.Invalid ->
+                                indexOutcomes[source] = "DAILY_RESULT_INVALID: ${parsed.reason}"
+                        }
+                    }
+                    PrimarySourceHttpResult.NotPublished ->
+                        indexOutcomes[source] = "DAILY_RESULT_NOT_PUBLISHED"
+                    is PrimarySourceHttpResult.Unavailable -> {
+                        markSourceCooldownForHttpRefusal(source, fetch.reason)
+                        indexOutcomes[source] = "DAILY_RESULT_UNAVAILABLE: ${fetch.reason}"
+                    }
+                    is PrimarySourceHttpResult.Invalid ->
+                        indexOutcomes[source] = "DAILY_RESULT_INVALID: ${fetch.reason}"
+                }
+            }
+        } else {
+            return UpdateAllGamesSessionOutcome(
+                disposition = UpdateAllGamesDisposition.ALREADY_CURRENT,
+                plan = initialPlan,
+                summaryMessage = "CHƯA ĐẾN NGÀY/GIỜ CÔNG BỐ KẾT QUẢ; không gọi website."
+            )
         }
 
-        val drawIdsLatestFirst = indexCaptures
+        // A repeated manual tap or a second scheduler wake in the same source window
+        // is a no-network result, not a failed intake.
+        if (indexPagesRequested == 0 && indexCaptures.isEmpty() &&
+            (isInitialBootstrap || dailyTarget != null)
+        ) {
+            return UpdateAllGamesSessionOutcome(
+                disposition = UpdateAllGamesDisposition.ALREADY_CURRENT,
+                plan = initialPlan,
+                summaryMessage = if (isInitialBootstrap) {
+                    "RAW BOOTSTRAP ĐANG CHỜ: các nguồn đã được lưu hoặc còn trong thời gian nghỉ; không gọi website lặp lại."
+                } else {
+                    "ĐÃ GIỚI HẠN TẦN SUẤT: cửa sổ nguồn này đã được lấy; không gọi website lặp lại."
+                }
+            )
+        }
+
+        // Persist every successfully parsed discovery capture into the existing Raw Evidence
+        // store BEFORE 2-of-3 admission. This keeps source-proven but unverified draws
+        // available for later corroboration without allowing them into Canonical History.
+        var rawEvidenceRecordsAppended = 0
+        indexCaptures.forEach { capture ->
+            val alreadyStored = evidenceStore.findRecords { observation ->
+                observation.source == capture.observation.source &&
+                    observation.identity == capture.observation.identity &&
+                    observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
+                    observation.normalizedResult == capture.observation.normalizedResult
+            }.isNotEmpty()
+            if (!alreadyStored) {
+                evidenceStore.append(
+                    StoredSourceEvidence(
+                        observation = capture.observation,
+                        sourceUrl = capture.sourceUrl,
+                        rawEvidence = capture.rawEvidence,
+                        requestedUrl = capture.requestedUrl,
+                        httpStatusCode = capture.httpStatusCode,
+                        responseHeaders = capture.responseHeaders
+                    )
+                )
+                rawEvidenceRecordsAppended++
+            }
+        }
+        if (rawEvidenceRecordsAppended > 0) onDataChanged()
+
+        // Candidate identities are the union of all three approved live indexes.
+        // A natural Draw ID that resolves to different dates or slots across
+        // providers is ambiguous and is excluded from this intake pass.
+        val candidateIndexCaptures = indexCaptures.filter {
+            it.observation.source in PrimarySource.ACTIVE_PRIMARY_SOURCES
+        }
+        val identitiesByNumericDrawId = candidateIndexCaptures
+            .filter { DrawIdSequenceAuditor.isNaturalDrawId(it.observation.identity.drawId) }
+            .groupBy { it.observation.identity.drawId.toBigInteger() }
+        val ambiguousNumericDrawIds = identitiesByNumericDrawId
+            .filterValues { captures ->
+                val identityConflict = captures.map { it.observation.identity }.distinct().size > 1
+                val sameProviderConflict = captures
+                    .groupBy { it.observation.source }
+                    .values
+                    .any { providerCaptures ->
+                        providerCaptures.map {
+                            it.observation.identity to it.observation.normalizedResult
+                        }.distinct().size > 1
+                    }
+                identityConflict || sameProviderConflict
+            }
+            .keys
+        // Numeric keys are for conflict grouping only. Keep provider-issued ID strings
+        // unchanged in diagnostics so leading zeroes remain visible to operators.
+        val ambiguousDrawIdLabels = identitiesByNumericDrawId
+            .filterKeys { it in ambiguousNumericDrawIds }
+            .values
+            .flatten()
             .map { it.observation.identity.drawId }
-            .filter(DrawIdSequenceAuditor::isNaturalDrawId)
-            .distinctBy { it.toBigInteger() }
+            .distinct()
             .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
+        val selectedNumericDrawIdsLatestFirst = identitiesByNumericDrawId.keys
+            .filterNot { it in ambiguousNumericDrawIds }
+            .sorted()
             .asReversed()
             .take(maxRecordsPerProduct)
 
-        if (drawIdsLatestFirst.isEmpty()) {
+        if (selectedNumericDrawIdsLatestFirst.isEmpty()) {
+            if (dailyDatedResultMode && indexCaptures.isEmpty()) {
+                return UpdateAllGamesSessionOutcome(
+                    disposition = UpdateAllGamesDisposition.NO_DATA,
+                    plan = initialPlan,
+                    summaryMessage = "Không có trang kết quả hợp lệ trong cửa sổ hôm nay; dữ liệu hiện có được giữ nguyên. " +
+                        PrimarySource.ACTIVE_PRIMARY_SOURCES.joinToString { source ->
+                            "${source.name}=${indexOutcomes[source] ?: "NOT_REQUESTED"}"
+                        }
+                )
+            }
             return UpdateAllGamesSessionOutcome(
                 disposition = UpdateAllGamesDisposition.FAILED,
                 plan = initialPlan,
-                errorMessage = "Không nguồn nào cung cấp được mã kỳ tự nhiên có thể phân tích.",
+                errorMessage = "Không nguồn nào cung cấp được mã kỳ tự nhiên, không mơ hồ để phân tích.",
                 backfillCounts = UpdateAllGamesCounts(failed = 1),
                 summaryMessage = "BỂ DỮ LIỆU DỪNG: không có mã kỳ hợp lệ. " +
-                    indexOutcomes.entries.joinToString { "${it.key.name}=${it.value}" }
+                    indexOutcomes.entries.joinToString { "${it.key.name}=${it.value}" } +
+                    "; mã kỳ mơ hồ bị loại: " + ambiguousDrawIdLabels.joinToString(",").ifBlank { "none" }
             )
         }
 
-        val identities = drawIdsLatestFirst.flatMap { drawId ->
-            indexCaptures.asSequence()
-                .filter { it.observation.identity.drawId == drawId }
+        val identities = selectedNumericDrawIdsLatestFirst.flatMap { numericDrawId ->
+            identitiesByNumericDrawId.getValue(numericDrawId)
                 .map { it.observation.identity }
                 .distinct()
-                .toList()
         }.distinct()
+        // SyncDatePlanner consumes provider Draw ID strings, not numeric sort keys.
+        // Keep the normalized source IDs here after numeric ordering/deduplication.
+        val drawIdsLatestFirst = identities
+            .map { it.drawId }
+            .distinctBy { it.toBigInteger() }
         val capturesByIdentity = identities.associateWith { identity ->
             indexCaptures.filter { it.observation.identity == identity }
                 .associateBy { it.observation.source }
@@ -229,6 +595,32 @@ class BulkSourceReservoirCoordinator(
         var lastReport: ManualRefreshReport? = null
         var latestVerifiedDrawId: String? = null
         identities.forEachIndexed { index, identity ->
+            // Incremental mode: a Canonical TRUE row with two independently
+            // persisted, matching immutable source records is complete. Do not
+            // re-fetch its dated provider pages on every daily run.
+            val existingCanonical = records.firstOrNull {
+                it.identity == identity && it.verificationStatus == VerificationStatus.TRUE.name
+            }
+            if (existingCanonical != null) {
+                val existingNormalized = canonicalResult(existingCanonical.payload)
+                val storedObservations = evidenceStore.findRecords { observation ->
+                    observation.identity == identity &&
+                        observation.normalizedResult == existingNormalized &&
+                        observation.source in PrimarySource.ACTIVE_PRIMARY_SOURCES
+                }.map { it.observation }
+                if (VerifiedCanonicalEvidenceSkipPolicy.canSkip(
+                        identity = identity,
+                        canonicalStatus = existingCanonical.verificationStatus,
+                        canonicalNormalizedResult = existingNormalized,
+                        storedObservations = storedObservations
+                    )
+                ) {
+                    aggregate = aggregate.include(UpdateAllGamesDisposition.ALREADY_CURRENT)
+                    latestVerifiedDrawId = maxDrawId(latestVerifiedDrawId, identity.drawId)
+                    return@forEachIndexed
+                }
+            }
+
             val drawDate = identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate()
             onEvent(
                 UpdateAllGamesEvent.BackfillProgress(
@@ -251,9 +643,36 @@ class BulkSourceReservoirCoordinator(
 
             // If not already at quorum, fill missing observations only from the
             // source-proven draw date, concrete slot and natural Draw ID.
-            for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+            // Retry the exact identity against every approved source missing evidence.
+            for (source in listOf(
+                PrimarySource.XSKT_COM_VN,
+                PrimarySource.MINH_CHINH,
+                PrimarySource.MINH_NGOC_NET_VN
+            )) {
                 if (verification.status == VerificationStatus.TRUE) break
                 if (source in captures) continue
+                if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
+                    outcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
+                    continue
+                }
+                // In daily dated-result mode all providers were already requested once.
+                // Never issue a second page request for the same product/session/day.
+                if (dailyDatedResultMode) {
+                    outcomes[source] = outcomes[source] ?: "DAILY_PAGE_ALREADY_ATTEMPTED"
+                    continue
+                }
+                // Historical identities are admitted only from the bounded initial
+                // indexes. Dated-page corroboration is reserved for current/recent draws;
+                // it is never used to crawl the 200-row history one page at a time.
+                val currentLocalDate = clock.instant().atZone(LOTOSITime.zoneId).toLocalDate()
+                if (drawDate.isBefore(currentLocalDate.minusDays(1))) {
+                    outcomes[source] = "HISTORICAL_EXACT_LOOKUP_SUPPRESSED"
+                    continue
+                }
+                if (!exactDrawLookupGate.tryAcquire(identity, source)) {
+                    outcomes[source] = "EXACT_LOOKUP_ALREADY_ATTEMPTED"
+                    continue
+                }
                 val route = PrimarySourceEndpointResolver.resolveDiscovery(
                     source = source,
                     productId = identity.productId,
@@ -269,7 +688,7 @@ class BulkSourceReservoirCoordinator(
                     }
                 }
                 val fetch = try {
-                    httpFetcher.fetch(source, url)
+                    fetchSource(source, identity.productId, url, RawWebsiteCaptureRole.DATED_RESULT, identity)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -278,6 +697,12 @@ class BulkSourceReservoirCoordinator(
                 }
                 when (fetch) {
                     is PrimarySourceHttpResult.Success -> {
+                        if (rawCaptureClient != null) onDataChanged()
+                        if (isProviderAccessThrottlePage(fetch.response.body)) {
+                            sourceIndexPollingGate.markSourceThrottled(source, clock.millis())
+                            outcomes[source] = "EXACT_SOURCE_ACCESS_THROTTLED_HTTP200"
+                            continue
+                        }
                         val parsed = parser.parseDiscovery(
                             source = source,
                             query = PrimarySourceDiscoveryQuery(
@@ -314,8 +739,10 @@ class BulkSourceReservoirCoordinator(
                     }
                     PrimarySourceHttpResult.NotPublished ->
                         outcomes[source] = "EXACT_ID_NOT_PUBLISHED"
-                    is PrimarySourceHttpResult.Unavailable ->
+                    is PrimarySourceHttpResult.Unavailable -> {
+                        markSourceCooldownForHttpRefusal(source, fetch.reason)
                         outcomes[source] = "EXACT_ID_UNAVAILABLE: ${fetch.reason}"
+                    }
                     is PrimarySourceHttpResult.Invalid ->
                         outcomes[source] = "EXACT_ID_INVALID: ${fetch.reason}"
                 }
@@ -325,29 +752,39 @@ class BulkSourceReservoirCoordinator(
                 )
             }
 
-            val existingCanonical = records.firstOrNull {
-                it.identity == identity && it.verificationStatus == VerificationStatus.TRUE.name
-            }
             val canonicalPayloadAgrees = existingCanonical != null &&
                 verification.status == VerificationStatus.TRUE &&
                 captures.values.filter { it.observation.source in verification.agreeingSources }
                     .all { it.observation.normalizedResult == canonicalResult(existingCanonical.payload) }
 
             if (canonicalPayloadAgrees) {
-                // Existing admitted rows stay immutable; additional captures
-                // enrich the raw reservoir without creating duplicate audits.
+                // Existing Canonical rows stay immutable. Add a new evidence version
+                // only when this source + exact identity + raw SHA-256 + normalized
+                // payload has not already been persisted. Repeated polling of the
+                // same provider response must not create duplicate metadata records.
+                var appendedEvidence = false
                 captures.values.forEach { capture ->
-                    evidenceStore.append(
-                        StoredSourceEvidence(
-                            observation = capture.observation,
-                            sourceUrl = capture.sourceUrl,
-                            rawEvidence = capture.rawEvidence,
-                            requestedUrl = capture.requestedUrl,
-                            httpStatusCode = capture.httpStatusCode,
-                            responseHeaders = capture.responseHeaders
+                    val alreadyStored = evidenceStore.findRecords { observation ->
+                        observation.source == capture.observation.source &&
+                            observation.identity == capture.observation.identity &&
+                            observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
+                            observation.normalizedResult == capture.observation.normalizedResult
+                    }.isNotEmpty()
+                    if (!alreadyStored) {
+                        evidenceStore.append(
+                            StoredSourceEvidence(
+                                observation = capture.observation,
+                                sourceUrl = capture.sourceUrl,
+                                rawEvidence = capture.rawEvidence,
+                                requestedUrl = capture.requestedUrl,
+                                httpStatusCode = capture.httpStatusCode,
+                                responseHeaders = capture.responseHeaders
+                            )
                         )
-                    )
+                        appendedEvidence = true
+                    }
                 }
+                if (appendedEvidence) onDataChanged()
                 aggregate = aggregate.include(UpdateAllGamesDisposition.ALREADY_CURRENT)
                 latestVerifiedDrawId = maxDrawId(latestVerifiedDrawId, identity.drawId)
             } else {
@@ -363,7 +800,16 @@ class BulkSourceReservoirCoordinator(
                 } catch (_: Exception) {
                     null
                 }
-                if (report != null) lastReport = report
+                if (report != null) {
+                    lastReport = report
+                    // ManualRefresh persists immutable evidence before the 2-of-3
+                    // Canonical admission gate. Propagate its actual durable changes
+                    // to the single end-of-run device-sync signal.
+                    if (report.status == ManualRefreshStatus.SAVED ||
+                        report.auditRecordId != null ||
+                        report.evidenceRecordIds.isNotEmpty()
+                    ) onDataChanged()
+                }
                 aggregate = aggregate.include(report.toDisposition())
                 if (report?.verification?.status == VerificationStatus.TRUE &&
                     report.status in setOf(ManualRefreshStatus.SAVED, ManualRefreshStatus.ALREADY_CURRENT)
@@ -399,13 +845,21 @@ class BulkSourceReservoirCoordinator(
             else -> UpdateAllGamesDisposition.PENDING
         }
         val detail = buildString {
+            append(if (isInitialBootstrap) "KHỞI TẠO BỂ RAW 200 KỲ: " else "CẬP NHẬT THEO NGÀY: ")
             append("BỂ RAW RESERVOIR: ")
-            append(pagesFetched)
-            append("/3 trang nguồn; ")
+            append(indexPagesParsed)
+            append("/")
+            append(indexPagesRequested)
+            append(" trang discovery index đã phân tích/đã yêu cầu; ")
+            append(PrimarySource.ACTIVE_PRIMARY_SOURCES.joinToString { source ->
+                "${source.name}=${indexOutcomes[source] ?: "NOT_REQUESTED"}"
+            })
+            append("; ")
             append(drawIdsLatestFirst.size)
-            append(" mã kỳ duy nhất; ")
+            append(" mã kỳ tự nhiên duy nhất; ")
             append(identities.size)
-            append(" định danh đã đưa qua bộ lọc 2/3. ")
+            append(" định danh đã đưa qua bộ lọc 2/3; ")
+            append("mã kỳ mơ hồ bị loại=${ambiguousDrawIdLabels.joinToString(",").ifBlank { "none" }}. ")
             append("Lưu mới ${aggregate.saved}, đã có ${aggregate.alreadyCurrent}, chờ ${aggregate.pending}, ")
             append("mâu thuẫn ${aggregate.conflicts}, lỗi ${aggregate.failed}. ")
             append("Cửa sổ Canonical: ${finalPlan.verifiedWindowDrawCount}/161; còn thiếu $remaining mã kỳ. ")
@@ -421,6 +875,63 @@ class BulkSourceReservoirCoordinator(
             backfillCounts = aggregate,
             summaryMessage = detail
         )
+    }
+
+    private fun markSourceCooldownForHttpRefusal(source: PrimarySource, reason: String) {
+        if (Regex("""HTTP\s*(403|429|503)\b""", RegexOption.IGNORE_CASE).containsMatchIn(reason)) {
+            sourceIndexPollingGate.markSourceThrottled(source, clock.millis())
+        }
+    }
+    private fun parseDiscoveryIndexCapture(
+        source: PrimarySource,
+        query: LatestDrawDiscoveryQuery,
+        requestedUrl: String,
+        finalUrl: String,
+        retrievedAt: java.time.Instant,
+        statusCode: Int,
+        responseHeaders: Map<String, String>,
+        body: ByteArray
+    ): List<PrimarySourceCapture> = parser.parseDiscoveryBatch(
+        source = source,
+        query = PrimarySourceDiscoveryQuery(
+            productId = query.productId,
+            localDate = null,
+            drawSlot = query.drawSlot
+        ),
+        sourceUrl = finalUrl,
+        rawEvidence = body,
+        retrievedAt = retrievedAt,
+        requestedUrl = requestedUrl,
+        httpStatusCode = statusCode,
+        responseHeaders = responseHeaders
+    )
+
+    /**
+     * Persist every HTTP response in the UNPARSED Raw Lake before parser admission.
+     * The legacy fetcher remains the test/fallback transport when no raw client is injected.
+     */
+    private suspend fun fetchSource(
+        source: PrimarySource,
+        productId: String,
+        url: String,
+        role: RawWebsiteCaptureRole,
+        identity: com.lotosi.app.domain.DrawIdentity?
+    ): PrimarySourceHttpResult {
+        val rawClient = rawCaptureClient
+            ?: return httpFetcher.fetch(source, url)
+        return when (val raw = rawClient.fetch(url, source, productId, role, identity)) {
+            is RawWebsiteFetchResult.Success -> PrimarySourceHttpResult.Success(
+                PrimarySourceHttpResponse(
+                    requestedUrl = raw.capture.requestedUrl,
+                    finalUrl = raw.capture.finalUrl,
+                    statusCode = raw.capture.httpStatus,
+                    contentType = raw.capture.contentType,
+                    body = raw.capture.body,
+                    responseHeaders = raw.capture.responseHeaders
+                )
+            )
+            is RawWebsiteFetchResult.Failure -> PrimarySourceHttpResult.Unavailable(raw.reason)
+        }
     }
 
     private fun reuseExistingEvidence(capture: PrimarySourceCapture): PrimarySourceCapture {
@@ -489,3 +1000,19 @@ class BulkSourceReservoirCoordinator(
         const val DEFAULT_RECORDS_PER_PRODUCT = 200
     }
 }
+/**
+ * Recognizes an explicit access-throttling/challenge document returned with
+ * HTTP 200. Such a body remains immutable UNPARSED evidence but is not a draw
+ * index and must never close the bootstrap checkpoint.
+ */
+internal fun isProviderAccessThrottlePage(body: ByteArray): Boolean {
+    if (body.isEmpty()) return false
+    val text = String(body, Charsets.UTF_8).lowercase()
+    val minhChinhChallenge = text.contains("đang kiểm tra truy cập") &&
+        text.contains("phát hiện nhiều truy cập cùng lúc từ thiết bị của bạn")
+    val commonChallenge = text.contains("verify you are human") ||
+        text.contains("checking your browser") ||
+        text.contains("access denied") && text.contains("captcha")
+    return minhChinhChallenge || commonChallenge
+}
+

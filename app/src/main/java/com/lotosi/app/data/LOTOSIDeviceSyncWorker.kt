@@ -19,9 +19,9 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 /**
- * Device-to-GitHub snapshot transfer. The worker uploads only canonical SQLite
- * history and its immutable source evidence; no credentials or model secrets
- * are included in the archive.
+ * Bidirectional GitHub synchronization:
+ * 1) pull the newest published Data Pool and append-merge it locally;
+ * 2) export the resulting complete local history/evidence snapshot to the inbox.
  */
 class LOTOSIDeviceSyncWorker(
     appContext: Context,
@@ -36,37 +36,60 @@ class LOTOSIDeviceSyncWorker(
 
         return try {
             withContext(Dispatchers.IO) {
-                val local = container.canonicalDrawHistoryRepository.storageStats()
-                if (local.recordCount == 0 || local.evidenceReferenceCount == 0) {
-                    return@withContext Result.success(
-                        workDataOf("device_sync_status" to "NO_LOCAL_DATA")
-                    )
-                }
-
-                val token = container.githubDeviceAuthRepository.getValidAccessToken()
-                    ?: return@withContext Result.success(
-                        workDataOf("device_sync_status" to "NOT_CONNECTED")
-                    )
-                if (token.isBlank()) {
-                    return@withContext Result.success(
-                        workDataOf("device_sync_status" to "NOT_CONNECTED")
-                    )
-                }
-
-                val snapshot = container.githubDeviceSyncSnapshotExporter.createSnapshot()
+                val syncMutex = LOTOSIGitHubDataSyncLock.mutex
+                syncMutex.lock()
                 try {
-                    val upload = container.githubDeviceSyncUploader.upload(snapshot)
-                    Result.success(
-                        workDataOf(
-                            "device_sync_status" to if (upload.alreadyUploaded) "ALREADY_CURRENT" else "UPLOADED",
-                            "device_sync_asset" to upload.assetName,
-                            "device_sync_sha256" to upload.archiveSha256,
-                            "canonical_record_count" to snapshot.canonicalRecordCount,
-                            "evidence_reference_count" to snapshot.evidenceReferenceCount
+                    val token = container.githubDeviceAuthRepository.getValidAccessToken()
+                        ?: return@withContext Result.success(
+                            workDataOf("device_sync_status" to "NOT_CONNECTED")
                         )
-                    )
+                    if (token.isBlank()) {
+                        return@withContext Result.success(
+                            workDataOf("device_sync_status" to "NOT_CONNECTED")
+                        )
+                    }
+
+                    val pullResult = container.githubDataPoolBootstrapper.synchronizeLatestFromGitHub(token)
+                    val local = container.canonicalDrawHistoryRepository.storageStats()
+                    if (local.recordCount == 0 || local.evidenceReferenceCount == 0) {
+                        return@withContext Result.success(
+                            workDataOf(
+                                "device_sync_status" to "NO_LOCAL_DATA",
+                                "data_pool_sync_status" to when (pullResult) {
+                                    is GitHubDataPoolInstallResult.Installed -> "INSTALLED"
+                                    is GitHubDataPoolInstallResult.Updated -> "UPDATED"
+                                    GitHubDataPoolInstallResult.AlreadyCurrent -> "ALREADY_CURRENT"
+                                    GitHubDataPoolInstallResult.NoPublishedPool -> "NO_PUBLISHED_POOL"
+                                    GitHubDataPoolInstallResult.AlreadyHasLocalData -> "UNEXPECTED_LEGACY_RESULT"
+                                }
+                            )
+                        )
+                    }
+
+                    val snapshot = container.githubDeviceSyncSnapshotExporter.createSnapshot()
+                    try {
+                        val upload = container.githubDeviceSyncUploader.upload(snapshot)
+                        Result.success(
+                            workDataOf(
+                                "device_sync_status" to if (upload.alreadyUploaded) "ALREADY_CURRENT" else "UPLOADED",
+                                "device_sync_asset" to upload.assetName,
+                                "device_sync_sha256" to upload.archiveSha256,
+                                "canonical_record_count" to snapshot.canonicalRecordCount,
+                                "evidence_reference_count" to snapshot.evidenceReferenceCount,
+                                "data_pool_sync_status" to when (pullResult) {
+                                    is GitHubDataPoolInstallResult.Installed -> "INSTALLED"
+                                    is GitHubDataPoolInstallResult.Updated -> "UPDATED"
+                                    GitHubDataPoolInstallResult.AlreadyCurrent -> "ALREADY_CURRENT"
+                                    GitHubDataPoolInstallResult.NoPublishedPool -> "NO_PUBLISHED_POOL"
+                                    GitHubDataPoolInstallResult.AlreadyHasLocalData -> "UNEXPECTED_LEGACY_RESULT"
+                                }
+                            )
+                        )
+                    } finally {
+                        snapshot.archiveFile.delete()
+                    }
                 } finally {
-                    snapshot.archiveFile.delete()
+                    syncMutex.unlock()
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -77,7 +100,7 @@ class LOTOSIDeviceSyncWorker(
     }
 }
 
-/** Automatic bidirectional sync schedule; the GitHub app token is required for uploads. */
+/** WorkManager retries the pull-then-push exchange whenever the device has network access. */
 object LOTOSIDeviceSyncScheduler {
     const val UNIQUE_PERIODIC_WORK_NAME = "lotosi-github-device-sync-periodic-v1"
     const val UNIQUE_IMMEDIATE_WORK_NAME = "lotosi-github-device-sync-now-v1"

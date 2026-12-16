@@ -143,9 +143,10 @@ class AndroidSecurityBaselineTests(unittest.TestCase):
         transport_path.parent.mkdir(parents=True)
         transport_path.write_text(
             'url.protocol.equals("https", true)\n'
-            'instanceFollowRedirects = false\n'
+            '.followRedirects(false)\n'
+            '.followSslRedirects(false)\n'
             'isAllowed(destination, allowed)\n'
-            'host.endsWith("." + it)\n',
+            'host.endsWith(".$it")\n',
             encoding="utf-8"
         )
 

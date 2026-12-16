@@ -64,7 +64,13 @@ object PrimarySourceEndpointResolver {
             LotteryProduct.MAX_3D_PRO -> "/xsmax3dpro/200-ngay"
             LotteryProduct.LOTTO_5_35 -> "/xslotto-5-35/200-ngay"
         }
-        PrimarySource.MINH_CHINH -> "/tra-cuu-ket-qua-xo-so.html"
+        PrimarySource.MINH_CHINH -> when (product) {
+            LotteryProduct.MEGA_6_45 -> "/truc-tiep-xo-so-tu-chon-mega-645.html"
+            LotteryProduct.POWER_6_55 -> "/truc-tiep-xo-so-tu-chon-power-655.html"
+            LotteryProduct.MAX_3D -> "/truc-tiep-xo-so-tu-chon-max-3d.html"
+            LotteryProduct.MAX_3D_PRO -> "/truc-tiep-xo-so-tu-chon-max3d-pro.html"
+            LotteryProduct.LOTTO_5_35 -> "/truc-tiep-xo-so-tu-chon-lotto-535.html"
+        }
         PrimarySource.MINH_NGOC_NET_VN -> when (product) {
             LotteryProduct.MEGA_6_45 -> "/kqxs-mega-645"
             LotteryProduct.POWER_6_55 -> "/kqxs-power-655"

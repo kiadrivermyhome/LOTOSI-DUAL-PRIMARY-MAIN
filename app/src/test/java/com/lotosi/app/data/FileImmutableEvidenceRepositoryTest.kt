@@ -269,4 +269,81 @@ class FileImmutableEvidenceRepositoryTest {
             assertTrue(restored.responseHeaders.isEmpty())
         }
     }
+
+    @Test
+    fun importsVerifiedEvidenceFilesIdempotentlyWithoutChangingRecordIds() {
+        val sourceRepository = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
+        val destination = temporaryFolder.newFolder()
+        val first = record("source-one".toByteArray())
+        val secondBase = record("source-two".toByteArray())
+        val second = secondBase.copy(
+            observation = secondBase.observation.copy(
+                identity = secondBase.observation.identity.copy(drawId = "01597")
+            )
+        )
+        val sourceIds = setOf(sourceRepository.append(first), sourceRepository.append(second))
+        val export = temporaryFolder.newFolder()
+        assertEquals(2, sourceRepository.exportVerifiedFilesTo(export))
+
+        val target = FileImmutableEvidenceRepository(destination)
+        assertTrue(target.importVerifiedFilesFrom(export) > 0)
+        assertEquals(sourceIds, target.listRecordIds().toSet())
+        sourceIds.forEach { id ->
+            val expected = sourceRepository.read(id)!!
+            val actual = target.read(id)!!
+            assertEquals(expected.observation, actual.observation)
+            assertArrayEquals(expected.rawEvidence, actual.rawEvidence)
+            assertEquals(expected.requestedUrl, actual.requestedUrl)
+            assertEquals(expected.sourceUrl, actual.sourceUrl)
+        }
+        assertEquals(0, target.importVerifiedFilesFrom(export))
+    }
+
+    @Test
+    fun rejectsTamperedIncomingEvidenceBeforeCopyingAnyFiles() {
+        val sourceRepository = FileImmutableEvidenceRepository(temporaryFolder.newFolder())
+        sourceRepository.append(record())
+        val export = temporaryFolder.newFolder()
+        sourceRepository.exportVerifiedFilesTo(export)
+        val rawBlob = export.listFiles()!!.single { it.name.endsWith(".raw.gz") }
+        rawBlob.writeBytes(byteArrayOf(0x01, 0x02, 0x03))
+
+        val destination = temporaryFolder.newFolder()
+        val target = FileImmutableEvidenceRepository(destination)
+        try {
+            target.importVerifiedFilesFrom(export)
+            fail("Expected tampered raw evidence to be rejected.")
+        } catch (_: Exception) {
+            assertTrue(target.listRecordIds().isEmpty())
+            assertTrue(destination.listFiles().orEmpty().isEmpty())
+        }
+    }
+
+
+    @Test
+    fun importsAndExportsOrphanRawEvidenceBlobWithoutInventingMetadata() {
+        val sourceDirectory = temporaryFolder.newFolder()
+        val destinationDirectory = temporaryFolder.newFolder()
+        val exportDirectory = temporaryFolder.newFolder()
+        val raw = "orphaned source body from interrupted metadata commit".toByteArray()
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw)
+            .joinToString("") { "%02x".format(it) }
+        val sourceBlob = java.io.File(sourceDirectory, "$digest.raw.gz")
+        java.util.zip.GZIPOutputStream(java.io.FileOutputStream(sourceBlob)).use { it.write(raw) }
+
+        val destination = FileImmutableEvidenceRepository(destinationDirectory)
+        assertEquals(1, destination.importVerifiedFilesFrom(sourceDirectory))
+        assertTrue(destination.listRecordIds().isEmpty())
+        assertEquals(0, destination.storageStats().recordCount)
+        assertEquals(1, destination.storageStats().rawBlobCount)
+
+        assertEquals(0, destination.exportVerifiedFilesTo(exportDirectory))
+        val exported = java.io.File(exportDirectory, sourceBlob.name)
+        assertTrue(exported.isFile)
+        val restored = java.util.zip.GZIPInputStream(java.io.FileInputStream(exported)).use { it.readBytes() }
+        assertArrayEquals(raw, restored)
+        assertEquals(0, FileImmutableEvidenceRepository(exportDirectory).listRecordIds().size)
+    }
+
+
 }

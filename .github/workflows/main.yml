@@ -23,17 +23,19 @@ jobs:
     env:
       LOTOSI_GITHUB_APP_CLIENT_ID: ${{ vars.LOTOSI_GITHUB_APP_CLIENT_ID }}
     steps:
-      - name: Checkout canonical main
+      - name: Checkout exact validation source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Capture exact checked-out source commit for immutable Bank provenance
         shell: bash
+        env:
+          LOTOSI_EXPECTED_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           commit="$(git rev-parse HEAD)"
-          test "$commit" = "$GITHUB_SHA"
+          test "$commit" = "$LOTOSI_EXPECTED_SOURCE_COMMIT"
           echo "LOTOSI_SOURCE_COMMIT=$commit" >> "$GITHUB_ENV"
           echo "LOTOSI source provenance commit: $commit"
 
@@ -109,6 +111,68 @@ jobs:
 
       - name: Verify Kotlin compilation
         run: gradle --no-daemon :app:compileDebugKotlin
+
+      - name: Locate a previously verified live Discovery Index artifact
+        id: live_capture
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          head_branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+
+          find_capture() {
+            local workflow_path="$1"
+            local branch="$2"
+            local runs_json
+            runs_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_path/runs?branch=$branch&status=success&per_page=30")" || return 1
+            while IFS= read -r run_id; do
+              [[ -n "$run_id" ]] || continue
+              local artifacts_json
+              artifacts_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100")" || continue
+              local artifact_id
+              artifact_id="$(jq -r '.artifacts[]? | select(.name == "LOTOSI-Live-Discovery-Index-Capture" and .expired == false) | .id' <<<"$artifacts_json" | head -n 1)"
+              if [[ -n "$artifact_id" ]]; then
+                echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+                echo "Reusing verified source capture artifact $artifact_id from run $run_id ($workflow_path, $branch)."
+                return 0
+              fi
+            done < <(jq -r '.workflow_runs[] | select(.conclusion == "success") | .id' <<<"$runs_json")
+            return 1
+          }
+
+          found=false
+          for workflow_path in main.yml source-raw-capture.yml; do
+            if find_capture "$workflow_path" "$head_branch"; then found=true; break; fi
+            if [[ "$head_branch" != "main" ]] && find_capture "$workflow_path" "main"; then found=true; break; fi
+          done
+          if [[ "$found" != true ]]; then
+            echo "::error::No unexpired verified provider capture artifact exists. Manually run the 'LOTOSI Approved Provider Live Discovery Index Capture' workflow once; PR CI will reuse it and will not query websites."
+            exit 1
+          fi
+
+      - name: Download the reused live Discovery Index artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: LOTOSI-Live-Discovery-Index-Capture
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.live_capture.outputs.run_id }}
+          path: live-index-capture
+
+      - name: Build SHA-256-verified live Discovery Index test fixtures
+        run: python tools/source-audit/extract_live_index_fixtures.py live-index-capture app/src/test/resources/provider-fixtures/LOTOSI_Live_Discovery_Index_Fixtures.bin
+
+      - name: Scan extracted live Discovery Index fixture and admission paths
+        run: python tools/source-audit/scan_operational_sources.py --extra-path app/src/test/resources/provider-fixtures/LOTOSI_Live_Discovery_Index_Fixtures.bin
+
+      - name: Parse and reconcile exact captured provider HTML on GitHub
+        env:
+          LOTOSI_LIVE_INDEX_FIXTURE: app/src/test/resources/provider-fixtures/LOTOSI_Live_Discovery_Index_Fixtures.bin
+        run: |
+          python -m compileall -q tools/server-ingestion
+          python -m unittest discover -s tools/server-ingestion -p 'test_lotosi_server_parser.py' -v
+          python tools/server-ingestion/lotosi_server_parser.py --live-index-fixtures "$LOTOSI_LIVE_INDEX_FIXTURE"
 
       - name: Run unit tests including captured provider DOM contracts
         run: gradle --no-daemon :app:testDebugUnitTest

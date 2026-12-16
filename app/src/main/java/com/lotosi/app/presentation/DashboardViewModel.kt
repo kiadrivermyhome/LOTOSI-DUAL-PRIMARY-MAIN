@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.lotosi.app.data.UpdateAllGamesEvent
 import com.lotosi.app.data.UpdateAllGamesRunResult
 import com.lotosi.app.data.UpdateAllGamesRunner
+import com.lotosi.app.data.UpdateAllGamesRunProgressSource
 import com.lotosi.app.domain.GetDashboardArchiveOverviewUseCase
 import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.BuildP9NeuralTrainingAuditReportUseCase
@@ -60,6 +61,7 @@ import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,7 +93,8 @@ class DashboardViewModel(
     private val requestG3SessionForecastUseCase: RequestG3SessionForecastUseCase? = null,
     private val auditCanonicalHistoryCoverageUseCase: AuditCanonicalHistoryCoverageUseCase? = null,
     private val runLottoFiveThirtyFiveShadowDiagnosticUseCase: RunLottoFiveThirtyFiveShadowDiagnosticUseCase? = null,
-    private val freezeLottoFiveThirtyFiveShadowForecastUseCase: FreezeLottoFiveThirtyFiveShadowForecastUseCase? = null
+    private val freezeLottoFiveThirtyFiveShadowForecastUseCase: FreezeLottoFiveThirtyFiveShadowForecastUseCase? = null,
+    private val rawWebsiteCaptureInventory: com.lotosi.app.data.RawWebsiteCaptureInventory? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -99,6 +102,20 @@ class DashboardViewModel(
     val uiState: StateFlow<DashboardUiState> = _uiState
 
     init {
+        (updateAllGamesRunner as? UpdateAllGamesRunProgressSource)?.let { progressSource ->
+            viewModelScope.launch {
+                var refreshedRunAt: java.time.Instant? = null
+                progressSource.runProgress.collect { progress ->
+                    if (progress.startedAt != null || progress.summary != "Chưa chạy cập nhật.") {
+                        _uiState.value = stateReducer.updateAllProgress(_uiState.value, progress)
+                        if (progress.completedAt != null && refreshedRunAt != progress.startedAt) {
+                            refreshedRunAt = progress.startedAt
+                            refreshArchive()
+                        }
+                    }
+                }
+            }
+        }
         onEvent(DashboardUiEvent.RefreshArchive)
     }
 
@@ -129,6 +146,7 @@ class DashboardViewModel(
             DashboardUiEvent.AuditFeatureStore -> auditFeatureStore()
             DashboardUiEvent.InspectFeedbackReplayDataset -> inspectFeedbackReplayDataset()
             DashboardUiEvent.AuditCanonicalHistoryCoverage -> auditCanonicalHistoryCoverage()
+            DashboardUiEvent.AuditRawWebsiteCaptureInventory -> auditRawWebsiteCaptureInventory()
             is DashboardUiEvent.RequestForecast ->
                 requestForecast(event.productId, event.drawSlot)
             is DashboardUiEvent.RequestLottoForecast ->
@@ -989,6 +1007,99 @@ class DashboardViewModel(
         }
     }
 
+    /**
+     * Re-parses persisted UNPARSED captures offline. This audit never requests
+     * a provider, appends evidence, or writes Canonical History.
+     */
+    private fun auditRawWebsiteCaptureInventory() {
+        if (_uiState.value.rawWebsiteCaptureInventory.isLoading) return
+        val inventory = rawWebsiteCaptureInventory
+        if (inventory == null) {
+            _uiState.value = _uiState.value.copy(
+                rawWebsiteCaptureInventory = _uiState.value.rawWebsiteCaptureInventory.copy(
+                    isLoading = false,
+                    error = "Raw Website Capture Inventory is not configured."
+                )
+            )
+            return
+        }
+        _uiState.value = _uiState.value.copy(
+            rawWebsiteCaptureInventory = _uiState.value.rawWebsiteCaptureInventory.copy(
+                isLoading = true,
+                error = null
+            )
+        )
+        viewModelScope.launch {
+            try {
+                val report = withContext(Dispatchers.IO) { inventory.inspect() }
+                val productNames = LotteryProduct.entries.associate {
+                    it.productId to it.displayName
+                }
+                fun sourceLabel(sourceName: String): String = when (sourceName) {
+                    "XSKT_COM_VN" -> "XSKT"
+                    "MINH_CHINH" -> "Minh Chính"
+                    "MINH_NGOC_NET_VN" -> "Minh Ngọc"
+                    else -> sourceName
+                }
+                _uiState.value = _uiState.value.copy(
+                    rawWebsiteCaptureInventory = RawWebsiteCaptureInventoryUiState(
+                        isLoading = false,
+                        hasRun = true,
+                        totalStoredCaptureFiles = report.totalStoredCaptureFiles,
+                        readableCaptureCount = report.readableCaptureCount,
+                        unreadableCaptureCount = report.unreadableCaptureCount,
+                        discoveryCaptureCount = report.discoveryCaptureCount,
+                        datedResultCaptureCount = report.datedResultCaptureCount,
+                        legacyOrMissingProvenanceCount = report.legacyOrMissingProvenanceCount,
+                        rawBodyBlobCount = report.rawBodyBlobCount,
+                        rawStorageBytes = report.rawStorageBytes,
+                        products = report.products.map { row ->
+                            RawWebsiteCaptureProductUiState(
+                                productName = productNames[row.productId] ?: row.productId,
+                                candidateObservationCount = row.candidateObservationCount,
+                                distinctNaturalDrawIdCount = row.distinctNaturalDrawIdCount,
+                                unambiguousNaturalDrawIdCount = row.unambiguousNaturalDrawIdCount,
+                                latestNaturalDrawId = row.latestNaturalDrawId,
+                                contiguousLatestDrawCount = row.contiguousLatestDrawCount,
+                                ambiguousDrawIdCount = row.ambiguousNaturalDrawIds.size,
+                                conflictingPayloadDrawIdCount = row.conflictingPayloadDrawIds.size,
+                                minimumAcceptedDrawCount = row.minimumAcceptedDrawCount,
+                                maximumCaptureDrawCount = row.maximumCaptureDrawCount,
+                                targetReached = row.targetReached
+                            )
+                        },
+                        rows = report.rows.map { row ->
+                            RawWebsiteCaptureSourceRowUiState(
+                                sourceLabel = sourceLabel(row.source.name),
+                                productName = productNames[row.productId] ?: row.productId,
+                                captureCount = row.captureCount,
+                                parsedCandidateCount = row.parsedCandidateCount,
+                                distinctNaturalDrawIdCount = row.distinctNaturalDrawIdCount,
+                                unambiguousNaturalDrawIdCount = row.unambiguousNaturalDrawIdCount,
+                                contiguousLatestDrawCount = row.contiguousLatestDrawCount,
+                                latestNaturalDrawId = row.latestNaturalDrawId,
+                                ambiguousDrawIdCount = row.ambiguousNaturalDrawIds.size,
+                                conflictingPayloadDrawIdCount = row.conflictingPayloadDrawIds.size,
+                                parseFailureCount = row.parseFailureCount,
+                                accessThrottleCaptureCount = row.accessThrottleCaptureCount
+                            )
+                        }
+                    )
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    rawWebsiteCaptureInventory = _uiState.value.rawWebsiteCaptureInventory.copy(
+                        isLoading = false,
+                        error = "Không kiểm kê được RAW Data Lake: " +
+                            (error.message ?: error.javaClass.simpleName)
+                    )
+                )
+            }
+        }
+    }
+
     private fun auditCanonicalHistoryCoverage() {
         if (_uiState.value.canonicalHistoryCoverage.isLoading) return
         val useCase = auditCanonicalHistoryCoverageUseCase
@@ -1062,18 +1173,45 @@ class DashboardViewModel(
 
     private fun updateAllGames() {
         if (_uiState.value.updateAll.isRunning) return
+        val progressSource = updateAllGamesRunner as? UpdateAllGamesRunProgressSource
+        if (progressSource?.runProgress?.value?.isRunning == true) {
+            _uiState.value = stateReducer.updateAllProgress(
+                _uiState.value,
+                progressSource.runProgress.value
+            )
+            return
+        }
         _uiState.value = stateReducer.updateAllStarted(_uiState.value)
 
         viewModelScope.launch {
             try {
-                when (val result = updateAllGamesRunner.run(::applyUpdateAllGamesEvent)) {
+                val result = if (progressSource == null) {
+                    updateAllGamesRunner.run(::applyUpdateAllGamesEvent)
+                } else {
+                    updateAllGamesRunner.run()
+                }
+                when (result) {
                     is UpdateAllGamesRunResult.Completed -> Unit
-                    UpdateAllGamesRunResult.AlreadyRunning -> applyUpdateAllGamesEvent(
-                        UpdateAllGamesEvent.AlreadyRunning
-                    )
-                    is UpdateAllGamesRunResult.Rejected -> applyUpdateAllGamesEvent(
-                        UpdateAllGamesEvent.Rejected(result.reason)
-                    )
+                    UpdateAllGamesRunResult.AlreadyRunning -> {
+                        if (progressSource == null) {
+                            applyUpdateAllGamesEvent(UpdateAllGamesEvent.AlreadyRunning)
+                        } else {
+                            _uiState.value = stateReducer.updateAllProgress(
+                                _uiState.value,
+                                progressSource.runProgress.value
+                            )
+                        }
+                    }
+                    is UpdateAllGamesRunResult.Rejected -> {
+                        if (progressSource == null) {
+                            applyUpdateAllGamesEvent(UpdateAllGamesEvent.Rejected(result.reason))
+                        } else {
+                            _uiState.value = stateReducer.updateAllProgress(
+                                _uiState.value,
+                                progressSource.runProgress.value
+                            )
+                        }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

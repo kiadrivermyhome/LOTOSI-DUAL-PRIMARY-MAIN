@@ -6,7 +6,10 @@ import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceObservation
 import com.lotosi.app.domain.TwoOfThreeVerifier
 import com.lotosi.app.domain.VerificationStatus
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,7 +23,77 @@ class BulkSourceReservoirCoordinatorTest {
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
 
     @Test
-    fun pullsAllApprovedProductIndexesAndRoutesEveryVisibleIdentityThroughQuorumGate() = runBlocking {
+    fun foregroundAttemptObservesAnActiveBackgroundRunInsteadOfReplacingItsProgress() = runBlocking {
+        val enteredFetch = CompletableDeferred<Unit>()
+        val releaseFetch = CompletableDeferred<Unit>()
+        val body = "<html><body>fixture</body></html>".toByteArray()
+        val coordinator = BulkSourceReservoirCoordinator(
+            getProductCatalog = GetProductCatalogUseCase(),
+            httpFetcher = object : PrimarySourceHttpFetcher {
+                override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
+                    enteredFetch.complete(Unit)
+                    releaseFetch.await()
+                    return PrimarySourceHttpResult.Success(
+                        PrimarySourceHttpResponse(
+                            requestedUrl = requestedUrl,
+                            finalUrl = requestedUrl,
+                            statusCode = 200,
+                            contentType = "text/html",
+                            body = body,
+                            responseHeaders = emptyMap()
+                        )
+                    )
+                }
+            },
+            parser = object : PrimarySourceBatchParser {
+                override fun parseDiscoveryBatch(
+                    source: PrimarySource,
+                    query: PrimarySourceDiscoveryQuery,
+                    sourceUrl: String,
+                    rawEvidence: ByteArray,
+                    retrievedAt: Instant,
+                    requestedUrl: String,
+                    httpStatusCode: Int,
+                    responseHeaders: Map<String, String>
+                ): List<PrimarySourceCapture> = emptyList()
+
+                override fun parseDiscovery(
+                    source: PrimarySource,
+                    query: PrimarySourceDiscoveryQuery,
+                    sourceUrl: String,
+                    rawEvidence: ByteArray,
+                    retrievedAt: Instant,
+                    requestedUrl: String,
+                    httpStatusCode: Int,
+                    responseHeaders: Map<String, String>
+                ): SourceFetchResult = error("Exact draw parsing is not expected for an empty index fixture.")
+            },
+            evidenceStore = RecordingEvidenceStore(),
+            manualRefresh = RecordingManualRefreshRunner(),
+            historyReader = EmptyCanonicalHistoryReader(),
+            clock = clock,
+            maxRecordsPerProduct = 200
+        )
+
+        val background = async { coordinator.run() }
+        withTimeout(5_000) { enteredFetch.await() }
+        assertTrue(coordinator.runProgress.value.isRunning)
+        assertEquals(0, coordinator.runProgress.value.completedTasks)
+        assertEquals(
+            UpdateAllGamesRunResult.AlreadyRunning,
+            coordinator.run()
+        )
+        assertTrue("The rejected overlapping attempt must not clear the active run snapshot.", coordinator.runProgress.value.isRunning)
+
+        releaseFetch.complete(Unit)
+        assertTrue(background.await() is UpdateAllGamesRunResult.Completed)
+        assertTrue(!coordinator.runProgress.value.isRunning)
+        assertEquals(5, coordinator.runProgress.value.completedTasks)
+        assertTrue(coordinator.runProgress.value.completedAt != null)
+    }
+
+    @Test
+    fun unionsAllThreeValidatedIndexesAndUsesExactXskTWhenOnlyMinhNgocSeeds() = runBlocking {
         val requests = mutableListOf<Pair<PrimarySource, String>>()
         val fetcher = object : PrimarySourceHttpFetcher {
             override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
@@ -48,6 +121,7 @@ class BulkSourceReservoirCoordinatorTest {
                 httpStatusCode: Int,
                 responseHeaders: Map<String, String>
             ): List<PrimarySourceCapture> {
+                if (source != PrimarySource.MINH_NGOC_NET_VN) return emptyList()
                 val identities = when (query.productId) {
                     "LOTTO_5_35" -> listOf(
                         identity(query.productId, "01040", "DAY_13"),
@@ -69,9 +143,317 @@ class BulkSourceReservoirCoordinatorTest {
                 requestedUrl: String,
                 httpStatusCode: Int,
                 responseHeaders: Map<String, String>
-            ): SourceFetchResult = SourceFetchResult.Invalid("Unexpected exact-date lookup in bulk quorum test.")
+            ): SourceFetchResult = SourceFetchResult.Found(
+                capture(
+                    source = source,
+                    identity = identity(query.productId, query.targetDrawId!!, query.drawSlot),
+                    url = sourceUrl,
+                    raw = rawEvidence,
+                    retrievedAt = retrievedAt,
+                    requestedUrl = requestedUrl,
+                    status = httpStatusCode,
+                    headers = responseHeaders
+                )
+            )
         }
         val manual = RecordingManualRefreshRunner()
+        val evidenceStore = RecordingEvidenceStore()
+        val coordinator = BulkSourceReservoirCoordinator(
+            getProductCatalog = GetProductCatalogUseCase(),
+            httpFetcher = fetcher,
+            parser = batchParser,
+            evidenceStore = evidenceStore,
+            manualRefresh = manual,
+            historyReader = EmptyCanonicalHistoryReader(),
+            clock = clock,
+            maxRecordsPerProduct = 200
+        )
+
+        val result = coordinator.run()
+        val summary = (result as UpdateAllGamesRunResult.Completed).summary
+
+        assertEquals(5, summary.completedTasks)
+        assertEquals(21, requests.size) // 5 index requests per provider + 6 exact XSKT corroborations
+        assertEquals(11, requests.count { it.first == PrimarySource.XSKT_COM_VN })
+        assertEquals(5, requests.count { it.first == PrimarySource.MINH_NGOC_NET_VN })
+        assertEquals(5, requests.count { it.first == PrimarySource.MINH_CHINH })
+        assertTrue(requests.all { (_, url) -> url.startsWith("https://") })
+        assertEquals(6, manual.calls.size) // four single-draw products plus two Lotto sessions
+        assertTrue(manual.calls.all { it.captures.size == 2 })
+        assertTrue(manual.calls.all { call ->
+            call.captures.map { it.observation.source }.toSet() ==
+                setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_NGOC_NET_VN)
+        })
+        assertTrue(manual.calls.all {
+            TwoOfThreeVerifier().verify(it.identity, it.captures.map { c -> c.observation }).status ==
+                VerificationStatus.TRUE
+        })
+        assertEquals(6, summary.counts.saved)
+        // Parsed discovery records must enter Raw Evidence before the unchanged 2-of-3 gate.
+        assertEquals(6, evidenceStore.appendedRecords.size)
+        assertTrue(evidenceStore.appendedRecords.all {
+            it.observation.source == PrimarySource.MINH_NGOC_NET_VN
+        })
+        assertEquals(0, summary.counts.failed)
+        assertEquals(1, manual.calls.count {
+            it.identity.productId == "LOTTO_5_35" && it.identity.drawSlot == "DAY_13"
+        })
+        assertEquals(1, manual.calls.count {
+            it.identity.productId == "LOTTO_5_35" && it.identity.drawSlot == "NIGHT_21"
+        })
+    }
+
+
+    @Test
+    fun evidenceOnlyEnrichmentDeduplicatesRawEvidenceAndSchedulesOneSyncAfterWholeRun() = runBlocking {
+        val targetIdentity = identity("MEGA_6_45", "01595", "EVENING")
+        val secondIdentity = identity("POWER_6_55", "01431", "EVENING")
+        val identities = listOf(targetIdentity, secondIdentity)
+        val rawIndexBody = "<html><body>fixture</body></html>".toByteArray()
+        fun xsktIndexUrl(productId: String): String = when (productId) {
+            "MEGA_6_45" -> "https://xskt.com.vn/xsmega645/200-ngay"
+            "POWER_6_55" -> "https://xskt.com.vn/xspower/200-ngay"
+            else -> error("Unexpected test product: $productId")
+        }
+        val priorXsktCaptures = identities.map { draw ->
+            val url = xsktIndexUrl(draw.productId)
+            capture(
+                source = PrimarySource.XSKT_COM_VN,
+                identity = draw,
+                url = url,
+                raw = rawIndexBody,
+                retrievedAt = now.minusSeconds(3_600),
+                requestedUrl = url,
+                status = 200,
+                headers = mapOf("age" to "0")
+            )
+        }
+        val initialEvidence = priorXsktCaptures.map { previous ->
+            com.lotosi.app.domain.StoredSourceEvidence(
+                observation = previous.observation,
+                sourceUrl = previous.sourceUrl,
+                rawEvidence = previous.rawEvidence,
+                requestedUrl = previous.requestedUrl,
+                httpStatusCode = previous.httpStatusCode,
+                responseHeaders = previous.responseHeaders
+            )
+        }
+        val evidenceStore = RecordingEvidenceStore(initialEvidence)
+        val callbackObservedEvidenceCounts = mutableListOf<Int>()
+        val requests = mutableListOf<Pair<PrimarySource, String>>()
+        val fetcher = object : PrimarySourceHttpFetcher {
+            override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
+                requests += source to requestedUrl
+                return PrimarySourceHttpResult.Success(
+                    PrimarySourceHttpResponse(
+                        requestedUrl = requestedUrl,
+                        finalUrl = requestedUrl,
+                        statusCode = 200,
+                        contentType = "text/html",
+                        body = rawIndexBody,
+                        responseHeaders = mapOf("age" to "0")
+                    )
+                )
+            }
+        }
+        val parser = object : PrimarySourceBatchParser {
+            override fun parseDiscoveryBatch(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): List<PrimarySourceCapture> {
+                val draws = when (query.productId) {
+                    "LOTTO_5_35" -> listOf(
+                        identity(query.productId, "01040", "DAY_13"),
+                        identity(query.productId, "01041", "NIGHT_21")
+                    )
+                    else -> listOf(identity(query.productId, idFor(query.productId), "EVENING"))
+                }
+                return draws.map { draw ->
+                    capture(source, draw, sourceUrl, rawEvidence, retrievedAt, requestedUrl, httpStatusCode, responseHeaders)
+                }
+            }
+
+            override fun parseDiscovery(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): SourceFetchResult {
+                // Existing-history incremental refresh supplies an exact local date,
+                // not targetDrawId. The provider-issued Draw ID comes from the
+                // dated-page fixture; the date/slot remain separate identity fields.
+                val drawIdentity = if (query.localDate != null) {
+                    DrawIdentity(
+                        productId = query.productId,
+                        drawId = "01432",
+                        drawAt = query.localDate.atTime(18, 0)
+                            .atZone(com.lotosi.app.domain.LOTOSITime.zoneId)
+                            .toInstant(),
+                        drawSlot = query.drawSlot
+                    )
+                } else {
+                    identity(query.productId, requireNotNull(query.targetDrawId), query.drawSlot)
+                }
+                return SourceFetchResult.Found(
+                    capture(
+                        source = source,
+                        identity = drawIdentity,
+                        url = sourceUrl,
+                        raw = rawEvidence,
+                        retrievedAt = retrievedAt,
+                        requestedUrl = requestedUrl,
+                        status = httpStatusCode,
+                        headers = responseHeaders
+                    )
+                )
+            }
+        }
+        val manual = RecordingManualRefreshRunner()
+        val history = CanonicalHistoryFixtureReader(
+            identities.map { draw ->
+                val prior = priorXsktCaptures.single { it.observation.identity == draw }
+                CanonicalDrawHistoryEntry(
+                    identity = draw,
+                    poolId = draw.productId,
+                    payload = payload(draw.productId),
+                    verificationStatus = VerificationStatus.TRUE.name,
+                    evidenceSha256BySource = mapOf(
+                        PrimarySource.XSKT_COM_VN.name to prior.observation.sha256
+                    )
+                )
+            }
+        )
+        val completedBootstrapGate = InMemorySourceIndexPollingGate().apply {
+            // This fixture represents a device that already has the required
+            // historical index captures; the test below exercises daily enrichment.
+            listOf("MEGA_6_45", "POWER_6_55").forEach { productId ->
+                PrimarySource.ACTIVE_PRIMARY_SOURCES.forEach { source ->
+                    markInitialBootstrapCaptured(productId, source)
+                }
+            }
+        }
+        val coordinator = BulkSourceReservoirCoordinator(
+            getProductCatalog = GetProductCatalogUseCase(),
+            httpFetcher = fetcher,
+            parser = parser,
+            evidenceStore = evidenceStore,
+            manualRefresh = manual,
+            historyReader = history,
+            clock = clock,
+            maxRecordsPerProduct = 200,
+            sourceIndexPollingGate = completedBootstrapGate,
+            onDataChanged = {
+                // One callback after the complete run must see every persisted record.
+                callbackObservedEvidenceCounts += evidenceStore.listRecordIds().size
+            }
+        )
+
+        val result = coordinator.run()
+        val summary = (result as UpdateAllGamesRunResult.Completed).summary
+
+        assertEquals(5, summary.completedTasks)
+        // Existing Canonical products never re-download their 200-draw indexes.
+        // Only Saturday Power receives one dated result-page request per provider.
+        // Products without local history still perform their one-time initial intake.
+        assertEquals(5, summary.counts.saved)
+        assertEquals(0, summary.counts.alreadyCurrent)
+        assertEquals(0, summary.counts.failed)
+        assertEquals(5, manual.calls.size)
+        assertTrue(manual.calls.none { it.identity in identities })
+        assertTrue(manual.calls.any {
+            it.identity.productId == "POWER_6_55" && it.identity.drawId == "01432"
+        })
+
+        // Raw source observations are retained before the unchanged 2-of-3 gate.
+        // Three remaining products bootstrap their indexes; Power uses the
+        // three dated result pages only; Mega is not scheduled on Saturday.
+        assertEquals(15, evidenceStore.appendedRecords.size)
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH, PrimarySource.MINH_NGOC_NET_VN),
+            evidenceStore.appendedRecords.map { it.observation.source }.toSet()
+        )
+        assertEquals(17, evidenceStore.listRecordIds().size)
+        assertEquals(listOf(17), callbackObservedEvidenceCounts)
+        assertEquals(4, requests.count { it.first == PrimarySource.MINH_CHINH })
+        assertTrue(requests.none { (_, url) -> url.contains("xsmega645/200-ngay") })
+        assertTrue(requests.none { (_, url) -> url.contains("xspower/200-ngay") })
+    }
+
+    @Test
+    fun excludesAndReportsNaturalDrawIdWhenApprovedIndexesDisagreeOnExactDate() = runBlocking {
+        val requests = mutableListOf<Pair<PrimarySource, String>>()
+        val fetcher = object : PrimarySourceHttpFetcher {
+            override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
+                requests += source to requestedUrl
+                return PrimarySourceHttpResult.Success(
+                    PrimarySourceHttpResponse(
+                        requestedUrl = requestedUrl,
+                        finalUrl = requestedUrl,
+                        statusCode = 200,
+                        contentType = "text/html",
+                        body = "<html>raw index</html>".toByteArray(),
+                        responseHeaders = mapOf("age" to "0")
+                    )
+                )
+            }
+        }
+        val batchParser = object : PrimarySourceBatchParser {
+            override fun parseDiscoveryBatch(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): List<PrimarySourceCapture> {
+                val candidates = when (query.productId) {
+                    "LOTTO_5_35" -> listOf(
+                        identity(query.productId, "01040", "DAY_13"),
+                        identity(query.productId, "01041", "NIGHT_21")
+                    )
+                    else -> listOf(identity(query.productId, idFor(query.productId), "EVENING"))
+                }
+                return candidates.map { base ->
+                    val draw = if (
+                        query.productId == "MEGA_6_45" &&
+                        source == PrimarySource.MINH_CHINH
+                    ) {
+                        base.copy(drawAt = base.drawAt.minusSeconds(24 * 60 * 60L))
+                    } else base
+                    capture(
+                        source, draw, sourceUrl, rawEvidence, retrievedAt,
+                        requestedUrl, httpStatusCode, responseHeaders
+                    )
+                }
+            }
+
+            override fun parseDiscovery(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): SourceFetchResult {
+                throw AssertionError("Conflicting candidate must not trigger a guessed exact-date fetch.")
+            }
+        }
+        val manual = RecordingManualRefreshRunner()
+        val completedSessions = mutableListOf<Pair<String, String?>>()
         val coordinator = BulkSourceReservoirCoordinator(
             getProductCatalog = GetProductCatalogUseCase(),
             httpFetcher = fetcher,
@@ -83,26 +465,30 @@ class BulkSourceReservoirCoordinatorTest {
             maxRecordsPerProduct = 200
         )
 
-        val result = coordinator.run()
+        val result = coordinator.run { event ->
+            if (event is UpdateAllGamesEvent.SessionCompleted) {
+                completedSessions += event.task.productId to event.outcome.summaryMessage
+            }
+        }
         val summary = (result as UpdateAllGamesRunResult.Completed).summary
 
         assertEquals(5, summary.completedTasks)
-        assertEquals(15, requests.size) // 3 approved source indexes x 5 products
-        assertTrue(requests.all { (_, url) -> url.startsWith("https://") })
-        assertEquals(6, manual.calls.size) // four single-draw products plus two Lotto sessions
-        assertTrue(manual.calls.all { it.captures.size == 3 })
-        assertTrue(manual.calls.all {
-            TwoOfThreeVerifier().verify(it.identity, it.captures.map { c -> c.observation }).status ==
-                VerificationStatus.TRUE
-        })
-        assertEquals(6, summary.counts.saved)
-        assertEquals(0, summary.counts.failed)
-        assertEquals(1, manual.calls.count {
-            it.identity.productId == "LOTTO_5_35" && it.identity.drawSlot == "DAY_13"
-        })
-        assertEquals(1, manual.calls.count {
-            it.identity.productId == "LOTTO_5_35" && it.identity.drawSlot == "NIGHT_21"
-        })
+        assertEquals(1, summary.counts.failed)
+        // MEGA's conflicted identity is excluded; the other four products
+        // contribute five draw identities because Lotto retains both sessions.
+        assertEquals(5, summary.counts.saved)
+        assertEquals(5, manual.calls.size)
+        assertTrue(manual.calls.none { it.identity.productId == "MEGA_6_45" })
+        assertEquals(15, requests.size)
+        assertEquals(
+            PrimarySource.ACTIVE_PRIMARY_SOURCES.associateWith { 5 },
+            PrimarySource.ACTIVE_PRIMARY_SOURCES.associateWith { source ->
+                requests.count { it.first == source }
+            }
+        )
+        val megaSummary = completedSessions.single { it.first == "MEGA_6_45" }.second.orEmpty()
+        assertTrue(megaSummary.contains("mã kỳ mơ hồ bị loại"))
+        assertTrue(megaSummary.contains(idFor("MEGA_6_45")))
     }
 
     private fun idFor(productId: String): String = when (productId) {
@@ -205,10 +591,15 @@ class BulkSourceReservoirCoordinatorTest {
         }
     }
 
-    private class RecordingEvidenceStore : com.lotosi.app.domain.SourceEvidenceStore {
-        private val records = mutableListOf<com.lotosi.app.domain.StoredSourceEvidence>()
+    private class RecordingEvidenceStore(
+        initialRecords: List<com.lotosi.app.domain.StoredSourceEvidence> = emptyList()
+    ) : com.lotosi.app.domain.SourceEvidenceStore {
+        private val records = initialRecords.toMutableList()
+        val appendedRecords = mutableListOf<com.lotosi.app.domain.StoredSourceEvidence>()
+
         override fun append(record: com.lotosi.app.domain.StoredSourceEvidence): String {
             records += record
+            appendedRecords += record
             return record.observation.sha256
         }
         override fun read(recordId: String): com.lotosi.app.domain.StoredSourceEvidence? =
@@ -219,5 +610,16 @@ class BulkSourceReservoirCoordinatorTest {
     private class EmptyCanonicalHistoryReader : ProductSlotCanonicalHistoryReader {
         override fun readSessionHistory(productId: String, drawSlot: String): List<CanonicalDrawHistoryEntry> =
             emptyList()
+    }
+
+    private class CanonicalHistoryFixtureReader(
+        private val entries: List<CanonicalDrawHistoryEntry>
+    ) : ProductSlotCanonicalHistoryReader {
+        override fun readSessionHistory(
+            productId: String,
+            drawSlot: String
+        ): List<CanonicalDrawHistoryEntry> = entries.filter {
+            it.identity.productId == productId && it.identity.drawSlot == drawSlot
+        }
     }
 }

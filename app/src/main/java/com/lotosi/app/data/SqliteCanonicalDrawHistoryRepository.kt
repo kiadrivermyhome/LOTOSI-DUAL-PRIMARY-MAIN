@@ -39,6 +39,12 @@ enum class CanonicalDrawWriteResult {
     CONFLICT_REJECTED
 }
 
+data class CanonicalHistoryAppendMergeSummary(
+    val canonicalRecordsAdded: Int,
+    val evidenceReferencesAdded: Int,
+    val auditAttemptsAdded: Int
+)
+
 data class CanonicalHistoryStorageStats(
     val recordCount: Int,
     val recordsByProduct: Map<String, Int>,
@@ -716,6 +722,323 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 groups.put(prize, JSONArray(values))
             }
             groups.toString()
+        }
+    }
+
+    /**
+     * Appends a verified Data Pool SQLite snapshot without replacing local history.
+     * Existing identities are retained; an overlapping row is accepted only when
+     * its immutable pool/payload and source evidence references are identical.
+     * Every table merge is committed in one SQLite transaction.
+     */
+    fun appendOnlyMergeFromSnapshot(snapshot: File): CanonicalHistoryAppendMergeSummary {
+        require(snapshot.isFile && snapshot.canRead()) {
+            "Append-only Data Pool snapshot is missing or unreadable."
+        }
+        validateAppendSnapshot(snapshot)
+
+        val db = writableDatabase
+        val escapedPath = snapshot.absolutePath.replace("'", "''")
+        var attached = false
+        var summary: CanonicalHistoryAppendMergeSummary? = null
+        try {
+            db.execSQL("ATTACH DATABASE '$escapedPath' AS incoming_pool")
+            attached = true
+            db.beginTransaction()
+            try {
+                fun hasRows(sql: String): Boolean =
+                    db.rawQuery(sql, null).use { cursor ->
+                        cursor.moveToFirst() && cursor.getLong(0) > 0L
+                    }
+
+                check(!hasRows(
+                    """
+                    SELECT COUNT(*)
+                    FROM main.canonical_draws AS local
+                    JOIN incoming_pool.canonical_draws AS incoming
+                      ON local.product_id = incoming.product_id
+                     AND ltrim(local.draw_id, '0') = ltrim(incoming.draw_id, '0')
+                    WHERE local.draw_id IS NOT incoming.draw_id
+                       OR local.draw_at_epoch_ms IS NOT incoming.draw_at_epoch_ms
+                       OR local.draw_slot IS NOT incoming.draw_slot
+                    """.trimIndent()
+                )) {
+                    "Append-only Data Pool contains a conflicting natural Draw ID identity."
+                }
+
+                check(!hasRows(
+                    """
+                    SELECT COUNT(*)
+                    FROM main.canonical_draws AS local
+                    JOIN incoming_pool.canonical_draws AS incoming
+                      ON local.product_id = incoming.product_id
+                     AND local.draw_id = incoming.draw_id
+                     AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
+                     AND local.draw_slot = incoming.draw_slot
+                    WHERE local.pool_id IS NOT incoming.pool_id
+                       OR local.payload_kind IS NOT incoming.payload_kind
+                       OR local.payload_data IS NOT incoming.payload_data
+                       OR local.verification_status IS NOT incoming.verification_status
+                    """.trimIndent()
+                )) {
+                    "Append-only Data Pool conflicts with an existing canonical payload; no rows were changed."
+                }
+
+                check(!hasRows(
+                    """
+                    SELECT COUNT(*)
+                    FROM main.canonical_draw_evidence AS local
+                    JOIN incoming_pool.canonical_draw_evidence AS incoming
+                      ON local.product_id = incoming.product_id
+                     AND local.draw_id = incoming.draw_id
+                     AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
+                     AND local.draw_slot = incoming.draw_slot
+                     AND local.source_id = incoming.source_id
+                    WHERE local.evidence_sha256 IS NOT incoming.evidence_sha256
+                    """.trimIndent()
+                )) {
+                    "Append-only Data Pool conflicts with an existing immutable source-evidence link."
+                }
+
+                check(!hasRows(
+                    """
+                    SELECT COUNT(*)
+                    FROM main.source_reconciliation_audits AS local
+                    JOIN incoming_pool.source_reconciliation_audits AS incoming
+                      ON local.attempt_id = incoming.attempt_id
+                    WHERE local.product_id IS NOT incoming.product_id
+                       OR local.draw_id IS NOT incoming.draw_id
+                       OR local.draw_at_epoch_ms IS NOT incoming.draw_at_epoch_ms
+                       OR local.draw_slot IS NOT incoming.draw_slot
+                       OR local.evaluated_at_iso IS NOT incoming.evaluated_at_iso
+                       OR local.verification_status IS NOT incoming.verification_status
+                       OR local.training_eligible IS NOT incoming.training_eligible
+                       OR local.agreeing_sources IS NOT incoming.agreeing_sources
+                       OR local.dissenting_sources IS NOT incoming.dissenting_sources
+                       OR local.unusable_sources IS NOT incoming.unusable_sources
+                       OR local.verification_reason IS NOT incoming.verification_reason
+                       OR local.detail IS NOT incoming.detail
+                    """.trimIndent()
+                )) {
+                    "Append-only Data Pool conflicts with an existing immutable reconciliation audit."
+                }
+
+                check(!hasRows(
+                    """
+                    SELECT COUNT(*)
+                    FROM main.source_reconciliation_source_audits AS local
+                    JOIN incoming_pool.source_reconciliation_source_audits AS incoming
+                      ON local.attempt_id = incoming.attempt_id
+                     AND local.source_id = incoming.source_id
+                    WHERE local.outcome IS NOT incoming.outcome
+                       OR local.evidence_record_id IS NOT incoming.evidence_record_id
+                       OR local.normalized_result IS NOT incoming.normalized_result
+                       OR local.retrieved_at_iso IS NOT incoming.retrieved_at_iso
+                       OR local.parser_version IS NOT incoming.parser_version
+                       OR local.raw_sha256 IS NOT incoming.raw_sha256
+                    """.trimIndent()
+                )) {
+                    "Append-only Data Pool conflicts with an existing immutable source audit."
+                }
+
+                fun count(table: String): Int =
+                    db.rawQuery("SELECT COUNT(*) FROM main.$table", null).use { cursor ->
+                        check(cursor.moveToFirst()) { "Could not count merged $table." }
+                        cursor.getInt(0)
+                    }
+
+                val canonicalBefore = count("canonical_draws")
+                val evidenceBefore = count("canonical_draw_evidence")
+                val auditBefore = count("source_reconciliation_audits")
+
+                db.execSQL(
+                    """
+                    INSERT INTO main.canonical_draws (
+                        product_id, draw_id, draw_at_epoch_ms, draw_slot, pool_id,
+                        payload_kind, payload_data, verification_status, saved_at_epoch_ms
+                    )
+                    SELECT incoming.product_id, incoming.draw_id, incoming.draw_at_epoch_ms,
+                           incoming.draw_slot, incoming.pool_id, incoming.payload_kind,
+                           incoming.payload_data, incoming.verification_status,
+                           incoming.saved_at_epoch_ms
+                    FROM incoming_pool.canonical_draws AS incoming
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM main.canonical_draws AS local
+                        WHERE local.product_id = incoming.product_id
+                          AND local.draw_id = incoming.draw_id
+                          AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
+                          AND local.draw_slot = incoming.draw_slot
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO main.canonical_draw_evidence (
+                        product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id, evidence_sha256
+                    )
+                    SELECT incoming.product_id, incoming.draw_id, incoming.draw_at_epoch_ms,
+                           incoming.draw_slot, incoming.source_id, incoming.evidence_sha256
+                    FROM incoming_pool.canonical_draw_evidence AS incoming
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM main.canonical_draw_evidence AS local
+                        WHERE local.product_id = incoming.product_id
+                          AND local.draw_id = incoming.draw_id
+                          AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
+                          AND local.draw_slot = incoming.draw_slot
+                          AND local.source_id = incoming.source_id
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO main.source_reconciliation_audits (
+                        attempt_id, product_id, draw_id, draw_at_epoch_ms, draw_slot,
+                        evaluated_at_iso, verification_status, training_eligible,
+                        agreeing_sources, dissenting_sources, unusable_sources,
+                        verification_reason, detail
+                    )
+                    SELECT incoming.attempt_id, incoming.product_id, incoming.draw_id,
+                           incoming.draw_at_epoch_ms, incoming.draw_slot,
+                           incoming.evaluated_at_iso, incoming.verification_status,
+                           incoming.training_eligible, incoming.agreeing_sources,
+                           incoming.dissenting_sources, incoming.unusable_sources,
+                           incoming.verification_reason, incoming.detail
+                    FROM incoming_pool.source_reconciliation_audits AS incoming
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM main.source_reconciliation_audits AS local
+                        WHERE local.attempt_id = incoming.attempt_id
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO main.source_reconciliation_source_audits (
+                        attempt_id, source_id, outcome, evidence_record_id,
+                        normalized_result, retrieved_at_iso, parser_version, raw_sha256
+                    )
+                    SELECT incoming.attempt_id, incoming.source_id, incoming.outcome,
+                           incoming.evidence_record_id, incoming.normalized_result,
+                           incoming.retrieved_at_iso, incoming.parser_version, incoming.raw_sha256
+                    FROM incoming_pool.source_reconciliation_source_audits AS incoming
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM main.source_reconciliation_source_audits AS local
+                        WHERE local.attempt_id = incoming.attempt_id
+                          AND local.source_id = incoming.source_id
+                    )
+                    """.trimIndent()
+                )
+
+                db.rawQuery("PRAGMA foreign_key_check", null).use { cursor ->
+                    check(!cursor.moveToFirst()) {
+                        "Append-only Data Pool merge would create a foreign-key violation."
+                    }
+                }
+
+                // Read every canonical row before commit so integrity failures roll back
+                // this entire merge rather than leaving partially accepted data.
+                readHistory()
+
+                summary = CanonicalHistoryAppendMergeSummary(
+                    canonicalRecordsAdded = count("canonical_draws") - canonicalBefore,
+                    evidenceReferencesAdded = count("canonical_draw_evidence") - evidenceBefore,
+                    auditAttemptsAdded = count("source_reconciliation_audits") - auditBefore
+                )
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        } finally {
+            if (attached) {
+                db.execSQL("DETACH DATABASE incoming_pool")
+            }
+        }
+        return requireNotNull(summary)
+    }
+
+    private fun validateAppendSnapshot(snapshot: File) {
+        SQLiteDatabase.openDatabase(
+            snapshot.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        ).use { incoming ->
+            incoming.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getString(0) == "ok" && !cursor.moveToNext()) {
+                    "Append-only Data Pool snapshot failed SQLite integrity_check."
+                }
+            }
+            incoming.rawQuery("PRAGMA user_version", null).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getInt(0) == DATABASE_VERSION) {
+                    "Append-only Data Pool snapshot has an incompatible database schema."
+                }
+            }
+            val tables = mutableSetOf<String>()
+            incoming.rawQuery(
+                "SELECT name FROM sqlite_master WHERE type = 'table'",
+                null
+            ).use { cursor ->
+                while (cursor.moveToNext()) tables += cursor.getString(0)
+            }
+            val requiredTables = setOf(
+                "canonical_draws",
+                "canonical_draw_evidence",
+                "source_reconciliation_audits",
+                "source_reconciliation_source_audits"
+            )
+            check(requiredTables.all { it in tables }) {
+                "Append-only Data Pool snapshot is missing required LOTOSI tables."
+            }
+            incoming.rawQuery("PRAGMA foreign_key_check", null).use { cursor ->
+                check(!cursor.moveToFirst()) {
+                    "Append-only Data Pool snapshot contains foreign-key violations."
+                }
+            }
+            incoming.rawQuery(
+                """
+                SELECT COUNT(*) FROM canonical_draws AS draw
+                WHERE (
+                    SELECT COUNT(*) FROM canonical_draw_evidence AS evidence
+                    WHERE evidence.product_id = draw.product_id
+                      AND evidence.draw_id = draw.draw_id
+                      AND evidence.draw_at_epoch_ms = draw.draw_at_epoch_ms
+                      AND evidence.draw_slot = draw.draw_slot
+                ) < 2
+                """.trimIndent(),
+                null
+            ).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                    "Append-only Data Pool contains a canonical draw without two independent source evidence references."
+                }
+            }
+            incoming.rawQuery(
+                """
+                SELECT COUNT(*) FROM canonical_draw_evidence
+                WHERE source_id NOT IN ('XSKT_COM_VN', 'MINH_CHINH', 'MINH_NGOC_NET_VN')
+                """.trimIndent(),
+                null
+            ).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                    "Append-only Data Pool contains evidence from an unapproved provider."
+                }
+            }
+            incoming.rawQuery(
+                """
+                SELECT COUNT(*)
+                FROM canonical_draws AS first
+                JOIN canonical_draws AS second
+                  ON first.product_id = second.product_id
+                 AND ltrim(first.draw_id, '0') = ltrim(second.draw_id, '0')
+                 AND (
+                    first.draw_id IS NOT second.draw_id
+                    OR first.draw_at_epoch_ms IS NOT second.draw_at_epoch_ms
+                    OR first.draw_slot IS NOT second.draw_slot
+                 )
+                """.trimIndent(),
+                null
+            ).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                    "Append-only Data Pool snapshot contains an ambiguous natural Draw ID."
+                }
+            }
         }
     }
 

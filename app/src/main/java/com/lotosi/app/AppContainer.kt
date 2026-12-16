@@ -13,14 +13,15 @@ import com.lotosi.app.data.FileP6PairedChampionChallengerReportRepository
 import com.lotosi.app.data.LOTOSIBackupCoordinator
 import com.lotosi.app.data.LOTOSIBackupRestoreCoordinator
 import com.lotosi.app.data.FileImmutableEvidenceRepository
-import com.lotosi.app.data.SharedPreferencesDrawSyncCheckpointStore
 import com.lotosi.app.data.FileNeuralCheckpointRepository
 import com.lotosi.app.data.FileTrainingReceiptRepository
 import com.lotosi.app.data.ApprovedPrimarySourceHttpClient
+import com.lotosi.app.data.RawWebsiteCaptureClient
+import com.lotosi.app.data.RawWebsiteCaptureInventory
+import com.lotosi.app.data.FileRawWebsiteCaptureRepository
 import com.lotosi.app.data.HttpPrimarySourceAdapter
 import com.lotosi.app.data.ManualRefreshCoordinator
 import com.lotosi.app.data.BulkSourceReservoirCoordinator
-import com.lotosi.app.data.LatestDrawDiscoveryCoordinator
 import com.lotosi.app.data.PrimarySource
 import com.lotosi.app.data.PrimarySourceHtmlParser
 import com.lotosi.app.data.SqliteCanonicalDrawHistoryRepository
@@ -89,9 +90,11 @@ class AppContainer(context: Context) {
     // Deterministic control-plane routing; this does not start prediction or training.
     val globalSupervisor = LOTOSIGlobalSupervisor()
     val getProductCatalog = GetProductCatalogUseCase()
-    val immutableEvidenceRepository = FileImmutableEvidenceRepository(
-        java.io.File(context.filesDir, "immutable-source-evidence")
-    )
+    // One physical Master Raw Lake; parser-verified evidence and UNPARSED captures
+    // remain in separate typed namespaces with lossless, idempotent legacy migration.
+    val masterRawLakeStorage = com.lotosi.app.data.MasterRawLakeStorage(context.filesDir)
+    val immutableEvidenceRepository = masterRawLakeStorage.immutableEvidenceRepository
+    val rawWebsiteCaptureRepository = masterRawLakeStorage.rawWebsiteCaptureRepository
     val canonicalDrawHistoryRepository = SqliteCanonicalDrawHistoryRepository(context)
     val backupCoordinator = LOTOSIBackupCoordinator(context.applicationContext, canonicalDrawHistoryRepository)
     val backupRestoreCoordinator = LOTOSIBackupRestoreCoordinator(context.applicationContext, canonicalDrawHistoryRepository)
@@ -99,6 +102,7 @@ class AppContainer(context: Context) {
         context.applicationContext,
         canonicalDrawHistoryRepository,
         immutableEvidenceRepository,
+        rawWebsiteCaptureRepository,
         backupRestoreCoordinator
     )
     val githubDeviceAuthRepository =
@@ -106,11 +110,20 @@ class AppContainer(context: Context) {
     val githubDeviceSyncSnapshotExporter = com.lotosi.app.data.LOTOSIDeviceSyncSnapshotExporter(
         context.applicationContext,
         canonicalDrawHistoryRepository,
-        immutableEvidenceRepository
+        immutableEvidenceRepository,
+        rawWebsiteCaptureRepository
     )
     val githubDeviceSyncUploader = com.lotosi.app.data.GitHubDeviceSyncUploader(
         context.applicationContext,
         githubDeviceAuthRepository
+    )
+    // Provider requests are bounded per product/source/day; Lotto keeps distinct
+    // DAY_13 and NIGHT_21 request windows. Exact dated pages are attempted once per Draw ID.
+    val sourceIndexPollingGate = com.lotosi.app.data.SharedPreferencesSourceIndexPollingGate(
+        context.getSharedPreferences("lotosi-source-index-polling-v1", Context.MODE_PRIVATE)
+    )
+    val exactDrawLookupGate = com.lotosi.app.data.SharedPreferencesExactDrawLookupGate(
+        context.getSharedPreferences("lotosi-exact-draw-lookup-v1", Context.MODE_PRIVATE)
     )
     // Immutable forecast/evaluation journals are passive until an approved predictor caller supplies a receipt.
     val forecastReceiptRepository: ForecastReceiptStore = FileForecastReceiptRepository(
@@ -385,31 +398,25 @@ class AppContainer(context: Context) {
     val createVerifiedPoolRecord = CreateVerifiedPoolRecordUseCase(
         evaluateStoredTrainingAdmission
     )
+    // Provider-scoped raw intake is independent from the strict parser/quorum pipeline.
+    // It accepts only HTTPS hosts belonging to one of the three approved sources and
+    // persists provenance-complete UNPARSED captures; it never writes Canonical History.
+    val rawWebsiteCaptureClient = RawWebsiteCaptureClient(captureStore = rawWebsiteCaptureRepository)
     val primarySourceHttpClient = ApprovedPrimarySourceHttpClient()
     val primarySourceHtmlParser = PrimarySourceHtmlParser()
+    val rawWebsiteCaptureInventory = RawWebsiteCaptureInventory(
+        store = rawWebsiteCaptureRepository,
+        parser = primarySourceHtmlParser
+    )
     val primarySourceAdapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
         HttpPrimarySourceAdapter(source, primarySourceHttpClient, primarySourceHtmlParser, evidenceStore = immutableEvidenceRepository)
     }
-    val drawSyncCheckpointStore = SharedPreferencesDrawSyncCheckpointStore(
-        context.getSharedPreferences("lotosi-draw-sync-checkpoints-v1", Context.MODE_PRIVATE)
-    )
     val manualRefreshCoordinator = ManualRefreshCoordinator(
         adapters = primarySourceAdapters,
         evidenceStore = immutableEvidenceRepository,
         createVerifiedPoolRecord = createVerifiedPoolRecord,
         historyRepository = canonicalDrawHistoryRepository,
-        reconciliationAuditStore = canonicalDrawHistoryRepository,
-        onCanonicalRecordInserted = {
-            com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(context.applicationContext)
-        }
-    )
-    // Date-scoped discovery shares the approved adapters but never writes history or trains.
-    // The ViewModel chooses one exact missing/new date; production discovery must not
-    // crawl backward across already-inspected dates.
-    val latestDrawDiscoveryCoordinator = LatestDrawDiscoveryCoordinator(
-        primarySourceAdapters,
-        maxLookbackDays = 1,
-        clock = clock
+        reconciliationAuditStore = canonicalDrawHistoryRepository
     )
     // One app-scoped updater serializes all six sessions across ViewModel recreation.
     // Bulk acquisition fills the local raw-evidence reservoir before the
@@ -417,11 +424,19 @@ class AppContainer(context: Context) {
     val updateAllGamesCoordinator = BulkSourceReservoirCoordinator(
         getProductCatalog = getProductCatalog,
         httpFetcher = primarySourceHttpClient,
+        rawCaptureClient = rawWebsiteCaptureClient,
         parser = primarySourceHtmlParser,
         evidenceStore = immutableEvidenceRepository,
         manualRefresh = manualRefreshCoordinator,
         historyReader = canonicalDrawHistoryRepository,
         clock = clock,
-        maxRecordsPerProduct = 200
+        maxRecordsPerProduct = 200,
+        // Bulk intake batches all Canonical/evidence writes and requests one sync
+        // after the complete run, rather than replacing WorkManager work per draw.
+        onDataChanged = {
+            com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(context.applicationContext)
+        },
+        sourceIndexPollingGate = sourceIndexPollingGate,
+        exactDrawLookupGate = exactDrawLookupGate
     )
 }

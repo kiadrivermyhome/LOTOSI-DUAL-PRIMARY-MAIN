@@ -96,10 +96,11 @@ def verify(root: Path) -> list[str]:
     transport = transport_path.read_text(encoding="utf-8")
     require('url.protocol.equals("https", true)' in transport,
             "provider transport must require HTTPS at each request/redirect")
-    require("instanceFollowRedirects = false" in transport and
+    require('.followRedirects(false)' in transport and
+            '.followSslRedirects(false)' in transport and
             "isAllowed(destination, allowed)" in transport,
             "provider redirects must be disabled by default and validated hop by hop")
-    require('host.endsWith("." + it)' in transport,
+    require('host.endsWith(".$it")' in transport,
             "provider host allowlist must reject lookalike domains")
     checks.append("Network security rejects cleartext, untrusted CAs and unapproved provider hosts")
 

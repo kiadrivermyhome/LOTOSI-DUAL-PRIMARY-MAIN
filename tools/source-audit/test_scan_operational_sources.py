@@ -84,12 +84,56 @@ class ScanOperationalSourcesTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("2 archive members inspected", result.stdout)
 
+    def test_allows_vietlott_product_label_with_approved_provider_provenance(self):
+        path = self.root / "data/vietlott-product-metadata.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            '{"operator":"Vietlott","product":"MEGA_6_45",'
+            '"provider":"XSKT_COM_VN","providerHost":"xskt.com.vn"}\\n',
+            encoding="utf-8",
+        )
+        result = self.scan()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
     def test_corrupt_zip_signature_fails_closed(self):
         path = self.root / "app/src/test/resources/corrupt.bin"
         path.write_bytes(b"PK\x03\x04not-a-real-zip")
         result = self.scan()
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
         self.assertIn("Unreadable ZIP archive", result.stderr)
+
+
+class LottoSessionCaptureWorkflowContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        repository_root = SCRIPT.parents[2]
+        cls.workflow = (
+            repository_root / ".github/workflows/lotto-session-raw-capture.yml"
+        ).read_text(encoding="utf-8")
+
+    def test_requested_slot_is_not_misrepresented_as_observed_draw_slot(self):
+        self.assertEqual(2, self.workflow.count('"requestedSlot": slot'))
+        self.assertIn(
+            '"slotEvidencePolicy": "REQUESTED_SLOT_IS_NOT_RESULT_EVIDENCE"',
+            self.workflow,
+        )
+        self.assertNotIn('"drawSlot": slot', self.workflow)
+        self.assertNotIn('"sessionHourVietnam": session_hour', self.workflow)
+        self.assertIn("requestedSlot is request context only", self.workflow)
+        self.assertIn(
+            "natural Draw ID, date, slot and result must be parsed from each provider",
+            self.workflow,
+        )
+
+    def test_capture_workflow_keeps_the_three_approved_provider_domains(self):
+        for host in (
+            "xskt.com.vn",
+            "minhchinh.com",
+            "xosominhngoc.net.vn",
+        ):
+            with self.subTest(host=host):
+                self.assertIn(host, self.workflow)
+        self.assertNotIn("vietlott.vn", self.workflow.lower())
 
 
 if __name__ == "__main__":

@@ -186,6 +186,58 @@ class PrimarySourceHtmlParserTest {
         }
     }
 
+    @Test
+    fun batchParserPreservesDuplicateNaturalDrawIdsForCoordinatorAudit() {
+        val duplicateMegaIndex = """
+            <html><body>
+              <div id="center-content"><div class="box-kq-toanquoc">
+                <h1>Xổ số Mega 6/45 200 ngày</h1>
+              </div></div>
+              <div class="box-ketqua">
+                <h2>XS Mega 6/45 ngày 27-11-2026</h2>
+                <table class="result">
+                  <tr><td class="kmt">Kỳ mở thưởng:
+                    <a href="/xsmega645/ngay-27-11-2026"><b>#01594</b></a>
+                  </td></tr>
+                  <tr><td class="megaresult">05 23 27 35 38 45</td></tr>
+                </table>
+              </div>
+              <div class="box-ketqua">
+                <h2>XS Mega 6/45 ngày 29-11-2026</h2>
+                <table class="result">
+                  <tr><td class="kmt">Kỳ mở thưởng:
+                    <a href="/xsmega645/ngay-29-11-2026"><b>#01594</b></a>
+                  </td></tr>
+                  <tr><td class="megaresult">02 15 31 36 43 44</td></tr>
+                </table>
+              </div>
+            </body></html>
+        """.trimIndent()
+
+        val captures = parser.parseDiscoveryBatch(
+            source = PrimarySource.XSKT_COM_VN,
+            query = PrimarySourceDiscoveryQuery(
+                productId = "MEGA_6_45",
+                localDate = null,
+                drawSlot = "EVENING"
+            ),
+            sourceUrl = "https://xskt.com.vn/xsmega645/200-ngay",
+            rawEvidence = duplicateMegaIndex.toByteArray(Charsets.UTF_8),
+            retrievedAt = retrievedAt
+        )
+
+        assertEquals(2, captures.size)
+        assertEquals(setOf("01594"), captures.map { it.observation.identity.drawId }.toSet())
+        assertEquals(
+            setOf("2026-11-27", "2026-11-29"),
+            captures.map {
+                it.observation.identity.drawAt.atZone(com.lotosi.app.domain.LOTOSITime.zoneId)
+                    .toLocalDate().toString()
+            }.toSet()
+        )
+        assertEquals(2, captures.map { it.observation.normalizedResult }.distinct().size)
+    }
+
     @Test fun everyActiveProviderParsesAllFiveProductsAndBothLottoSlots() {
         val fixtures = mapOf(
             PrimarySource.XSKT_COM_VN to xsktFixture,

@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import kotlinx.coroutines.flow.StateFlow
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -142,6 +143,21 @@ sealed interface UpdateAllGamesEvent {
     data class RunCompleted(val summary: UpdateAllGamesRunSummary) : UpdateAllGamesEvent
     data object AlreadyRunning : UpdateAllGamesEvent
     data class Rejected(val reason: String) : UpdateAllGamesEvent
+}
+
+data class UpdateAllGamesRunProgress(
+    val isRunning: Boolean = false,
+    val totalTasks: Int = 6,
+    val completedTasks: Int = 0,
+    val currentTask: UpdateAllGamesTask? = null,
+    val startedAt: Instant? = null,
+    val completedAt: Instant? = null,
+    val counts: UpdateAllGamesCounts = UpdateAllGamesCounts(),
+    val summary: String = "Chưa chạy cập nhật."
+)
+
+interface UpdateAllGamesRunProgressSource {
+    val runProgress: StateFlow<UpdateAllGamesRunProgress>
 }
 
 interface UpdateAllGamesRunner {

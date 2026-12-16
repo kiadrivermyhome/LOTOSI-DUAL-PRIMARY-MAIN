@@ -128,7 +128,8 @@ internal class DashboardScreenRenderer(
     private val onInspectBackupFile: () -> Unit = {},
     private val githubSyncConfigured: Boolean = false,
     private val githubSyncAuthorized: Boolean = false,
-    private val onConnectGitHubSync: () -> Unit = {}
+    private val onConnectGitHubSync: () -> Unit = {},
+    private val onAuditRawWebsiteCaptureInventory: () -> Unit = {}
 ) {
     private enum class Destination { HOME, ARCHIVE, STATISTICS, REPORTS, SETTINGS }
 
@@ -249,6 +250,7 @@ internal class DashboardScreenRenderer(
             Destination.ARCHIVE -> renderArchive(
                 current.archive,
                 current.canonicalHistoryCoverage,
+                current.rawWebsiteCaptureInventory,
                 current.pairwiseOverlap,
                 current.neuralAudit,
                 current.g3OosInventory,
@@ -471,6 +473,7 @@ internal class DashboardScreenRenderer(
             ).apply { topMargin = dp(12) }
         )
         addCard(summaryCard)
+
 
         addSectionHeading(
             "G2 SHADOW · MEGA 6/45 & POWER 6/55",
@@ -2416,6 +2419,7 @@ internal class DashboardScreenRenderer(
     private fun renderArchive(
         archive: ArchiveOverviewUiState,
         canonicalHistoryCoverage: CanonicalHistoryCoverageUiState,
+        rawWebsiteCaptureInventory: RawWebsiteCaptureInventoryUiState,
         pairwiseOverlap: PairwiseOverlapUiState,
         neuralAudit: NeuralAuditUiState,
         g3OosInventory: G3OosInventoryUiState,
@@ -2532,6 +2536,133 @@ internal class DashboardScreenRenderer(
             ).apply { topMargin = dp(12) }
         )
         addCard(summaryCard)
+
+        val rawInventoryCard = card()
+        rawInventoryCard.addView(styledText("RAW DATA LAKE · UNPARSED", 12f, cyanColor, true))
+        rawInventoryCard.addView(
+            styledText(
+                "Kho RAW tách biệt Canonical và RAW Evidence. Kiểm kê chỉ đọc các capture đã lưu, không truy cập website và không ghi kết quả.",
+                10f,
+                secondaryTextColor
+            )
+        )
+        when {
+            rawWebsiteCaptureInventory.isLoading -> rawInventoryCard.addView(
+                styledText("ĐANG KIỂM KÊ CAPTURE RAW ĐÃ LƯU...", 11f, warningColor, true)
+            )
+            rawWebsiteCaptureInventory.error != null -> rawInventoryCard.addView(
+                styledText(rawWebsiteCaptureInventory.error, 11f, errorColor, true)
+            )
+            rawWebsiteCaptureInventory.hasRun -> {
+                rawInventoryCard.addView(
+                    styledText(
+                        "CAPTURE FILES ${rawWebsiteCaptureInventory.totalStoredCaptureFiles} · ĐỌC ĐƯỢC ${rawWebsiteCaptureInventory.readableCaptureCount} · LỖI ${rawWebsiteCaptureInventory.unreadableCaptureCount}",
+                        10f,
+                        primaryTextColor,
+                        true
+                    )
+                )
+                rawInventoryCard.addView(
+                    styledText(
+                        "DISCOVERY ${rawWebsiteCaptureInventory.discoveryCaptureCount} · DATED RESULT ${rawWebsiteCaptureInventory.datedResultCaptureCount} · BODY BLOB ${rawWebsiteCaptureInventory.rawBodyBlobCount} · ${rawWebsiteCaptureInventory.rawStorageBytes} B",
+                        10f,
+                        secondaryTextColor
+                    )
+                )
+                rawInventoryCard.addView(
+                    styledText(
+                        "MỤC TIÊU RAW: TỐI THIỂU 199 ID TỰ NHIÊN LIÊN TỤC · TỐI ĐA 200. CANONICAL CẦN 161 ID TRUE RIÊNG.",
+                        10f,
+                        cyanColor,
+                        true
+                    )
+                )
+                rawWebsiteCaptureInventory.products.forEach { product ->
+                    rawInventoryCard.addView(
+                        styledText(
+                            product.productName + " · " +
+                                (if (product.targetReached) "RAW PASS" else "RAW CHƯA ĐẠT") +
+                                " · LIÊN TỤC " + product.contiguousLatestDrawCount +
+                                "/" + product.maximumCaptureDrawCount,
+                            11f,
+                            if (product.targetReached) cyanColor else warningColor,
+                            true
+                        )
+                    )
+                    rawInventoryCard.addView(
+                        styledText(
+                            "Candidate ${product.candidateObservationCount} · ID duy nhất ${product.distinctNaturalDrawIdCount} · ID không mơ hồ ${product.unambiguousNaturalDrawIdCount} · mới nhất #${product.latestNaturalDrawId ?: "—"}",
+                            9f,
+                            secondaryTextColor
+                        )
+                    )
+                    if (product.ambiguousDrawIdCount > 0 || product.conflictingPayloadDrawIdCount > 0) {
+                        rawInventoryCard.addView(
+                            styledText(
+                                "ID mơ hồ ${product.ambiguousDrawIdCount} · xung đột payload ${product.conflictingPayloadDrawIdCount}",
+                                9f,
+                                warningColor
+                            )
+                        )
+                    }
+                }
+                rawInventoryCard.addView(styledText("CHI TIẾT THEO NGUỒN", 10f, mutedTextColor, true))
+                rawWebsiteCaptureInventory.rows.forEach { row ->
+                    rawInventoryCard.addView(
+                        styledText(
+                            row.sourceLabel + " · " + row.productName +
+                                " · capture " + row.captureCount +
+                                " · parsed " + row.parsedCandidateCount +
+                                " · ID liên tục " + row.contiguousLatestDrawCount,
+                            9f,
+                            primaryTextColor
+                        )
+                    )
+                    if (row.accessThrottleCaptureCount > 0 || row.parseFailureCount > 0 ||
+                        row.ambiguousDrawIdCount > 0 || row.conflictingPayloadDrawIdCount > 0
+                    ) {
+                        rawInventoryCard.addView(
+                            styledText(
+                                "Throttle " + row.accessThrottleCaptureCount +
+                                    " · parse empty/error " + row.parseFailureCount +
+                                    " · ambiguous " + row.ambiguousDrawIdCount +
+                                    " · payload conflict " + row.conflictingPayloadDrawIdCount,
+                                8f,
+                                warningColor
+                            )
+                        )
+                    }
+                }
+                rawInventoryCard.addView(
+                    styledText(
+                        "Thiếu provenance/legacy ${rawWebsiteCaptureInventory.legacyOrMissingProvenanceCount}",
+                        9f,
+                        secondaryTextColor
+                    )
+                )
+            }
+            else -> rawInventoryCard.addView(
+                styledText("Chưa chạy kiểm kê RAW. Thao tác này chỉ đọc dữ liệu trong thiết bị.", 10f, secondaryTextColor)
+            )
+        }
+        val rawAuditButton = Button(context).apply {
+            text = if (rawWebsiteCaptureInventory.isLoading) "ĐANG KIỂM KÊ RAW..." else "KIỂM KÊ RAW DATA LAKE"
+            isEnabled = !rawWebsiteCaptureInventory.isLoading
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(primaryTextColor)
+            background = roundedDrawable(sapphireColor, cyanColor, 14)
+            minHeight = dp(44)
+            setOnClickListener { onAuditRawWebsiteCaptureInventory() }
+        }
+        rawInventoryCard.addView(
+            rawAuditButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        )
+        addCard(rawInventoryCard)
 
         val coverage = canonicalHistoryCoverage
         addSectionHeading(

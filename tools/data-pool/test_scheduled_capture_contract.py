@@ -54,6 +54,10 @@ class ScheduledLottoCaptureContractTest(unittest.TestCase):
         self.assertIn("No parsing, 2-of-3 result", self.source)
         self.assertIn("Canonical History write", self.source)
         self.assertIn("LOTTO_5_35", self.source)
+        self.assertEqual(2, self.source.count('"requestedSlot": slot'))
+        self.assertIn('"slotEvidencePolicy": "REQUESTED_SLOT_IS_NOT_RESULT_EVIDENCE"', self.source)
+        self.assertNotIn('"drawSlot": slot', self.source)
+        self.assertIn("requestedSlot is request context only", self.source)
 
     def test_raw_archive_uses_maximum_deflate_without_double_artifact_compression(self):
         self.assertIn("compresslevel=9", self.source)

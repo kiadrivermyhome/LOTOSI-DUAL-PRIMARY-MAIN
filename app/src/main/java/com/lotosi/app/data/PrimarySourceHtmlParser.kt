@@ -397,7 +397,9 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
     private fun discoverIdentity(
         source: PrimarySource,
         query: PrimarySourceDiscoveryQuery,
-        document: Document
+        document: Document,
+        excludeAmbiguousDrawIds: Boolean = false,
+        allowAmbiguousMaximumForBatch: Boolean = false
     ): DiscoveredIndexIdentity {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: reject("Unknown LOTOSI product.")
@@ -414,11 +416,17 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
             val drawSlot: String
         )
 
-        fun candidate(header: String, requiredProductId: String): Candidate? {
+        fun candidate(
+            header: String,
+            requiredProductId: String,
+            linkedDate: LocalDate? = null
+        ): Candidate? {
             if (requiredProductId != product.productId) return null
             val parsed = runCatching {
                 val id = drawId(header)
-                val date = drawDate(header)
+                // XSKT index cards show dd/MM without a year. Their .kmt issue
+                // link carries the provider-issued full date and is authoritative.
+                val date = linkedDate ?: drawDate(header)
                 val actualSlot = if (product.productId == "LOTTO_5_35") lottoSlot(header) else "EVENING"
                 Candidate(header, id, date, actualSlot)
             }.getOrNull() ?: return null
@@ -430,18 +438,34 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
 
         val candidates = when (source) {
             PrimarySource.XSKT_COM_VN -> {
+                val pageProductId = productFromText(
+                    document.selectFirst("#center-content > .box-kq-toanquoc > h1")?.text().orEmpty()
+                )
+                if (pageProductId != null && pageProductId != product.productId) {
+                    reject("XSKT index heading identifies " + pageProductId + ", not " + product.productId + ".")
+                }
                 if (product.productId == "LOTTO_5_35") {
                     document.select("table.result").mapNotNull { table ->
                         val meta = table.selectFirst(".kmt")?.text().orEmpty()
                         val context = candidateContext(table, document)
-                        candidate(meta + " " + context, productFromText(context).orEmpty())
+                        val cardProductId = pageProductId ?: productFromText(context)
+                        candidate(
+                            meta + " " + context,
+                            cardProductId.orEmpty(),
+                            xsktIssueDate(table, document.location())
+                        )
                     }
                 } else {
                     document.select("div.box-ketqua").mapNotNull { container ->
                         val context = candidateContext(container.selectFirst("table") ?: container, document)
                         val header = container.selectFirst(".kmt")?.text().orEmpty() + " " +
                             container.selectFirst("h2")?.text().orEmpty() + " " + container.text()
-                        candidate(header, productFromText(context + " " + container.text()).orEmpty())
+                        val cardProductId = pageProductId ?: productFromText(context + " " + container.text())
+                        candidate(
+                            header,
+                            cardProductId.orEmpty(),
+                            xsktIssueDate(container, document.location())
+                        )
                     }
                 }
             }
@@ -476,18 +500,39 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
             append(".")
         })
 
+        // Each provider index can seed bulk intake. When one index contains duplicate
+        // cards for a natural Draw ID, the batch path excludes that ambiguous ID rather
+        // than creating multiple backfill identities. Exact/latest discovery remains
+        // fail-closed when the newest ID is ambiguous.
+        val duplicateDrawIds = candidates
+            .groupBy { it.drawId.toBigInteger() }
+            .filterValues { it.size > 1 }
+            .keys
+        val visibleCandidates = if (excludeAmbiguousDrawIds) {
+            candidates.filterNot { it.drawId.toBigInteger() in duplicateDrawIds }
+        } else {
+            candidates
+        }
+        requireData(
+            visibleCandidates.isNotEmpty(),
+            "Provider index contains no unambiguous natural Draw IDs."
+        )
         val selected = if (query.targetDrawId != null) {
-            val exact = candidates.filter { it.drawId == normalizeDrawId(query.targetDrawId) }
+            val exact = visibleCandidates.filter { it.drawId == normalizeDrawId(query.targetDrawId) }
             requireData(exact.size == 1, "Provider index must expose exactly one record for requested draw ID.")
             exact.single()
         } else {
-            val maximumId = candidates.maxOf { it.drawId.toBigInteger() }
-            val maximumCandidates = candidates.filter { it.drawId.toBigInteger() == maximumId }
-            requireData(
-                maximumCandidates.size == 1,
-                "Provider index exposes duplicate or conflicting records for the maximum draw ID."
-            )
-            maximumCandidates.single()
+            val maximumId = visibleCandidates.maxOf { it.drawId.toBigInteger() }
+            val maximumCandidates = visibleCandidates.filter { it.drawId.toBigInteger() == maximumId }
+            if (!allowAmbiguousMaximumForBatch) {
+                requireData(
+                    maximumCandidates.size == 1,
+                    "Provider index exposes duplicate or conflicting records for the maximum draw ID."
+                )
+            }
+            // In batch mode this value is only a required structural anchor;
+            // parseDiscoveryBatch consumes visibleIdentities, not this selection.
+            maximumCandidates.first()
         }
 
         // Draw date/slot remain source-provenance metadata. They do not select
@@ -503,13 +548,13 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                 drawSlot = candidate.drawSlot
             )
         }
-        val visibleDrawIds = candidates.map { it.drawId }
+        val visibleDrawIds = visibleCandidates.map { it.drawId }
             .distinct()
             .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
         return DiscoveredIndexIdentity(
             identity = identityFor(selected),
             visibleDrawIds = visibleDrawIds,
-            visibleIdentities = candidates.map(::identityFor)
+            visibleIdentities = visibleCandidates.map(::identityFor)
         )
     }
 
@@ -536,9 +581,14 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
             val discovered = discoverIdentity(
                 source,
                 query.copy(localDate = null, targetDrawId = null),
-                document
+                document,
+                // Preserve ambiguous provider observations for the caller's
+                // audit. Batch mode may use the first maximum candidate only as
+                // an unused anchor; every candidate is parsed and returned below.
+                excludeAmbiguousDrawIds = false,
+                allowAmbiguousMaximumForBatch = true
             )
-            discovered.visibleIdentities.distinct().mapNotNull { identity ->
+            discovered.visibleIdentities.mapNotNull { identity ->
                 when (val parsed = parse(
                     source = source,
                     identity = identity,
@@ -624,6 +674,12 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
 
     private fun parseXskt(identity: DrawIdentity, document: Document): ParsedDraw {
         val product = identity.productId
+        val pageProductId = productFromText(
+            document.selectFirst("#center-content > .box-kq-toanquoc > h1")?.text().orEmpty()
+        )
+        if (pageProductId != null && pageProductId != product) {
+            reject("XSKT page heading identifies " + pageProductId + ", not " + product + ".")
+        }
         if (product == "LOTTO_5_35") {
             val expectedId = normalizeDrawId(identity.drawId)
             val table = document.select("table.result").firstOrNull { candidate ->
@@ -632,14 +688,19 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                     ?.let { runCatching { normalizeDrawId(it) }.getOrNull() }
                 val context = candidateContext(candidate, document)
                 val candidateSlot = runCatching { lottoSlot(candidateMeta + " " + context) }.getOrNull()
-                productFromText(context) == product &&
+                val candidateDate = runCatching {
+                    xsktIssueDate(candidate, document.location()) ?: drawDate(context)
+                }.getOrNull()
+                val cardProductId = pageProductId ?: productFromText(context)
+                cardProductId == product &&
                     candidateId == expectedId &&
-                    candidateSlot == identity.drawSlot
+                    candidateSlot == identity.drawSlot &&
+                    candidateDate == expectedDate(identity)
             } ?: reject("XSKT Lotto has no result table for the requested draw ID and slot.")
             val meta = table.selectFirst(".kmt")?.text().orEmpty()
             val context = candidateContext(table, document)
             val id = drawId(meta)
-            val date = drawDate(context)
+            val date = xsktIssueDate(table, document.location()) ?: drawDate(context)
             val slot = lottoSlot(meta + " " + context)
             val numbers = twoDigitTokens(table.selectFirst("td.megaresult")?.text().orEmpty())
             requireData(numbers.size == 6, "XSKT Lotto requires five main numbers and one special number.")
@@ -649,9 +710,13 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
         val expectedId = normalizeDrawId(identity.drawId)
         val container = document.select("div.box-ketqua")
             .firstOrNull { candidate ->
-                productFromText(candidate.text()) == product &&
+                val cardProductId = pageProductId ?: productFromText(candidate.text())
+                cardProductId == product &&
                     runCatching {
-                        drawId(candidate.selectFirst(".kmt")?.text().orEmpty()) == expectedId
+                        val candidateId = drawId(candidate.selectFirst(".kmt")?.text().orEmpty())
+                        val candidateDate = xsktIssueDate(candidate, document.location())
+                            ?: drawDate(candidate.text())
+                        candidateId == expectedId && candidateDate == expectedDate(identity)
                     }.getOrDefault(false)
             }
             ?: reject("XSKT page has no result block for draw ID " + expectedId + ".")
@@ -660,7 +725,7 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
             else -> container.selectFirst("table.result")
         } ?: reject("XSKT result table is missing.")
         val id = drawId(table.selectFirst(".kmt")?.text().orEmpty())
-        val date = drawDate(container.text())
+        val date = xsktIssueDate(container, document.location()) ?: drawDate(container.text())
         val payload = when (product) {
             "MEGA_6_45" -> {
                 val cell = table.select("td.megaresult")
@@ -683,6 +748,33 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
             else -> reject("Unsupported XSKT product.")
         }
         return ParsedDraw(id, date, "EVENING", payload)
+    }
+
+    /**
+     * XSKT index cards display a short dd/MM heading, but their issue link
+     * carries the full provider date. Never infer the missing year from the
+     * device clock; resolve and validate the link against the approved host.
+     */
+    private fun xsktIssueDate(element: Element, sourceUrl: String): LocalDate? {
+        val href = element.selectFirst(".kmt a[href]")?.attr("href")?.takeIf { it.isNotBlank() }
+            ?: return null
+        val base = runCatching { URI(sourceUrl) }.getOrNull() ?: return null
+        val target = runCatching { base.resolve(URI(href)) }.getOrNull() ?: return null
+        val host = target.host?.lowercase(Locale.ROOT) ?: return null
+        if (!target.scheme.equals("https", true) ||
+            target.rawUserInfo != null ||
+            (target.port != -1 && target.port != 443) ||
+            (host != "xskt.com.vn" && !host.endsWith(".xskt.com.vn"))
+        ) return null
+        val match = Regex("""(?:^|/)ngay-(\d{1,2})-(\d{1,2})-(\d{4})$""")
+            .find(target.path ?: "") ?: return null
+        return runCatching {
+            LocalDate.of(
+                match.groupValues[3].toInt(),
+                match.groupValues[2].toInt(),
+                match.groupValues[1].toInt()
+            )
+        }.getOrNull()
     }
 
     private fun candidateContext(table: Element, document: Document): String {

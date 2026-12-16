@@ -6,22 +6,22 @@
 2. **THREE PRIMARY DATA SOURCES.** The fixed primary sources are XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc (`xosominhngoc.net.vn`).
 3. **LOCKED 2-OF-3 VERIFICATION — NON-NEGOTIABLE.** Exactly two matching independent sources out of the fixed three approved primary sources are sufficient for verification `TRUE`. Three-of-three is never required. The implementation constant is permanently fixed at `MINIMUM_PRIMARY_QUORUM = 2`; this value must not be raised, lowered, made configurable, or overridden by product, source, slot, UI, workflow, build variant or runtime settings. The CI Source Guard rejects any code change that alters this literal or bypasses its use in Verification and Training Admission. Changing this invariant is prohibited. `TRUE` means quorum verification only; AI Training Admission still separately requires valid schema, exact raw evidence/provenance, SHA-256 and chronology. A third-source disagreement is retained as an audit discrepancy and does not veto an otherwise valid two-source matching quorum.
 4. **BACKUP SOURCES.** Any other source is backup/reference only for comparison. It cannot replace the 2-of-3 primary-source quorum or be silently promoted into the primary trio.
-5. **NO PROHIBITED LEGACY SOURCE.** No excluded legacy source, endpoint, adapter, test fixture, imported record, configuration, workflow or provenance may participate in runtime, canonical history, Feature Store, backtest/OOS, forecasting or AI training. Historical evidence required for audit must remain quarantined and outside operational/model paths.
+5. **NO DIRECT OFFICIAL-OPERATOR INGESTION.** The official Vietlott website, domain, API, feed or endpoint must not be used to acquire draw data. This restriction governs ingestion provenance only: it does not exclude Vietlott product results collected from the three approved third-party providers. No other excluded legacy provider or endpoint may enter runtime, Canonical History, Feature Store, backtest/OOS, forecasting or AI training.
 
 ## Source-provider boundary — clarification 2026-12-04
 
-The approved ingestion providers are the three independent third-party websites named above: XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc. Provider page labels are external presentation metadata only; they do not change the ingestion provider identity and must not be copied into LOTOSI product names, code, tests, workflows or UI.
+LOTOSI's data scope is the draw results of the five Vietlott lottery products listed below. Vietlott identifies the game/operator scope; it is not an ingestion provider for this project. The fixed ingestion providers remain the three independent third-party websites named above: XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc. Keep these identities separate: (1) product/operator identity — which Vietlott game the draw belongs to; and (2) ingestion-provider identity — the third-party website from which the response bytes were actually retrieved. An approved provider page may display the Vietlott name or logo without changing its provider identity. Every source/provenance field must name the actual approved provider and exact requested/final URL. The Vietlott label may be used as product/operator metadata, but never as a substitute for source provenance.
 
 LOTOSI must fetch and retain evidence from the approved third-party provider domains only:
 - `xskt.com.vn`
 - `minhchinh.com` (including its `www` host)
 - `xosominhngoc.net.vn`
 
-Do not call, scrape, or use an API/feed hosted by the official lottery operator domain as an ingestion source. Do not mislabel third-party page evidence as official operator evidence. Each observation and immutable evidence record must identify the actual provider domain and exact page URL. The product IDs and draw formats below remain the user-approved LOTOSI product scope; this provider rule does not authorize unrelated products or categories.
+Do not call, scrape, or use an API/feed hosted by the official Vietlott domain as an ingestion source. Do not mislabel third-party page evidence as official Vietlott evidence. A result displayed by an approved provider remains third-party evidence for a Vietlott product. Each observation and immutable evidence record must identify the actual provider domain and exact page URL; keep the product ID and draw payload tied to the matching Vietlott game without changing or inventing values. This provider rule does not authorize unrelated products or categories.
 
-## Canonical product scope — XỔ SỐ KIỂU MỸ
+## Canonical product scope — Vietlott products (XỔ SỐ KIỂU MỸ)
 
-LOTOSI covers these five products only. Do not model them as provincial/station-based regional lottery draws:
+LOTOSI covers these five Vietlott draw products only. Their results may be acquired only from the approved third-party providers above; do not model them as provincial/station-based regional lottery draws:
 
 | Product ID | Display name | Source-history scan anchor | Canonical slot(s) | Time metadata |
 |---|---|---:|---|---|
@@ -55,6 +55,20 @@ Do not use province, region, station, or regional draw identity as a LOTOSI prod
 7. The exact-draw 2-of-3 rule remains unchanged. Provider captures must agree on product, numeric draw ID, source-confirmed date, Lotto slot where applicable and normalized payload. A source disagreement or unavailable provider remains subject to the existing fail-closed quorum rules.
 8. The slot/time metadata above is reference and source-query information only. It must not be used by source discovery, sync planning, history coverage, sequence auditing or training history admission to generate expected draws.
 9. Do not synthesize draw IDs from dates, weekdays, counters generated locally or missing-number assumptions. Only IDs extracted from approved provider evidence can enter canonical history.
+
+## Result discovery method — direct result-page search — 2026-12-16
+
+- Production backfill searches result pages directly by product and date. It must not crawl HTML anchors, previous-draw links, Draw-ID links, pagination links, or page-to-page navigation.
+- Date values are lookup parameters for a provider-published dated result page only. They do not create an expected draw, a missing-draw record, a Draw ID, a session, or a result payload.
+- Search every calendar date in the active product's source-history range without using weekday or holiday assumptions. A page with no complete result card is simply a searched page with no parsed result; it is not automatically a `NOT_PUBLISHED` identity.
+- Parse every complete, product-matching result card present in the response, including visible history/result-list cards rendered in the same HTML (for Minh Ngọc, `a.vlitem`). For these cards, read only visible Draw ID, date/time and result payload; never open or follow the card `href`. A single page may contain several results and multiple Lotto 5/35 sessions; each card retains its own source-issued Draw ID, date, slot and complete payload.
+- Each of the 15 source × product combinations has its own direct result-page search and checkpoint. Minh Chính is not queried through one generic multi-product URL.
+- XSKT and Minh Ngọc dated pages remain scoped to their exact product; XSKT Lotto 5/35 13h and 21h queries remain separate requests and separate result slots. The observed XSKT route families are `/xsmega645/ngay-D-M-YYYY`, `/xspower/ngay-D-M-YYYY`, `/xsmax3d/ngay-D-M-YYYY`, `/xsmax3dpro/ngay-D-M-YYYY`, `/xslotto-13h/ngay-D-M-YYYY` and `/xslotto-21h/ngay-D-M-YYYY`. Minh Ngọc uses `/kqxs-{product}-ngay-DD-MM-YYYY`.
+- Minh Chính uses a separate dated result URL for each product, following the observed routes: `/xs-mega-645-ket-qua-mega-645-ngay-DD-MM-YYYY.html`, `/xs-power-655-ket-qua-power-655-ngay-DD-MM-YYYY.html`, `/xs-max-3d-ket-qua-max-3d-ngay-DD-MM-YYYY.html`, `/xs-max3d-pro-ket-qua-max3d-pro-ngay-DD-MM-YYYY.html`, and `/xs-lotto-535-ket-qua-lotto-535-ngay-DD-MM-YYYY.html`. A dated Minh Chính Lotto page may contain two result cards for 13:00 and 21:00; parse both from the same immutable raw response with distinct Draw IDs and slots.
+- Raw response bytes, requested/final URL, HTTP status, retrieval time, response headers and SHA-256 are appended before the parser result is used for depth calculations.
+- A source × product depth count includes only a positive natural Draw ID extracted from a complete result card that passes product schema, date/slot identity and retrieval chronology checks. Link text, anchor labels, DOM link counts, number of pages, and HTTP 200 counts never contribute.
+- Target depth is 199–200 consecutive parser-confirmed natural Draw IDs per source × product. This is source-specific parsed result depth, not Canonical TRUE depth. The separate locked 2-of-3 and 161-consecutive-TRUE gates remain unchanged.
+- The old link-following history crawler is not a production depth mechanism. Historical link-label metadata may be retained for audit but must not anchor source depth, source quorum readiness, Canonical readiness or AI Training.
 
 ## Reconciliation rules
 

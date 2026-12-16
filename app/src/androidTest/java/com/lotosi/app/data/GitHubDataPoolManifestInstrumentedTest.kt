@@ -83,4 +83,41 @@ class GitHubDataPoolManifestInstrumentedTest {
         val rejected = runCatching { GitHubDataPoolManifest.parse(json) }.isFailure
         assertTrue(rejected)
     }
+
+    @Test
+    fun acceptsVersionTwoManifestWithSeparateUnparsedRawLakeInventory() {
+        val json = manifest()
+            .put("formatVersion", 2)
+            .put("unparsedCaptureRecordCount", 321)
+            .put("unparsedRawBodyCount", 288)
+
+        val parsed = GitHubDataPoolManifest.parse(json)
+
+        assertEquals(321, parsed.unparsedCaptureRecordCount)
+        assertEquals(288, parsed.unparsedRawBodyCount)
+        assertEquals(805, parsed.totalCanonicalRecords)
+        assertEquals(1_610, parsed.totalEvidenceReferences)
+    }
+
+    @Test
+    fun rejectsUnparsedCaptureManifestWithNoBodyBlobs() {
+        val json = manifest()
+            .put("formatVersion", 2)
+            .put("unparsedCaptureRecordCount", 1)
+            .put("unparsedRawBodyCount", 0)
+
+        assertTrue(runCatching { GitHubDataPoolManifest.parse(json) }.isFailure)
+    }
+
+    @Test
+    fun rejectsNegativeUnparsedRawLakeCounts() {
+        val json = manifest()
+            .put("formatVersion", 2)
+            .put("unparsedCaptureRecordCount", -1)
+            .put("unparsedRawBodyCount", 1)
+
+        assertTrue(runCatching { GitHubDataPoolManifest.parse(json) }.isFailure)
+    }
+
+
 }

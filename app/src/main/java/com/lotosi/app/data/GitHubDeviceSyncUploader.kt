@@ -22,13 +22,15 @@ data class LOTOSIDeviceSyncSnapshot(
     val archiveSha256: String,
     val dataFingerprint: String,
     val canonicalRecordCount: Int,
-    val evidenceReferenceCount: Int
+    val evidenceReferenceCount: Int,
+    val unparsedCaptureCount: Int = 0
 )
 
 class LOTOSIDeviceSyncSnapshotExporter(
     private val context: Context,
     private val historyRepository: SqliteCanonicalDrawHistoryRepository,
-    private val evidenceRepository: FileImmutableEvidenceRepository
+    private val evidenceRepository: FileImmutableEvidenceRepository,
+    private val rawCaptureRepository: FileRawWebsiteCaptureRepository
 ) {
     fun createSnapshot(): LOTOSIDeviceSyncSnapshot {
         val stats = historyRepository.storageStats()
@@ -39,6 +41,7 @@ class LOTOSIDeviceSyncSnapshotExporter(
         val token = UUID.randomUUID().toString()
         val database = File(context.cacheDir, "lotosi-device-sync-$token.db")
         val evidenceDirectory = File(context.cacheDir, "lotosi-device-sync-evidence-$token")
+        val rawCaptureDirectory = File(context.cacheDir, "lotosi-device-sync-unparsed-$token")
         val archive = File(context.cacheDir, "lotosi-device-sync-$token.zip")
 
         try {
@@ -47,6 +50,12 @@ class LOTOSIDeviceSyncSnapshotExporter(
             val exportedEvidenceCount = evidenceRepository.exportVerifiedFilesTo(evidenceDirectory)
             require(exportedEvidenceCount >= stats.evidenceReferenceCount) {
                 "Không export đủ immutable evidence records cho đồng bộ."
+            }
+            check(rawCaptureDirectory.mkdirs()) { "Cannot create UNPARSED Raw Lake export directory." }
+            val exportedUnparsedCaptureCount =
+                rawCaptureRepository.exportVerifiedFilesTo(rawCaptureDirectory)
+            require(exportedUnparsedCaptureCount == rawCaptureRepository.listCaptureIds().size) {
+                "UNPARSED Raw Lake export inventory changed during snapshot creation."
             }
 
             val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -67,8 +76,16 @@ class LOTOSIDeviceSyncSnapshotExporter(
             )
             sourceFiles += evidenceFiles.map { file ->
                 LOTOSIBackupSourceFile(
-                    archivePath = "app_files/" +
-                        "immutable-source-evidence/${file.name}",
+                    archivePath = "app_files/master-raw-lake/verified-source-evidence/${file.name}",
+                    sourceFile = file
+                )
+            }
+            val rawCaptureFiles = rawCaptureDirectory.listFiles().orEmpty()
+                .filter { it.isFile }
+                .sortedBy { it.name }
+            sourceFiles += rawCaptureFiles.map { file ->
+                LOTOSIBackupSourceFile(
+                    archivePath = "app_files/master-raw-lake/unparsed-captures/${file.name}",
                     sourceFile = file
                 )
             }
@@ -83,13 +100,14 @@ class LOTOSIDeviceSyncSnapshotExporter(
                 sourceFiles = sourceFiles
             )
             require(summary.archiveBytes > 0L && summary.archiveSha256.matches(SHA256_PATTERN))
-            val fingerprint = buildDataFingerprint(database, evidenceFiles)
+            val fingerprint = buildDataFingerprint(database, evidenceFiles, rawCaptureFiles)
             return LOTOSIDeviceSyncSnapshot(
                 archiveFile = archive,
                 archiveSha256 = summary.archiveSha256,
                 dataFingerprint = fingerprint,
                 canonicalRecordCount = stats.recordCount,
-                evidenceReferenceCount = stats.evidenceReferenceCount
+                evidenceReferenceCount = stats.evidenceReferenceCount,
+                unparsedCaptureCount = exportedUnparsedCaptureCount
             )
         } catch (error: Throwable) {
             archive.delete()
@@ -97,14 +115,22 @@ class LOTOSIDeviceSyncSnapshotExporter(
         } finally {
             database.delete()
             evidenceDirectory.deleteRecursively()
+            rawCaptureDirectory.deleteRecursively()
         }
     }
 
-    private fun buildDataFingerprint(database: File, evidenceFiles: List<File>): String {
+    private fun buildDataFingerprint(
+        database: File,
+        evidenceFiles: List<File>,
+        rawCaptureFiles: List<File>
+    ): String {
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update(("database:" + sha256(database) + "\\n").toByteArray(Charsets.UTF_8))
         evidenceFiles.sortedBy { it.name }.forEach { file ->
-            digest.update((file.name + ":" + sha256(file) + "\\n").toByteArray(Charsets.UTF_8))
+            digest.update(("verified:" + file.name + ":" + sha256(file) + "\\n").toByteArray(Charsets.UTF_8))
+        }
+        rawCaptureFiles.sortedBy { it.name }.forEach { file ->
+            digest.update(("unparsed:" + file.name + ":" + sha256(file) + "\\n").toByteArray(Charsets.UTF_8))
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
@@ -219,6 +245,7 @@ class GitHubDeviceSyncUploader(
         }
         val uploadUrl = base + "?name=" + encode(assetName)
         val connection = (URL(uploadUrl).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
             requestMethod = "POST"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = UPLOAD_TIMEOUT_MS
@@ -307,6 +334,7 @@ class GitHubDeviceSyncUploader(
             "GitHub API endpoint is outside the LOTOSI repository allowlist."
         }
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
             requestMethod = method
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS

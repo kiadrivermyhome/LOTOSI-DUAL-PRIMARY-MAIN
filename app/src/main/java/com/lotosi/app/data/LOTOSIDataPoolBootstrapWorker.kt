@@ -14,11 +14,17 @@ import com.lotosi.app.LOTOSIApplication
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.TimeUnit
 
+/** Shared in-process gate: pull/merge must finish before a device snapshot is exported. */
+object LOTOSIGitHubDataSyncLock {
+    val mutex = Mutex()
+}
+
 /**
- * One-time first-install bootstrap. This worker downloads only the immutable
- * GitHub Release bundle; it never contacts lottery provider websites.
+ * Checks the current GitHub Data Pool on startup/after authorization.
+ * This worker never contacts lottery-provider websites.
  */
 class LOTOSIDataPoolBootstrapWorker(
     appContext: Context,
@@ -33,24 +39,46 @@ class LOTOSIDataPoolBootstrapWorker(
 
         return try {
             withContext(Dispatchers.IO) {
-                val accessToken = container.githubDeviceAuthRepository.getValidAccessToken()
-                when (val result = container.githubDataPoolBootstrapper.installIfLocalStoreIsEmpty(accessToken)) {
-                    is GitHubDataPoolInstallResult.Installed -> {
-                        LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(applicationContext)
-                        Result.success(
-                            workDataOf(
-                                "data_pool_status" to "INSTALLED",
-                                "canonical_record_count" to result.recordCount,
-                                "archive_sha256" to result.archiveSha256
+                val mutex = LOTOSIGitHubDataSyncLock.mutex
+                mutex.lock()
+                try {
+                    val accessToken = container.githubDeviceAuthRepository.getValidAccessToken()
+                    when (val result = container.githubDataPoolBootstrapper.synchronizeLatestFromGitHub(accessToken)) {
+                        is GitHubDataPoolInstallResult.Installed -> {
+                            LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(applicationContext)
+                            Result.success(
+                                workDataOf(
+                                    "data_pool_status" to "INSTALLED",
+                                    "canonical_record_count" to result.recordCount,
+                                    "archive_sha256" to result.archiveSha256
+                                )
                             )
-                        )
+                        }
+                        is GitHubDataPoolInstallResult.Updated -> {
+                            LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(applicationContext)
+                            Result.success(
+                                workDataOf(
+                                    "data_pool_status" to "UPDATED",
+                                    "canonical_records_added" to result.canonicalRecordsAdded,
+                                    "evidence_references_added" to result.evidenceReferencesAdded,
+                                    "canonical_record_count" to result.recordCount,
+                                    "archive_sha256" to result.archiveSha256
+                                )
+                            )
+                        }
+                        GitHubDataPoolInstallResult.AlreadyCurrent -> {
+                            LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(applicationContext)
+                            Result.success(workDataOf("data_pool_status" to "ALREADY_CURRENT"))
+                        }
+                        GitHubDataPoolInstallResult.NoPublishedPool -> {
+                            Result.success(workDataOf("data_pool_status" to "NO_PUBLISHED_POOL"))
+                        }
+                        GitHubDataPoolInstallResult.AlreadyHasLocalData -> {
+                            Result.failure(workDataOf("data_pool_status" to "UNEXPECTED_LEGACY_RESULT"))
+                        }
                     }
-                    GitHubDataPoolInstallResult.AlreadyHasLocalData -> {
-                        LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(applicationContext)
-                        Result.success(
-                            workDataOf("data_pool_status" to "SKIPPED_LOCAL_DATA_EXISTS")
-                        )
-                    }
+                } finally {
+                    mutex.unlock()
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -61,7 +89,7 @@ class LOTOSIDataPoolBootstrapWorker(
     }
 }
 
-/** Schedules exactly one immediate, network-constrained first-install bootstrap. */
+/** Schedules a network-constrained startup check; re-enqueued on the next app start. */
 object LOTOSIDataPoolBootstrapScheduler {
     const val UNIQUE_WORK_NAME = "lotosi-github-data-pool-first-install-v1"
     const val WORK_TAG = "lotosi-github-data-pool-bootstrap"

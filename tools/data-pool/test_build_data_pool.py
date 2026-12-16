@@ -23,7 +23,7 @@ class DataPoolBuilderTest(unittest.TestCase):
         output.extend(encoded)
 
     @classmethod
-    def encode_evidence_metadata(cls, source, product, draw_id, draw_at_ms, slot, raw_sha, raw_length):
+    def encode_evidence_metadata(cls, source, product, draw_id, draw_at_ms, slot, raw_sha, raw_length, normalized_result):
         output = bytearray(struct.pack(">ii", 0x4C4F5445, 4))
         cls.write_java_utf(output, source)
         cls.write_java_utf(output, product)
@@ -31,7 +31,7 @@ class DataPoolBuilderTest(unittest.TestCase):
         seconds, millis = divmod(draw_at_ms, 1000)
         output.extend(struct.pack(">qi", seconds, millis * 1_000_000))
         cls.write_java_utf(output, slot)
-        cls.write_java_utf(output, "fixture-normalized-result")
+        cls.write_java_utf(output, normalized_result)
         retrieved_seconds, retrieved_millis = divmod(draw_at_ms + 60_000, 1000)
         output.extend(struct.pack(">qi", retrieved_seconds, retrieved_millis * 1_000_000))
         cls.write_java_utf(output, "approved-html-dom-v2")
@@ -41,12 +41,105 @@ class DataPoolBuilderTest(unittest.TestCase):
         output.extend(struct.pack(">ii", 200, 0))
         output.extend(struct.pack(">i", raw_length))
         return bytes(output)
+
+    @classmethod
+    def encode_raw_capture_metadata(
+        cls, requested_url, final_url, retrieved_at_ms, status, content_type,
+        body_sha, body_length, headers, source="XSKT_COM_VN",
+        product="MEGA_6_45", role="DISCOVERY_INDEX", identity=None,
+    ):
+        output = bytearray(struct.pack(">ii", 0x4C4F5257, 2))
+        cls.write_java_utf(output, source)
+        cls.write_java_utf(output, product)
+        cls.write_java_utf(output, role)
+        output.append(0 if identity is None else 1)
+        identity_key = ""
+        if identity is not None:
+            draw_id, draw_at_seconds, draw_at_nanos, draw_slot = identity
+            cls.write_java_utf(output, draw_id)
+            output.extend(struct.pack(">qi", draw_at_seconds, draw_at_nanos))
+            cls.write_java_utf(output, draw_slot)
+            identity_key = f"{draw_id}|{draw_at_seconds}|{draw_at_nanos}|{draw_slot}"
+        cls.write_java_utf(output, requested_url)
+        cls.write_java_utf(output, final_url)
+        seconds, millis = divmod(retrieved_at_ms, 1000)
+        output.extend(struct.pack(">qi", seconds, millis * 1_000_000))
+        output.extend(struct.pack(">i", status))
+        cls.write_java_utf(output, content_type)
+        cls.write_java_utf(output, body_sha)
+        output.extend(struct.pack(">i", body_length))
+        output.extend(struct.pack(">i", len(headers)))
+        for name, value in headers.items():
+            cls.write_java_utf(output, name)
+            cls.write_java_utf(output, value)
+        metadata_checksum = pool.sha256_bytes(bytes(output))
+        cls.write_java_utf(output, metadata_checksum)
+        return bytes(output), source, product, role, identity_key
+
+    def write_sample_unparsed_capture(self, body=b"<html>unparsed fixture</html>"):
+        body_sha = pool.sha256_bytes(body)
+        metadata, source, product, role, identity_key = self.encode_raw_capture_metadata(
+            "https://xskt.com.vn/xsmega645/200-ngay",
+            "https://xskt.com.vn/xsmega645/200-ngay",
+            1_797_000_000_123,
+            200,
+            "text/html",
+            body_sha,
+            len(body),
+            {"content-type": "text/html"},
+        )
+        stable_key = chr(0).join([
+            "LOTOSI_RAW_CAPTURE_V2", source, product, role, identity_key, body_sha
+        ]).encode("utf-8")
+        capture_id = pool.sha256_bytes(stable_key)
+        (self.raw_captures / f"{body_sha}.body.gz").write_bytes(gzip.compress(body))
+        (self.raw_captures / f"{capture_id}.capture").write_bytes(metadata)
+        return capture_id, body_sha
+    def test_rejects_tampered_v2_metadata_checksum_before_pool_publication(self):
+        self.make_database()
+        capture_id, _ = self.write_sample_unparsed_capture()
+        metadata_file = self.raw_captures / f"{capture_id}.capture"
+        encoded = bytearray(metadata_file.read_bytes())
+        encoded[-1] = ord("1") if encoded[-1] != ord("1") else ord("0")
+        metadata_file.write_bytes(encoded)
+
+        with self.assertRaisesRegex(pool.PoolValidationError, "metadata checksum mismatch"):
+            pool.build_archive(
+                self.database,
+                self.evidence,
+                self.archive,
+                self.raw_captures,
+            )
+        self.assertFalse(self.archive.exists())
+
+    def test_parses_legacy_v1_raw_capture_with_original_metadata_hash_id(self):
+        body = b"legacy raw body"
+        body_sha = pool.sha256_bytes(body)
+        output = bytearray(struct.pack(">ii", 0x4C4F5257, 1))
+        self.write_java_utf(output, "https://legacy.example.org/request")
+        self.write_java_utf(output, "https://legacy.example.org/final")
+        output.extend(struct.pack(">qi", 1_797_000_000, 123_000_000))
+        output.extend(struct.pack(">i", 200))
+        self.write_java_utf(output, "text/html")
+        self.write_java_utf(output, body_sha)
+        output.extend(struct.pack(">i", len(body)))
+        output.extend(struct.pack(">i", 1))
+        self.write_java_utf(output, "content-type")
+        self.write_java_utf(output, "text/html")
+        encoded = bytes(output)
+
+        parsed = pool._parse_raw_capture_metadata(encoded)
+
+        self.assertEqual((body_sha, len(body), pool.sha256_bytes(encoded)), parsed)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="lotosi-data-pool-test-")
         self.root = Path(self.temp.name)
         self.database = self.root / "lotosi-canonical-history.db"
         self.evidence = self.root / "immutable-source-evidence"
         self.evidence.mkdir()
+        self.raw_captures = self.root / "master-raw-lake" / "unparsed-captures"
+        self.raw_captures.mkdir(parents=True)
         self.archive = self.root / "LOTOSI_DATA_POOL.zip"
 
     def tearDown(self):
@@ -159,8 +252,10 @@ class DataPoolBuilderTest(unittest.TestCase):
                 """, (product, draw_id, draw_at, slot, product, kind, json.dumps(payload), draw_at))
                 for source, raw_sha in source_hashes.items():
                     metadata_counter += 1
+                    normalized_result = pool._normalized_payload(product, kind, json.dumps(payload))
                     metadata = self.encode_evidence_metadata(
-                        source, product, draw_id, draw_at, slot, raw_sha, len(source_bodies[source])
+                        source, product, draw_id, draw_at, slot, raw_sha,
+                        len(source_bodies[source]), normalized_result
                     )
                     metadata_id = pool.sha256_bytes(metadata)
                     (self.evidence / f"{metadata_id}.evidence.gz").write_bytes(gzip.compress(metadata))
@@ -171,6 +266,31 @@ class DataPoolBuilderTest(unittest.TestCase):
                     """, (product, draw_id, draw_at, slot, source, metadata_id))
         db.commit()
         db.close()
+
+    def test_rejects_evidence_normalized_payload_that_differs_from_canonical_history(self):
+        self.make_database()
+        metadata = next(
+            path for path in self.evidence.glob("*.evidence.gz")
+            if b"MEGA_6_45" in gzip.decompress(path.read_bytes())
+        )
+        encoded = gzip.decompress(metadata.read_bytes())
+        marker = b"1,2,3,4,5,6"
+        self.assertIn(marker, encoded)
+        tampered = encoded.replace(marker, b"1,2,3,4,5,7", 1)
+        metadata_id = pool.sha256_bytes(tampered)
+        metadata.unlink()
+        (self.evidence / f"{metadata_id}.evidence.gz").write_bytes(gzip.compress(tampered))
+        db = sqlite3.connect(self.database)
+        old_id = metadata.stem.removesuffix(".evidence")
+        db.execute(
+            "UPDATE canonical_draw_evidence SET evidence_sha256=? WHERE evidence_sha256=?",
+            (metadata_id, old_id),
+        )
+        db.commit()
+        db.close()
+        with self.assertRaisesRegex(pool.PoolValidationError, "normalized payload does not match Canonical History"):
+            pool.build_archive(self.database, self.evidence, self.archive)
+        self.assertFalse(self.archive.exists())
 
     def test_builds_pool_when_all_five_product_streams_have_161_verified_draws(self):
         self.make_database()
@@ -240,6 +360,88 @@ class DataPoolBuilderTest(unittest.TestCase):
         with self.assertRaisesRegex(pool.PoolValidationError, "SHA-256 mismatch"):
             pool.build_archive(self.database, self.evidence, self.archive)
         self.assertFalse(self.archive.exists())
+
+
+    def test_lotto_special_number_may_overlap_a_main_number(self):
+        payload = {"mainNumbers": ["1", "2", "3", "4", "5"], "specialNumber": "5"}
+        self.assertTrue(pool._payload_is_valid("LOTTO_5_35", "NUMBER_DRAW", json.dumps(payload)))
+
+    def test_lotto_main_numbers_must_remain_unique(self):
+        payload = {"mainNumbers": ["1", "2", "2", "4", "5"], "specialNumber": "5"}
+        self.assertFalse(pool._payload_is_valid("LOTTO_5_35", "NUMBER_DRAW", json.dumps(payload)))
+
+    def test_six_number_games_reject_duplicate_main_numbers(self):
+        for product, maximum in (("MEGA_6_45", 45), ("POWER_6_55", 55)):
+            payload = {"mainNumbers": ["1", "2", "2", "4", "5", "6"],
+                       "specialNumber": None if product == "MEGA_6_45" else "30"}
+            self.assertFalse(pool._payload_is_valid(product, "NUMBER_DRAW", json.dumps(payload)))
+
+    def test_three_digit_draw_allows_repeated_lots_but_requires_exactly_twenty(self):
+        payload = {
+            "SPECIAL": ["001", "001"],
+            "FIRST": ["002", "002", "003", "004"],
+            "SECOND": ["005", "005", "006", "007", "008", "009"],
+            "THIRD": ["010", "011", "012", "013", "014", "015", "016", "017"],
+        }
+        self.assertEqual(20, sum(len(values) for values in payload.values()))
+        self.assertTrue(pool._payload_is_valid("MAX_3D", "THREE_DIGIT_DRAW", json.dumps(payload)))
+
+    def test_three_digit_draw_rejects_any_count_other_than_twenty_lots(self):
+        payload = {
+            "SPECIAL": ["001", "001"],
+            "FIRST": ["002", "002", "003", "004"],
+            "SECOND": ["005", "005", "006", "007", "008", "009"],
+            "THIRD": ["010", "011", "012", "013", "014", "015", "016"],
+        }
+        self.assertFalse(pool._payload_is_valid("MAX_3D_PRO", "THREE_DIGIT_DRAW", json.dumps(payload)))
+
+
+    def test_keeps_unparsed_captures_in_separate_raw_lake_namespace(self):
+        self.make_database()
+        capture_id, body_sha = self.write_sample_unparsed_capture()
+        db = sqlite3.connect(self.database)
+        try:
+            canonical_before = db.execute("SELECT COUNT(*) FROM canonical_draws").fetchone()[0]
+        finally:
+            db.close()
+
+        pool.build_archive(self.database, self.evidence, self.archive, self.raw_captures)
+        manifest = pool.validate_archive(self.archive)
+
+        self.assertEqual(805, manifest["totalCanonicalRecords"])
+        self.assertEqual(1, manifest["unparsedCaptureRecordCount"])
+        self.assertEqual(1, manifest["unparsedRawBodyCount"])
+        with zipfile.ZipFile(self.archive, "r") as archive:
+            self.assertIn(
+                f"{pool.RAW_CAPTURE_PREFIX}{capture_id}.capture",
+                archive.namelist(),
+            )
+            self.assertIn(
+                f"{pool.RAW_CAPTURE_PREFIX}{body_sha}.body.gz",
+                archive.namelist(),
+            )
+            self.assertFalse(any(
+                name.startswith(pool.DATABASE_PATH) and "unparsed" in name.lower()
+                for name in archive.namelist()
+            ))
+
+        db = sqlite3.connect(self.database)
+        try:
+            canonical_after = db.execute("SELECT COUNT(*) FROM canonical_draws").fetchone()[0]
+            self.assertEqual(canonical_before, canonical_after)
+        finally:
+            db.close()
+
+    def test_rejects_tampered_unparsed_body_without_treating_it_as_canonical_evidence(self):
+        self.make_database()
+        self.write_sample_unparsed_capture()
+        body = next(self.raw_captures.glob("*.body.gz"))
+        body.write_bytes(gzip.compress(b"tampered UNPARSED bytes"))
+
+        with self.assertRaisesRegex(pool.PoolValidationError, "UNPARSED capture body SHA-256 mismatch"):
+            pool.build_archive(self.database, self.evidence, self.archive, self.raw_captures)
+        self.assertFalse(self.archive.exists())
+
 
 
 if __name__ == "__main__":
