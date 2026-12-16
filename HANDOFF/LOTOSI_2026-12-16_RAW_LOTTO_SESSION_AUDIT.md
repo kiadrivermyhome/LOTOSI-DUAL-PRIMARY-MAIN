@@ -155,3 +155,73 @@ This one-day run is a live parser/capture validation, not a completed 20-day his
 
 At this audit point PR #31 is still OPEN/DRAFT and unmerged. `main` remains `bbb37b0b353aeaef0bc822b36c24ac276d2dafb7`.
 
+## 10. Direct result search — 20-calendar-day PR-only backfill audit
+
+**Workflow run:** [49713333936 — LOTOSI Server-Side Data Ingestion](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/49713333936) — SUCCESS  
+**PR branch head at run start:** `0cb8ba5852992ea0548d9c4fb52cbe74e410b544`  
+**GitHub pull-request merge ref checked out by the workflow:** `7a987beb1dc7ad90c18dd588f435a0ced18a7ca6` (merge of PR head into unchanged main)  
+**Current main at audit:** `bbb37b0b353aeaef0bc822b36c24ac276d2dafb7`  
+**Artifact:** `LOTOSI-PR-Live-Result-Search-49713333936` (artifact ID `16960957709`, ZIP size 15,492,509 bytes)  
+**Outer artifact SHA-256:** `a14336c0463457f2331cfb06678eae126e0851df9872fde6aa85dda6e8525832`  
+**Inner RAW archive:** `LOTOSI_RAW_EVIDENCE_LAKE_c45f5e0790c48b35.zip`  
+**Inner RAW archive SHA-256:** `c45f5e0790c48b35554c4971150e6c7678b7a5c932155e3b339f8b1f69eaa446`  
+**Reconciliation staging archive SHA-256:** `c0cd0881ea5279598c47e4aab6100195baa7a2b0bc16f8ee807b06def67ab2a7`
+
+### Search execution
+
+- Initial provider/product index pages captured: 15.
+- Direct dated result-page requests: 256.
+- Result pages with parsed cards: 201.
+- Explicit no-result dates: 55.
+- Provider failures: 0.
+- Access challenges: 0.
+- RAW captures: 271.
+- Raw response bodies: 266.
+- Each stream's current date was checked. Backfill cursors for streams below target searched 20 completed calendar dates, 2026-11-27 through 2026-12-16 inclusive.
+- Four XSKT streams already had 200 contiguous parsed IDs from their index HTML and therefore correctly performed zero historical backfill dates. XSKT Lotto remained below target and searched two session endpoints for each date.
+- PR-only workflow job `collect-and-persist-raw`: **SKIPPED**. No GitHub Release was published and no production RAW/Canonical Data Pool was modified.
+
+### Verified result depth by source × product
+
+Numbers below are parser-confirmed complete result-card Draw IDs from all RAW captures in this audit. “Contiguous” is the consecutive natural-ID window ending at the newest observed ID; it is not the count of pages or links.
+
+| Source | MEGA 6/45 | POWER 6/55 | MAX 3D | MAX 3D PRO | LOTTO 5/35 |
+|---|---:|---:|---:|---:|---:|
+| XSKT — parsed / contiguous | 200 / **200** | 203 / **200** | 200 / **200** | 202 / **200** | 199 / **106** |
+| Minh Ngọc — parsed / contiguous | 10 / 10 | 10 / 10 | 10 / 10 | 10 / 10 | 40 / 40 |
+| Minh Chính — parsed / contiguous | 12 / 12 | 13 / 13 | 12 / 12 | 13 / 13 | 44 / 44 |
+
+- Source-depth targets reached: **4/15** streams — XSKT Mega 6/45, Power 6/55, Max 3D and Max 3D Pro.
+- XSKT Mega's earlier reported gap at `01597` was caused by the former depth counter excluding complete result cards parsed from `DISCOVERY_INDEX` captures. In this 20-day audit the fixed counter includes all complete parsed result cards from index and dated pages; it reports 200 contiguous IDs, with no rejected Mega card. The workflow did not need to backfill this stream because its current index evidence already met the source-depth target.
+- XSKT Lotto still has 199 parsed IDs but only 106 contiguous from latest observed `01070`. The sole rejected card is `00964` (21h, 2026-10-23), whose RAW payload contains seven numeric tokens. Required schema is exactly five main numbers plus one special number. No token was removed or inferred.
+- Minh Ngọc's visible history cards raised depth to 10 per product from one index response; direct date-page searches added further Lotto observations to 40. The other four Minh Ngọc products remained at 10 in this search window.
+- Minh Chính direct product/date pages raised Lotto to 44 and the other products to 12–13 in this search window.
+
+### Reconciliation — separate gate from source depth
+
+- Parser source observations: **1,677**.
+- Distinct draw identities: **1,004**.
+- Exact 2-of-3 TRUE identities: **94**.
+- PENDING identities: **910**.
+- CONFLICT identities: **0**.
+- Canonical rows created: **0**.
+- Canonical database ready: **false**.
+- Data Pool ready: **false**.
+- Source quorum window ready (161 consecutive TRUE): **false**.
+- AI Training admission: **false**.
+
+TRUE counts by canonical stream:
+- LOTTO_5_35 / ALL_SESSIONS: 44.
+- MAX_3D / EVENING: 12.
+- MAX_3D_PRO / EVENING: 13.
+- MEGA_6_45 / EVENING: 12.
+- POWER_6_55 / EVENING: 13.
+
+No stream meets 161 consecutive TRUE. Source depth (199–200 parsed IDs) and quorum depth (161 TRUE) remain separate acceptance gates.
+
+### Audit decision
+
+The 20-day PR-only run is successful as a collection/parser/reconciliation experiment. It demonstrates the direct date-search method can extend source evidence and produce a reproducible per-stream depth report. It does **not** meet the 15-stream depth target, does not meet the 161-TRUE gate, and does not authorize Canonical Data Pool, Release or AI Training.
+
+PR #31 remains OPEN/DRAFT and unmerged. Current main is still `bbb37b0b353aeaef0bc822b36c24ac276d2dafb7`. Keep the 20-day result artifact as audit evidence only; do not publish it as the production `raw-evidence-lake-current` Release.
+
