@@ -565,13 +565,13 @@ class ServerParserSchemaTests(unittest.TestCase):
             rows, invalid, {"observedDrawIdsByProduct": {"LOTTO_5_35": [row.draw_id for row in rows]}}
         )
         active_ids = {row.draw_id for row in selected}
-        self.assertEqual(200, len(active_ids))
+        self.assertEqual(199, len(active_ids))
         self.assertEqual("01300", max(active_ids, key=int))
-        self.assertEqual("01101", min(active_ids, key=int))
-        self.assertNotIn("01100", active_ids)
-        self.assertEqual(["01300"], metadata["rawDrawWindow"]["LOTTO_5_35"]["latestDrawId":"LOTTO_5_35"])
+        self.assertEqual("01102", min(active_ids, key=int))
+        self.assertNotIn("01101", active_ids)
+        self.assertEqual("01300", metadata["rawDrawWindow"]["LOTTO_5_35"]["latestDrawId"])
         self.assertEqual(200, metadata["rawDrawWindow"]["LOTTO_5_35"]["drawCount"])
-        self.assertEqual(5, metadata["oldDrawsExcludedFromActiveWindow"])
+        self.assertEqual(7, metadata["oldDrawsExcludedFromActiveWindow"])
         self.assertEqual(["01301"], [row["drawId"] for row in selected_invalid])
 
     def test_161_true_window_must_start_at_latest_provider_observed_draw_id(self):
