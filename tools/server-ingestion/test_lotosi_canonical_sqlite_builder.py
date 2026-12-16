@@ -322,6 +322,64 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                 self.assertEqual("00040", window["oldestDrawId"])
                 self.assertTrue(all(row.status == "TRUE" for row in rows))
 
+    def test_raw_199_and_198_draws_are_accepted_when_latest_161_are_true(self):
+        products = ["POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"]
+        start = datetime(2026, 1, 1)
+        for available_count in (199, 198):
+            with self.subTest(available_raw_draws_per_product=available_count):
+                records = []
+                observed = {}
+                for product in products:
+                    observed[product] = []
+                    for index in range(available_count):
+                        draw_id = index + 1
+                        if product == "LOTTO_5_35":
+                            slot = "DAY_13" if index % 2 == 0 else "NIGHT_21"
+                            draw_date = (start + timedelta(days=index // 2)).date().isoformat()
+                        else:
+                            slot = "EVENING"
+                            draw_date = (start + timedelta(days=index)).date().isoformat()
+                        observed[product].append(str(draw_id).zfill(5))
+                        for source in ("XSKT_COM_VN", "MINH_CHINH"):
+                            row, _, _ = make_parsed_row(
+                                source, product, draw_id, draw_date, slot, payload_for(product)
+                            )
+                            records.append(row)
+
+                raw_records, raw_invalid, raw_metadata = parser.select_latest_raw_window(
+                    records, [], {"observedDrawIdsByProduct": observed}
+                )
+                self.assertEqual(available_count * 10, len(raw_records))
+                self.assertEqual(available_count * 5, raw_metadata["rawDrawWindowTotal"])
+                self.assertEqual([], raw_invalid)
+                self.assertTrue(all(
+                    row["drawCount"] == available_count
+                    for row in raw_metadata["rawDrawWindow"].values()
+                ))
+
+                audits = parser.verify_reconciliation(raw_records)
+                self.assertEqual(available_count * 5, len(audits))
+                self.assertTrue(all(audit.status == "TRUE" for audit in audits))
+                with tempfile.TemporaryDirectory(prefix="lotosi-partial-raw-window-") as temp:
+                    source_report = parser.write_staging(
+                        raw_records, [], audits,
+                        {"observedDrawIdsByProduct": observed},
+                        Path(temp),
+                    )
+                self.assertTrue(source_report["sourceQuorumWindowReady"])
+                self.assertEqual([], builder.source_window_blockers(source_report))
+
+                selected, windows = builder.select_latest_canonical_window(audits, source_report)
+                self.assertEqual(805, len(selected))
+                self.assertEqual(5, len(windows))
+                expected_oldest = str(available_count - 160).zfill(5)
+                self.assertTrue(all(
+                    window["drawCount"] == 161
+                    and window["latestDrawId"] == str(available_count).zfill(5)
+                    and window["oldestDrawId"] == expected_oldest
+                    for window in windows.values()
+                ))
+
     def test_production_pool_validator_accepts_builder_database_for_all_five_161_draw_streams(self):
         products = ["POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"]
         records = []
