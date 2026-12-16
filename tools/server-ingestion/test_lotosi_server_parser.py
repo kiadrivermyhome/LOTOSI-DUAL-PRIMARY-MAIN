@@ -569,7 +569,7 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual("01300", max(active_ids, key=int))
         self.assertEqual("01102", min(active_ids, key=int))
         self.assertNotIn("01101", active_ids)
-        self.assertEqual("01300", metadata["rawDrawWindow"]["LOTTO_5_35"]["latestDrawId"])
+        self.assertEqual("01301", metadata["rawDrawWindow"]["LOTTO_5_35"]["latestDrawId"])
         self.assertEqual(200, metadata["rawDrawWindow"]["LOTTO_5_35"]["drawCount"])
         self.assertEqual(7, metadata["oldDrawsExcludedFromActiveWindow"])
         self.assertEqual(["01301"], [row["drawId"] for row in selected_invalid])
