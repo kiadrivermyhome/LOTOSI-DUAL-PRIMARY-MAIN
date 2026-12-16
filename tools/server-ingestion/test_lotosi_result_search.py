@@ -1,10 +1,16 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 from datetime import date, datetime, timezone
 
 import lotosi_raw_lake as raw
-from lotosi_result_search import _capture_result_page, result_search_urls
+from lotosi_result_search import (
+    _capture_result_page,
+    _contiguous_from_latest_observed,
+    result_search_urls,
+    search_result_pages,
+)
 
 
 class FakeResponse:
@@ -121,6 +127,33 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(1, len(manifest["captures"]))
         self.assertEqual("UNPARSED_HTTP_RESPONSE", manifest["captures"][0]["classification"])
+
+    def test_rejected_newest_draw_id_blocks_stale_source_depth(self):
+        parsed = {str(value).zfill(5) for value in range(1100, 900, -1)}
+        rejected = {"01101"}
+        self.assertEqual(200, len(parsed))
+        self.assertEqual(0, _contiguous_from_latest_observed(parsed, rejected))
+
+    def test_blocked_provider_response_keeps_same_date_for_retry(self):
+        manifest = raw.empty_manifest()
+        bodies = {}
+        with patch(
+            "lotosi_result_search._capture_result_page",
+            return_value=("FETCH_FAILED", [], [], "TimeoutError"),
+        ):
+            search_result_pages(
+                manifest,
+                bodies,
+                now=datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc),
+                max_dates_per_stream=1,
+                sleep_seconds=0,
+            )
+        cursors = manifest["resultSearch"]["cursors"]
+        self.assertTrue(cursors)
+        for checkpoint in cursors.values():
+            self.assertEqual("2026-12-16", checkpoint["nextDate"])
+            self.assertEqual("PAUSED_PROVIDER_RESPONSE", checkpoint["state"])
+            self.assertNotIn("lastSearchedDate", checkpoint)
 
     def test_anchor_urls_inside_result_html_are_not_requested(self):
         url = result_search_urls("MINH_CHINH", "LOTTO_5_35", date(2026, 12, 15))[0]
