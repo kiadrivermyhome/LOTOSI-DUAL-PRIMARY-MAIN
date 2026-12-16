@@ -397,8 +397,8 @@ jobs:
           echo "- Canonical rows created: 0" >> "$GITHUB_STEP_SUMMARY"
           echo "- Data Pool ready: false" >> "$GITHUB_STEP_SUMMARY"
           echo >> "$GITHUB_STEP_SUMMARY"
-          echo "### Parsed result depth by source × product" >> "$GITHUB_STEP_SUMMARY"
-          jq -r '.resultSearchRun.sourceProductDepth | to_entries[] | "- \(.key): parsed=\(.value.parsedDrawIdCount), rejected=\(.value.rejectedDrawIdCount), latest_contiguous=\(.value.latestContiguousParsedDrawIds), current_page_blocked=\(.value.currentDateBlocked), target_reached=\(.value.targetReached)"' \
+          echo "### Latest-200 input collection by source × product" >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.resultSearchRun.sourceProductCollection | to_entries[] | "- \(.key): parsed=\(.value.parsedDrawIdCount), rejected=\(.value.rejectedDrawIdCount), unique_ids=\(.value.uniqueDrawIdsCollected)/\(.value.rawDrawWindowLimit), remaining=\(.value.remainingDrawIdsInWindow), latest_id=\(.value.latestObservedDrawId), state=\(.value.collectionState)"' \
             "$raw_dir/manifest.json" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload PR-only RAW and reconciliation evidence
