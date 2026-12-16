@@ -82,24 +82,29 @@ class ServerParserSchemaTests(unittest.TestCase):
         cases = (
             (
                 "XSKT_COM_VN",
-                "https://xskt.com.vn/xslotto-21h/ngay-16-12-2026",
-                "<html><body>Không có kết quả nào được tìm thấy!</body></html>",
+                "MEGA_6_45",
+                "https://xskt.com.vn/xsmega645/ngay-16-12-2026",
+                '<html><body><div id="center-content">'
+                '<div class="box-kq-toanquoc"><h1>XỔ SỐ MEGA 6/45</h1></div>'
+                '<div class="box-ketqua">Không có kết quả nào được tìm thấy!</div>'
+                '</div></body></html>',
             ),
             (
                 "MINH_NGOC_NET_VN",
+                "LOTTO_5_35",
                 "https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-16-12-2026",
                 "<html><body>Không tìm thấy kết quả: Ngày bạn chọn không hợp lệ hoặc chưa mở thưởng!</body></html>",
             ),
         )
-        for source, url, html in cases:
+        for source, product, url, html in cases:
             body = html.encode("utf-8")
-            with self.subTest(source=source):
+            with self.subTest(source=source, product=product):
                 manifest = raw_lake.empty_manifest()
-                body_path = "raw/" + source + "/LOTTO_5_35/" + parser.sha256(body) + ".body"
+                body_path = "raw/" + source + "/" + product + "/" + parser.sha256(body) + ".body"
                 manifest["captures"].append({
                     "captureId": "NO-RESULT-" + parser.sha256(body),
                     "source": source,
-                    "product": "LOTTO_5_35",
+                    "product": product,
                     "role": "RESULT_SEARCH_PAGE",
                     "classification": "UNPARSED_RESULT_SEARCH_PAGE",
                     "parserStatus": "NOT_APPLIED",
@@ -121,8 +126,7 @@ class ServerParserSchemaTests(unittest.TestCase):
                         Path(temp),
                         {"workflow": "explicit-no-result-test", "canonicalRowsCreated": 0},
                     )
-                    with mock.patch.object(parser, "parse_capture", return_value=[]):
-                        records, invalid, summary = parser.parse_raw_archive(archive)
+                    records, invalid, summary = parser.parse_raw_archive(archive)
                 self.assertEqual([], records)
                 self.assertEqual([], invalid)
                 self.assertEqual(1, summary["htmlPagesParsed"])
