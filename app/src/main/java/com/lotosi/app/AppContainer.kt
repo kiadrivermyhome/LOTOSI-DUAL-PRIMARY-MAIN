@@ -399,7 +399,7 @@ class AppContainer(context: Context) {
         evaluateStoredTrainingAdmission
     )
     // Provider-scoped raw intake is independent from the strict parser/quorum pipeline.
-    // It accepts only HTTPS hosts belonging to one of the three approved sources and
+    // It accepts only HTTPS hosts belonging to one of the four approved sources and
     // persists provenance-complete UNPARSED captures; it never writes Canonical History.
     val rawWebsiteCaptureClient = RawWebsiteCaptureClient(captureStore = rawWebsiteCaptureRepository)
     val primarySourceHttpClient = ApprovedPrimarySourceHttpClient()
@@ -420,7 +420,7 @@ class AppContainer(context: Context) {
     )
     // One app-scoped updater serializes all six sessions across ViewModel recreation.
     // Bulk acquisition fills the local raw-evidence reservoir before the
-    // unchanged exact 2-of-3 gate admits rows into Canonical History.
+    // 2-of-4 quorum gate admits rows into Canonical History.
     val updateAllGamesCoordinator = BulkSourceReservoirCoordinator(
         getProductCatalog = getProductCatalog,
         httpFetcher = primarySourceHttpClient,
