@@ -466,21 +466,15 @@ def parse_capture(
     if source not in ACTIVE_SOURCES:
         raise ParseError("Capture source is outside the approved active configuration.")
     approved_url(source, source_url)
-    if product_scope == "ALL_PRODUCTS":
-        if source == "MINH_CHINH" and role == "RESULT_SEARCH_PAGE":
-            # The dated Minh Chính page is a result-search page for all five
-            # products; each product is identified by its own result card.
-            return parse_minh_chinh_page(body, None, rejections)
-        raise ParseError("ALL_PRODUCTS scope is allowed only for Minh Chính dated result-search pages.")
     if product_scope not in PRODUCTS:
         raise ParseError("Capture product is outside the approved active configuration.")
     if source == "XSKT_COM_VN":
         return parse_xskt_page(body, source_url, product_scope, rejections)
     if source == "MINH_NGOC_NET_VN":
         return parse_minh_ngoc_page(body, product_scope, rejections)
-    # Dated Minh Chính result pages expose multiple product cards. Its live
-    # product-specific discovery page remains scoped to its configured product.
-    return parse_minh_chinh_page(body, product_scope if role == "DISCOVERY_INDEX" else None, rejections)
+    # Minh Chính direct dated result URLs are product-specific. Lotto pages
+    # may contain two result cards for the same product (13h and 21h).
+    return parse_minh_chinh_page(body, product_scope, rejections)
 
 
 def java_write_utf(value: str) -> bytes:
