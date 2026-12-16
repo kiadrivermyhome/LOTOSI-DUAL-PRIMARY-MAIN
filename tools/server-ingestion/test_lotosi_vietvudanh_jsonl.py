@@ -19,9 +19,11 @@ class VietVuDanhJsonlTest(unittest.TestCase):
         self.assertEqual(parsed[0].payload["specialNumber"], "55")
         self.assertEqual(parsed[0].normalized_result, "01,02,03,04,05,06|S:55")
 
-    def test_power_655_rejects_missing_special(self):
-        with self.assertRaises(VietVuDanhParseError):
-            parse_jsonl(self.line(123, [1, 2, 3, 4, 5, 6]), "POWER_6_55")
+    def test_power_655_accepts_six_main_numbers_without_special(self):
+        parsed = parse_jsonl(self.line(123, [1, 2, 3, 4, 5, 6]), "POWER_6_55")
+        self.assertEqual(parsed[0].payload["mainNumbers"], ["01", "02", "03", "04", "05", "06"])
+        self.assertIsNone(parsed[0].payload["specialNumber"])
+        self.assertEqual(parsed[0].normalized_result, "01,02,03,04,05,06")
 
     def test_power_655_rejects_out_of_range_special(self):
         with self.assertRaises(VietVuDanhParseError):
