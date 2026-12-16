@@ -5,6 +5,11 @@ on:
     # 07:15 Asia/Ho_Chi_Minh (UTC+7); manual refresh is also supported.
     - cron: '15 0 * * *'
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/lotosi-server-side-data-ingestion.yml'
+      - 'tools/server-ingestion/**'
+      - 'SOURCE_POLICY.md'
   push:
     branches: [main]
     paths:
@@ -303,3 +308,98 @@ jobs:
             fi
             echo '- APK runtime and AI Training: unchanged.'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  validate-live-result-search-pr:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact PR head
+        uses: actions/checkout@v4
+        with:
+          ref: \${{ github.event.pull_request.head.sha }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install HTML parser dependency
+        run: python -m pip install --disable-pip-version-check -r tools/source-audit/requirements.txt
+
+      - name: Compile and run server-ingestion tests
+        run: |
+          set -euo pipefail
+          python -m compileall -q tools/server-ingestion
+          python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
+
+      - name: Capture 15 approved provider/product indexes into PR-only RAW archive
+        env:
+          GITHUB_RUN_ID: \${{ github.run_id }}
+          GITHUB_SHA: \${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          python tools/server-ingestion/lotosi_raw_lake.py \
+            --output-dir "$RUNNER_TEMP/lotosi-pr-raw-initial"
+
+      - name: Search current and historical dated result pages directly — one backfill date per stream
+        env:
+          GITHUB_RUN_ID: \${{ github.run_id }}
+          GITHUB_SHA: \${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          raw_dir="$RUNNER_TEMP/lotosi-pr-raw-initial"
+          base_archive="$raw_dir/$(jq -er '.archiveName' "$raw_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json")"
+          test -s "$base_archive"
+          python tools/server-ingestion/lotosi_result_search.py \
+            --base-archive "$base_archive" \
+            --output-dir "$RUNNER_TEMP/lotosi-pr-result-search" \
+            --max-dates-per-stream 1
+
+      - name: Parse exact direct-result RAW pages and build read-only reconciliation report
+        env:
+          GITHUB_SHA: \${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          raw_dir="$RUNNER_TEMP/lotosi-pr-result-search"
+          raw_archive="$raw_dir/$(jq -er '.archiveName' "$raw_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json")"
+          test -s "$raw_archive"
+          python tools/server-ingestion/lotosi_server_parser.py \
+            --base-archive "$raw_archive" \
+            --output-dir "$RUNNER_TEMP/lotosi-pr-reconciliation"
+          report="$RUNNER_TEMP/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_REPORT.json"
+          manifest="$RUNNER_TEMP/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json"
+          test -s "$report"
+          test -s "$manifest"
+          [[ "$(jq -er '.canonicalRowsCreated' "$manifest")" == "0" ]]
+          [[ "$(jq -er '.canonicalDatabaseReady' "$manifest")" == "false" ]]
+          [[ "$(jq -er '.dataPoolReady' "$manifest")" == "false" ]]
+          echo "## PR-only Live Result Search" >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo "- Source observations: $(jq -r '.sourceObservations' "$report")" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Distinct draw identities: $(jq -r '.distinctDrawIdentities' "$report")" >> "$GITHUB_STEP_SUMMARY"
+          echo "- TRUE / PENDING / CONFLICT: $(jq -r '.trueIdentities' "$report") / $(jq -r '.pendingIdentities' "$report") / $(jq -r '.conflictIdentities' "$report")" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 161-TRUE source window ready: $(jq -r '.sourceQuorumWindowReady' "$report")" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Canonical rows created: 0" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Data Pool ready: false" >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo "### Parsed result depth by source × product" >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.resultSearchRun.sourceProductDepth | to_entries[] | "- \(.key): parsed=\(.value.parsedDrawIdCount), rejected=\(.value.rejectedDrawIdCount), latest_contiguous=\(.value.latestContiguousParsedDrawIds), current_page_blocked=\(.value.currentDateBlocked), target_reached=\(.value.targetReached)"' \
+            "$raw_dir/manifest.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload PR-only RAW and reconciliation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LOTOSI-PR-Live-Result-Search-\${{ github.run_id }}
+          path: |
+            \${{ runner.temp }}/lotosi-pr-result-search/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json
+            \${{ runner.temp }}/lotosi-pr-result-search/LOTOSI_RAW_EVIDENCE_LAKE_*.zip
+            \${{ runner.temp }}/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_REPORT.json
+            \${{ runner.temp }}/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json
+            \${{ runner.temp }}/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_STAGING_*.zip
+          if-no-files-found: warn
+          retention-days: 14
+
