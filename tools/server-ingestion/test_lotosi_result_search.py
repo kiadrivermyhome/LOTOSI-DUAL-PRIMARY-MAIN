@@ -204,6 +204,30 @@ class DirectResultSearchTests(unittest.TestCase):
             self.assertEqual("2026-12-15", checkpoint["nextDate"])
             self.assertEqual("PAUSED_PROVIDER_RESPONSE", checkpoint["state"])
 
+    def test_search_maintains_15_independent_source_product_cursors(self):
+        manifest = raw.empty_manifest()
+        bodies = {}
+        with patch(
+            "lotosi_result_search._capture_result_page",
+            return_value=("NO_RESULT_ON_SEARCHED_DATE", [], [], None),
+        ):
+            search_result_pages(
+                manifest,
+                bodies,
+                now=datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc),
+                max_dates_per_stream=1,
+                sleep_seconds=0,
+            )
+        cursors = manifest["resultSearch"]["cursors"]
+        self.assertEqual(15, len(cursors))
+        self.assertNotIn("MINH_CHINH::ALL_PRODUCTS", cursors)
+        for source in ("XSKT_COM_VN", "MINH_NGOC_NET_VN", "MINH_CHINH"):
+            for product in (
+                "MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35"
+            ):
+                with self.subTest(source=source, product=product):
+                    self.assertIn(source + "::" + product, cursors)
+
     def test_rejected_newest_draw_id_blocks_stale_source_depth(self):
         parsed = {str(value).zfill(5) for value in range(1100, 900, -1)}
         rejected = {"01101"}
