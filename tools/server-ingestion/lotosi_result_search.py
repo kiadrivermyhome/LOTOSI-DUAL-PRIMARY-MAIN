@@ -150,7 +150,7 @@ def _observed_draw_ids(parsed_ids, rejected_ids):
     return set(sorted(observed, key=int, reverse=True)[:RAW_DRAW_WINDOW_LIMIT])
 
 
-def _has_complete_existing_date(source, product, day, url, manifest, bodies):
+def _has_complete_existing_date(source, product, day, url, manifest, bodies, *, require_all_slots=True):
     """Reuse complete draw observations already captured for this source/date/route."""
     target_date = day.isoformat()
     expected_slots = {"EVENING"}
@@ -189,7 +189,36 @@ def _has_complete_existing_date(source, product, day, url, manifest, bodies):
             slot = candidate.get("draw_slot")
             if slot in expected_slots:
                 found_slots.add(slot)
-    return expected_slots.issubset(found_slots)
+    return expected_slots.issubset(found_slots) if require_all_slots else bool(found_slots)
+
+
+def _has_explicit_no_result_capture(source, product, url, day, manifest, bodies):
+    """Avoid repeat requests for a same-day explicit no-result response.
+
+    The date is queried again when it becomes yesterday, allowing a draw that
+    was unpublished earlier in the day to be captured on the next daily run.
+    """
+    for capture in reversed(manifest.get("captures", [])):
+        if (
+            capture.get("source") != source
+            or capture.get("product") != product
+            or capture.get("role") != "RESULT_SEARCH_PAGE"
+            or capture.get("requestedUrl") != url
+        ):
+            continue
+        retrieved = capture.get("retrievedAtUtc")
+        try:
+            captured_day = datetime.fromisoformat(
+                retrieved.replace("Z", "+00:00")
+            ).astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+        except (AttributeError, ValueError):
+            continue
+        if captured_day != day:
+            continue
+        body = bodies.get(capture.get("bodyPath", ""))
+        if body and _explicit_no_result(body):
+            return True
+    return False
 
 
 def _capture_result_page(source, scope, url, manifest, bodies, now, opener_factory=None):
@@ -290,10 +319,18 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
               "providerFailures": 0, "accessChallenges": 0, "streams": {}, "rejectedCards": []}
 
     def query_page(source, scope, url, day):
-        if _has_complete_existing_date(source, scope, day, url, manifest, bodies):
-            report.setdefault("pagesReused", 0)
+        require_all_slots = day < today
+        if _has_complete_existing_date(
+            source, scope, day, url, manifest, bodies,
+            require_all_slots=require_all_slots,
+        ):
             report["pagesReused"] += 1
             return "RESULTS_REUSED_EXISTING"
+        if day == today and _has_explicit_no_result_capture(
+            source, scope, url, day, manifest, bodies
+        ):
+            report["pagesReused"] += 1
+            return "NO_RESULT_REUSED_TODAY"
         result, identities, rejected, error = _capture_result_page(
             source, scope, url, manifest, bodies, current, opener_factory
         )
