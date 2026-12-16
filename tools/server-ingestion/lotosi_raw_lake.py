@@ -61,6 +61,12 @@ def iso(value: datetime | None = None) -> str:
     return (value or now_utc()).astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def source_commit_sha() -> str | None:
+    # GITHUB_SHA is the PR merge ref on pull_request events. Evidence must be
+    # attributed to the exact checked-out PR head via this custom variable.
+    return os.environ.get("LOTOSI_SOURCE_COMMIT_SHA") or os.environ.get("GITHUB_SHA")
+
+
 def parse_time(value: str | None) -> datetime | None:
     try:
         return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc) if value else None
@@ -350,7 +356,7 @@ def main(argv=None):
     run_metadata = {
         "workflow": "LOTOSI Server-Side Data Ingestion",
         "runId": os.environ.get("GITHUB_RUN_ID"),
-        "sourceCommit": os.environ.get("GITHUB_SHA"),
+        "sourceCommit": source_commit_sha(),
         "capturedAtUtc": iso(), "targetsAttempted": len(TARGETS),
         "states": counts, "canonicalRowsCreated": 0,
         "canonicalAdmission": "NOT_RUN", "quorum": "NOT_EVALUATED",
