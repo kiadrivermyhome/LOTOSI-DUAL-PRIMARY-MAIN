@@ -361,7 +361,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   validate-live-result-search-pr:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # Live provider reads are opt-in only to protect approved sources from
+    # repeated PR scans and anti-bot throttling. Add the label when explicitly needed.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'live-source-validation')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
