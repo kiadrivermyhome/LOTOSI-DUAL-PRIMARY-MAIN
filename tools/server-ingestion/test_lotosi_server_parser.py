@@ -180,6 +180,28 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertTrue(all(a.status == "PENDING" for a in audits))
 
 
+    def test_link_only_history_ids_do_not_contribute_to_observed_result_depth(self):
+        manifest = raw_lake.empty_manifest()
+        manifest["historyCrawl"] = {
+            "XSKT_COM_VN::MEGA_6_45": {
+                "source": "XSKT_COM_VN",
+                "product": "MEGA_6_45",
+                "linkedNaturalDrawIdCandidates": ["99999", "99998"],
+                "latestContiguousLinkedDrawIdCandidates": 2,
+            }
+        }
+        with tempfile.TemporaryDirectory(prefix="lotosi-link-only-depth-") as temp:
+            root = Path(temp)
+            written = raw_lake.write_bundle(
+                manifest, {}, root,
+                {"workflow": "link-only-depth-regression", "canonicalRowsCreated": 0},
+            )
+            archive = written[0] if isinstance(written, tuple) else written["archive"]
+            records, invalid, metadata = parser.parse_raw_archive(archive)
+        self.assertEqual([], records)
+        self.assertNotIn("MEGA_6_45", metadata["observedDrawIdsByProduct"])
+        self.assertEqual([], invalid)
+
     def test_v4_metadata_is_accepted_by_production_data_pool_decoder(self):
         if data_pool_builder is None:
             self.skipTest("Production tools/data-pool/build_data_pool.py is not present in this local test checkout.")
