@@ -319,7 +319,7 @@ jobs:
       - name: Checkout exact PR head
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -337,8 +337,8 @@ jobs:
 
       - name: Capture 15 approved provider/product indexes into PR-only RAW archive
         env:
-          GITHUB_RUN_ID: \${{ github.run_id }}
-          GITHUB_SHA: \${{ github.event.pull_request.head.sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           python tools/server-ingestion/lotosi_raw_lake.py \
@@ -346,8 +346,8 @@ jobs:
 
       - name: Search current and historical dated result pages directly — one backfill date per stream
         env:
-          GITHUB_RUN_ID: \${{ github.run_id }}
-          GITHUB_SHA: \${{ github.event.pull_request.head.sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           raw_dir="$RUNNER_TEMP/lotosi-pr-raw-initial"
@@ -360,7 +360,7 @@ jobs:
 
       - name: Parse exact direct-result RAW pages and build read-only reconciliation report
         env:
-          GITHUB_SHA: \${{ github.event.pull_request.head.sha }}
+          GITHUB_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           raw_dir="$RUNNER_TEMP/lotosi-pr-result-search"
@@ -393,13 +393,13 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: LOTOSI-PR-Live-Result-Search-\${{ github.run_id }}
+          name: LOTOSI-PR-Live-Result-Search-${{ github.run_id }}
           path: |
-            \${{ runner.temp }}/lotosi-pr-result-search/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json
-            \${{ runner.temp }}/lotosi-pr-result-search/LOTOSI_RAW_EVIDENCE_LAKE_*.zip
-            \${{ runner.temp }}/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_REPORT.json
-            \${{ runner.temp }}/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json
-            \${{ runner.temp }}/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_STAGING_*.zip
+            ${{ runner.temp }}/lotosi-pr-result-search/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json
+            ${{ runner.temp }}/lotosi-pr-result-search/LOTOSI_RAW_EVIDENCE_LAKE_*.zip
+            ${{ runner.temp }}/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_REPORT.json
+            ${{ runner.temp }}/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json
+            ${{ runner.temp }}/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_STAGING_*.zip
           if-no-files-found: warn
           retention-days: 14
 
