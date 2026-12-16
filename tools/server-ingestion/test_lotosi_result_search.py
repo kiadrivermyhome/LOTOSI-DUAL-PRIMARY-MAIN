@@ -8,6 +8,7 @@ import lotosi_raw_lake as raw
 import lotosi_server_parser as result_parser
 from lotosi_result_search import (
     _capture_result_page,
+    _load_parsed_ids,
     _contiguous_from_latest_observed,
     result_search_urls,
     search_result_pages,
@@ -346,6 +347,65 @@ class DirectResultSearchTests(unittest.TestCase):
             ):
                 with self.subTest(source=source, product=product):
                     self.assertIn(source + "::" + product, cursors)
+
+    def test_parsed_result_cards_from_index_and_result_pages_contribute_to_depth(self):
+        manifest = raw.empty_manifest()
+        index_capture = {
+            "captureId": "index-capture",
+            "source": "XSKT_COM_VN",
+            "product": "MEGA_6_45",
+            "role": "DISCOVERY_INDEX",
+            "httpStatus": 200,
+            "bodyPath": "raw/index.body",
+            "finalUrl": "https://xskt.com.vn/xsmega645",
+        }
+        result_capture = {
+            "captureId": "result-capture",
+            "source": "XSKT_COM_VN",
+            "product": "MEGA_6_45",
+            "role": "RESULT_SEARCH_PAGE",
+            "httpStatus": 200,
+            "bodyPath": "raw/result.body",
+            "finalUrl": "https://xskt.com.vn/xsmega645/ngay-15-12-2026",
+        }
+        manifest["captures"] = [index_capture, result_capture]
+        bodies = {
+            "raw/index.body": b"<html>index result cards</html>",
+            "raw/result.body": b"<html>dated result card</html>",
+        }
+
+        def candidates_for_role(source, product, role, body, url, rejected):
+            self.assertEqual("XSKT_COM_VN", source)
+            self.assertEqual("MEGA_6_45", product)
+            draw_id = "01600" if role == "DISCOVERY_INDEX" else "01601"
+            return [{
+                "product_id": product,
+                "draw_id": draw_id,
+                "draw_date": "2026-12-13" if role == "DISCOVERY_INDEX" else "2026-12-15",
+                "draw_slot": "EVENING",
+                "result": {"mainNumbers": ["1", "2", "3", "4", "5", "6"], "specialNumber": None},
+            }]
+
+        with patch("lotosi_result_search.result_parser.parse_capture", side_effect=candidates_for_role), patch(
+            "lotosi_result_search.result_parser.build_observation", return_value=object()
+        ):
+            parsed, rejected = _load_parsed_ids(manifest, bodies)
+
+        self.assertEqual({"01600", "01601"}, parsed["XSKT_COM_VN"]["MEGA_6_45"])
+        self.assertEqual(set(), rejected["XSKT_COM_VN"]["MEGA_6_45"])
+
+    def test_link_only_draw_labels_do_not_contribute_to_result_search_depth(self):
+        manifest = raw.empty_manifest()
+        manifest["historyCrawl"] = {
+            "XSKT_COM_VN::MEGA_6_45": {
+                "source": "XSKT_COM_VN",
+                "product": "MEGA_6_45",
+                "linkedNaturalDrawIdCandidates": ["99999", "99998"],
+            }
+        }
+        parsed, rejected = _load_parsed_ids(manifest, {})
+        self.assertEqual(set(), parsed["XSKT_COM_VN"]["MEGA_6_45"])
+        self.assertEqual(set(), rejected["XSKT_COM_VN"]["MEGA_6_45"])
 
     def test_rejected_newest_draw_id_blocks_stale_source_depth(self):
         parsed = {str(value).zfill(5) for value in range(1100, 900, -1)}
