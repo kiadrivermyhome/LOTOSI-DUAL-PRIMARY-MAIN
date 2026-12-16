@@ -117,13 +117,7 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual("NIGHT_21", accepted[0]["draw_slot"])
         self.assertEqual([], accepted_rejections)
 
-        mismatch = base.replace(
-            b"K\xe1\xbb\xb3 #01070",
-            b"K\xe1\xbb\xb3 #01070",
-        ).replace(
-            b'class="kmt"><a href="/xslotto-21h/ngay-15-12-2026">K\xe1\xbb\xb3 #01070</a>',
-            b'class="kmt"><a href="/xslotto-21h/ngay-15-12-2026">K\xe1\xbb\xb3 #01070 l\xc3\xba 13h</a>',
-        )
+        mismatch = base.replace(b"</a></td>", b" 13h</a></td>")
         rejected = []
         self.assertEqual(
             [],
