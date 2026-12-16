@@ -374,9 +374,8 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                 self.assertEqual([], builder.source_window_blockers(source_report))
 
                 selected, windows = builder.select_latest_canonical_window(audits, source_report)
-                self.assertEqual(1000, len(selected))
+                self.assertEqual(available_count * 5, len(selected))
                 self.assertEqual(5, len(windows))
-                expected_oldest = str(available_count - 160).zfill(5)
                 self.assertTrue(all(
                     window["drawCount"] == available_count
                     and window["latestDrawId"] == str(available_count).zfill(5)
