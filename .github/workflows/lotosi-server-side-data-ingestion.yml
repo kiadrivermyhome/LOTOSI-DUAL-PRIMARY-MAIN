@@ -361,7 +361,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   validate-live-result-search-pr:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # Live provider reads are opt-in only to protect approved sources from
+    # repeated PR scans and anti-bot throttling. Add the label when explicitly needed.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'live-source-validation')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -437,22 +439,23 @@ jobs:
           [[ "$(jq -er '.canonicalRowsCreated' "$manifest")" == "0" ]]
           [[ "$(jq -er '.canonicalDatabaseReady' "$manifest")" == "false" ]]
           [[ "$(jq -er '.dataPoolReady' "$manifest")" == "false" ]]
-          echo "## PR-only Live Result Search" >> "$GITHUB_STEP_SUMMARY"
-          echo >> "$GITHUB_STEP_SUMMARY"
-          echo "- Source observations: $(jq -r '.sourceObservations' "$report")" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Distinct draw identities: $(jq -r '.distinctDrawIdentities' "$report")" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Immutable TRUE receipts reused: $(jq -r '.rawCaptureSummary.verificationReceiptStats.trueReceiptReusedCount // 0' "$report")" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Identities requiring 2-of-3 this run: $(jq -r '.rawCaptureSummary.verificationReceiptStats.identitiesComparedThisRun // 0' "$report")" >> "$GITHUB_STEP_SUMMARY"
-          echo "- New TRUE receipts: $(jq -r '.rawCaptureSummary.verificationReceiptStats.newTrueReceiptsCreated // 0' "$report")" >> "$GITHUB_STEP_SUMMARY"
-          echo "- TRUE / PENDING / CONFLICT: $(jq -r '.trueIdentities' "$report") / $(jq -r '.pendingIdentities' "$report") / $(jq -r '.conflictIdentities' "$report")" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Cross-source Draw ID mismatch groups: $(jq -r '.identityMismatchCount // 0' "$report")" >> "$GITHUB_STEP_SUMMARY"
-          echo "- 161-TRUE source window ready: $(jq -r '.sourceQuorumWindowReady' "$report")" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Canonical rows created: 0" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Data Pool ready: false" >> "$GITHUB_STEP_SUMMARY"
-          echo >> "$GITHUB_STEP_SUMMARY"
-          echo "### Latest-200 input collection by source × product" >> "$GITHUB_STEP_SUMMARY"
-          jq -r '.resultSearchRun.sourceProductCollection | to_entries[] | "- \(.key): parsed=\(.value.parsedDrawIdCount), rejected=\(.value.rejectedDrawIdCount), unique_ids=\(.value.uniqueDrawIdsCollected)/\(.value.rawDrawWindowLimit), remaining=\(.value.remainingDrawIdsInWindow), latest_id=\(.value.latestObservedDrawId), state=\(.value.collectionState)"' \
-            "$raw_dir/manifest.json" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "## PR-only Live Result Search"
+            echo
+            echo "- Source observations: $(jq -r '.sourceObservations' "$report")"
+            echo "- Distinct draw identities: $(jq -r '.distinctDrawIdentities' "$report")"
+            echo "- Immutable TRUE receipts reused: $(jq -r '.rawCaptureSummary.verificationReceiptStats.trueReceiptReusedCount // 0' "$report")"
+            echo "- Identities requiring 2-of-3 this run: $(jq -r '.rawCaptureSummary.verificationReceiptStats.identitiesComparedThisRun // 0' "$report")"
+            echo "- New TRUE receipts: $(jq -r '.rawCaptureSummary.verificationReceiptStats.newTrueReceiptsCreated // 0' "$report")"
+            echo "- TRUE / PENDING / CONFLICT: $(jq -r '.trueIdentities' "$report") / $(jq -r '.pendingIdentities' "$report") / $(jq -r '.conflictIdentities' "$report")"
+            echo "- Cross-source Draw ID mismatch groups: $(jq -r '.identityMismatchCount // 0' "$report")"
+            echo "- 161-TRUE source window ready: $(jq -r '.sourceQuorumWindowReady' "$report")"
+            echo "- Canonical rows created: 0"
+            echo "- Data Pool ready: false"
+            echo
+            echo "### Latest-200 input collection by source × product"
+            jq -r '.resultSearchRun.sourceProductCollection | to_entries[] | "- \\(.key): parsed=\\(.value.parsedDrawIdCount), rejected=\\(.value.rejectedDrawIdCount), unique_ids=\\(.value.uniqueDrawIdsCollected)/\\(.value.rawDrawWindowLimit), remaining=\\(.value.remainingDrawIdsInWindow), latest_id=\\(.value.latestObservedDrawId), state=\\(.value.collectionState)"' "$raw_dir/manifest.json"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload PR-only RAW and reconciliation evidence
         if: always()
@@ -601,109 +604,3 @@ jobs:
             fi
             echo '- APK runtime and AI Training: unchanged.'
           } >> "$GITHUB_STEP_SUMMARY"
-
-  validate-live-result-search-pr:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout exact PR head
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-
-      - name: Verify and export exact PR source commit provenance
-        env:
-          LOTOSI_EXPECTED_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          checked_out_commit="$(git rev-parse HEAD)"
-          [[ "$checked_out_commit" == "$LOTOSI_EXPECTED_SOURCE_COMMIT" ]]
-          echo "LOTOSI_SOURCE_COMMIT_SHA=$checked_out_commit" >> "$GITHUB_ENV"
-          echo "- Exact PR source commit: $checked_out_commit" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Install HTML parser dependency
-        run: python -m pip install --disable-pip-version-check -r tools/source-audit/requirements.txt
-
-      - name: Compile and run server-ingestion tests
-        run: |
-          set -euo pipefail
-          python -m compileall -q tools/server-ingestion
-          python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
-
-      - name: Capture 15 approved provider/product indexes into PR-only RAW archive
-        env:
-          GITHUB_RUN_ID: ${{ github.run_id }}
-        run: |
-          set -euo pipefail
-          python tools/server-ingestion/lotosi_raw_lake.py \
-            --output-dir "$RUNNER_TEMP/lotosi-pr-raw-initial"
-
-      - name: Search current and historical dated result pages directly — one backfill date per stream
-        env:
-          GITHUB_RUN_ID: ${{ github.run_id }}
-        run: |
-          set -euo pipefail
-          raw_dir="$RUNNER_TEMP/lotosi-pr-raw-initial"
-          base_archive="$raw_dir/$(jq -er '.archiveName' "$raw_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json")"
-          test -s "$base_archive"
-          python tools/server-ingestion/lotosi_result_search.py \
-            --base-archive "$base_archive" \
-            --output-dir "$RUNNER_TEMP/lotosi-pr-result-search" \
-            --max-dates-per-stream 20
-
-      - name: Parse exact direct-result RAW pages and build read-only reconciliation report
-        run: |
-          set -euo pipefail
-          raw_dir="$RUNNER_TEMP/lotosi-pr-result-search"
-          raw_archive="$raw_dir/$(jq -er '.archiveName' "$raw_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json")"
-          test -s "$raw_archive"
-          raw_manifest="$RUNNER_TEMP/lotosi-pr-result-search/verified-raw-manifest.json"
-          unzip -p "$raw_archive" manifest.json > "$raw_manifest"
-          [[ "$(jq -er '.lastRun.sourceCommit' "$raw_manifest")" == "$LOTOSI_SOURCE_COMMIT_SHA" ]]
-          python tools/server-ingestion/lotosi_server_parser.py \
-            --base-archive "$raw_archive" \
-            --output-dir "$RUNNER_TEMP/lotosi-pr-reconciliation"
-          report="$RUNNER_TEMP/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_REPORT.json"
-          manifest="$RUNNER_TEMP/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json"
-          test -s "$report"
-          test -s "$manifest"
-          [[ "$(jq -er '.sourceCommitSha' "$manifest")" == "$LOTOSI_SOURCE_COMMIT_SHA" ]]
-          [[ "$(jq -er '.canonicalRowsCreated' "$manifest")" == "0" ]]
-          [[ "$(jq -er '.canonicalDatabaseReady' "$manifest")" == "false" ]]
-          [[ "$(jq -er '.dataPoolReady' "$manifest")" == "false" ]]
-          echo "## PR-only Live Result Search" >> "$GITHUB_STEP_SUMMARY"
-          echo >> "$GITHUB_STEP_SUMMARY"
-          echo "- Source observations: $(jq -r '.sourceObservations' "$report")" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Distinct draw identities: $(jq -r '.distinctDrawIdentities' "$report")" >> "$GITHUB_STEP_SUMMARY"
-          echo "- TRUE / PENDING / CONFLICT: $(jq -r '.trueIdentities' "$report") / $(jq -r '.pendingIdentities' "$report") / $(jq -r '.conflictIdentities' "$report")" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Cross-source Draw ID mismatch groups: $(jq -r '.identityMismatchCount // 0' "$report")" >> "$GITHUB_STEP_SUMMARY"
-          echo "- 161-TRUE source window ready: $(jq -r '.sourceQuorumWindowReady' "$report")" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Canonical rows created: 0" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Data Pool ready: false" >> "$GITHUB_STEP_SUMMARY"
-          echo >> "$GITHUB_STEP_SUMMARY"
-          echo "### Latest-200 input collection by source × product" >> "$GITHUB_STEP_SUMMARY"
-          jq -r '.resultSearchRun.sourceProductCollection | to_entries[] | "- \(.key): parsed=\(.value.parsedDrawIdCount), rejected=\(.value.rejectedDrawIdCount), unique_ids=\(.value.uniqueDrawIdsCollected)/\(.value.rawDrawWindowLimit), remaining=\(.value.remainingDrawIdsInWindow), latest_id=\(.value.latestObservedDrawId), state=\(.value.collectionState)"' \
-            "$raw_dir/manifest.json" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload PR-only RAW and reconciliation evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: LOTOSI-PR-Live-Result-Search-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/lotosi-pr-result-search/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json
-            ${{ runner.temp }}/lotosi-pr-result-search/LOTOSI_RAW_EVIDENCE_LAKE_*.zip
-            ${{ runner.temp }}/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_REPORT.json
-            ${{ runner.temp }}/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json
-            ${{ runner.temp }}/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_STAGING_*.zip
-          if-no-files-found: warn
-          retention-days: 14
-
