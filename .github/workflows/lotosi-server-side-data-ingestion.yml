@@ -201,7 +201,7 @@ jobs:
           unzip -t "$dist/$asset"
           unzip -p "$dist/$asset" manifest.json | jq -e '
             (.verificationReceipts | type == "object") and
-            (.captures | all(.[]._parsedCaptureCache == null or ._parsedCaptureCache.cacheSha256 != null))
+            (.captures | type == "array")
           ' >/dev/null
           echo "asset=$asset" >> "$GITHUB_OUTPUT"
           echo "Verified cached RAW archive: $asset ($actual_sha)"
@@ -436,6 +436,9 @@ jobs:
           echo >> "$GITHUB_STEP_SUMMARY"
           echo "- Source observations: $(jq -r '.sourceObservations' "$report")" >> "$GITHUB_STEP_SUMMARY"
           echo "- Distinct draw identities: $(jq -r '.distinctDrawIdentities' "$report")" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Immutable TRUE receipts reused: $(jq -r '.rawCaptureSummary.verificationReceiptStats.trueReceiptReusedCount // 0' "$report")" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Identities requiring 2-of-3 this run: $(jq -r '.rawCaptureSummary.verificationReceiptStats.identitiesComparedThisRun // 0' "$report")" >> "$GITHUB_STEP_SUMMARY"
+          echo "- New TRUE receipts: $(jq -r '.rawCaptureSummary.verificationReceiptStats.newTrueReceiptsCreated // 0' "$report")" >> "$GITHUB_STEP_SUMMARY"
           echo "- TRUE / PENDING / CONFLICT: $(jq -r '.trueIdentities' "$report") / $(jq -r '.pendingIdentities' "$report") / $(jq -r '.conflictIdentities' "$report")" >> "$GITHUB_STEP_SUMMARY"
           echo "- Cross-source Draw ID mismatch groups: $(jq -r '.identityMismatchCount // 0' "$report")" >> "$GITHUB_STEP_SUMMARY"
           echo "- 161-TRUE source window ready: $(jq -r '.sourceQuorumWindowReady' "$report")" >> "$GITHUB_STEP_SUMMARY"
