@@ -40,6 +40,7 @@ SOURCE_HOSTS = {
     "XSKT_COM_VN": {"xskt.com.vn"},
     "MINH_CHINH": {"minhchinh.com"},
     "MINH_NGOC_NET_VN": {"xosominhngoc.net.vn"},
+    "VIETVUDANH_GITHUB": {"raw.githubusercontent.com"},
 }
 MN_CLASSES = {
     "MEGA_6_45": "vkt-mega",
