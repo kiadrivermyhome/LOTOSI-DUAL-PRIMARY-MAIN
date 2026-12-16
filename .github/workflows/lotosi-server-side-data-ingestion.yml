@@ -322,6 +322,16 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
 
+      - name: Verify and export exact PR source commit provenance
+        env:
+          LOTOSI_EXPECTED_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          checked_out_commit="$(git rev-parse HEAD)"
+          [[ "$checked_out_commit" == "$LOTOSI_EXPECTED_SOURCE_COMMIT" ]]
+          echo "LOTOSI_SOURCE_COMMIT_SHA=$checked_out_commit" >> "$GITHUB_ENV"
+          echo "- Exact PR source commit: $checked_out_commit" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -339,7 +349,6 @@ jobs:
       - name: Capture 15 approved provider/product indexes into PR-only RAW archive
         env:
           GITHUB_RUN_ID: ${{ github.run_id }}
-          GITHUB_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           python tools/server-ingestion/lotosi_raw_lake.py \
@@ -348,7 +357,6 @@ jobs:
       - name: Search current and historical dated result pages directly — one backfill date per stream
         env:
           GITHUB_RUN_ID: ${{ github.run_id }}
-          GITHUB_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           raw_dir="$RUNNER_TEMP/lotosi-pr-raw-initial"
@@ -360,13 +368,14 @@ jobs:
             --max-dates-per-stream 20
 
       - name: Parse exact direct-result RAW pages and build read-only reconciliation report
-        env:
-          GITHUB_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           raw_dir="$RUNNER_TEMP/lotosi-pr-result-search"
           raw_archive="$raw_dir/$(jq -er '.archiveName' "$raw_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json")"
           test -s "$raw_archive"
+          raw_manifest="$RUNNER_TEMP/lotosi-pr-result-search/verified-raw-manifest.json"
+          unzip -p "$raw_archive" manifest.json > "$raw_manifest"
+          [[ "$(jq -er '.lastRun.sourceCommit' "$raw_manifest")" == "$LOTOSI_SOURCE_COMMIT_SHA" ]]
           python tools/server-ingestion/lotosi_server_parser.py \
             --base-archive "$raw_archive" \
             --output-dir "$RUNNER_TEMP/lotosi-pr-reconciliation"
@@ -374,6 +383,7 @@ jobs:
           manifest="$RUNNER_TEMP/lotosi-pr-reconciliation/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json"
           test -s "$report"
           test -s "$manifest"
+          [[ "$(jq -er '.sourceCommitSha' "$manifest")" == "$LOTOSI_SOURCE_COMMIT_SHA" ]]
           [[ "$(jq -er '.canonicalRowsCreated' "$manifest")" == "0" ]]
           [[ "$(jq -er '.canonicalDatabaseReady' "$manifest")" == "false" ]]
           [[ "$(jq -er '.dataPoolReady' "$manifest")" == "false" ]]
