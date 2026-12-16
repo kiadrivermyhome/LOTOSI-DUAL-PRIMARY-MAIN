@@ -244,7 +244,7 @@ class DirectResultSearchTests(unittest.TestCase):
         manifest = raw.empty_manifest()
         bodies = {}
         state, identities, _, _ = _capture_result_page(
-            "MINH_CHINH", "ALL_PRODUCTS", url, manifest, bodies,
+            "MINH_CHINH", "LOTTO_5_35", url, manifest, bodies,
             datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc),
             opener_factory=lambda _source: opener,
         )
