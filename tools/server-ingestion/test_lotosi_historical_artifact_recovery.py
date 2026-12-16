@@ -118,7 +118,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertTrue(all(c["role"] == "OBSERVED_HISTORY_PAGE" for c in manifest["captures"]))
         self.assertTrue(all(c["canonicalAdmission"] is False for c in manifest["captures"]))
         self.assertEqual(0, external["lastRun"]["networkRequests"])
-        self.assertEqual("NOT_RUN", external["canonicalAdmission"])
+        self.assertEqual("NOT_RUN", external["lastRun"]["canonicalAdmission"])
 
     def test_probe_candidate_ids_remain_audit_only_and_html_is_imported(self):
         body = b"<html><title>Access denied</title></html>"
