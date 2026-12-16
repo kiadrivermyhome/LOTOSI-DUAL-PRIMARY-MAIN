@@ -223,7 +223,10 @@ jobs:
           while IFS= read -r old_asset; do
             [[ -z "$old_asset" || "$old_asset" == "$ASSET" ]] && continue
             gh release delete-asset "$tag" "$old_asset" --repo "$GITHUB_REPOSITORY" --yes
-          done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -E '^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\\.zip        id: reconciliation
+          done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -E '^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\.zip$' || true)
+
+      - name: Verify source reconciliation staging bundle and publication boundary
+        id: reconciliation
         shell: bash
         run: |
           set -euo pipefail
