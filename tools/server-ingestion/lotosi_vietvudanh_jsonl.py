@@ -64,14 +64,20 @@ def _date(value: Any) -> str:
 def _number_payload(product: str, result: Any) -> dict[str, Any]:
     if not isinstance(result, list):
         raise VietVuDanhParseError(f"{product}: result must be a JSON array")
-    expected = {"MEGA_6_45": (6, 45, False),
-                "POWER_6_55": (7, 55, True),
-                "LOTTO_5_35": (6, 35, True)}[product]
-    count, maximum, has_special = expected
-    if len(result) != count or any(type(value) is not int for value in result):
-        raise VietVuDanhParseError(f"{product}: expected exactly {count} integer result values")
-    main = result[:count - 1] if has_special else result
-    special = result[-1] if has_special else None
+    if product == "POWER_6_55":
+        if len(result) not in (6, 7) or any(type(value) is not int for value in result):
+            raise VietVuDanhParseError("POWER_6_55: expected six main numbers; optional seventh special number")
+        count, maximum = 6, 55
+        has_special = len(result) == 7
+    else:
+        count, maximum, has_special = {
+            "MEGA_6_45": (6, 45, False),
+            "LOTTO_5_35": (6, 35, True),
+        }[product]
+        if len(result) != count or any(type(value) is not int for value in result):
+            raise VietVuDanhParseError(f"{product}: expected exactly {count} integer result values")
+    main = result[:6] if product == "POWER_6_55" and has_special else (result[:count - 1] if has_special else result)
+    special = result[6] if product == "POWER_6_55" and has_special else (result[-1] if has_special else None)
     if len(set(main)) != len(main) or any(not 1 <= n <= maximum for n in main):
         raise VietVuDanhParseError(f"{product}: invalid main-number values")
     if main != sorted(main):
