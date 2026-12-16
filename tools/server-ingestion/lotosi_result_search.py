@@ -306,8 +306,8 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         dates = 0
         history_paused = False
         current_blocked = any(
-            value in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML"} or value.startswith("HTTP_")
-            for value in current_states
+            value in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML", "PAGE_REJECTED"}
+            or value.startswith("HTTP_") for value in current_states
         )
 
         # Backfill only older dates. The current date is never consumed by this cursor.
