@@ -82,7 +82,7 @@ python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
 
 ## Legacy Phase 2 — Link-following experiment (superseded 2026-12-16)
 
-Historical design record only: this link-following experiment has been removed from the production workflow. The current workflow runs `lotosi_result_search.py` and does not follow anchors or use link labels for depth.
+Historical design record only: this link-following experiment has been removed from the production workflow. The current workflow runs `lotosi_result_search.py` and does not follow anchors or use link labels for depth. The following bullets describe the retired prototype only; they are not current behavior, acceptance criteria or a depth source.
 
 Provider-specific behavior:
 
@@ -206,3 +206,29 @@ Commands:
 python -m compileall -q tools/server-ingestion
 python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
 ```
+
+## Phase 4 — Direct dated result search (current production backfill)
+
+`lotosi_result_search.py` queries fixed provider result-page routes by calendar
+date. It never parses or follows HTML anchor destinations. The date is a lookup
+parameter only; the returned card's own Draw ID, date, session and full payload
+are the only record identity evidence.
+
+- XSKT and Minh Ngọc are queried by product and date. XSKT Lotto 5/35 uses
+  separate DAY_13 and NIGHT_21 result pages.
+- Minh Chính uses one dated daily page for all products. The parser extracts
+  every independently labelled result card from the returned HTML, including
+  both Lotto sessions.
+- Search cursors advance backwards through calendar dates. A provider failure,
+  HTTP challenge, non-HTML response or ambiguous page leaves the current date
+  pending for retry; it is not silently skipped.
+- Every raw response is appended with its requested/final URL, HTTP status,
+  retrieval timestamp, response headers, byte count and SHA-256 before its
+  parsed cards contribute to the depth counters.
+- Per-source/product depth is computed from parser-confirmed result-card Draw
+  IDs, with chronology and product-payload validation. Link labels, page counts
+  and HTTP 200 counts do not contribute.
+- The 199–200 source-depth target is separate from the 161 consecutive TRUE
+  quorum gate. No Canonical SQLite rows or AI Training records are created by
+  the result-search collector.
+
