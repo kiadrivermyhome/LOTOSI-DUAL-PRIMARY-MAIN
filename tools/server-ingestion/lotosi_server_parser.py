@@ -53,6 +53,7 @@ PARSER_VERSION = "approved-html-dom-v2"
 MAGIC_EVIDENCE = 0x4C4F5445
 EVIDENCE_FORMAT_VERSION = 4
 MINIMUM_DRAWS_PER_STREAM = 161
+RAW_DRAW_WINDOW_SIZE = 200
 DRAW_ID_RE = re.compile(r"#\s*([0-9]+)")
 DATE_RE = re.compile(r"(?<!\d)(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?!\d)")
 TWO_DIGIT_RE = re.compile(r"(?<!\d)\d{1,2}(?!\d)")
@@ -841,13 +842,68 @@ def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]
         if product in PRODUCTS and value is not None and str(value).isdigit() and int(value) > 0:
             observed_ids_by_product[product].add(normalize_draw_id(str(value)))
 
-    return list(unique.values()), invalid, {
+    metadata = {
         "rawCaptureCount": len(manifest.get("captures", [])),
         "htmlPagesParsed": page_count,
         "observedDrawIdsByProduct": {
             product: sorted(ids, key=int) for product, ids in observed_ids_by_product.items()
         },
     }
+    return select_latest_raw_window(list(unique.values()), invalid, metadata)
+
+
+def select_latest_raw_window(
+    records: list[ParsedDraw],
+    invalid: list[dict[str, Any]],
+    metadata: dict[str, Any],
+    window_size: int = RAW_DRAW_WINDOW_SIZE,
+) -> tuple[list[ParsedDraw], list[dict[str, Any]], dict[str, Any]]:
+    """Select the latest bounded raw draw set; this is not a continuity/readiness gate."""
+    if window_size < 1:
+        raise ValueError("Raw draw window size must be positive.")
+    observed_by_product: dict[str, set[str]] = defaultdict(set)
+    for row in records:
+        observed_by_product[row.product_id].add(row.draw_id)
+    for item in invalid:
+        product = item.get("product")
+        draw_id = item.get("drawId")
+        if product in PRODUCTS and draw_id is not None and str(draw_id).isdigit() and int(draw_id) > 0:
+            observed_by_product[product].add(normalize_draw_id(str(draw_id)))
+    selected_ids = {
+        product: sorted(ids, key=int, reverse=True)[:window_size]
+        for product, ids in observed_by_product.items()
+    }
+    selected_sets = {product: set(ids) for product, ids in selected_ids.items()}
+    selected_records = [
+        row for row in records
+        if row.draw_id in selected_sets.get(row.product_id, set())
+    ]
+    selected_invalid = [
+        item for item in invalid
+        if item.get("product") not in PRODUCTS
+        or item.get("drawId") is None
+        or str(item.get("drawId")).zfill(5) in selected_sets.get(item.get("product"), set())
+    ]
+    result_metadata = dict(metadata)
+    result_metadata["observedDrawIdsByProduct"] = {
+        product: sorted(ids, key=int)
+        for product, ids in selected_sets.items()
+    }
+    result_metadata["rawDrawWindow"] = {
+        product: {
+            "windowLimit": window_size,
+            "drawCount": len(ids),
+            "latestDrawId": ids[0] if ids else None,
+            "oldestDrawId": ids[-1] if ids else None,
+        }
+        for product, ids in selected_ids.items()
+    }
+    result_metadata["rawDrawWindowTotal"] = sum(len(ids) for ids in selected_ids.values())
+    result_metadata["oldDrawsExcludedFromActiveWindow"] = sum(
+        max(0, len(observed_by_product[product]) - len(ids))
+        for product, ids in selected_ids.items()
+    )
+    return selected_records, selected_invalid, result_metadata
 
 
 def parse_live_index_fixture_zip(path: Path) -> tuple[list[ParsedDraw], list[DrawAudit], dict[str, Any]]:
