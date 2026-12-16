@@ -47,6 +47,16 @@ def local_today(now=None):
     return value.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).date()
 
 
+def _explicit_no_result(body: bytes) -> bool:
+    text = body[:200_000].decode("utf-8", "replace").lower()
+    return any(marker in text for marker in (
+        "không có kết quả nào được tìm thấy",
+        "không tìm thấy kết quả",
+        "chưa có kết quả",
+        "no results were found",
+    ))
+
+
 def result_search_urls(source, product, day):
     """Build direct date-query routes from the fixed, observed provider URL patterns."""
     if product not in PRODUCTS:
@@ -149,6 +159,10 @@ def _capture_result_page(source, scope, url, manifest, bodies, now, opener_facto
         manifest["captures"].append(capture)
 
     if status != 200:
+        # A provider's explicit no-result response is a completed date search,
+        # not a verified NOT_PUBLISHED identity and not a missing Draw ID.
+        if status == 404 and _explicit_no_result(body):
+            return "NO_RESULT_ON_SEARCHED_DATE", [], [], None
         return "HTTP_" + str(status), [], [], None
     if result_parser.is_access_challenge(body):
         return "ACCESS_CHALLENGE", [], [], None
