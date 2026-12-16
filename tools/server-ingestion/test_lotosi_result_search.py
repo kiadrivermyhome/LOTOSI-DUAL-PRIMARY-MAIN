@@ -5,6 +5,7 @@ from unittest.mock import patch
 from datetime import date, datetime, timezone
 
 import lotosi_raw_lake as raw
+import lotosi_server_parser as result_parser
 from lotosi_result_search import (
     _capture_result_page,
     _contiguous_from_latest_observed,
@@ -96,6 +97,52 @@ class DirectResultSearchTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             result_search_urls("UNAPPROVED_SOURCE", "LOTTO_5_35", day)
+
+    def test_min_chinh_shared_parent_keeps_each_product_title_bound_to_its_card(self):
+        def lotto_block(draw_id, time_label, main, special):
+            return (
+                '<div class="title">Kết quả Lotto 5/35</div>'
+                '<div class="content_vl"><div class="ngay">Kết quả QSMT kỳ #'
+                + draw_id + ' ngày 15/12/2026 - Lúc ' + time_label
+                + '</div><div class="box_ketqua">'
+                + "".join('<span class="ball_lotto">' + value + '</span>' for value in main)
+                + '<span class="ball_lotto_2">' + special + '</span>'
+                + '</div></div>'
+            )
+
+        def power_block():
+            return (
+                '<div class="title">Kết quả Power 6/55</div>'
+                '<div class="content_vl"><div class="ngay">Kết quả QSMT kỳ #1437 '
+                'ngày 15/12/2026</div><div class="box_ketqua">'
+                + "".join('<span class="ball_power">' + value + '</span>'
+                          for value in ("04", "07", "12", "20", "34", "40"))
+                + '<span class="ball_power2">39</span>'
+                + '</div></div>'
+            )
+
+        html = (
+            '<html><body><center>'
+            + lotto_block("01070", "21:00", ("05", "07", "26", "28", "35"), "02")
+            + lotto_block("01069", "13:00", ("01", "05", "10", "14", "35"), "09")
+            + power_block()
+            + '</center></body></html>'
+        ).encode("utf-8")
+
+        rejected = []
+        lotto_rows = result_parser.parse_minh_chinh_page(html, "LOTTO_5_35", rejected)
+        self.assertEqual(["01070", "01069"], [row["draw_id"] for row in lotto_rows])
+        self.assertEqual(["NIGHT_21", "DAY_13"], [row["draw_slot"] for row in lotto_rows])
+        self.assertEqual([], rejected)
+
+        power_rows = result_parser.parse_minh_chinh_page(html, "POWER_6_55", rejected)
+        self.assertEqual(["01437"], [row["draw_id"] for row in power_rows])
+        self.assertEqual(
+            ["04", "07", "12", "20", "34", "40"],
+            power_rows[0]["result"]["mainNumbers"],
+        )
+        self.assertEqual("39", power_rows[0]["result"]["specialNumber"])
+        self.assertEqual([], rejected)
 
     def test_min_chinh_single_dated_page_yields_both_real_lotto_sessions(self):
         url = result_search_urls("MINH_CHINH", "LOTTO_5_35", date(2026, 12, 15))[0]
