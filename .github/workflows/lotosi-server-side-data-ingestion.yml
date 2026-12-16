@@ -290,6 +290,7 @@ jobs:
               echo "- Parsed observations: $(jq -r '.sourceObservations' "$report")"
               echo "- Distinct draw identities: $(jq -r '.distinctDrawIdentities' "$report")"
               echo "- TRUE / PENDING / CONFLICT: $(jq -r '.trueIdentities' "$report") / $(jq -r '.pendingIdentities' "$report") / $(jq -r '.conflictIdentities' "$report")"
+              echo "- Cross-source Draw ID mismatch groups: $(jq -r '.identityMismatchCount // 0' "$report")"
               echo "- 161-TRUE-per-stream quorum window ready: $(jq -r '.sourceQuorumWindowReady' "$report")"
             else
               echo '- Parser report: unavailable; inspect the preceding failed step.'
@@ -381,6 +382,7 @@ jobs:
           echo "- Source observations: $(jq -r '.sourceObservations' "$report")" >> "$GITHUB_STEP_SUMMARY"
           echo "- Distinct draw identities: $(jq -r '.distinctDrawIdentities' "$report")" >> "$GITHUB_STEP_SUMMARY"
           echo "- TRUE / PENDING / CONFLICT: $(jq -r '.trueIdentities' "$report") / $(jq -r '.pendingIdentities' "$report") / $(jq -r '.conflictIdentities' "$report")" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Cross-source Draw ID mismatch groups: $(jq -r '.identityMismatchCount // 0' "$report")" >> "$GITHUB_STEP_SUMMARY"
           echo "- 161-TRUE source window ready: $(jq -r '.sourceQuorumWindowReady' "$report")" >> "$GITHUB_STEP_SUMMARY"
           echo "- Canonical rows created: 0" >> "$GITHUB_STEP_SUMMARY"
           echo "- Data Pool ready: false" >> "$GITHUB_STEP_SUMMARY"
