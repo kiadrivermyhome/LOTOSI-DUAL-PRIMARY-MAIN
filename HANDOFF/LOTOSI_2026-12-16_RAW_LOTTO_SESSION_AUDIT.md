@@ -279,7 +279,7 @@ The 94 TRUE identities reconcile as Lotto 44, Max 3D 12, Max 3D Pro 13, Mega 12 
 
 ### Provenance correction required
 
-The artifact's source commit field is `7a987...`, which is the synthetic pull-request merge commit whose parents are `main=b bb37b0...` and PR head `0cb8ba...`. The workflow run itself checked out PR head `0cb8ba...`. Because the evidence metadata must identify the exact checked-out source commit rather than the merge ref, the PR workflow is being changed to export `LOTOSI_SOURCE_COMMIT_SHA` from `git rev-parse HEAD`, prefer that custom variable in all three ingestion/parser stages, and hard-fail unless both the RAW manifest and reconciliation manifest match it. Do not use the above artifact's recorded sourceCommitSha as exact-head provenance.
+The artifact's source commit field is `7a987...`, which is the synthetic pull-request merge commit whose parents are `main=`bbb37b0...`` and PR head `0cb8ba...`. The workflow run itself checked out PR head `0cb8ba...`. Because the evidence metadata must identify the exact checked-out source commit rather than the merge ref, the PR workflow is being changed to export `LOTOSI_SOURCE_COMMIT_SHA` from `git rev-parse HEAD`, prefer that custom variable in all three ingestion/parser stages, and hard-fail unless both the RAW manifest and reconciliation manifest match it. Do not use the above artifact's recorded sourceCommitSha as exact-head provenance.
 
 ### PR status at this checkpoint
 
