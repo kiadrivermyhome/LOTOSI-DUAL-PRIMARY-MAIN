@@ -374,6 +374,54 @@ def source_window_blockers(source_report: dict[str, Any]) -> list[str]:
     return blockers
 
 
+def select_latest_canonical_window(
+    audits: list[parser.DrawAudit],
+    source_report: dict[str, Any],
+) -> tuple[list[parser.DrawAudit], dict[str, dict[str, Any]]]:
+    """Select exactly the latest 161 consecutive TRUE draws independently for each of five products."""
+    selected: list[parser.DrawAudit] = []
+    windows: dict[str, dict[str, Any]] = {}
+    streams = source_report.get("streams", {})
+    for scope, (product, slots) in parser.STREAMS.items():
+        stream = streams.get(scope, {})
+        latest_value = stream.get("latestObservedDrawId")
+        if latest_value is None or not str(latest_value).isdigit():
+            raise CanonicalBuildBlocked(f"{scope}: latest observed Draw ID is missing.")
+        latest = int(latest_value)
+        required = {
+            str(value).zfill(5)
+            for value in range(latest, latest - parser.MINIMUM_DRAWS_PER_STREAM, -1)
+        }
+        candidates = [
+            audit for audit in audits
+            if audit.product_id == product
+            and audit.draw_slot in slots
+            and audit.draw_id in required
+        ]
+        by_id = {audit.draw_id: audit for audit in candidates}
+        missing = sorted(required - set(by_id), key=int)
+        not_true = sorted(
+            (draw_id for draw_id, audit in by_id.items() if audit.status != "TRUE"),
+            key=int,
+        )
+        if missing or not_true or len(candidates) != parser.MINIMUM_DRAWS_PER_STREAM:
+            raise CanonicalBuildBlocked(
+                f"{scope}: cannot form exactly {parser.MINIMUM_DRAWS_PER_STREAM} latest consecutive TRUE draws; "
+                f"missing={missing[:10]}, non_true={not_true[:10]}, selected={len(candidates)}."
+            )
+        ordered = sorted(candidates, key=lambda row: int(row.draw_id), reverse=True)
+        selected.extend(ordered)
+        windows[scope] = {
+            "drawCount": len(ordered),
+            "latestDrawId": ordered[0].draw_id,
+            "oldestDrawId": ordered[-1].draw_id,
+            "status": "161_LATEST_CONSECUTIVE_TRUE",
+        }
+    if len(selected) != parser.MINIMUM_DRAWS_PER_STREAM * len(parser.STREAMS):
+        raise CanonicalBuildBlocked("Canonical rolling window is not exactly 161 × 5 products.")
+    return selected, windows
+
+
 def stored_evidence_admission_blockers(
     records: list[parser.ParsedDraw],
     audits: list[parser.DrawAudit],
@@ -539,7 +587,36 @@ def build_from_raw_archive(
             _set_github_output(False, readiness["status"])
             return readiness
 
-        admission_blockers = stored_evidence_admission_blockers(records, audits, manifest, bodies)
+        try:
+            canonical_audits, canonical_windows = select_latest_canonical_window(audits, source_report)
+        except CanonicalBuildBlocked as error:
+            readiness["status"] = "BLOCKED_CANONICAL_ROLLING_WINDOW_SELECTION"
+            readiness["blockingReasons"].append(str(error))
+            _write_report(output_dir, readiness)
+            _set_github_output(False, readiness["status"])
+            return readiness
+
+        selected_keys = {
+            (audit.product_id, audit.draw_id, audit.draw_date, audit.draw_slot)
+            for audit in canonical_audits
+        }
+        canonical_records = [row for row in records if row.key in selected_keys]
+        selected_draw_ids = {
+            product: {audit.draw_id for audit in canonical_audits if audit.product_id == product}
+            for product in parser.PRODUCTS
+        }
+        canonical_invalid = [
+            item for item in invalid
+            if item.get("product") in selected_draw_ids
+            and item.get("drawId") is not None
+            and str(item.get("drawId")).zfill(5) in selected_draw_ids[item["product"]]
+        ]
+        readiness["canonicalWindowSelection"] = canonical_windows
+        readiness["canonicalWindowRowsExpected"] = parser.MINIMUM_DRAWS_PER_STREAM * len(parser.STREAMS)
+
+        admission_blockers = stored_evidence_admission_blockers(
+            canonical_records, canonical_audits, manifest, bodies
+        )
         if admission_blockers:
             readiness["status"] = "BLOCKED_STORED_EVIDENCE_ADMISSION"
             readiness["blockingReasons"].extend(admission_blockers[:100])
@@ -549,14 +626,16 @@ def build_from_raw_archive(
             return readiness
 
         staged_evidence = preflight_dir / "app_files" / "master-raw-lake" / "verified-source-evidence"
-        parser.add_raw_blobs(records, manifest, bodies, preflight_dir)
+        parser.add_raw_blobs(canonical_records, manifest, bodies, preflight_dir)
         final_evidence = output_dir / "app_files" / "master-raw-lake" / "verified-source-evidence"
         final_evidence.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(staged_evidence, final_evidence)
 
         database_path = output_dir / DATABASE_RELATIVE_PATH
         try:
-            counts = build_sqlite_database(records, audits, invalid, database_path)
+            counts = build_sqlite_database(
+                canonical_records, canonical_audits, canonical_invalid, database_path
+            )
             # The production Data Pool validator is the final gate for SQLite v3,
             # payload schemas, evidence metadata/raw SHA, 2-source references,
             # natural IDs, chronology, and the latest 161 records per stream.
@@ -580,6 +659,8 @@ def build_from_raw_archive(
         "canonicalDatabaseReady": True,
         "dataPoolReady": True,
         "canonicalRowsCreated": counts["canonicalRows"],
+        "canonicalRowsExpected": parser.MINIMUM_DRAWS_PER_STREAM * len(parser.STREAMS),
+        "canonicalWindowSelection": canonical_windows,
         "canonicalEvidenceReferences": counts["canonicalEvidenceReferences"],
         "auditAttempts": counts["auditAttempts"],
         "sourceAuditRows": counts["sourceAuditRows"],
