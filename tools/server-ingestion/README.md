@@ -8,7 +8,7 @@ HTML anchors, previous-draw navigation, Draw-ID links or pagination links.
 
 - XSKT: product/date result pages; Lotto 5/35 uses separate 13h and 21h result pages.
 - Minh Ngọc: product/date result pages; the parser reads every result article in the response.
-- Minh Chính: one dated daily result page; the parser reads every valid product result card on that page, including both Lotto sessions.
+- Minh Chính: one dated result page per product; the Lotto 5/35 page can contain two result cards (13:00 and 21:00), which are parsed as separate draw identities.
 - Calendar dates are page-query locators only. A date with no result card is not a missing draw and does not create an expected Draw ID.
 - Only complete parsed result cards contribute to per-source/product depth. Link text, link counts, page counts and HTTP 200 responses never contribute.
 - Search continues backwards until each source/product has at least 199 consecutive parser-confirmed natural Draw IDs or its documented scan anchor is reached.
@@ -216,9 +216,9 @@ are the only record identity evidence.
 
 - XSKT and Minh Ngọc are queried by product and date. XSKT Lotto 5/35 uses
   separate DAY_13 and NIGHT_21 result pages.
-- Minh Chính uses one dated daily page for all products. The parser extracts
-  every independently labelled result card from the returned HTML, including
-  both Lotto sessions.
+- Minh Chính uses a product-specific dated result URL for each of the five
+  products. Its Lotto 5/35 dated page can expose both session cards in the same
+  response; both are parsed independently with their own Draw ID and slot.
 - Search cursors advance backwards through calendar dates. A provider failure,
   HTTP challenge, non-HTML response or ambiguous page leaves the current date
   pending for retry; it is not silently skipped.
