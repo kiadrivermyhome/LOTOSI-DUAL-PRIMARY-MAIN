@@ -374,6 +374,24 @@ def source_window_blockers(source_report: dict[str, Any]) -> list[str]:
     return blockers
 
 
+def raw_input_window_blockers(source_report: dict[str, Any]) -> list[str]:
+    """Require a latest-200 input set for each product; do not test RAW ID continuity."""
+    raw_summary = source_report.get("rawCaptureSummary")
+    windows = raw_summary.get("rawDrawWindow") if isinstance(raw_summary, dict) else None
+    if not isinstance(windows, dict):
+        return ["RAW report has no per-product latest-200 input-window counts."]
+    blockers: list[str] = []
+    for product in sorted(parser.PRODUCTS):
+        row = windows.get(product)
+        count = int(row.get("drawCount", 0) or 0) if isinstance(row, dict) else 0
+        if count < parser.RAW_DRAW_WINDOW_SIZE:
+            blockers.append(
+                f"{product}: only {count}/{parser.RAW_DRAW_WINDOW_SIZE} distinct Draw IDs "
+                "in the latest input window; continue collecting before Canonical selection."
+            )
+    return blockers
+
+
 def select_latest_canonical_window(
     audits: list[parser.DrawAudit],
     source_report: dict[str, Any],
@@ -573,6 +591,15 @@ def build_from_raw_archive(
         blockers = source_window_blockers(source_report)
         if blockers:
             readiness["blockingReasons"].extend(blockers)
+            _write_report(output_dir, readiness)
+            _set_github_output(False, readiness["status"])
+            return readiness
+
+        raw_input_blockers = raw_input_window_blockers(source_report)
+        readiness["rawInputWindow"] = source_report.get("rawCaptureSummary", {}).get("rawDrawWindow", {})
+        if raw_input_blockers:
+            readiness["status"] = "BLOCKED_LATEST_200_INPUT_WINDOW"
+            readiness["blockingReasons"].extend(raw_input_blockers)
             _write_report(output_dir, readiness)
             _set_github_output(False, readiness["status"])
             return readiness
