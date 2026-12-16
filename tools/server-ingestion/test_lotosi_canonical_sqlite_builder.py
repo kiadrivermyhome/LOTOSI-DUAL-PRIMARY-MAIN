@@ -416,9 +416,9 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                 }
             },
         }
-        with self.assertRaisesRegex(builder.CanonicalBuildBlocked, "199/200 distinct Draw IDs"):
-            builder.raw_input_window_blockers(source_report)
-        self.assertTrue(builder.raw_input_window_blockers(source_report))
+        blockers = builder.raw_input_window_blockers(source_report)
+        self.assertEqual(5, len(blockers))
+        self.assertTrue(all("199/200 distinct Draw IDs" in item for item in blockers))
         source_report["rawCaptureSummary"]["rawDrawWindow"] = {
             product: {"windowLimit": 200, "drawCount": 200, "latestDrawId": "00200", "oldestDrawId": "00001"}
             for product in parser.PRODUCTS
