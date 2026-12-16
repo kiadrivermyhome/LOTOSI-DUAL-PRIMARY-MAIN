@@ -309,7 +309,7 @@ class DirectResultSearchTests(unittest.TestCase):
             )
         for checkpoint in manifest["resultSearch"]["cursors"].values():
             self.assertEqual("2026-12-16", checkpoint["lastCurrentDateChecked"])
-            self.assertEqual("2026-12-15", checkpoint["nextDate"])
+            self.assertEqual("2026-12-14", checkpoint["nextDate"])
             self.assertEqual("PAUSED_PROVIDER_RESPONSE", checkpoint["state"])
 
     def test_rejected_backfill_result_card_keeps_that_date_pending(self):
@@ -328,7 +328,7 @@ class DirectResultSearchTests(unittest.TestCase):
             )
         for checkpoint in manifest["resultSearch"]["cursors"].values():
             self.assertEqual("2026-12-16", checkpoint["lastCurrentDateChecked"])
-            self.assertEqual("2026-12-15", checkpoint["nextDate"])
+            self.assertEqual("2026-12-14", checkpoint["nextDate"])
             self.assertEqual("PAUSED_PROVIDER_RESPONSE", checkpoint["state"])
 
     def test_search_maintains_15_independent_source_product_cursors(self):
@@ -464,7 +464,7 @@ class DirectResultSearchTests(unittest.TestCase):
             )
         for key, checkpoint in manifest["resultSearch"]["cursors"].items():
             self.assertEqual("2026-12-16", checkpoint["lastCurrentDateChecked"])
-            self.assertEqual("2026-12-15", checkpoint["nextDate"])
+            self.assertEqual("2026-12-14", checkpoint["nextDate"])
             self.assertEqual("PAUSED_PROVIDER_RESPONSE", checkpoint["state"])
             self.assertEqual(0, checkpoint["datesSearched"])
             self.assertEqual(0, report["streams"][key]["datesSearchedThisRun"])
@@ -487,7 +487,7 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertTrue(cursors)
         for checkpoint in cursors.values():
             self.assertEqual("2026-12-16", checkpoint["lastCurrentDateChecked"])
-            self.assertEqual("2026-12-15", checkpoint["nextDate"])
+            self.assertEqual("2026-12-14", checkpoint["nextDate"])
             self.assertEqual("PAUSED_PROVIDER_RESPONSE", checkpoint["state"])
             self.assertNotIn("lastSearchedDate", checkpoint)
 
@@ -541,6 +541,7 @@ class DirectResultSearchTests(unittest.TestCase):
             [
                 "https://xskt.com.vn/xsmega645/ngay-16-12-2026",
                 "https://xskt.com.vn/xsmega645/ngay-15-12-2026",
+                "https://xskt.com.vn/xsmega645/ngay-14-12-2026",
             ],
             [url for source, product, url in first_requests
              if source == "XSKT_COM_VN" and product == "MEGA_6_45"],
@@ -579,13 +580,14 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual(
             [
                 "https://xskt.com.vn/xsmega645/ngay-16-12-2026",
-                "https://xskt.com.vn/xsmega645/ngay-14-12-2026",
+                "https://xskt.com.vn/xsmega645/ngay-15-12-2026",
+                "https://xskt.com.vn/xsmega645/ngay-13-12-2026",
             ],
             [url for source, product, url in second_requests
              if source == "XSKT_COM_VN" and product == "MEGA_6_45"],
         )
         self.assertEqual(
-            "2026-12-13",
+            "2026-12-12",
             restored_manifest["resultSearch"]["cursors"][key]["nextDate"],
         )
 
