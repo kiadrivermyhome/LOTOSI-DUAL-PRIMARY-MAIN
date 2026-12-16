@@ -98,6 +98,39 @@ class DirectResultSearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             result_search_urls("UNAPPROVED_SOURCE", "LOTTO_5_35", day)
 
+    def test_xskt_lotto_uses_result_endpoint_slot_and_rejects_card_mismatch(self):
+        url = "https://xskt.com.vn/xslotto-21h/ngay-15-12-2026"
+        base = (
+            '<html><body><div id="center-content"><div class="box-kq-toanquoc">'
+            '<h1>XỔ SỐ LOTTO 5/35</h1></div>'
+            '<div class="box-ketqua"><table class="result"><tbody>'
+            '<tr><td class="kmt"><a href="/xslotto-21h/ngay-15-12-2026">Kỳ #01070</a></td></tr>'
+            '<tr><td class="megaresult">05 07 26 28 35 02</td></tr>'
+            '</tbody></table></div></div></body></html>'
+        ).encode("utf-8")
+        accepted_rejections = []
+        accepted = result_parser.parse_xskt_page(
+            base, url, "LOTTO_5_35", accepted_rejections
+        )
+        self.assertEqual(1, len(accepted))
+        self.assertEqual("01070", accepted[0]["draw_id"])
+        self.assertEqual("NIGHT_21", accepted[0]["draw_slot"])
+        self.assertEqual([], accepted_rejections)
+
+        mismatch = base.replace(
+            b"K\xe1\xbb\xb3 #01070",
+            b"K\xe1\xbb\xb3 #01070",
+        ).replace(
+            b'class="kmt"><a href="/xslotto-21h/ngay-15-12-2026">K\xe1\xbb\xb3 #01070</a>',
+            b'class="kmt"><a href="/xslotto-21h/ngay-15-12-2026">K\xe1\xbb\xb3 #01070 l\xc3\xba 13h</a>',
+        )
+        rejected = []
+        self.assertEqual(
+            [],
+            result_parser.parse_xskt_page(mismatch, url, "LOTTO_5_35", rejected),
+        )
+        self.assertIn("session disagrees", rejected[0]["reason"])
+
     def test_min_chinh_shared_parent_keeps_each_product_title_bound_to_its_card(self):
         def lotto_block(draw_id, time_label, main, special):
             return (
