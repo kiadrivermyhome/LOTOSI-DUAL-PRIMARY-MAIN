@@ -821,7 +821,11 @@ def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]
                 except ParseError as exc:
                     invalid.append({"captureId": capture.get("captureId"), "source": source, "product": candidate.get("product_id"), "drawId": candidate.get("draw_id"), "reason": str(exc)})
         except Exception as exc:
-            invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": f"{type(exc).__name__}: {exc}"})
+            import traceback
+            frames = traceback.extract_tb(exc.__traceback__)
+            origin = frames[-1] if frames else None
+            location = f" at {origin.name}:{origin.lineno}" if origin else ""
+            invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": f"{type(exc).__name__}: {exc}{location}"})
     unique = {row.evidence_record_id: row for row in observations}
 
     # Only IDs extracted from complete result cards or rejected result cards
