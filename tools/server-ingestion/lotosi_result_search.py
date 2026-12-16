@@ -226,14 +226,15 @@ def _capture_result_page(source, scope, url, manifest, bodies, now, opener_facto
                 "drawId": candidate.get("draw_id"), "reason": str(exc),
                 "canonicalAdmission": False,
             })
-    if rejections:
-        return "PAGE_REJECTED", identities, rejections, None
     if identities:
         return "RESULTS_FOUND", identities, rejections, None
+    has_rejected_draw_identity = any(item.get("drawId") for item in rejections)
+    if _explicit_no_result(body) and not has_rejected_draw_identity:
+        # Some XSKT no-result pages still render an empty result-container div.
+        # Its missing-table warning is not a rejected draw card.
+        return "NO_RESULT_ON_SEARCHED_DATE", [], [], None
     if rejections:
         return "PAGE_REJECTED", [], rejections, "Provider result card(s) were present but rejected by schema/identity validation."
-    if _explicit_no_result(body):
-        return "NO_RESULT_ON_SEARCHED_DATE", [], [], None
     return "PAGE_REJECTED", [], [], "HTTP 200 HTML did not contain a recognized no-result marker or a complete result card."
 
 
