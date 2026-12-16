@@ -37,6 +37,13 @@ XSKT_ROUTES = {
     "MAX_3D": "xsmax3d",
     "MAX_3D_PRO": "xsmax3dpro",
 }
+MINH_CHINH_ROUTES = {
+    "MEGA_6_45": "xs-mega-645-ket-qua-mega-645",
+    "POWER_6_55": "xs-power-655-ket-qua-power-655",
+    "MAX_3D": "xs-max-3d-ket-qua-max-3d",
+    "MAX_3D_PRO": "xs-max3d-pro-ket-qua-max3d-pro",
+    "LOTTO_5_35": "xs-lotto-535-ket-qua-lotto-535",
+}
 MINIMUM_CONTIGUOUS_IDS = 199
 TARGET_CONTIGUOUS_IDS = 200
 USER_AGENT = raw.PRODUCTION_USER_AGENT
@@ -73,7 +80,10 @@ def result_search_urls(source, product, day):
     if source == "MINH_NGOC_NET_VN":
         return ["https://xosominhngoc.net.vn/" + MN_ROUTES[product] + "-ngay-" + padded]
     if source == "MINH_CHINH":
-        return ["https://www.minhchinh.com/xo-so-dien-toan/" + padded + ".html"]
+        route = MINH_CHINH_ROUTES[product]
+        return [
+            "https://www.minhchinh.com/" + route + "-ngay-" + padded + ".html"
+        ]
     raise ValueError("Unapproved LOTOSI source: " + str(source))
 
 
@@ -351,85 +361,12 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         for product in PRODUCTS:
             stream(source, product)
 
-    mc_key = "MINH_CHINH::ALL_PRODUCTS"
-    mc = cursors.setdefault(mc_key, {
-        "source": "MINH_CHINH", "product": "ALL_PRODUCTS",
-        "nextDate": (today - timedelta(days=1)).isoformat(), "datesSearched": 0,
-        "targetMinimum": MINIMUM_CONTIGUOUS_IDS, "targetMaximum": TARGET_CONTIGUOUS_IDS,
-    })
+    # All three providers use independent source × product cursors.
+    # Minh Chính dated routes are product-specific; the Lotto route itself
+    # yields both 13h and 21h result cards from one captured HTML response.
+    for product in PRODUCTS:
+        stream("MINH_CHINH", product)
 
-    # The dated Minh Chính page is refreshed for today every run and parsed for all five products.
-    current_url = result_search_urls("MINH_CHINH", "MEGA_6_45", today)[0]
-    current_state = query_page("MINH_CHINH", "ALL_PRODUCTS", current_url)
-    mc["lastCurrentDateChecked"] = today.isoformat()
-    mc["currentDateState"] = current_state
-    mc["lastUpdatedAtUtc"] = raw.iso(current)
-
-    anchor = min(PRODUCT_ANCHORS.values())
-    cursor_day = date.fromisoformat(mc.get("nextDate", (today - timedelta(days=1)).isoformat()))
-    if cursor_day >= today:
-        cursor_day = today - timedelta(days=1)
-    day = cursor_day
-    dates = 0
-    history_paused = False
-    current_blocked = current_state in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML"} or current_state.startswith("HTTP_")
-
-    while not current_blocked and dates < max_dates_per_stream and day >= anchor:
-        pending = [
-            product for product in PRODUCTS
-            if _contiguous_from_latest_observed(
-                parsed["MINH_CHINH"][product], rejected_ids["MINH_CHINH"][product]
-            ) < MINIMUM_CONTIGUOUS_IDS
-        ]
-        if not pending:
-            break
-        url = result_search_urls("MINH_CHINH", pending[0], day)[0]
-        result = query_page("MINH_CHINH", "ALL_PRODUCTS", url)
-        mc["lastAttemptedDate"] = day.isoformat()
-        mc["lastUpdatedAtUtc"] = raw.iso(current)
-        dates += 1
-        if blocked_result(result):
-            mc["nextDate"] = day.isoformat()
-            history_paused = True
-            break
-        mc["lastSearchedDate"] = day.isoformat()
-        mc["datesSearched"] += 1
-        day -= timedelta(days=1)
-        mc["nextDate"] = day.isoformat()
-
-    mc["parsedDrawIdCountByProduct"] = {
-        product: len(parsed["MINH_CHINH"][product]) for product in PRODUCTS
-    }
-    mc["rejectedDrawIdCountByProduct"] = {
-        product: len(rejected_ids["MINH_CHINH"][product]) for product in PRODUCTS
-    }
-    mc["latestContiguousParsedDrawIdsByProduct"] = {
-        product: _contiguous_from_latest_observed(
-            parsed["MINH_CHINH"][product], rejected_ids["MINH_CHINH"][product]
-        ) for product in PRODUCTS
-    }
-    mc["targetReachedByProduct"] = {
-        product: mc["latestContiguousParsedDrawIdsByProduct"][product] >= MINIMUM_CONTIGUOUS_IDS
-        for product in PRODUCTS
-    }
-    mc_pending = [product for product in PRODUCTS if not mc["targetReachedByProduct"][product]]
-    mc["state"] = (
-        "RESULT_DEPTH_TARGET_REACHED" if not mc_pending else
-        "PAUSED_PROVIDER_RESPONSE" if (current_blocked or history_paused) else
-        "SOURCE_SCAN_ANCHOR_REACHED_BEFORE_TARGET" if day < anchor else
-        "SEARCHING_DATED_RESULT_PAGES"
-    )
-    report["streams"][mc_key] = {
-        "currentDateChecked": today.isoformat(),
-        "currentDateState": current_state,
-        "datesSearchedThisRun": dates,
-        "pendingProducts": mc_pending,
-        "parsedDrawIdCountByProduct": mc["parsedDrawIdCountByProduct"],
-        "rejectedDrawIdCountByProduct": mc["rejectedDrawIdCountByProduct"],
-        "latestContiguousParsedDrawIdsByProduct": mc["latestContiguousParsedDrawIdsByProduct"],
-        "targetReachedByProduct": mc["targetReachedByProduct"],
-        "state": mc["state"], "nextDate": mc["nextDate"],
-    }
     report["sourceProductDepth"] = {
         source + "::" + product: {
             "parsedDrawIdCount": len(parsed[source][product]),
