@@ -514,5 +514,82 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual(url, opener.requested[0])
 
 
+    def test_date_backfill_cursor_survives_raw_archive_round_trip(self):
+        now = datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc)
+        manifest, bodies = raw.empty_manifest(), {}
+        first_requests = []
+
+        def no_result(source, product, url, *_args, **_kwargs):
+            first_requests.append((source, product, url))
+            return "NO_RESULT_ON_SEARCHED_DATE", [], [], None
+
+        with patch(
+            "lotosi_result_search._capture_result_page",
+            side_effect=no_result,
+        ):
+            search_result_pages(
+                manifest,
+                bodies,
+                now=now,
+                max_dates_per_stream=1,
+                sleep_seconds=0,
+            )
+
+        key = "XSKT_COM_VN::MEGA_6_45"
+        checkpoint = manifest["resultSearch"]["cursors"][key]
+        self.assertEqual("2026-12-14", checkpoint["nextDate"])
+        self.assertEqual(
+            [
+                "https://xskt.com.vn/xsmega645/ngay-16-12-2026",
+                "https://xskt.com.vn/xsmega645/ngay-15-12-2026",
+            ],
+            [url for source, product, url in first_requests
+             if source == "XSKT_COM_VN" and product == "MEGA_6_45"],
+        )
+
+        with tempfile.TemporaryDirectory(prefix="lotosi-cursor-resume-") as temp:
+            archive, _, _ = raw.write_bundle(
+                manifest,
+                bodies,
+                Path(temp),
+                {"workflow": "cursor-resume-regression", "canonicalRowsCreated": 0},
+            )
+            restored_manifest, restored_bodies = raw.load_archive(archive)
+
+        restored_checkpoint = restored_manifest["resultSearch"]["cursors"][key]
+        self.assertEqual("2026-12-14", restored_checkpoint["nextDate"])
+
+        second_requests = []
+
+        def no_result_after_restore(source, product, url, *_args, **_kwargs):
+            second_requests.append((source, product, url))
+            return "NO_RESULT_ON_SEARCHED_DATE", [], [], None
+
+        with patch(
+            "lotosi_result_search._capture_result_page",
+            side_effect=no_result_after_restore,
+        ):
+            search_result_pages(
+                restored_manifest,
+                restored_bodies,
+                now=now,
+                max_dates_per_stream=1,
+                sleep_seconds=0,
+            )
+
+        self.assertEqual(
+            [
+                "https://xskt.com.vn/xsmega645/ngay-16-12-2026",
+                "https://xskt.com.vn/xsmega645/ngay-14-12-2026",
+            ],
+            [url for source, product, url in second_requests
+             if source == "XSKT_COM_VN" and product == "MEGA_6_45"],
+        )
+        self.assertEqual(
+            "2026-12-13",
+            restored_manifest["resultSearch"]["cursors"][key]["nextDate"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
