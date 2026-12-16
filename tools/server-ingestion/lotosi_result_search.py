@@ -44,11 +44,10 @@ MINH_CHINH_ROUTES = {
     "MAX_3D_PRO": "xs-max3d-pro-ket-qua-max3d-pro",
     "LOTTO_5_35": "xs-lotto-535-ket-qua-lotto-535",
 }
-# Project decision (2026-12-16): seed the RAW reservoir with 200 consecutive
-# natural Draw IDs from the newest provider-observed draw. Canonical admission
-# is a separate 161-TRUE gate enforced by lotosi_server_parser.py/builder.
-MINIMUM_CONTIGUOUS_IDS = 200
-TARGET_CONTIGUOUS_IDS = 200
+# The RAW collector retains a rolling window of at most 200 recent natural Draw IDs.
+# This is an acquisition window only, not a RAW depth/readiness gate.
+# Canonical selection remains the separate 161-consecutive-TRUE gate.
+RAW_DRAW_WINDOW_LIMIT = 200
 USER_AGENT = raw.PRODUCTION_USER_AGENT
 
 
@@ -140,22 +139,9 @@ def _load_parsed_ids(manifest, bodies):
     return result, rejected_ids
 
 
-def _contiguous(ids):
-    return result_parser.latest_contiguous(sorted(ids, key=int), TARGET_CONTIGUOUS_IDS)
-
-
-def _contiguous_from_latest_observed(parsed_ids, rejected_ids):
-    """Count valid parsed IDs backwards from the newest card ID, including rejected cards."""
-    observed = set(parsed_ids) | set(rejected_ids)
-    if not observed:
-        return 0
-    expected = max((int(value) for value in observed))
-    parsed = {int(value) for value in parsed_ids}
-    count = 0
-    while expected in parsed and count < TARGET_CONTIGUOUS_IDS:
-        count += 1
-        expected -= 1
-    return count
+def _observed_draw_ids(parsed_ids, rejected_ids):
+    """Unique natural Draw IDs represented by parsed or rejected source result cards."""
+    return set(parsed_ids) | set(rejected_ids)
 
 
 def _capture_result_page(source, scope, url, manifest, bodies, now, opener_factory=None):
@@ -294,9 +280,12 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         checkpoint = cursors.setdefault(key, {
             "source": source, "product": product,
             "nextDate": (today - timedelta(days=1)).isoformat(),
-            "datesSearched": 0, "targetMinimum": MINIMUM_CONTIGUOUS_IDS,
-            "targetMaximum": TARGET_CONTIGUOUS_IDS,
+            "datesSearched": 0, "rawDrawWindowLimit": RAW_DRAW_WINDOW_LIMIT,
         })
+        # Remove legacy RAW-depth fields from checkpoints created by earlier PR versions.
+        for legacy_key in ("targetMinimum", "targetMaximum", "latestContiguousParsedDrawIds", "targetReached"):
+            checkpoint.pop(legacy_key, None)
+        checkpoint["rawDrawWindowLimit"] = RAW_DRAW_WINDOW_LIMIT
         anchor = PRODUCT_ANCHORS[product]
 
         # Refresh today's result page on every run, independently from historical backfill.
@@ -322,16 +311,18 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
             not current_blocked
             and dates < max_dates_per_stream
             and day >= anchor
-            and _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product]) < MINIMUM_CONTIGUOUS_IDS
+            and len(_observed_draw_ids(parsed[source][product], rejected_ids[source][product])) < RAW_DRAW_WINDOW_LIMIT
         ):
             states = [query_page(source, product, url) for url in result_search_urls(source, product, day)]
             checkpoint["lastAttemptedDate"] = day.isoformat()
             checkpoint["parsedDrawIdCount"] = len(parsed[source][product])
             checkpoint["rejectedDrawIdCount"] = len(rejected_ids[source][product])
-            checkpoint["latestContiguousParsedDrawIds"] = _contiguous_from_latest_observed(
-                parsed[source][product], rejected_ids[source][product]
+            checkpoint["uniqueDrawIdsCollected"] = len(
+                _observed_draw_ids(parsed[source][product], rejected_ids[source][product])
             )
-            checkpoint["targetReached"] = checkpoint["latestContiguousParsedDrawIds"] >= MINIMUM_CONTIGUOUS_IDS
+            checkpoint["remainingDrawIdsInWindow"] = max(
+                0, RAW_DRAW_WINDOW_LIMIT - checkpoint["uniqueDrawIdsCollected"]
+            )
             checkpoint["lastUpdatedAtUtc"] = raw.iso(current)
             dates += 1
             if any(blocked_result(value) for value in states):
@@ -348,19 +339,15 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         checkpoint["latestObservedDrawId"] = max(
             parsed[source][product] | rejected_ids[source][product], key=int
         ) if (parsed[source][product] | rejected_ids[source][product]) else None
-        checkpoint["latestContiguousParsedDrawIds"] = _contiguous_from_latest_observed(
-            parsed[source][product], rejected_ids[source][product]
-        )
+        observed_ids = _observed_draw_ids(parsed[source][product], rejected_ids[source][product])
+        checkpoint["uniqueDrawIdsCollected"] = len(observed_ids)
+        checkpoint["remainingDrawIdsInWindow"] = max(0, RAW_DRAW_WINDOW_LIMIT - len(observed_ids))
         checkpoint["currentDateBlocked"] = current_blocked
-        checkpoint["targetReached"] = (
-            checkpoint["latestContiguousParsedDrawIds"] >= MINIMUM_CONTIGUOUS_IDS
-            and not current_blocked
-        )
         checkpoint["state"] = (
-            "RESULT_DEPTH_TARGET_REACHED" if checkpoint["targetReached"] else
+            "RAW_COLLECTION_WINDOW_FILLED" if len(observed_ids) >= RAW_DRAW_WINDOW_LIMIT else
             "PAUSED_PROVIDER_RESPONSE" if (current_blocked or history_paused) else
-            "SOURCE_SCAN_ANCHOR_REACHED_BEFORE_TARGET" if day < anchor else
-            "SEARCHING_DATED_RESULT_PAGES"
+            "SOURCE_SCAN_ANCHOR_REACHED" if day < anchor else
+            "COLLECTING_RAW_DRAW_RECORDS"
         )
         report["streams"][key] = {
             "currentDateChecked": today.isoformat(),
@@ -368,10 +355,11 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
             "datesSearchedThisRun": dates,
             "parsedDrawIdCount": len(parsed[source][product]),
             "rejectedDrawIdCount": len(rejected_ids[source][product]),
+            "uniqueDrawIdsCollected": len(observed_ids),
+            "rawDrawWindowLimit": RAW_DRAW_WINDOW_LIMIT,
+            "remainingDrawIdsInWindow": checkpoint["remainingDrawIdsInWindow"],
             "latestObservedDrawId": checkpoint["latestObservedDrawId"],
-            "latestContiguousParsedDrawIds": checkpoint["latestContiguousParsedDrawIds"],
             "currentDateBlocked": checkpoint["currentDateBlocked"],
-            "targetReached": checkpoint["targetReached"],
             "state": checkpoint["state"], "nextDate": checkpoint["nextDate"],
         }
 
@@ -385,21 +373,20 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
     for product in PRODUCTS:
         stream("MINH_CHINH", product)
 
-    report["sourceProductDepth"] = {
+    report["sourceProductCollection"] = {
         source + "::" + product: {
             "parsedDrawIdCount": len(parsed[source][product]),
             "rejectedDrawIdCount": len(rejected_ids[source][product]),
+            "uniqueDrawIdsCollected": len(_observed_draw_ids(parsed[source][product], rejected_ids[source][product])),
+            "rawDrawWindowLimit": RAW_DRAW_WINDOW_LIMIT,
+            "remainingDrawIdsInWindow": max(
+                0, RAW_DRAW_WINDOW_LIMIT - len(_observed_draw_ids(parsed[source][product], rejected_ids[source][product]))
+            ),
             "latestObservedDrawId": max(
                 parsed[source][product] | rejected_ids[source][product], key=int
             ) if (parsed[source][product] | rejected_ids[source][product]) else None,
-            "latestContiguousParsedDrawIds": _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product]),
-            "targetMinimum": MINIMUM_CONTIGUOUS_IDS,
-            "targetMaximum": TARGET_CONTIGUOUS_IDS,
             "currentDateBlocked": cursors[source + "::" + product].get("currentDateBlocked", False),
-            "targetReached": (
-                _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product]) >= MINIMUM_CONTIGUOUS_IDS
-                and not cursors[source + "::" + product].get("currentDateBlocked", False)
-            ),
+            "collectionState": cursors[source + "::" + product].get("state", "COLLECTING_RAW_DRAW_RECORDS"),
         }
         for source in SOURCES for product in PRODUCTS
     }
@@ -411,7 +398,7 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         "datesWithoutResultCards": report["datesWithoutResultCards"],
         "providerFailures": report["providerFailures"],
         "accessChallenges": report["accessChallenges"],
-        "sourceProductDepth": report["sourceProductDepth"],
+        "sourceProductCollection": report["sourceProductCollection"],
         "canonicalRowsCreated": 0, "quorum": "NOT_EVALUATED",
         "trainingAdmission": False,
     }
@@ -432,7 +419,7 @@ def main(argv=None):
         "sourceCommit": raw.source_commit_sha(),
         "capturedAtUtc": raw.iso(),
         "pagesRequested": report["pagesRequested"],
-        "sourceProductDepth": report["sourceProductDepth"],
+        "sourceProductCollection": report["sourceProductCollection"],
         "canonicalRowsCreated": 0,
         "canonicalAdmission": "NOT_RUN",
         "quorum": "NOT_EVALUATED",
