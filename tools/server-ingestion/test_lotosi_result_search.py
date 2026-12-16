@@ -148,7 +148,7 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual(2, requested_urls.count(current_url))
         checkpoint = manifest["resultSearch"]["cursors"]["XSKT_COM_VN::MEGA_6_45"]
         self.assertEqual("2026-12-16", checkpoint["lastCurrentDateChecked"])
-        self.assertEqual("2026-12-14", checkpoint["nextDate"])
+        self.assertEqual("2026-12-13", checkpoint["nextDate"])
 
     def test_blocked_current_date_is_retried_without_moving_backfill_cursor(self):
         manifest = raw.empty_manifest()
@@ -194,7 +194,7 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual(200, len(parsed))
         self.assertEqual(0, _contiguous_from_latest_observed(parsed, rejected))
 
-    def test_blocked_provider_response_keeps_same_date_for_retry(self):
+    def test_blocked_current_provider_response_keeps_backfill_cursor(self):
         manifest = raw.empty_manifest()
         bodies = {}
         with patch(
@@ -211,7 +211,8 @@ class DirectResultSearchTests(unittest.TestCase):
         cursors = manifest["resultSearch"]["cursors"]
         self.assertTrue(cursors)
         for checkpoint in cursors.values():
-            self.assertEqual("2026-12-16", checkpoint["nextDate"])
+            self.assertEqual("2026-12-16", checkpoint["lastCurrentDateChecked"])
+            self.assertEqual("2026-12-15", checkpoint["nextDate"])
             self.assertEqual("PAUSED_PROVIDER_RESPONSE", checkpoint["state"])
             self.assertNotIn("lastSearchedDate", checkpoint)
 
