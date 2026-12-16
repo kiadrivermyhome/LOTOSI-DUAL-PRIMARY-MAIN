@@ -1087,7 +1087,7 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
         val hosts = when (source) {
             PrimarySource.XSKT_COM_VN -> setOf("xskt.com.vn")
             PrimarySource.MINH_CHINH -> setOf("minhchinh.com")
-            PrimarySource.MINH_NGOC_NET_VN -> setOf("xosominhngoc.net.vn"),
+            PrimarySource.MINH_NGOC_NET_VN -> setOf("xosominhngoc.net.vn")
             PrimarySource.VIETVUDANH_GITHUB -> setOf("raw.githubusercontent.com")
             else -> emptySet()
         }
