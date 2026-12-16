@@ -642,7 +642,7 @@ def build_from_raw_archive(
         "canonicalDatabaseReady": True,
         "dataPoolReady": True,
         "canonicalRowsCreated": counts["canonicalRows"],
-        "canonicalRowsExpected": parser.MINIMUM_DRAWS_PER_STREAM * len(parser.STREAMS),
+        "canonicalRowsExpected": len(canonical_audits),
         "canonicalWindowSelection": canonical_windows,
         "canonicalEvidenceReferences": counts["canonicalEvidenceReferences"],
         "auditAttempts": counts["auditAttempts"],
