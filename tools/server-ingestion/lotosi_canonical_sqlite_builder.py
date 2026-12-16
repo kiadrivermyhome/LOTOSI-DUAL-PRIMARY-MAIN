@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the single LOTOSI SQLite v3 database only after every 161 TRUE gate passes.
+"""Build LOTOSI SQLite v3 with up to 200 latest consecutive verified TRUE draws per stream.
 
 The resulting directory is staging input for the existing manual
 publish-data-pool workflow. This script never publishes a Release or changes APK data.
@@ -553,7 +553,7 @@ def build_from_raw_archive(
 
         # RAW input is a rolling window of up to 200 draws per product.
         # There is no minimum RAW count or RAW continuity gate. Canonical
-        # admission is decided only by the latest 161 consecutive 2-of-4 TRUE IDs.
+        # admission is decided only by exact identity, 2-of-4 TRUE, provenance, schema and evidence integrity.
         readiness["rawInputWindow"] = source_report.get("rawCaptureSummary", {}).get("rawDrawWindow", {})
 
         collisions = _identity_collisions(audits)
@@ -621,12 +621,12 @@ def build_from_raw_archive(
             )
             # The production Data Pool validator is the final gate for SQLite v3,
             # payload schemas, evidence metadata/raw SHA, 2-source references,
-            # natural IDs, chronology, and the latest 161 records per stream.
+            # natural IDs, chronology, and a maximum of 200 records per stream.
             with tempfile.TemporaryDirectory(prefix="lotosi-canonical-validate-") as validation:
                 validation_archive = Path(validation) / "LOTOSI_DATA_POOL_VALIDATION.zip"
                 pool.build_archive(database_path, final_evidence, validation_archive)
                 validation_manifest = pool.validate_archive(
-                    validation_archive, min_draws=parser.MINIMUM_DRAWS_PER_STREAM
+                    validation_archive, min_draws=parser.RAW_DRAW_WINDOW_SIZE
                 )
         except Exception as error:
             database_path.unlink(missing_ok=True)
