@@ -110,7 +110,7 @@ jobs:
           python tools/server-ingestion/lotosi_result_search.py \
             --base-archive "$base_archive" \
             --output-dir "$RUNNER_TEMP/lotosi-result-search-dist" \
-            --max-dates-per-stream 4
+            --max-dates-per-stream 20
 
       - name: Verify archive checksum and ZIP structure
         id: bundle
