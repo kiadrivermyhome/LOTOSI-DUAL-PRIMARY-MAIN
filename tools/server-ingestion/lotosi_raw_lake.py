@@ -115,7 +115,7 @@ def empty_manifest() -> dict[str, Any]:
             "rawOnly": True,
             "canonicalAdmissionEnabled": False,
             "resultSearchMethod": "Direct dated provider result-page queries; no HTML anchor/link following.",
-            "rawDrawIdScope": "Only complete Draw IDs extracted from provider result cards count as parsed results; link labels never count toward depth.",
+            "rawDrawIdScope": "Only complete Draw IDs extracted from provider result cards count as draw records; link labels never count as records.",
             "lotto535Slots": ["DAY_13", "NIGHT_21"],
             "noSyntheticDrawIdentity": True,
         },
