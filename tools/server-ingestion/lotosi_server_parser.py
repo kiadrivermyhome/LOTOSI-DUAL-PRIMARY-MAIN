@@ -408,7 +408,6 @@ def parse_minh_chinh_page(
             records.append({"product_id": product, "draw_id": did, "draw_date": day, "draw_slot": slot, "result": result})
         except ParseError as exc:
             append_card_rejection(rejections, "MINH_CHINH", product, meta, exc)
-            append_card_rejection(rejections, "MINH_CHINH", product, meta, exc)
     return records
 
 
@@ -464,15 +463,23 @@ def parse_capture(
     source: str, product_scope: str, role: str, body: bytes, source_url: str,
     rejections: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    if source not in ACTIVE_SOURCES or product_scope not in PRODUCTS:
-        raise ParseError("Capture source or product is outside the approved active configuration.")
+    if source not in ACTIVE_SOURCES:
+        raise ParseError("Capture source is outside the approved active configuration.")
     approved_url(source, source_url)
+    if product_scope == "ALL_PRODUCTS":
+        if source == "MINH_CHINH" and role == "RESULT_SEARCH_PAGE":
+            # The dated Minh Chính page is a result-search page for all five
+            # products; each product is identified by its own result card.
+            return parse_minh_chinh_page(body, None, rejections)
+        raise ParseError("ALL_PRODUCTS scope is allowed only for Minh Chính dated result-search pages.")
+    if product_scope not in PRODUCTS:
+        raise ParseError("Capture product is outside the approved active configuration.")
     if source == "XSKT_COM_VN":
         return parse_xskt_page(body, source_url, product_scope, rejections)
     if source == "MINH_NGOC_NET_VN":
         return parse_minh_ngoc_page(body, product_scope, rejections)
-    # Daily Minh Chính history pages can expose multiple product cards. Its
-    # product-specific index page remains restricted to the configured product.
+    # Dated Minh Chính result pages expose multiple product cards. Its live
+    # product-specific discovery page remains scoped to its configured product.
     return parse_minh_chinh_page(body, product_scope if role == "DISCOVERY_INDEX" else None, rejections)
 
 
@@ -670,11 +677,11 @@ def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]
     page_count = 0
     for capture in manifest.get("captures", []):
         role = capture.get("role")
-        if role not in {"DISCOVERY_INDEX", "OBSERVED_HISTORY_PAGE"}:
+        if role not in {"DISCOVERY_INDEX", "OBSERVED_HISTORY_PAGE", "RESULT_SEARCH_PAGE"}:
             continue
         if capture.get("httpStatus") != 200:
             continue
-        if capture.get("classification") not in {"UNPARSED_DISCOVERY_INDEX", "UNPARSED_OBSERVED_HISTORY_PAGE"}:
+        if capture.get("classification") not in {"UNPARSED_DISCOVERY_INDEX", "UNPARSED_OBSERVED_HISTORY_PAGE", "UNPARSED_RESULT_SEARCH_PAGE"}:
             continue
         body = bodies.get(capture.get("bodyPath", ""))
         if not body:
@@ -688,7 +695,11 @@ def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]
             continue
         source = capture.get("source")
         product_scope = capture.get("product")
-        if source not in ACTIVE_SOURCES or product_scope not in PRODUCTS:
+        all_products_scope = (
+            source == "MINH_CHINH" and product_scope == "ALL_PRODUCTS"
+            and role == "RESULT_SEARCH_PAGE"
+        )
+        if source not in ACTIVE_SOURCES or (product_scope not in PRODUCTS and not all_products_scope):
             invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": "Capture source/product not in active allowlist."})
             continue
         url = capture.get("finalUrl") or capture.get("requestedUrl")
@@ -712,21 +723,12 @@ def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]
             invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": f"{type(exc).__name__}: {exc}"})
     unique = {row.evidence_record_id: row for row in observations}
 
-    # The crawler's linked Draw ID labels are unverified candidate identities,
-    # but they are useful as a conservative newest-ID anchor. They can block
-    # readiness; they can never create TRUE observations or Canonical records.
+    # Only IDs extracted from complete result cards or rejected result cards
+    # may anchor history depth. HTML link labels and crawler-discovered IDs are
+    # intentionally excluded from completeness and readiness calculations.
     observed_ids_by_product: dict[str, set[str]] = defaultdict(set)
-    for checkpoint in manifest.get("historyCrawl", {}).values():
-        product = checkpoint.get("product")
-        if product in PRODUCTS:
-            observed_ids_by_product[product].update(
-                value for value in checkpoint.get("linkedNaturalDrawIdCandidates", [])
-                if str(value).isdigit() and int(value) > 0
-            )
-            for reference in checkpoint.get("linkedDrawReferences", []):
-                value = reference.get("drawId")
-                if value is not None and str(value).isdigit() and int(value) > 0:
-                    observed_ids_by_product[product].add(normalize_draw_id(str(value)))
+    for row in unique.values():
+        observed_ids_by_product[row.product_id].add(row.draw_id)
     for row in invalid:
         product = row.get("product")
         value = row.get("drawId")
