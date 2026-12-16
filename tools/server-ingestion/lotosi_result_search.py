@@ -140,8 +140,56 @@ def _load_parsed_ids(manifest, bodies):
 
 
 def _observed_draw_ids(parsed_ids, rejected_ids):
-    """Unique natural Draw IDs represented by parsed or rejected source result cards."""
-    return set(parsed_ids) | set(rejected_ids)
+    """Return the latest 200 distinct natural Draw IDs for the active source/product window.
+
+    This is a rolling collection boundary only; continuity is not tested here.
+    Older IDs remain in the immutable Raw Evidence Lake for audit, but fall out
+    of the active 200-draw processing window.
+    """
+    observed = set(parsed_ids) | set(rejected_ids)
+    return set(sorted(observed, key=int, reverse=True)[:RAW_DRAW_WINDOW_LIMIT])
+
+
+def _has_complete_existing_date(source, product, day, url, manifest, bodies):
+    """Reuse complete draw observations already captured for this source/date/route."""
+    target_date = day.isoformat()
+    expected_slots = {"EVENING"}
+    if product == "LOTTO_5_35":
+        if source == "XSKT_COM_VN":
+            expected_slots = {"DAY_13"} if "13h" in url.lower() else {"NIGHT_21"}
+        else:
+            expected_slots = {"DAY_13", "NIGHT_21"}
+    found_slots = set()
+    for capture in manifest.get("captures", []):
+        if (
+            capture.get("source") != source
+            or capture.get("product") != product
+            or capture.get("role") not in {"DISCOVERY_INDEX", "OBSERVED_HISTORY_PAGE", "RESULT_SEARCH_PAGE"}
+            or capture.get("httpStatus") != 200
+        ):
+            continue
+        body = bodies.get(capture.get("bodyPath", ""))
+        if not body or result_parser.is_access_challenge(body):
+            continue
+        rejected = []
+        try:
+            candidates = result_parser.parse_capture(
+                source, product, capture.get("role"),
+                body, capture.get("finalUrl") or capture.get("requestedUrl", ""), rejected,
+            )
+        except Exception:
+            continue
+        for candidate in candidates:
+            if candidate.get("draw_date") != target_date:
+                continue
+            try:
+                result_parser.build_observation(capture, candidate, body)
+            except (KeyError, result_parser.ParseError):
+                continue
+            slot = candidate.get("draw_slot")
+            if slot in expected_slots:
+                found_slots.add(slot)
+    return expected_slots.issubset(found_slots)
 
 
 def _capture_result_page(source, scope, url, manifest, bodies, now, opener_factory=None):
@@ -227,7 +275,7 @@ def _capture_result_page(source, scope, url, manifest, bodies, now, opener_facto
     return "PAGE_REJECTED", [], [], "HTTP 200 HTML did not contain a recognized no-result marker or a complete result card."
 
 
-def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, opener_factory=None, sleep_seconds=0.15):
+def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, opener_factory=None, sleep_seconds=0.75):
     """Search result pages by date and parse all cards; no anchor/link traversal is performed."""
     if not 1 <= max_dates_per_stream <= 31:
         raise ValueError("max_dates_per_stream must be between 1 and 31.")
@@ -238,10 +286,14 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
     state.setdefault("parserVersion", result_parser.PARSER_VERSION)
     cursors = state.setdefault("cursors", {})
     parsed, rejected_ids = _load_parsed_ids(manifest, bodies)
-    report = {"pagesRequested": 0, "resultPagesWithCards": 0, "datesWithoutResultCards": 0,
+    report = {"pagesRequested": 0, "pagesReused": 0, "resultPagesWithCards": 0, "datesWithoutResultCards": 0,
               "providerFailures": 0, "accessChallenges": 0, "streams": {}, "rejectedCards": []}
 
-    def query_page(source, scope, url):
+    def query_page(source, scope, url, day):
+        if _has_complete_existing_date(source, scope, day, url, manifest, bodies):
+            report.setdefault("pagesReused", 0)
+            report["pagesReused"] += 1
+            return "RESULTS_REUSED_EXISTING"
         result, identities, rejected, error = _capture_result_page(
             source, scope, url, manifest, bodies, current, opener_factory
         )
@@ -290,7 +342,7 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
 
         # Refresh today's result page on every run, independently from historical backfill.
         current_urls = result_search_urls(source, product, today)
-        current_states = [query_page(source, product, url) for url in current_urls]
+        current_states = [query_page(source, product, url, today) for url in current_urls]
         checkpoint["lastCurrentDateChecked"] = today.isoformat()
         checkpoint["currentDateStates"] = current_states
         checkpoint["lastUpdatedAtUtc"] = raw.iso(current)
@@ -313,7 +365,7 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
             and day >= anchor
             and len(_observed_draw_ids(parsed[source][product], rejected_ids[source][product])) < RAW_DRAW_WINDOW_LIMIT
         ):
-            states = [query_page(source, product, url) for url in result_search_urls(source, product, day)]
+            states = [query_page(source, product, url, day) for url in result_search_urls(source, product, day)]
             checkpoint["lastAttemptedDate"] = day.isoformat()
             checkpoint["parsedDrawIdCount"] = len(parsed[source][product])
             checkpoint["rejectedDrawIdCount"] = len(rejected_ids[source][product])
