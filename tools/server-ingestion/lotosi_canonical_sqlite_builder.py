@@ -544,8 +544,9 @@ def build_from_raw_archive(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     manifest, bodies = parser.load_raw_archive(base_archive)
-    records, invalid, metadata = parser.parse_raw_archive(base_archive)
-    audits = parser.verify_reconciliation(records)
+    records, invalid, metadata = parser.parse_raw_manifest(manifest, bodies)
+    audits, receipt_stats = parser.verify_with_persisted_receipts(records, manifest)
+    metadata["verificationReceiptStats"] = receipt_stats
 
     with tempfile.TemporaryDirectory(prefix="lotosi-canonical-preflight-") as temporary:
         preflight_dir = Path(temporary) / "preflight"
