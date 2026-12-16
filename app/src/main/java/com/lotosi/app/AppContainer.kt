@@ -431,11 +431,8 @@ class AppContainer(context: Context) {
         historyReader = canonicalDrawHistoryRepository,
         clock = clock,
         maxRecordsPerProduct = 200,
-        // Bulk intake batches all Canonical/evidence writes and requests one sync
-        // after the complete run, rather than replacing WorkManager work per draw.
-        onDataChanged = {
-            com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(context.applicationContext)
-        },
+        // Canonical/evidence writes stay local; GitHub Data Pool exchange is disabled.
+        onDataChanged = {},
         sourceIndexPollingGate = sourceIndexPollingGate,
         exactDrawLookupGate = exactDrawLookupGate
     )
