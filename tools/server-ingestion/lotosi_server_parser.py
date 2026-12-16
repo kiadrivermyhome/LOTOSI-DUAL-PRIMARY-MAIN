@@ -1447,6 +1447,7 @@ def main(argv=None) -> int:
     parser.add_argument("--base-archive", type=Path)
     parser.add_argument("--live-index-fixtures", type=Path)
     parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--checkpoint-output-dir", type=Path)
     args = parser.parse_args(argv)
     if args.live_index_fixtures is not None:
         records, audits, summary = parse_live_index_fixture_zip(args.live_index_fixtures)
@@ -1470,10 +1471,43 @@ def main(argv=None) -> int:
     if args.base_archive is None or args.output_dir is None:
         parser.error("--base-archive and --output-dir are required for production RAW Lake reconciliation.")
     manifest, bodies = load_raw_archive(args.base_archive)
-    records, invalid, summary = parse_raw_archive(args.base_archive)
-    audits = verify_reconciliation(records)
+    records, invalid, summary = parse_raw_manifest(manifest, bodies)
+    audits, receipt_stats = verify_with_persisted_receipts(records, manifest)
+    summary["verificationReceiptStats"] = receipt_stats
+    summary["verificationReceiptPolicy"] = (
+        "TRUE receipts are immutable; later runs reuse the stored mark and evidence references "
+        "without re-running the 2-of-3 comparison."
+    )
     summary["sourceCommitSha"] = raw.source_commit_sha()
     summary["rawLakeArchiveSha256"] = sha256(args.base_archive.read_bytes())
+
+    checkpoint_archive_meta = None
+    if args.checkpoint_output_dir is not None:
+        checkpoint_run = {
+            "workflow": "LOTOSI persisted parsed capture cache and 2-of-3 verification receipts",
+            "sourceCommit": raw.source_commit_sha(),
+            "capturedAtUtc": raw.iso(),
+            "captureCount": len(manifest.get("captures", [])),
+            "parsedCaptureCacheCount": summary["parsedCacheCaptureCount"],
+            "verificationReceiptCount": receipt_stats["receiptCount"],
+            "trueReceiptReusedCount": receipt_stats["trueReceiptReusedCount"],
+            "identitiesComparedThisRun": receipt_stats["identitiesComparedThisRun"],
+            "newTrueReceiptsCreated": receipt_stats["newTrueReceiptsCreated"],
+            "canonicalRowsCreated": 0,
+            "canonicalAdmission": "NOT_RUN",
+            "quorum": "PERSISTED_PER_DRAW_RECEIPT",
+        }
+        checkpoint_archive, checkpoint_manifest_path, checkpoint_external = raw.write_bundle(
+            manifest, bodies, args.checkpoint_output_dir, checkpoint_run
+        )
+        checkpoint_archive_meta = {
+            "archiveName": checkpoint_archive.name,
+            "archiveSha256": checkpoint_external["archiveSha256"],
+            "archiveBytes": checkpoint_external["archiveBytes"],
+            "manifestPath": str(checkpoint_manifest_path),
+        }
+        summary["persistedRawLakeCheckpoint"] = checkpoint_archive_meta
+
     report = write_staging(records, invalid, audits, summary, args.output_dir)
     add_raw_blobs(records, manifest, bodies, args.output_dir)
     archive_path, archive_meta = archive_staging(args.output_dir)
@@ -1489,6 +1523,8 @@ def main(argv=None) -> int:
         "invalidCaptureOrCardCount": report["invalidCaptureOrCardCount"],
         "streams": report["streams"],
         "canonicalRowsCreated": 0,
+        "verificationReceiptStats": receipt_stats,
+        "persistedRawLakeCheckpoint": checkpoint_archive_meta,
         **archive_meta,
     }, ensure_ascii=False, indent=2))
     return 0
