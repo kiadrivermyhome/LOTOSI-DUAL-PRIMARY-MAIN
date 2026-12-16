@@ -111,6 +111,25 @@ class RawLakeTests(unittest.TestCase):
         self.assertEqual(len(bodies), 2)
         self.assertNotEqual(manifest["captures"][0]["source"], manifest["captures"][1]["source"])
 
+    def test_existing_discovery_index_is_reused_without_another_provider_request(self):
+        manifest, bodies = lake.empty_manifest(), {}
+        target = lake.TARGETS[0]
+        now = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+        first = FakeOpener(FakeResponse(body=b"<html>seed index</html>", url=target["url"]))
+        self.assertEqual(
+            "RAW_CAPTURE_APPENDED",
+            lake.collect_target(target, manifest, bodies, now=now, opener=first),
+        )
+        self.assertIsNotNone(first.request)
+        second = FakeOpener(FakeResponse(body=b"<html>should not be requested</html>", url=target["url"]))
+        self.assertEqual(
+            "INITIAL_INDEX_ALREADY_CAPTURED_NO_REQUEST",
+            lake.collect_target(target, manifest, bodies, now=now, opener=second),
+        )
+        self.assertIsNone(second.request)
+        self.assertEqual(1, len(manifest["captures"]))
+        self.assertEqual(1, len(bodies))
+
     def test_304_reuses_body_and_sends_etag(self):
         manifest, bodies = lake.empty_manifest(), {}
         target = lake.TARGETS[0]
