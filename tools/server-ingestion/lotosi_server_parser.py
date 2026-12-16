@@ -344,7 +344,21 @@ def parse_xskt_page(
             if card_product != product_scope:
                 continue
             try:
-                slot = lotto_slot(meta + " " + context)
+                card_slot = None
+                route_slot = None
+                try:
+                    card_slot = lotto_slot(meta + " " + context)
+                except ParseError:
+                    pass
+                try:
+                    route_slot = lotto_slot(source_url)
+                except ParseError:
+                    pass
+                if card_slot and route_slot and card_slot != route_slot:
+                    raise ParseError("XSKT Lotto result-card session disagrees with its product/session result URL.")
+                slot = card_slot or route_slot
+                if slot is None:
+                    raise ParseError("XSKT Lotto result card and source URL do not identify a 13:00 or 21:00 slot.")
                 append_record(meta, context, table, table, product_scope, slot)
             except ParseError as exc:
                 append_card_rejection(rejections, "XSKT_COM_VN", product_scope, meta, exc)
