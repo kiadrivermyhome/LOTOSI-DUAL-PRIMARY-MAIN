@@ -141,16 +141,26 @@ class RawLakeTests(unittest.TestCase):
             url=target["url"],
         ))
         self.assertEqual(
-            "RAW_CAPTURE_APPENDED",
+            "ACCESS_CHALLENGE_UNPARSED",
             lake.collect_target(target, manifest, bodies, now=now, opener=challenge),
         )
         self.assertEqual(1, len(manifest["captures"]))
+        self.assertIn("cooldownUntilUtc", manifest["sourceCheckpoints"][lake.key(target)])
+        during_cooldown = FakeOpener(FakeResponse(
+            status=200, body=b"<html>not requested yet</html>", url=target["url"]
+        ))
+        self.assertEqual(
+            "SKIPPED_COOLDOWN",
+            lake.collect_target(target, manifest, bodies, now=now, opener=during_cooldown),
+        )
+        self.assertIsNone(during_cooldown.request)
         actual = FakeOpener(FakeResponse(
             status=200, body=b"<html>valid provider result index</html>", url=target["url"]
         ))
+        retry_at = now + lake.timedelta(hours=lake.BLOCK_COOLDOWN_HOURS)
         self.assertEqual(
             "RAW_CAPTURE_APPENDED",
-            lake.collect_target(target, manifest, bodies, now=now, opener=actual),
+            lake.collect_target(target, manifest, bodies, now=retry_at, opener=actual),
         )
         self.assertIsNotNone(actual.request)
         self.assertEqual(2, len(manifest["captures"]))
