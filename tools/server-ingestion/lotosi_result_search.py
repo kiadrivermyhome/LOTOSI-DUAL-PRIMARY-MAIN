@@ -44,8 +44,10 @@ MINH_CHINH_ROUTES = {
     "MAX_3D_PRO": "xs-max3d-pro-ket-qua-max3d-pro",
     "LOTTO_5_35": "xs-lotto-535-ket-qua-lotto-535",
 }
-MINIMUM_CONTIGUOUS_IDS = 199
-TARGET_CONTIGUOUS_IDS = 200
+# Project decision (2026-12-16): depth is 161 consecutive natural Draw IDs
+# counted backwards from the newest provider-observed draw in each stream.
+MINIMUM_CONTIGUOUS_IDS = 161
+TARGET_CONTIGUOUS_IDS = 161
 USER_AGENT = raw.PRODUCTION_USER_AGENT
 
 
