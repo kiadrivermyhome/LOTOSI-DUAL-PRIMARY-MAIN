@@ -593,5 +593,16 @@ class DirectResultSearchTests(unittest.TestCase):
         )
 
 
+    def test_raw_depth_rule_is_161_consecutive_ids_and_not_a_single_run_size(self):
+        import lotosi_result_search as search
+        self.assertEqual(161, search.MINIMUM_CONTIGUOUS_IDS)
+        self.assertEqual(161, search.TARGET_CONTIGUOUS_IDS)
+        ids = {str(value).zfill(5) for value in range(1000, 839, -1)}
+        self.assertEqual(161, _contiguous_from_latest_observed(ids, set()))
+        ids.remove("00920")
+        self.assertLess(_contiguous_from_latest_observed(ids, set()), 161)
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
