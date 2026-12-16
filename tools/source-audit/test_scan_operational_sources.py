@@ -103,5 +103,38 @@ class ScanOperationalSourcesTests(unittest.TestCase):
         self.assertIn("Unreadable ZIP archive", result.stderr)
 
 
+class LottoSessionCaptureWorkflowContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        repository_root = SCRIPT.parents[2]
+        cls.workflow = (
+            repository_root / ".github/workflows/lotto-session-raw-capture.yml"
+        ).read_text(encoding="utf-8")
+
+    def test_requested_slot_is_not_misrepresented_as_observed_draw_slot(self):
+        self.assertEqual(2, self.workflow.count('"requestedSlot": slot'))
+        self.assertIn(
+            '"slotEvidencePolicy": "REQUESTED_SLOT_IS_NOT_RESULT_EVIDENCE"',
+            self.workflow,
+        )
+        self.assertNotIn('"drawSlot": slot', self.workflow)
+        self.assertNotIn('"sessionHourVietnam": session_hour', self.workflow)
+        self.assertIn("requestedSlot is request context only", self.workflow)
+        self.assertIn(
+            "natural Draw ID, date, slot and result must be parsed from each provider",
+            self.workflow,
+        )
+
+    def test_capture_workflow_keeps_the_three_approved_provider_domains(self):
+        for host in (
+            "xskt.com.vn",
+            "minhchinh.com",
+            "xosominhngoc.net.vn",
+        ):
+            with self.subTest(host=host):
+                self.assertIn(host, self.workflow)
+        self.assertNotIn("vietlott.vn", self.workflow.lower())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
