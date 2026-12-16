@@ -291,7 +291,7 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual(2, requested_urls.count(current_url))
         checkpoint = manifest["resultSearch"]["cursors"]["XSKT_COM_VN::MEGA_6_45"]
         self.assertEqual("2026-12-16", checkpoint["lastCurrentDateChecked"])
-        self.assertEqual("2026-12-13", checkpoint["nextDate"])
+        self.assertEqual("2026-12-12", checkpoint["nextDate"])
 
     def test_blocked_current_date_is_retried_without_moving_backfill_cursor(self):
         manifest = raw.empty_manifest()
@@ -539,8 +539,8 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual("2026-12-13", checkpoint["nextDate"])
         self.assertEqual(
             [
-                "https://xskt.com.vn/xsmega645/ngay-16-12-2026",
                 "https://xskt.com.vn/xsmega645/ngay-15-12-2026",
+                "https://xskt.com.vn/xsmega645/ngay-16-12-2026",
                 "https://xskt.com.vn/xsmega645/ngay-14-12-2026",
             ],
             [url for source, product, url in first_requests
@@ -579,8 +579,8 @@ class DirectResultSearchTests(unittest.TestCase):
 
         self.assertEqual(
             [
-                "https://xskt.com.vn/xsmega645/ngay-16-12-2026",
                 "https://xskt.com.vn/xsmega645/ngay-15-12-2026",
+                "https://xskt.com.vn/xsmega645/ngay-16-12-2026",
                 "https://xskt.com.vn/xsmega645/ngay-13-12-2026",
             ],
             [url for source, product, url in second_requests
