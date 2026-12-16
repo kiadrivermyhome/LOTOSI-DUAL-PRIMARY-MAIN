@@ -72,7 +72,7 @@ class DirectResultSearchTests(unittest.TestCase):
             result_search_urls("MINH_CHINH", "LOTTO_5_35", day),
         )
         with self.assertRaises(ValueError):
-            result_search_urls("vietlott.vn", "LOTTO_5_35", day)
+            result_search_urls("UNAPPROVED_SOURCE", "LOTTO_5_35", day)
 
     def test_min_chinh_single_dated_page_yields_both_real_lotto_sessions(self):
         url = result_search_urls("MINH_CHINH", "LOTTO_5_35", date(2026, 12, 15))[0]
