@@ -421,7 +421,7 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual(200, len(parsed))
         self.assertEqual(0, _contiguous_from_latest_observed(parsed, rejected))
 
-    def test_current_page_parse_failure_blocks_stale_depth_even_when_161_ids_available(self):
+    def test_current_page_parse_failure_blocks_stale_depth_even_when_200_ids_available(self):
         products = ("MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35")
         sources = ("XSKT_COM_VN", "MINH_NGOC_NET_VN", "MINH_CHINH")
         parsed = {source: {product: set() for product in products} for source in sources}
@@ -445,7 +445,7 @@ class DirectResultSearchTests(unittest.TestCase):
         key = "XSKT_COM_VN::MEGA_6_45"
         stream = report["streams"][key]
         depth = report["sourceProductDepth"][key]
-        self.assertEqual(161, stream["latestContiguousParsedDrawIds"])
+        self.assertEqual(200, stream["latestContiguousParsedDrawIds"])
         self.assertTrue(stream["currentDateBlocked"])
         self.assertFalse(stream["targetReached"])
         self.assertEqual("PAUSED_PROVIDER_RESPONSE", stream["state"])
@@ -593,14 +593,17 @@ class DirectResultSearchTests(unittest.TestCase):
         )
 
 
-    def test_raw_depth_rule_is_161_consecutive_ids_and_not_a_single_run_size(self):
+    def test_raw_reservoir_requires_200_consecutive_ids_before_canonical_161_stage(self):
         import lotosi_result_search as search
-        self.assertEqual(161, search.MINIMUM_CONTIGUOUS_IDS)
-        self.assertEqual(161, search.TARGET_CONTIGUOUS_IDS)
-        ids = {str(value).zfill(5) for value in range(1000, 839, -1)}
-        self.assertEqual(161, _contiguous_from_latest_observed(ids, set()))
+        self.assertEqual(200, search.MINIMUM_CONTIGUOUS_IDS)
+        self.assertEqual(200, search.TARGET_CONTIGUOUS_IDS)
+        ids = {str(value).zfill(5) for value in range(1000, 800, -1)}
+        self.assertEqual(200, _contiguous_from_latest_observed(ids, set()))
+        # 199 is not the full raw-reservoir target.
+        self.assertEqual(199, _contiguous_from_latest_observed(ids - {"00801"}, set()))
+        # Any gap inside the latest window shortens the measured depth.
         ids.remove("00920")
-        self.assertLess(_contiguous_from_latest_observed(ids, set()), 161)
+        self.assertLess(_contiguous_from_latest_observed(ids, set()), 200)
 
 
 
