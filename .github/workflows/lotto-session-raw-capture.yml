@@ -176,10 +176,11 @@ jobs:
               ),
               "warning": (
                   "HTTP availability is not a result match. requestedSlot is request context only, "
-                  "not evidence of the slot in a date-wide page. Parse product, natural Draw ID, " 
-              "date, actual slot and result from each provider response before " 
-              "reconciliation. No 2-of-3 reconciliation, Canonical History write, "
-                  "Data Pool publication is performed by this workflow."
+                  "not evidence of the slot in a date-wide provider page. The actual product, "
+                  "natural Draw ID, date, slot and result must be parsed from each provider "
+                  "response before reconciliation. No parsing, 2-of-3 reconciliation, "
+                  "Canonical History write, training admission or Data Pool publication "
+                  "is performed by this workflow."
               ),
               "product": "LOTTO_5_35",
               "requestedSlot": slot,
