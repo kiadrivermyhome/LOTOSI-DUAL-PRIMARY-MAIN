@@ -689,11 +689,7 @@ def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]
             continue
         source = capture.get("source")
         product_scope = capture.get("product")
-        all_products_scope = (
-            source == "MINH_CHINH" and product_scope == "ALL_PRODUCTS"
-            and role == "RESULT_SEARCH_PAGE"
-        )
-        if source not in ACTIVE_SOURCES or (product_scope not in PRODUCTS and not all_products_scope):
+        if source not in ACTIVE_SOURCES or product_scope not in PRODUCTS:
             invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": "Capture source/product not in active allowlist."})
             continue
         url = capture.get("finalUrl") or capture.get("requestedUrl")
