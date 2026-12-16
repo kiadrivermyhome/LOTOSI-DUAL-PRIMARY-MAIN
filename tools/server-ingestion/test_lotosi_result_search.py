@@ -8,10 +8,10 @@ from lotosi_result_search import _capture_result_page, result_search_urls
 
 
 class FakeResponse:
-    def __init__(self, url: str, body: bytes):
+    def __init__(self, url: str, body: bytes, status: int = 200):
         self.url = url
         self.body = body
-        self.status = 200
+        self.status = status
         self.headers = {"Content-Type": "text/html; charset=utf-8"}
 
     def getcode(self):
@@ -28,16 +28,17 @@ class FakeResponse:
 
 
 class FakeOpener:
-    def __init__(self, url: str, body: bytes):
+    def __init__(self, url: str, body: bytes, status: int = 200):
         self.url = url
         self.body = body
+        self.status = status
         self.requested = []
 
     def open(self, request, timeout=None):
         self.requested.append(request.full_url)
         if request.full_url != self.url:
             raise AssertionError("Unexpected URL request: " + request.full_url)
-        return FakeResponse(self.url, self.body)
+        return FakeResponse(self.url, self.body, self.status)
 
 
 def lotto_card(draw_id: str, time_label: str, numbers: tuple[str, ...]) -> str:
@@ -102,6 +103,24 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual("RESULT_SEARCH_PAGE", manifest["captures"][0]["role"])
         self.assertEqual("ALL_PRODUCTS", manifest["captures"][0]["product"])
         self.assertEqual(1, len(bodies))
+
+    def test_explicit_no_result_404_is_not_misclassified_as_a_draw(self):
+        url = result_search_urls("XSKT_COM_VN", "LOTTO_5_35", date(2026, 12, 14))[0]
+        body = "<html><body>Không có kết quả nào được tìm thấy!</body></html>".encode("utf-8")
+        opener = FakeOpener(url, body, status=404)
+        manifest = raw.empty_manifest()
+        bodies = {}
+        state, identities, rejected, error = _capture_result_page(
+            "XSKT_COM_VN", "LOTTO_5_35", url, manifest, bodies,
+            datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc),
+            opener_factory=lambda _source: opener,
+        )
+        self.assertEqual("NO_RESULT_ON_SEARCHED_DATE", state)
+        self.assertEqual([], identities)
+        self.assertEqual([], rejected)
+        self.assertIsNone(error)
+        self.assertEqual(1, len(manifest["captures"]))
+        self.assertEqual("UNPARSED_HTTP_RESPONSE", manifest["captures"][0]["classification"])
 
     def test_anchor_urls_inside_result_html_are_not_requested(self):
         url = result_search_urls("MINH_CHINH", "LOTTO_5_35", date(2026, 12, 15))[0]
