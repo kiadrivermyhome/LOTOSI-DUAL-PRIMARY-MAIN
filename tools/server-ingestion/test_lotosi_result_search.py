@@ -128,6 +128,42 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual(1, len(manifest["captures"]))
         self.assertEqual("UNPARSED_HTTP_RESPONSE", manifest["captures"][0]["classification"])
 
+    def test_current_date_is_rechecked_instead_of_permanently_skipped(self):
+        manifest = raw.empty_manifest()
+        bodies = {}
+        with patch(
+            "lotosi_result_search._capture_result_page",
+            return_value=("NO_RESULT_ON_SEARCHED_DATE", [], [], None),
+        ):
+            search_result_pages(
+                manifest,
+                bodies,
+                now=datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc),
+                max_dates_per_stream=1,
+                sleep_seconds=0,
+            )
+        for checkpoint in manifest["resultSearch"]["cursors"].values():
+            self.assertEqual("2026-12-16", checkpoint["nextDate"])
+            self.assertEqual("CURRENT_DATE_RECHECK_REQUIRED", checkpoint["state"])
+
+    def test_rejected_result_card_keeps_the_date_pending(self):
+        manifest = raw.empty_manifest()
+        bodies = {}
+        with patch(
+            "lotosi_result_search._capture_result_page",
+            return_value=("PAGE_REJECTED", [], [], None),
+        ):
+            search_result_pages(
+                manifest,
+                bodies,
+                now=datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc),
+                max_dates_per_stream=1,
+                sleep_seconds=0,
+            )
+        for checkpoint in manifest["resultSearch"]["cursors"].values():
+            self.assertEqual("2026-12-16", checkpoint["nextDate"])
+            self.assertEqual("PAUSED_PROVIDER_RESPONSE", checkpoint["state"])
+
     def test_rejected_newest_draw_id_blocks_stale_source_depth(self):
         parsed = {str(value).zfill(5) for value in range(1100, 900, -1)}
         rejected = {"01101"}
