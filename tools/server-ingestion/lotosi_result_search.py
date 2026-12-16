@@ -84,6 +84,7 @@ def _capture_id(source, scope, url, body_sha):
 
 def _load_parsed_ids(manifest, bodies):
     result = {source: {product: set() for product in PRODUCTS} for source in SOURCES}
+    rejected_ids = {source: {product: set() for product in PRODUCTS} for source in SOURCES}
     for capture in manifest.get("captures", []):
         if capture.get("role") != "RESULT_SEARCH_PAGE" or capture.get("httpStatus") != 200:
             continue
@@ -101,6 +102,14 @@ def _load_parsed_ids(manifest, bodies):
             )
         except Exception:
             continue
+        for item in rejected:
+            product = item.get("product")
+            draw_id = item.get("drawId")
+            if product in PRODUCTS and draw_id is not None:
+                try:
+                    rejected_ids[source][product].add(result_parser.normalize_draw_id(str(draw_id)))
+                except result_parser.ParseError:
+                    pass
         for candidate in candidates:
             product = candidate.get("product_id")
             draw_id = candidate.get("draw_id")
@@ -109,13 +118,28 @@ def _load_parsed_ids(manifest, bodies):
             try:
                 result_parser.build_observation(capture, candidate, body)
             except result_parser.ParseError:
+                rejected_ids[source][product].add(result_parser.normalize_draw_id(str(draw_id)))
                 continue
             result[source][product].add(result_parser.normalize_draw_id(str(draw_id)))
-    return result
+    return result, rejected_ids
 
 
 def _contiguous(ids):
     return result_parser.latest_contiguous(sorted(ids, key=int), TARGET_CONTIGUOUS_IDS)
+
+
+def _contiguous_from_latest_observed(parsed_ids, rejected_ids):
+    """Count valid parsed IDs backwards from the newest card ID, including rejected cards."""
+    observed = set(parsed_ids) | set(rejected_ids)
+    if not observed:
+        return 0
+    expected = max((int(value) for value in observed))
+    parsed = {int(value) for value in parsed_ids}
+    count = 0
+    while expected in parsed and count < TARGET_CONTIGUOUS_IDS:
+        count += 1
+        expected -= 1
+    return count
 
 
 def _capture_result_page(source, scope, url, manifest, bodies, now, opener_factory=None):
@@ -202,7 +226,7 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
     state["method"] = "DIRECT_DATED_RESULT_PAGE_QUERIES_NO_HTML_LINK_FOLLOWING"
     state.setdefault("parserVersion", result_parser.PARSER_VERSION)
     cursors = state.setdefault("cursors", {})
-    parsed = _load_parsed_ids(manifest, bodies)
+    parsed, rejected_ids = _load_parsed_ids(manifest, bodies)
     report = {"pagesRequested": 0, "resultPagesWithCards": 0, "datesWithoutResultCards": 0,
               "providerFailures": 0, "accessChallenges": 0, "streams": {}, "rejectedCards": []}
 
@@ -212,6 +236,16 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         )
         report["pagesRequested"] += 1
         report["rejectedCards"].extend(rejected)
+        for item in rejected:
+            rejected_product = item.get("product")
+            rejected_draw_id = item.get("drawId")
+            if rejected_product in PRODUCTS and rejected_draw_id is not None:
+                try:
+                    rejected_ids[source][rejected_product].add(
+                        result_parser.normalize_draw_id(str(rejected_draw_id))
+                    )
+                except result_parser.ParseError:
+                    pass
         for product, draw_id in identities:
             parsed[source][product].add(draw_id)
         if result == "RESULTS_FOUND":
@@ -238,11 +272,11 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         anchor = PRODUCT_ANCHORS[product]
         dates = 0
         paused = False
-        while dates < max_dates_per_stream and day >= anchor and _contiguous(parsed[source][product]) < MINIMUM_CONTIGUOUS_IDS:
+        while dates < max_dates_per_stream and day >= anchor and _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product]) < MINIMUM_CONTIGUOUS_IDS:
             states = [query_page(source, product, url) for url in result_search_urls(source, product, day)]
             checkpoint["lastAttemptedDate"] = day.isoformat()
             checkpoint["parsedDrawIdCount"] = len(parsed[source][product])
-            checkpoint["latestContiguousParsedDrawIds"] = _contiguous(parsed[source][product])
+            checkpoint["latestContiguousParsedDrawIds"] = _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product])
             checkpoint["targetReached"] = checkpoint["latestContiguousParsedDrawIds"] >= MINIMUM_CONTIGUOUS_IDS
             checkpoint["lastUpdatedAtUtc"] = raw.iso(current)
             dates += 1
@@ -266,7 +300,7 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         report["streams"][key] = {
             "datesSearchedThisRun": dates,
             "parsedDrawIdCount": len(parsed[source][product]),
-            "latestContiguousParsedDrawIds": _contiguous(parsed[source][product]),
+            "latestContiguousParsedDrawIds": _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product]),
             "targetReached": checkpoint.get("targetReached", False),
             "state": checkpoint["state"], "nextDate": checkpoint["nextDate"],
         }
@@ -324,10 +358,14 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
     report["sourceProductDepth"] = {
         source + "::" + product: {
             "parsedDrawIdCount": len(parsed[source][product]),
-            "latestContiguousParsedDrawIds": _contiguous(parsed[source][product]),
+            "rejectedDrawIdCount": len(rejected_ids[source][product]),
+            "latestObservedDrawId": max(
+                parsed[source][product] | rejected_ids[source][product], key=int
+            ) if (parsed[source][product] | rejected_ids[source][product]) else None,
+            "latestContiguousParsedDrawIds": _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product]),
             "targetMinimum": MINIMUM_CONTIGUOUS_IDS,
             "targetMaximum": TARGET_CONTIGUOUS_IDS,
-            "targetReached": _contiguous(parsed[source][product]) >= MINIMUM_CONTIGUOUS_IDS,
+            "targetReached": _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product]) >= MINIMUM_CONTIGUOUS_IDS,
         }
         for source in SOURCES for product in PRODUCTS
     }
