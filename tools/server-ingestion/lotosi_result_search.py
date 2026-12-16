@@ -378,11 +378,10 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         ):
             states = [query_page(source, product, url, day) for url in result_search_urls(source, product, day)]
             checkpoint["lastAttemptedDate"] = day.isoformat()
-            checkpoint["parsedDrawIdCount"] = len(parsed[source][product])
-            checkpoint["rejectedDrawIdCount"] = len(rejected_ids[source][product])
-            checkpoint["uniqueDrawIdsCollected"] = len(
-                _observed_draw_ids(parsed[source][product], rejected_ids[source][product])
-            )
+            active_ids = _observed_draw_ids(parsed[source][product], rejected_ids[source][product])
+            checkpoint["parsedDrawIdCount"] = len(parsed[source][product] & active_ids)
+            checkpoint["rejectedDrawIdCount"] = len(rejected_ids[source][product] & active_ids)
+            checkpoint["uniqueDrawIdsCollected"] = len(active_ids)
             checkpoint["remainingDrawIdsInWindow"] = max(
                 0, RAW_DRAW_WINDOW_LIMIT - checkpoint["uniqueDrawIdsCollected"]
             )
@@ -397,12 +396,12 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
             day -= timedelta(days=1)
             checkpoint["nextDate"] = day.isoformat()
 
-        checkpoint["parsedDrawIdCount"] = len(parsed[source][product])
-        checkpoint["rejectedDrawIdCount"] = len(rejected_ids[source][product])
-        checkpoint["latestObservedDrawId"] = max(
-            parsed[source][product] | rejected_ids[source][product], key=int
-        ) if (parsed[source][product] | rejected_ids[source][product]) else None
         observed_ids = _observed_draw_ids(parsed[source][product], rejected_ids[source][product])
+        checkpoint["parsedDrawIdCount"] = len(parsed[source][product] & observed_ids)
+        checkpoint["rejectedDrawIdCount"] = len(rejected_ids[source][product] & observed_ids)
+        checkpoint["latestObservedDrawId"] = max(
+            observed_ids, key=int
+        ) if observed_ids else None
         checkpoint["uniqueDrawIdsCollected"] = len(observed_ids)
         checkpoint["remainingDrawIdsInWindow"] = max(0, RAW_DRAW_WINDOW_LIMIT - len(observed_ids))
         checkpoint["currentDateBlocked"] = current_blocked
