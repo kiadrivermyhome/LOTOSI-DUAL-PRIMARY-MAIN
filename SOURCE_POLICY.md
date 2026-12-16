@@ -6,22 +6,22 @@
 2. **THREE PRIMARY DATA SOURCES.** The fixed primary sources are XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc (`xosominhngoc.net.vn`).
 3. **LOCKED 2-OF-3 VERIFICATION — NON-NEGOTIABLE.** Exactly two matching independent sources out of the fixed three approved primary sources are sufficient for verification `TRUE`. Three-of-three is never required. The implementation constant is permanently fixed at `MINIMUM_PRIMARY_QUORUM = 2`; this value must not be raised, lowered, made configurable, or overridden by product, source, slot, UI, workflow, build variant or runtime settings. The CI Source Guard rejects any code change that alters this literal or bypasses its use in Verification and Training Admission. Changing this invariant is prohibited. `TRUE` means quorum verification only; AI Training Admission still separately requires valid schema, exact raw evidence/provenance, SHA-256 and chronology. A third-source disagreement is retained as an audit discrepancy and does not veto an otherwise valid two-source matching quorum.
 4. **BACKUP SOURCES.** Any other source is backup/reference only for comparison. It cannot replace the 2-of-3 primary-source quorum or be silently promoted into the primary trio.
-5. **NO PROHIBITED LEGACY SOURCE.** No excluded legacy source, endpoint, adapter, test fixture, imported record, configuration, workflow or provenance may participate in runtime, canonical history, Feature Store, backtest/OOS, forecasting or AI training. Historical evidence required for audit must remain quarantined and outside operational/model paths.
+5. **NO DIRECT OFFICIAL-OPERATOR INGESTION.** The official Vietlott website, domain, API, feed or endpoint must not be used to acquire draw data. This restriction governs ingestion provenance only: it does not exclude Vietlott product results collected from the three approved third-party providers. No other excluded legacy provider or endpoint may enter runtime, Canonical History, Feature Store, backtest/OOS, forecasting or AI training.
 
 ## Source-provider boundary — clarification 2026-12-04
 
-The approved ingestion providers are the three independent third-party websites named above: XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc. Provider page labels are external presentation metadata only; they do not change the ingestion provider identity and must not be copied into LOTOSI product names, code, tests, workflows or UI.
+LOTOSI's data scope is the draw results of the five Vietlott lottery products listed below. Vietlott identifies the game/operator scope; it is not an ingestion provider for this project. The fixed ingestion providers remain the three independent third-party websites named above: XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc. Keep these identities separate: (1) product/operator identity — which Vietlott game the draw belongs to; and (2) ingestion-provider identity — the third-party website from which the response bytes were actually retrieved. An approved provider page may display the Vietlott name or logo without changing its provider identity. Every source/provenance field must name the actual approved provider and exact requested/final URL. The Vietlott label may be used as product/operator metadata, but never as a substitute for source provenance.
 
 LOTOSI must fetch and retain evidence from the approved third-party provider domains only:
 - `xskt.com.vn`
 - `minhchinh.com` (including its `www` host)
 - `xosominhngoc.net.vn`
 
-Do not call, scrape, or use an API/feed hosted by the official lottery operator domain as an ingestion source. Do not mislabel third-party page evidence as official operator evidence. Each observation and immutable evidence record must identify the actual provider domain and exact page URL. The product IDs and draw formats below remain the user-approved LOTOSI product scope; this provider rule does not authorize unrelated products or categories.
+Do not call, scrape, or use an API/feed hosted by the official Vietlott domain as an ingestion source. Do not mislabel third-party page evidence as official Vietlott evidence. A result displayed by an approved provider remains third-party evidence for a Vietlott product. Each observation and immutable evidence record must identify the actual provider domain and exact page URL; keep the product ID and draw payload tied to the matching Vietlott game without changing or inventing values. This provider rule does not authorize unrelated products or categories.
 
-## Canonical product scope — XỔ SỐ KIỂU MỸ
+## Canonical product scope — Vietlott products (XỔ SỐ KIỂU MỸ)
 
-LOTOSI covers these five products only. Do not model them as provincial/station-based regional lottery draws:
+LOTOSI covers these five Vietlott draw products only. Their results may be acquired only from the approved third-party providers above; do not model them as provincial/station-based regional lottery draws:
 
 | Product ID | Display name | Source-history scan anchor | Canonical slot(s) | Time metadata |
 |---|---|---:|---|---|

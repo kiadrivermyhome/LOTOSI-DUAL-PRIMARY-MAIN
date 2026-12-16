@@ -66,6 +66,11 @@ class RawLakeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             lake.validate_url("https://xskt.com.vn/some-page", expected_source="MINH_NGOC_NET_VN")
 
+    def test_rejects_direct_vietlott_official_host_as_ingestion_source(self):
+        for url in ("https://vietlott.vn/", "https://www.vietlott.vn/"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                lake.validate_url(url)
+
     def test_rejects_modified_target(self):
         altered = dict(lake.TARGETS[0], url="https://example.com/fake")
         with self.assertRaises(ValueError):

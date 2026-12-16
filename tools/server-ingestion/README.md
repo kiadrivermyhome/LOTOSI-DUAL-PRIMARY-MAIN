@@ -4,6 +4,17 @@ This collector runs on GitHub Actions (Ubuntu) and persists a versioned,
 append-only raw archive in the GitHub Release **`raw-evidence-lake-current`**.
 It is deliberately independent from Android, APK UI and WorkManager.
 
+## Product/operator identity versus ingestion-provider identity
+
+LOTOSI stores draw results for the five Vietlott products in the canonical product
+scope. **Vietlott is the game/operator identity, not an ingestion provider.**
+The actual evidence providers remain XSKT.com.vn, Minh Chính and Xổ Số Minh Ngọc.
+A third-party page may display the Vietlott name or logo; its evidence provenance
+must still identify the provider host that served the captured bytes. The
+collector's exact HTTPS host allowlist rejects direct official-operator URLs.
+This distinction does not change product IDs, result payloads, the provider roster
+or the existing 2-of-3 verification rule.
+
 ## Approved source boundary
 
 Exactly 15 previously observed discovery-index URLs are configured: five

@@ -84,6 +84,17 @@ class ScanOperationalSourcesTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("2 archive members inspected", result.stdout)
 
+    def test_allows_vietlott_product_label_with_approved_provider_provenance(self):
+        path = self.root / "data/vietlott-product-metadata.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            '{"operator":"Vietlott","product":"MEGA_6_45",'
+            '"provider":"XSKT_COM_VN","providerHost":"xskt.com.vn"}\\n',
+            encoding="utf-8",
+        )
+        result = self.scan()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
     def test_corrupt_zip_signature_fails_closed(self):
         path = self.root / "app/src/test/resources/corrupt.bin"
         path.write_bytes(b"PK\x03\x04not-a-real-zip")
