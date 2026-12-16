@@ -223,21 +223,27 @@ class DirectResultSearchTests(unittest.TestCase):
         cases = (
             (
                 "XSKT_COM_VN",
-                "Không có kết quả nào được tìm thấy!",
+                "MEGA_6_45",
+                "https://xskt.com.vn/xsmega645/ngay-16-12-2026",
+                '<html><body><div id="center-content">'
+                '<div class="box-kq-toanquoc"><h1>XỔ SỐ MEGA 6/45</h1></div>'
+                '<div class="box-ketqua">Không có kết quả nào được tìm thấy!</div>'
+                '</div></body></html>',
             ),
             (
                 "MINH_NGOC_NET_VN",
-                "Không tìm thấy kết quả: Ngày bạn chọn không hợp lệ hoặc chưa mở thưởng!",
+                "LOTTO_5_35",
+                "https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-16-12-2026",
+                "<html><body>Không tìm thấy kết quả: Ngày bạn chọn không hợp lệ hoặc chưa mở thưởng!</body></html>",
             ),
         )
-        for source, message in cases:
-            with self.subTest(source=source):
-                url = result_search_urls(source, "LOTTO_5_35", date(2026, 12, 16))[0]
-                opener = FakeOpener(url, ("<html><body>" + message + "</body></html>").encode("utf-8"))
+        for source, product, url, html in cases:
+            with self.subTest(source=source, product=product):
+                opener = FakeOpener(url, html.encode("utf-8"))
                 manifest = raw.empty_manifest()
                 bodies = {}
                 state, identities, rejected, error = _capture_result_page(
-                    source, "LOTTO_5_35", url, manifest, bodies,
+                    source, product, url, manifest, bodies,
                     datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc),
                     opener_factory=lambda _source, opener=opener: opener,
                 )
