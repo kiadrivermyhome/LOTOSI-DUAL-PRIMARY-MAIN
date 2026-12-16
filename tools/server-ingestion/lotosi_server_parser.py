@@ -54,6 +54,8 @@ MAGIC_EVIDENCE = 0x4C4F5445
 EVIDENCE_FORMAT_VERSION = 4
 MINIMUM_DRAWS_PER_STREAM = 161
 RAW_DRAW_WINDOW_SIZE = 200
+PARSED_CAPTURE_CACHE_SCHEMA = 1
+RECONCILIATION_RECEIPT_SCHEMA = 1
 DRAW_ID_RE = re.compile(r"#\s*([0-9]+)")
 DATE_RE = re.compile(r"(?<!\d)(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?!\d)")
 TWO_DIGIT_RE = re.compile(r"(?<!\d)\d{1,2}(?!\d)")
@@ -773,11 +775,77 @@ def is_explicit_no_result(body: bytes) -> bool:
     ))
 
 
-def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]], dict[str, Any]]:
-    manifest, bodies = load_raw_archive(path)
+def _json_sha256(value: Any) -> str:
+    encoded = json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return sha256(encoded)
+
+
+def _parsed_draw_from_dict(value: dict[str, Any]) -> ParsedDraw:
+    row = ParsedDraw(**value)
+    if sha256(encode_evidence_v4(row)) != row.evidence_record_id:
+        raise ParseError("Cached parsed observation evidence-record ID is invalid.")
+    return row
+
+
+def _cached_capture_result(capture: dict[str, Any]) -> tuple[list[ParsedDraw], list[dict[str, Any]]] | None:
+    cache = capture.get("_parsedCaptureCache")
+    if not isinstance(cache, dict):
+        return None
+    if (
+        cache.get("schemaVersion") != PARSED_CAPTURE_CACHE_SCHEMA
+        or cache.get("parserVersion") != PARSER_VERSION
+        or cache.get("captureSha256") != capture.get("sha256")
+    ):
+        return None
+    core = {
+        key: cache.get(key)
+        for key in ("schemaVersion", "parserVersion", "captureSha256", "observations", "invalid")
+    }
+    if cache.get("cacheSha256") != _json_sha256(core):
+        return None
+    try:
+        rows = [_parsed_draw_from_dict(item) for item in cache.get("observations", [])]
+        invalid = list(cache.get("invalid", []))
+        if any(
+            row.capture_id != capture.get("captureId")
+            or row.raw_sha256 != capture.get("sha256")
+            for row in rows
+        ):
+            return None
+        return rows, invalid
+    except (KeyError, TypeError, ValueError, ParseError):
+        return None
+
+
+def _store_capture_cache(
+    capture: dict[str, Any],
+    rows: list[ParsedDraw],
+    invalid: list[dict[str, Any]],
+) -> None:
+    core = {
+        "schemaVersion": PARSED_CAPTURE_CACHE_SCHEMA,
+        "parserVersion": PARSER_VERSION,
+        "captureSha256": capture.get("sha256"),
+        "observations": [asdict(row) for row in rows],
+        "invalid": invalid,
+    }
+    capture["_parsedCaptureCache"] = {
+        **core,
+        "cacheSha256": _json_sha256(core),
+    }
+    capture["parserStatus"] = "PARSED_CACHE_V1"
+
+
+def parse_raw_manifest(
+    manifest: dict[str, Any], bodies: dict[str, bytes]
+) -> tuple[list[ParsedDraw], list[dict[str, Any]], dict[str, Any]]:
+    """Parse new captures once; reuse SHA-bound parsed observations on later runs."""
     observations: list[ParsedDraw] = []
     invalid: list[dict[str, Any]] = []
     page_count = 0
+    cached_page_count = 0
     for capture in manifest.get("captures", []):
         role = capture.get("role")
         if role not in {"DISCOVERY_INDEX", "OBSERVED_HISTORY_PAGE", "RESULT_SEARCH_PAGE"}:
@@ -786,20 +854,36 @@ def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]
             continue
         if capture.get("classification") not in {"UNPARSED_DISCOVERY_INDEX", "UNPARSED_OBSERVED_HISTORY_PAGE", "UNPARSED_RESULT_SEARCH_PAGE"}:
             continue
-        body = bodies.get(capture.get("bodyPath", ""))
+        body_path = capture.get("bodyPath", "")
+        body = bodies.get(body_path)
         if not body:
             invalid.append({"captureId": capture.get("captureId"), "source": capture.get("source"), "product": capture.get("product"), "reason": "RAW body is missing from verified archive."})
             continue
         digest_function = getattr(raw, "digest", None) or getattr(raw, "sha256")
         if digest_function(body) != capture.get("sha256") or len(body) != capture.get("bodyBytes"):
             raise ParseError(f"RAW body integrity failed for capture {capture.get('captureId')}")
+
+        cached = _cached_capture_result(capture)
+        if cached is not None:
+            cached_rows, cached_invalid = cached
+            observations.extend(cached_rows)
+            invalid.extend(cached_invalid)
+            cached_page_count += 1
+            continue
+
+        capture_rows: list[ParsedDraw] = []
+        capture_invalid: list[dict[str, Any]] = []
         if is_access_challenge(body):
-            invalid.append({"captureId": capture.get("captureId"), "source": capture.get("source"), "product": capture.get("product"), "reason": "Access challenge retained as UNPARSED; not parsed."})
+            capture_invalid.append({"captureId": capture.get("captureId"), "source": capture.get("source"), "product": capture.get("product"), "reason": "Access challenge retained as UNPARSED; not parsed."})
+            _store_capture_cache(capture, capture_rows, capture_invalid)
+            invalid.extend(capture_invalid)
             continue
         source = capture.get("source")
         product_scope = capture.get("product")
         if source not in ACTIVE_SOURCES or product_scope not in PRODUCTS:
-            invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": "Capture source/product not in active allowlist."})
+            capture_invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": "Capture source/product not in active allowlist."})
+            _store_capture_cache(capture, capture_rows, capture_invalid)
+            invalid.extend(capture_invalid)
             continue
         url = capture.get("finalUrl") or capture.get("requestedUrl")
         try:
@@ -810,29 +894,27 @@ def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]
             has_rejected_draw_identity = any(item.get("drawId") for item in card_rejections)
             for rejected in card_rejections:
                 if not (explicit_no_result and not has_rejected_draw_identity and rejected.get("drawId") is None):
-                    invalid.append({"captureId": capture.get("captureId"), **rejected})
+                    capture_invalid.append({"captureId": capture.get("captureId"), **rejected})
             if not candidates:
                 if not card_rejections and not explicit_no_result:
-                    invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": "Provider HTML returned no complete result card matching its DOM contract and no explicit no-result marker."})
-                continue
+                    capture_invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": "Provider HTML returned no complete result card matching its DOM contract and no explicit no-result marker."})
             for candidate in candidates:
                 try:
                     row = build_observation(capture, candidate, body)
-                    observations.append(row)
+                    capture_rows.append(row)
                 except ParseError as exc:
-                    invalid.append({"captureId": capture.get("captureId"), "source": source, "product": candidate.get("product_id"), "drawId": candidate.get("draw_id"), "reason": str(exc)})
+                    capture_invalid.append({"captureId": capture.get("captureId"), "source": source, "product": candidate.get("product_id"), "drawId": candidate.get("draw_id"), "reason": str(exc)})
         except Exception as exc:
             import traceback
             frames = traceback.extract_tb(exc.__traceback__)
             origin = frames[-1] if frames else None
             location = f" at {origin.name}:{origin.lineno}" if origin else ""
-            invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": f"{type(exc).__name__}: {exc}{location}"})
-    unique = {row.evidence_record_id: row for row in observations}
+            capture_invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": f"{type(exc).__name__}: {exc}{location}"})
+        _store_capture_cache(capture, capture_rows, capture_invalid)
+        observations.extend(capture_rows)
+        invalid.extend(capture_invalid)
 
-    # Only IDs extracted from complete result cards or rejected result cards
-    # may establish the newest provider-observed Draw ID used by the Canonical
-    # 161-consecutive-TRUE selection gate. HTML link labels and crawler-discovered
-    # IDs are intentionally excluded from the Canonical anchor.
+    unique = {row.evidence_record_id: row for row in observations}
     observed_ids_by_product: dict[str, set[str]] = defaultdict(set)
     for row in unique.values():
         observed_ids_by_product[row.product_id].add(row.draw_id)
@@ -845,11 +927,21 @@ def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]
     metadata = {
         "rawCaptureCount": len(manifest.get("captures", [])),
         "htmlPagesParsed": page_count,
+        "htmlPagesReusedFromParsedCache": cached_page_count,
+        "parsedCacheCaptureCount": sum(
+            bool(row.get("_parsedCaptureCache"))
+            for row in manifest.get("captures", [])
+        ),
         "observedDrawIdsByProduct": {
             product: sorted(ids, key=int) for product, ids in observed_ids_by_product.items()
         },
     }
     return select_latest_raw_window(list(unique.values()), invalid, metadata)
+
+
+def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]], dict[str, Any]]:
+    manifest, bodies = load_raw_archive(path)
+    return parse_raw_manifest(manifest, bodies)
 
 
 def select_latest_raw_window(
