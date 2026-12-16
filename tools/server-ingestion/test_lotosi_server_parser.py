@@ -445,6 +445,33 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual(1, reused_stats["trueReceiptReusedCount"])
         self.assertEqual(0, reused_stats["identitiesComparedThisRun"])
 
+    def test_pending_receipt_is_reused_until_new_source_evidence_arrives(self):
+        manifest = raw_lake.empty_manifest()
+        first_item, first_candidate, first_body = capture("XSKT_COM_VN", "LOTTO_5_35")
+        first_row = parser.build_observation(first_item, first_candidate, first_body)
+
+        pending, first_stats = parser.verify_with_persisted_receipts([first_row], manifest)
+        self.assertEqual("PENDING", pending[0].status)
+        self.assertEqual(1, first_stats["newPendingReceiptsCreated"])
+
+        with mock.patch.object(
+            parser, "verify_reconciliation",
+            side_effect=AssertionError("unchanged evidence must reuse the PENDING snapshot"),
+        ):
+            reused, reused_stats = parser.verify_with_persisted_receipts([first_row], manifest)
+        self.assertEqual("PENDING", reused[0].status)
+        self.assertEqual(1, reused_stats["receiptReusedCount"])
+        self.assertEqual(0, reused_stats["identitiesComparedThisRun"])
+
+        second_item, second_candidate, second_body = capture("MINH_CHINH", "LOTTO_5_35")
+        second_row = parser.build_observation(second_item, second_candidate, second_body)
+        completed, completed_stats = parser.verify_with_persisted_receipts(
+            [first_row, second_row], manifest
+        )
+        self.assertEqual("TRUE", completed[0].status)
+        self.assertEqual(1, completed_stats["newTrueReceiptsCreated"])
+        self.assertEqual(1, completed_stats["identitiesComparedThisRun"])
+
     def test_same_payload_with_different_source_draw_ids_is_diagnostic_only(self):
         result = {
             "mainNumbers": ["13", "23", "30", "32", "33", "40"],
