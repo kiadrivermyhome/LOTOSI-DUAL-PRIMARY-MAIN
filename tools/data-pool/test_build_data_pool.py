@@ -329,6 +329,12 @@ class DataPoolBuilderTest(unittest.TestCase):
                     gzip.decompress(normalized_gzip),
                 )
 
+    def test_rejects_any_stream_exceeding_the_200_draw_retention_limit(self):
+        self.make_database(per_stream=201)
+        with self.assertRaisesRegex(pool.PoolValidationError, "200-draw retention limit"):
+            pool.build_archive(self.database, self.evidence, self.archive)
+        self.assertFalse(self.archive.exists())
+
     def test_preserves_all_history_well_beyond_the_latest161_training_window(self):
         self.make_database(per_stream=190)
         pool.build_archive(self.database, self.evidence, self.archive)
@@ -339,11 +345,13 @@ class DataPoolBuilderTest(unittest.TestCase):
         self.assertEqual(190, manifest["streamCounts"]["POWER_6_55::EVENING"])
         self.assertEqual(190, manifest["streamCounts"]["LOTTO_5_35::ALL_SESSIONS"])
 
-    def test_refuses_pool_when_any_stream_has_a_shortfall(self):
+    def test_accepts_pool_when_streams_have_fewer_than_161_verified_draws(self):
         self.make_database(per_stream=160)
-        with self.assertRaisesRegex(pool.PoolValidationError, "incomplete"):
-            pool.build_archive(self.database, self.evidence, self.archive)
-        self.assertFalse(self.archive.exists())
+        pool.build_archive(self.database, self.evidence, self.archive)
+        manifest = pool.validate_archive(self.archive)
+        self.assertEqual("READY", manifest["status"])
+        self.assertEqual(800, manifest["totalCanonicalRecords"])
+        self.assertTrue(all(count == 160 for count in manifest["streamCounts"].values()))
 
     def test_refuses_pool_if_evidence_metadata_record_is_missing(self):
         self.make_database()
