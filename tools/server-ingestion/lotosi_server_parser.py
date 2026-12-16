@@ -28,6 +28,8 @@ from bs4 import BeautifulSoup, Tag
 import lotosi_raw_lake as raw
 
 ACTIVE_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN", "VIETVUDANH_GITHUB"}
+# VietVuDanh is a JSONL dataset provider, not an HTML discovery-index page.
+DISCOVERY_INDEX_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN"}
 PRODUCTS = {"MEGA_6_45", "POWER_6_55", "LOTTO_5_35", "MAX_3D", "MAX_3D_PRO"}
 STREAMS = {
     "POWER_6_55::EVENING": ("POWER_6_55", {"EVENING"}),
@@ -1193,7 +1195,7 @@ def parse_live_index_fixture_zip(path: Path) -> tuple[list[ParsedDraw], list[Dra
     import csv
     expected = {
         (source, product)
-        for source in ACTIVE_SOURCES
+        for source in DISCOVERY_INDEX_SOURCES
         for product in PRODUCTS
     }
     observations: list[ParsedDraw] = []
