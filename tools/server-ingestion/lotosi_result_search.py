@@ -192,11 +192,11 @@ def _has_complete_existing_date(source, product, day, url, manifest, bodies, *, 
     return expected_slots.issubset(found_slots) if require_all_slots else bool(found_slots)
 
 
-def _has_explicit_no_result_capture(source, product, url, day, manifest, bodies):
-    """Avoid repeat requests for a same-day explicit no-result response.
+def _has_explicit_no_result_capture(source, product, url, run_date, manifest, bodies):
+    """Avoid repeat requests for a URL already checked during this Vietnam day.
 
-    The date is queried again when it becomes yesterday, allowing a draw that
-    was unpublished earlier in the day to be captured on the next daily run.
+    The same URL is checked again on the next run/day, so a result published
+    later than the previous check is still collected.
     """
     for capture in reversed(manifest.get("captures", [])):
         if (
@@ -213,7 +213,7 @@ def _has_explicit_no_result_capture(source, product, url, day, manifest, bodies)
             ).astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).date()
         except (AttributeError, ValueError):
             continue
-        if captured_day != day:
+        if captured_day != run_date:
             continue
         body = bodies.get(capture.get("bodyPath", ""))
         if body and _explicit_no_result(body):
@@ -326,8 +326,8 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         ):
             report["pagesReused"] += 1
             return "RESULTS_REUSED_EXISTING"
-        if day == today and _has_explicit_no_result_capture(
-            source, scope, url, day, manifest, bodies
+        if _has_explicit_no_result_capture(
+            source, scope, url, today, manifest, bodies
         ):
             report["pagesReused"] += 1
             return "NO_RESULT_REUSED_TODAY"
