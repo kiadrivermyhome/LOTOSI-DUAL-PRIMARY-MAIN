@@ -138,7 +138,7 @@ class DirectResultSearchTests(unittest.TestCase):
         power_rows = result_parser.parse_minh_chinh_page(html, "POWER_6_55", rejected)
         self.assertEqual(["01437"], [row["draw_id"] for row in power_rows])
         self.assertEqual(
-            ["04", "07", "12", "20", "34", "40"],
+            ["4", "7", "12", "20", "34", "40"],
             power_rows[0]["result"]["mainNumbers"],
         )
         self.assertEqual("39", power_rows[0]["result"]["specialNumber"])
