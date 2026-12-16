@@ -220,6 +220,46 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual(1, len(manifest["captures"]))
         self.assertEqual("UNPARSED_HTTP_RESPONSE", manifest["captures"][0]["classification"])
 
+    def test_persisted_true_receipt_skips_all_three_provider_requests_for_that_draw_date(self):
+        manifest = raw.empty_manifest()
+        bodies = {}
+        manifest["verificationReceipts"] = {
+            "MEGA_6_45|01600|2026-12-15|EVENING": {
+                "status": "TRUE",
+                "identity": {
+                    "productId": "MEGA_6_45",
+                    "drawId": "01600",
+                    "drawDate": "2026-12-15",
+                    "drawSlot": "EVENING",
+                },
+            }
+        }
+        requested = []
+
+        def no_result(source, product, url, *_args, **_kwargs):
+            requested.append((source, product, url))
+            return "NO_RESULT_ON_SEARCHED_DATE", [], [], None
+
+        with patch("lotosi_result_search._capture_result_page", side_effect=no_result):
+            report = search_result_pages(
+                manifest,
+                bodies,
+                now=datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc),
+                max_dates_per_stream=1,
+                sleep_seconds=0,
+            )
+
+        yesterday_urls = {
+            url for source in ("XSKT_COM_VN", "MINH_NGOC_NET_VN", "MINH_CHINH")
+            for url in result_search_urls(source, "MEGA_6_45", date(2026, 12, 15))
+        }
+        requested_mega_yesterday = [
+            item for item in requested
+            if item[1] == "MEGA_6_45" and item[2] in yesterday_urls
+        ]
+        self.assertEqual([], requested_mega_yesterday)
+        self.assertGreaterEqual(report["verifiedTruePagesSkipped"], 3)
+
     def test_explicit_no_result_200_pages_are_completed_search_not_draws(self):
         cases = (
             (
