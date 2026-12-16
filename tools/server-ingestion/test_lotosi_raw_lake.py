@@ -131,6 +131,33 @@ class RawLakeTests(unittest.TestCase):
         self.assertEqual(1, len(manifest["captures"]))
         self.assertEqual(1, len(bodies))
 
+    def test_http_200_access_challenge_is_not_treated_as_seed_index_success(self):
+        manifest, bodies = lake.empty_manifest(), {}
+        target = lake.TARGETS[0]
+        now = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+        challenge = FakeOpener(FakeResponse(
+            status=200,
+            body="Đang kiểm tra truy cập. Phát hiện nhiều truy cập cùng lúc.".encode("utf-8"),
+            url=target["url"],
+        ))
+        self.assertEqual(
+            "RAW_CAPTURE_APPENDED",
+            lake.collect_target(target, manifest, bodies, now=now, opener=challenge),
+        )
+        self.assertEqual(1, len(manifest["captures"]))
+        actual = FakeOpener(FakeResponse(
+            status=200, body=b"<html>valid provider result index</html>", url=target["url"]
+        ))
+        self.assertEqual(
+            "RAW_CAPTURE_APPENDED",
+            lake.collect_target(target, manifest, bodies, now=now, opener=actual),
+        )
+        self.assertIsNotNone(actual.request)
+        self.assertEqual(2, len(manifest["captures"]))
+        self.assertEqual(2, len(bodies))
+        self.assertTrue(lake.is_access_challenge_body(bodies[manifest["captures"][0]["bodyPath"]]))
+        self.assertFalse(lake.is_access_challenge_body(bodies[manifest["captures"][1]["bodyPath"]]))
+
     def test_304_checkpoint_sends_etag_when_seed_body_is_not_in_manifest(self):
         manifest, bodies = lake.empty_manifest(), {}
         target = lake.TARGETS[0]
