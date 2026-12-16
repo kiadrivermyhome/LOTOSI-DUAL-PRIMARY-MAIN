@@ -331,7 +331,7 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         key = source + "::" + product
         checkpoint = cursors.setdefault(key, {
             "source": source, "product": product,
-            "nextDate": (today - timedelta(days=1)).isoformat(),
+            "nextDate": (today - timedelta(days=2)).isoformat(),
             "datesSearched": 0, "rawDrawWindowLimit": RAW_DRAW_WINDOW_LIMIT,
         })
         # Remove legacy RAW-depth fields from checkpoints created by earlier PR versions.
@@ -357,8 +357,8 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         checkpoint["lastUpdatedAtUtc"] = raw.iso(current)
 
         cursor_day = date.fromisoformat(checkpoint.get("nextDate", (today - timedelta(days=1)).isoformat()))
-        if cursor_day >= today:
-            cursor_day = today - timedelta(days=1)
+        if cursor_day >= today - timedelta(days=1):
+            cursor_day = today - timedelta(days=2)
         day = cursor_day
         dates = 0
         history_paused = False
