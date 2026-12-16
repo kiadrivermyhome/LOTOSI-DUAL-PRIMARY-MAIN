@@ -349,7 +349,13 @@ jobs:
               echo "- Canonical build: $(jq -r '.status' "$canonical_report")"
               echo "- Canonical TRUE rows created: $(jq -r '.canonicalRowsCreated' "$canonical_report")"
               echo '### Active Canonical 161 window per product'
-              jq -r '.canonicalWindowSelection | to_entries[] | "- \(.key): \(.value.drawCount), latest=\(.value.latestDrawId), oldest=\(.value.oldestDrawId)"' "$canonical_report"
+              window_count="$(jq -r '(.canonicalWindowSelection // {}) | length' "$canonical_report")"
+              if [[ "$window_count" -gt 0 ]]; then
+                jq -r '(.canonicalWindowSelection // {}) | to_entries[] | "- \(.key): \(.value.drawCount), latest=\(.value.latestDrawId), oldest=\(.value.oldestDrawId)"' "$canonical_report"
+              else
+                echo '- Active Canonical 161 window: unavailable; source quorum gate is blocked.'
+                jq -r '.blockingReasons[]? | "- Blocking: " + .' "$canonical_report"
+              fi
               echo "- Canonical database ready: $(jq -r '.canonicalDatabaseReady' "$canonical_report")"
               echo "- Data Pool ready: $(jq -r '.dataPoolReady' "$canonical_report")"
               echo '- Release publication: not automatic; use the main-only manual publisher after reviewing the staging artifact.'
@@ -594,7 +600,13 @@ jobs:
               echo "- Canonical build: $(jq -r '.status' "$canonical_report")"
               echo "- Canonical TRUE rows created: $(jq -r '.canonicalRowsCreated' "$canonical_report")"
               echo '### Active Canonical 161 window per product'
-              jq -r '.canonicalWindowSelection | to_entries[] | "- \(.key): \(.value.drawCount), latest=\(.value.latestDrawId), oldest=\(.value.oldestDrawId)"' "$canonical_report"
+              window_count="$(jq -r '(.canonicalWindowSelection // {}) | length' "$canonical_report")"
+              if [[ "$window_count" -gt 0 ]]; then
+                jq -r '(.canonicalWindowSelection // {}) | to_entries[] | "- \(.key): \(.value.drawCount), latest=\(.value.latestDrawId), oldest=\(.value.oldestDrawId)"' "$canonical_report"
+              else
+                echo '- Active Canonical 161 window: unavailable; source quorum gate is blocked.'
+                jq -r '.blockingReasons[]? | "- Blocking: " + .' "$canonical_report"
+              fi
               echo "- Canonical database ready: $(jq -r '.canonicalDatabaseReady' "$canonical_report")"
               echo "- Data Pool ready: $(jq -r '.dataPoolReady' "$canonical_report")"
               echo '- Release publication: not automatic; use the main-only manual publisher after reviewing the staging artifact.'
