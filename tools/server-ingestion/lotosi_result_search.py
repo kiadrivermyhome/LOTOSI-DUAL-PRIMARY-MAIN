@@ -103,11 +103,26 @@ def _load_parsed_ids(manifest, bodies):
             continue
         if capture.get("httpStatus") != 200:
             continue
+        source, scope = capture.get("source"), capture.get("product")
+        if source not in result or scope not in PRODUCTS:
+            continue
+        cached = result_parser._cached_capture_result(capture)
+        if cached is not None:
+            rows, rejected = cached
+            for item in rejected:
+                product = item.get("product")
+                draw_id = item.get("drawId")
+                if product in PRODUCTS and draw_id is not None:
+                    try:
+                        rejected_ids[source][product].add(result_parser.normalize_draw_id(str(draw_id)))
+                    except result_parser.ParseError:
+                        pass
+            for row in rows:
+                result[source][row.product_id].add(row.draw_id)
+            continue
+
         body = bodies.get(capture.get("bodyPath", ""))
         if not body or result_parser.is_access_challenge(body):
-            continue
-        source, scope = capture.get("source"), capture.get("product")
-        if source not in result:
             continue
         try:
             rejected = []
@@ -150,6 +165,28 @@ def _observed_draw_ids(parsed_ids, rejected_ids):
     return set(sorted(observed, key=int, reverse=True)[:RAW_DRAW_WINDOW_LIMIT])
 
 
+def _has_verified_true_for_date(source, product, day, url, manifest):
+    """A persisted TRUE receipt suppresses any further source fetch for that draw."""
+    expected_slots = {"EVENING"}
+    if product == "LOTTO_5_35":
+        if source == "XSKT_COM_VN":
+            expected_slots = {"DAY_13"} if "13h" in url.lower() else {"NIGHT_21"}
+        else:
+            expected_slots = {"DAY_13", "NIGHT_21"}
+    marked_slots = set()
+    for receipt in manifest.get("verificationReceipts", {}).values():
+        if not isinstance(receipt, dict) or receipt.get("status") != "TRUE":
+            continue
+        identity = receipt.get("identity", {})
+        if (
+            identity.get("productId") == product
+            and identity.get("drawDate") == day.isoformat()
+            and identity.get("drawSlot") in expected_slots
+        ):
+            marked_slots.add(identity["drawSlot"])
+    return expected_slots.issubset(marked_slots)
+
+
 def _has_complete_existing_date(source, product, day, url, manifest, bodies, *, require_all_slots=True):
     """Reuse complete draw observations already captured for this source/date/route."""
     target_date = day.isoformat()
@@ -167,6 +204,14 @@ def _has_complete_existing_date(source, product, day, url, manifest, bodies, *, 
             or capture.get("role") not in {"DISCOVERY_INDEX", "OBSERVED_HISTORY_PAGE", "RESULT_SEARCH_PAGE"}
             or capture.get("httpStatus") != 200
         ):
+            continue
+        cached = result_parser._cached_capture_result(capture)
+        if cached is not None:
+            rows, _ = cached
+            found_slots.update(
+                row.draw_slot for row in rows
+                if row.draw_date == target_date and row.product_id == product
+            )
             continue
         body = bodies.get(capture.get("bodyPath", ""))
         if not body or result_parser.is_access_challenge(body):
@@ -315,10 +360,15 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
     state.setdefault("parserVersion", result_parser.PARSER_VERSION)
     cursors = state.setdefault("cursors", {})
     parsed, rejected_ids = _load_parsed_ids(manifest, bodies)
-    report = {"pagesRequested": 0, "pagesReused": 0, "resultPagesWithCards": 0, "datesWithoutResultCards": 0,
+    report = {"pagesRequested": 0, "pagesReused": 0, "verifiedTruePagesSkipped": 0, "resultPagesWithCards": 0, "datesWithoutResultCards": 0,
               "providerFailures": 0, "accessChallenges": 0, "streams": {}, "rejectedCards": []}
 
     def query_page(source, scope, url, day):
+        if _has_verified_true_for_date(source, scope, day, url, manifest):
+            report["pagesReused"] += 1
+            report.setdefault("verifiedTruePagesSkipped", 0)
+            report["verifiedTruePagesSkipped"] += 1
+            return "VERIFIED_TRUE_RECEIPT_REUSED"
         require_all_slots = day < today
         if _has_complete_existing_date(
             source, scope, day, url, manifest, bodies,
@@ -493,6 +543,8 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         "capturedAtUtc": raw.iso(current),
         "method": state["method"],
         "pagesRequested": report["pagesRequested"],
+        "pagesReused": report["pagesReused"],
+        "verifiedTruePagesSkipped": report["verifiedTruePagesSkipped"],
         "resultPagesWithCards": report["resultPagesWithCards"],
         "datesWithoutResultCards": report["datesWithoutResultCards"],
         "providerFailures": report["providerFailures"],
