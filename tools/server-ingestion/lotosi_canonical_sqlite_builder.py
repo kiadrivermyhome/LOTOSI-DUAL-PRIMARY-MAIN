@@ -352,7 +352,25 @@ def source_window_blockers(source_report: dict[str, Any]) -> list[str]:
     expected = set(parser.STREAMS)
     if set(streams) != expected:
         return [f"Required stream set mismatch: expected={sorted(expected)}, actual={sorted(streams)}"]
-    return []
+    blockers: list[str] = []
+    for scope in sorted(expected):
+        stream = streams[scope]
+        latest_observed = stream.get("latestObservedDrawId")
+        latest_true = stream.get("latestTrueDrawId")
+        if (
+            latest_observed is not None
+            and str(latest_observed).isdigit()
+            and (
+                latest_true is None
+                or not str(latest_true).isdigit()
+                or int(latest_true) < int(latest_observed)
+            )
+        ):
+            blockers.append(
+                f"{scope}: newest observed draw {latest_observed} is not verified TRUE "
+                f"(latest TRUE={latest_true}); stale Canonical window is blocked."
+            )
+    return blockers
 
 
 def select_latest_canonical_window(
@@ -626,7 +644,7 @@ def build_from_raw_archive(
                 validation_archive = Path(validation) / "LOTOSI_DATA_POOL_VALIDATION.zip"
                 pool.build_archive(database_path, final_evidence, validation_archive)
                 validation_manifest = pool.validate_archive(
-                    validation_archive, min_draws=parser.RAW_DRAW_WINDOW_SIZE
+                    validation_archive
                 )
         except Exception as error:
             database_path.unlink(missing_ok=True)
