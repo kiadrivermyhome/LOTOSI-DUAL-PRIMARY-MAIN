@@ -78,6 +78,19 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def is_access_challenge_body(body: bytes) -> bool:
+    """Mirror the parser's anti-bot markers without importing it (avoids a cycle)."""
+    text = body[:200_000].decode("utf-8", "replace").lower()
+    return any(marker in text for marker in (
+        "đang kiểm tra truy cập",
+        "phát hiện nhiều truy cập",
+        "access denied",
+        "security verification",
+        "checking your browser",
+        "verify you are human",
+    ))
+
+
 def key(target: dict[str, str]) -> str:
     return f"{target['source']}::{target['product']}::DISCOVERY_INDEX"
 
@@ -200,6 +213,7 @@ def collect_target(target, manifest, bodies, *, now=None, opener=None):
         and row.get("bodyPath") in bodies
         and len(bodies[row["bodyPath"]]) == row.get("bodyBytes")
         and digest(bodies[row["bodyPath"]]) == row.get("sha256")
+        and not is_access_challenge_body(bodies[row["bodyPath"]])
     ), None)
     if existing_index is not None:
         manifest.setdefault("latestAttempts", {})[checkpoint_key] = {
