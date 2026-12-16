@@ -4,6 +4,7 @@ import com.lotosi.app.domain.DrawIdSequenceAudit
 import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.TrainingHistoryWindowPolicy
 import java.math.BigInteger
 import java.time.Instant
 
@@ -31,8 +32,7 @@ class SyncDatePlanner {
      * latest ID, or the newest already-verified canonical ID. Unverified
      * provider observations can be audited but cannot move the window anchor.
      *
-     * The resulting exact-ID targets are emitted newest-first. The coordinator
-     * processes at most 20 per run and recomputes from canonical storage next time.
+     * The planner returns the newest contiguous verified suffix, capped at 161 IDs.
      */
     fun plan(
         query: LatestDrawDiscoveryQuery,
@@ -80,7 +80,7 @@ class SyncDatePlanner {
         if (latestKnownId == null) {
             return SyncDatePlan(
                 status = "DISCOVER_LATEST_ID",
-                reason = "No 2-of-3 quorum-confirmed or canonical TRUE natural Draw ID is available. Product-index discovery observations alone cannot anchor the 161-draw window.",
+                reason = "No 2-of-4 quorum-confirmed or canonical TRUE natural Draw ID is available. Product-index discovery observations alone cannot anchor the 161-draw window.",
                 sequenceAudit = allCanonicalAudit,
                 sourceIndexAudit = sourceAudit
             )
@@ -100,12 +100,11 @@ class SyncDatePlanner {
             selectedRecords += rowsAtId
             cursor = cursor.subtract(BigInteger.ONE)
         }
-        val selectedIds = selectedRecords.map { it.identity.drawId }
-        val windowAudit = DrawIdSequenceAuditor.audit(product.productId, selectedIds)
         val windowRecords = selectedRecords
             .sortedWith { first, second ->
                 DrawIdSequenceAuditor.compareNaturalDrawIds(first.identity.drawId, second.identity.drawId)
             }
+        val windowAudit = DrawIdSequenceAuditor.audit(product.productId, windowRecords.map { it.identity.drawId })
         val availableCount = windowRecords.size
         val windowComplete = availableCount > 0 && windowAudit.isContiguous
         val status = if (windowComplete) "ID_SEQUENCE_READY" else "DISCOVER_LATEST_ID"
@@ -118,18 +117,6 @@ class SyncDatePlanner {
                 "The latest 161 contiguous canonical natural Draw IDs are ready: " +
                     (windowAudit.firstDrawId ?: "—") + " → " + (windowAudit.lastDrawId ?: "—") + "."
         }
-        val diagnostics = allCanonicalAudit.copy(
-            observedRecordCount = windowAudit.observedRecordCount,
-            firstDrawId = windowAudit.firstDrawId,
-            lastDrawId = windowAudit.lastDrawId,
-            missingDrawIdCount = windowAudit.missingDrawIdCount,
-            missingDrawIdPreview = windowAudit.missingDrawIdPreview,
-            duplicateDrawIds = windowAudit.duplicateDrawIds,
-            invalidDrawIds = windowAudit.invalidDrawIds,
-            outOfOrderTransitions = windowAudit.outOfOrderTransitions,
-            isContiguous = windowAudit.isContiguous,
-            reason = windowAudit.reason
-        )
         val missingIdsLatestFirst = emptyList<String>()
 
         return SyncDatePlan(
