@@ -135,6 +135,14 @@ def empty_manifest() -> dict[str, Any]:
         "sourceCheckpoints": {},
         "latestAttempts": {},
         "captures": [],
+        "verificationReceipts": {},
+        "verificationPolicy": {
+            "quorum": "2_OF_3_APPROVED_PRIMARY_SOURCES",
+            "trueReceiptImmutable": True,
+            "reverifyTrueIdentity": False,
+            "reverifyPendingOrConflictOnlyWhenEvidenceChanges": True,
+            "parsedCaptureCacheBoundToRawSha256": True,
+        },
     }
 
 
@@ -376,8 +384,15 @@ def write_bundle(manifest, bodies, output_dir: Path, run_metadata):
         "archiveBytes": len(archive_bytes), "archiveSha256": archive_sha,
         "schemaVersion": SCHEMA_VERSION,
         "captureCount": len(manifest.get("captures", [])), "bodyCount": len(bodies),
+        "parsedCaptureCacheCount": sum(bool(row.get("_parsedCaptureCache")) for row in manifest.get("captures", [])),
+        "verificationReceiptCount": len(manifest.get("verificationReceipts", {})),
+        "immutableTrueReceiptCount": sum(
+            row.get("status") == "TRUE"
+            for row in manifest.get("verificationReceipts", {}).values()
+            if isinstance(row, dict)
+        ),
         "lastRun": run_metadata, "canonicalAdmissionEnabled": False,
-        "notice": "UNPARSED discovery indexes and direct dated provider result-search pages. HTML anchors are never followed; result parsing, 2-of-3 reconciliation, Canonical admission and AI Training are separate downstream steps.",
+        "notice": "Raw source bytes remain immutable UNPARSED evidence. SHA-bound parser caches and per-draw 2-of-3 receipts are downstream metadata; TRUE receipts are immutable and reused without another source comparison. Canonical admission and AI Training remain separate gated steps.",
     }
     external_path = output_dir / "LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
     external_path.write_text(json.dumps(external, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
