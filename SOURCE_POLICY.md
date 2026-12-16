@@ -56,6 +56,19 @@ Do not use province, region, station, or regional draw identity as a LOTOSI prod
 8. The slot/time metadata above is reference and source-query information only. It must not be used by source discovery, sync planning, history coverage, sequence auditing or training history admission to generate expected draws.
 9. Do not synthesize draw IDs from dates, weekdays, counters generated locally or missing-number assumptions. Only IDs extracted from approved provider evidence can enter canonical history.
 
+## Result discovery method — direct result-page search — 2026-12-16
+
+- Production backfill searches result pages directly by product and date. It must not crawl HTML anchors, previous-draw links, Draw-ID links, pagination links, or page-to-page navigation.
+- Date values are lookup parameters for a provider-published dated result page only. They do not create an expected draw, a missing-draw record, a Draw ID, a session, or a result payload.
+- Search every calendar date in the active product's source-history range without using weekday or holiday assumptions. A page with no complete result card is simply a searched page with no parsed result; it is not automatically a `NOT_PUBLISHED` identity.
+- Parse every complete, product-matching result card present in the response. A single dated page may contain several result cards and multiple Lotto 5/35 sessions; each card must retain its own source-issued Draw ID, date, slot and complete payload.
+- Minh Chính dated daily pages may contain multiple product cards. Treat the page as a multi-product result-search response and parse all five products independently from their respective cards.
+- XSKT and Minh Ngọc dated pages remain scoped to their exact product; XSKT Lotto 5/35 13h and 21h queries remain separate requests and separate result slots.
+- Raw response bytes, requested/final URL, HTTP status, retrieval time, response headers and SHA-256 are appended before the parser result is used for depth calculations.
+- A source × product depth count includes only a positive natural Draw ID extracted from a complete result card that passes product schema, date/slot identity and retrieval chronology checks. Link text, anchor labels, DOM link counts, number of pages, and HTTP 200 counts never contribute.
+- Target depth is 199–200 consecutive parser-confirmed natural Draw IDs per source × product. This is source-specific parsed result depth, not Canonical TRUE depth. The separate locked 2-of-3 and 161-consecutive-TRUE gates remain unchanged.
+- The old link-following history crawler is not a production depth mechanism. Historical link-label metadata may be retained for audit but must not anchor source depth, source quorum readiness, Canonical readiness or AI Training.
+
 ## Reconciliation rules
 
 - **LOCKED INVARIANT:** `MINIMUM_PRIMARY_QUORUM = 2` is immutable. Any two distinct active sources matching the same canonical draw identity and normalized result produce `TRUE`. Manual Refresh may use two unique configured adapters; a third response is optional and cannot veto the matching pair.
