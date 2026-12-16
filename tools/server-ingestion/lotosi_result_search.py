@@ -344,7 +344,11 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         checkpoint["latestContiguousParsedDrawIds"] = _contiguous_from_latest_observed(
             parsed[source][product], rejected_ids[source][product]
         )
-        checkpoint["targetReached"] = checkpoint["latestContiguousParsedDrawIds"] >= MINIMUM_CONTIGUOUS_IDS
+        checkpoint["currentDateBlocked"] = current_blocked
+        checkpoint["targetReached"] = (
+            checkpoint["latestContiguousParsedDrawIds"] >= MINIMUM_CONTIGUOUS_IDS
+            and not current_blocked
+        )
         checkpoint["state"] = (
             "RESULT_DEPTH_TARGET_REACHED" if checkpoint["targetReached"] else
             "PAUSED_PROVIDER_RESPONSE" if (current_blocked or history_paused) else
@@ -359,6 +363,7 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
             "rejectedDrawIdCount": len(rejected_ids[source][product]),
             "latestObservedDrawId": checkpoint["latestObservedDrawId"],
             "latestContiguousParsedDrawIds": checkpoint["latestContiguousParsedDrawIds"],
+            "currentDateBlocked": checkpoint["currentDateBlocked"],
             "targetReached": checkpoint["targetReached"],
             "state": checkpoint["state"], "nextDate": checkpoint["nextDate"],
         }
@@ -383,7 +388,11 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
             "latestContiguousParsedDrawIds": _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product]),
             "targetMinimum": MINIMUM_CONTIGUOUS_IDS,
             "targetMaximum": TARGET_CONTIGUOUS_IDS,
-            "targetReached": _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product]) >= MINIMUM_CONTIGUOUS_IDS,
+            "currentDateBlocked": cursors[source + "::" + product].get("currentDateBlocked", False),
+            "targetReached": (
+                _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product]) >= MINIMUM_CONTIGUOUS_IDS
+                and not cursors[source + "::" + product].get("currentDateBlocked", False)
+            ),
         }
         for source in SOURCES for product in PRODUCTS
     }
