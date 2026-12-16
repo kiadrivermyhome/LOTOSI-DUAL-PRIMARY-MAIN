@@ -191,6 +191,51 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual(1, len(manifest["captures"]))
         self.assertEqual("UNPARSED_HTTP_RESPONSE", manifest["captures"][0]["classification"])
 
+    def test_explicit_no_result_200_pages_are_completed_search_not_draws(self):
+        cases = (
+            (
+                "XSKT_COM_VN",
+                "Không có kết quả nào được tìm thấy!",
+            ),
+            (
+                "MINH_NGOC_NET_VN",
+                "Không tìm thấy kết quả: Ngày bạn chọn không hợp lệ hoặc chưa mở thưởng!",
+            ),
+        )
+        for source, message in cases:
+            with self.subTest(source=source):
+                url = result_search_urls(source, "LOTTO_5_35", date(2026, 12, 16))[0]
+                opener = FakeOpener(url, ("<html><body>" + message + "</body></html>").encode("utf-8"))
+                manifest = raw.empty_manifest()
+                bodies = {}
+                state, identities, rejected, error = _capture_result_page(
+                    source, "LOTTO_5_35", url, manifest, bodies,
+                    datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc),
+                    opener_factory=lambda _source, opener=opener: opener,
+                )
+                self.assertEqual("NO_RESULT_ON_SEARCHED_DATE", state)
+                self.assertEqual([], identities)
+                self.assertEqual([], rejected)
+                self.assertIsNone(error)
+                self.assertEqual(1, len(manifest["captures"]))
+                self.assertEqual("UNPARSED_RESULT_SEARCH_PAGE", manifest["captures"][0]["classification"])
+
+    def test_unknown_http_200_html_without_results_does_not_advance_as_no_result(self):
+        source = "MINH_NGOC_NET_VN"
+        url = result_search_urls(source, "LOTTO_5_35", date(2026, 12, 16))[0]
+        opener = FakeOpener(url, b"<html><body><div>Unexpected generic shell</div></body></html>")
+        manifest = raw.empty_manifest()
+        bodies = {}
+        state, identities, rejected, error = _capture_result_page(
+            source, "LOTTO_5_35", url, manifest, bodies,
+            datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc),
+            opener_factory=lambda _source: opener,
+        )
+        self.assertEqual("PAGE_REJECTED", state)
+        self.assertEqual([], identities)
+        self.assertEqual([], rejected)
+        self.assertIn("did not contain a recognized no-result marker", error)
+
     def test_current_date_is_refreshed_on_every_run_separately_from_backfill(self):
         manifest = raw.empty_manifest()
         bodies = {}
