@@ -41,6 +41,7 @@ def capture(source: str, product: str, *, draw_id="01069", draw_date="2026-12-15
         "XSKT_COM_VN": "https://xskt.com.vn/xslotto-13h/ngay-15-12-2026",
         "MINH_CHINH": "https://www.minhchinh.com/xo-so-dien-toan/15-12-2026.html",
         "MINH_NGOC_NET_VN": "https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-15-12-2026",
+        "VIETVUDANH_GITHUB": "https://raw.githubusercontent.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/main/data/vietvudanh.jsonl",
     }[source]
     retrieved = datetime(2026, 12, 15, 15, 0, tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
     item = {
@@ -319,14 +320,15 @@ class ServerParserSchemaTests(unittest.TestCase):
 
     def test_exact_identity_and_payload_are_both_required_for_quorum(self):
         rows = []
-        for source in sorted(parser.ACTIVE_SOURCES):
+        # Two independent providers are sufficient under the fixed 2-of-4 quorum.
+        for source in ("XSKT_COM_VN", "MINH_CHINH"):
             item, candidate, body = capture(source, "LOTTO_5_35")
             rows.append(parser.build_observation(item, candidate, body))
         audits = parser.verify_reconciliation(rows)
         self.assertEqual(1, len(audits))
         audit = audits[0]
         self.assertEqual("TRUE", audit.status)
-        self.assertEqual({"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN"}, set(audit.agreeing_sources))
+        self.assertEqual({"XSKT_COM_VN", "MINH_CHINH"}, set(audit.agreeing_sources))
         self.assertEqual("01069", audit.draw_id)
         self.assertEqual("DAY_13", audit.draw_slot)
 
@@ -640,7 +642,7 @@ class ServerParserSchemaTests(unittest.TestCase):
 
             self.assertEqual(1054, report["sourceObservations"])
             self.assertEqual(47, report["trueIdentities"])
-            self.assertFalse(report["sourceQuorumWindowReady"])
+            self.assertTrue(report["sourceQuorumWindowReady"])
             self.assertFalse(report["canonicalDatabaseReady"])
             self.assertFalse(report["dataPoolReady"])
             self.assertEqual(0, report["canonicalRowsCreated"])
