@@ -71,6 +71,7 @@ object PrimarySourceEndpointResolver {
             LotteryProduct.MAX_3D_PRO -> "/truc-tiep-xo-so-tu-chon-max3d-pro.html"
             LotteryProduct.LOTTO_5_35 -> "/truc-tiep-xo-so-tu-chon-lotto-535.html"
         }
+        PrimarySource.VIETVUDANH_GITHUB -> null // Dedicated JSONL dataset adapter; not an HTML endpoint.
         PrimarySource.MINH_NGOC_NET_VN -> when (product) {
             LotteryProduct.MEGA_6_45 -> "/kqxs-mega-645"
             LotteryProduct.POWER_6_55 -> "/kqxs-power-655"
@@ -104,6 +105,7 @@ object PrimarySourceEndpointResolver {
                 else -> "/ngay/" + sourceDate
             }
             PrimarySource.MINH_CHINH -> "/xo-so-dien-toan/" + padded + ".html"
+            PrimarySource.VIETVUDANH_GITHUB -> null // Dedicated JSONL dataset adapter.
             PrimarySource.MINH_NGOC_NET_VN -> {
                 val route = when (product) {
                     LotteryProduct.MEGA_6_45 -> "kqxs-mega-645"
@@ -123,6 +125,7 @@ object PrimarySourceEndpointResolver {
         PrimarySource.XSKT_COM_VN -> "https://xskt.com.vn"
         PrimarySource.MINH_CHINH -> "https://www.minhchinh.com"
         PrimarySource.MINH_NGOC_NET_VN -> "https://xosominhngoc.net.vn"
+        PrimarySource.VIETVUDANH_GITHUB -> "https://raw.githubusercontent.com"
         PrimarySource.XOSO_XYZ,
         PrimarySource.XOSO_XYZ_ARCHIVED -> null
     }
