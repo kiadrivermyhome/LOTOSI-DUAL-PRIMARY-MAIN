@@ -330,6 +330,111 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual("01069", audit.draw_id)
         self.assertEqual("DAY_13", audit.draw_slot)
 
+    def test_parsed_capture_cache_survives_archive_round_trip_without_reparsing_html(self):
+        manifest = raw_lake.empty_manifest()
+        bodies = {}
+        for source in ("XSKT_COM_VN", "MINH_CHINH"):
+            item, candidate, body = capture(source, "LOTTO_5_35")
+            body_path = f"raw/{source}/LOTTO_5_35/{parser.sha256(body)}.body"
+            item.update({
+                "role": "RESULT_SEARCH_PAGE",
+                "classification": "UNPARSED_RESULT_SEARCH_PAGE",
+                "parserStatus": "NOT_APPLIED",
+                "quorumStatus": "NOT_EVALUATED",
+                "canonicalAdmission": False,
+                "bodyBytes": len(body),
+                "sha256": parser.sha256(body),
+                "bodyPath": body_path,
+            })
+            manifest["captures"].append(item)
+            bodies[body_path] = body
+
+        first_records, first_invalid, first_meta = parser.parse_raw_manifest(manifest, bodies)
+        self.assertEqual(2, len(first_records))
+        self.assertEqual([], first_invalid)
+        self.assertEqual(2, first_meta["htmlPagesParsed"])
+        self.assertEqual(0, first_meta["htmlPagesReusedFromParsedCache"])
+        self.assertTrue(all(row.get("_parsedCaptureCache") for row in manifest["captures"]))
+
+        with tempfile.TemporaryDirectory(prefix="lotosi-parsed-cache-roundtrip-") as temp:
+            archive, _, _ = raw_lake.write_bundle(
+                manifest, bodies, Path(temp),
+                {"workflow": "parsed-cache-roundtrip-test", "canonicalRowsCreated": 0},
+            )
+            restored_manifest, restored_bodies = raw_lake.load_archive(archive)
+            with mock.patch.object(
+                parser, "parse_capture",
+                side_effect=AssertionError("cached capture must not run through the HTML parser again"),
+            ):
+                second_records, second_invalid, second_meta = parser.parse_raw_manifest(
+                    restored_manifest, restored_bodies
+                )
+        self.assertEqual(
+            {row.evidence_record_id for row in first_records},
+            {row.evidence_record_id for row in second_records},
+        )
+        self.assertEqual([], second_invalid)
+        self.assertEqual(0, second_meta["htmlPagesParsed"])
+        self.assertEqual(2, second_meta["htmlPagesReusedFromParsedCache"])
+
+    def test_true_two_of_three_receipt_is_immutable_and_reused_after_archive_restore(self):
+        manifest = raw_lake.empty_manifest()
+        bodies = {}
+        rows = []
+        for source, special in (("XSKT_COM_VN", "9"), ("MINH_CHINH", "9")):
+            result = {"mainNumbers": ["1", "5", "10", "14", "35"], "specialNumber": special}
+            item, candidate, body = capture(source, "LOTTO_5_35", result=result)
+            rows.append(parser.build_observation(item, candidate, body))
+            body_path = f"raw/{source}/LOTTO_5_35/{parser.sha256(body)}.body"
+            item.update({
+                "role": "RESULT_SEARCH_PAGE",
+                "classification": "UNPARSED_RESULT_SEARCH_PAGE",
+                "bodyBytes": len(body),
+                "sha256": parser.sha256(body),
+                "bodyPath": body_path,
+            })
+            manifest["captures"].append(item)
+            bodies[body_path] = body
+
+        first_audits, first_stats = parser.verify_with_persisted_receipts(
+            rows, manifest, now=datetime(2026, 12, 16, tzinfo=timezone.utc)
+        )
+        self.assertEqual("TRUE", first_audits[0].status)
+        self.assertEqual(1, first_stats["newTrueReceiptsCreated"])
+        self.assertEqual(1, first_stats["receiptCount"])
+        receipt_key = parser._audit_identity_key(first_audits[0])
+        self.assertEqual("TRUE", manifest["verificationReceipts"][receipt_key]["status"])
+        self.assertTrue(manifest["verificationReceipts"][receipt_key]["immutable"])
+
+        # A third source appears later and disagrees. The earlier exact 2-source
+        # TRUE mark remains final; it must not invoke another 2-of-3 comparison.
+        dissent_result = {"mainNumbers": ["1", "5", "10", "14", "35"], "specialNumber": "8"}
+        item, candidate, body = capture(
+            "MINH_NGOC_NET_VN", "LOTTO_5_35", result=dissent_result
+        )
+        third_row = parser.build_observation(item, candidate, body)
+        all_rows = rows + [third_row]
+
+        with tempfile.TemporaryDirectory(prefix="lotosi-true-receipt-roundtrip-") as temp:
+            archive, _, _ = raw_lake.write_bundle(
+                manifest, bodies, Path(temp),
+                {"workflow": "verified-true-receipt-roundtrip-test", "canonicalRowsCreated": 0},
+            )
+            restored_manifest, _ = raw_lake.load_archive(archive)
+            with mock.patch.object(
+                parser, "verify_reconciliation",
+                side_effect=AssertionError("a persisted TRUE draw must not be re-compared"),
+            ):
+                reused_audits, reused_stats = parser.verify_with_persisted_receipts(
+                    all_rows, restored_manifest
+                )
+
+        self.assertEqual(1, len(reused_audits))
+        self.assertEqual("TRUE", reused_audits[0].status)
+        self.assertEqual(("MINH_CHINH", "XSKT_COM_VN"), reused_audits[0].agreeing_sources)
+        self.assertEqual(1, reused_stats["trueReceiptReusedCount"])
+        self.assertEqual(0, reused_stats["identitiesComparedThisRun"])
+
     def test_same_payload_with_different_source_draw_ids_is_diagnostic_only(self):
         result = {
             "mainNumbers": ["13", "23", "30", "32", "33", "40"],
