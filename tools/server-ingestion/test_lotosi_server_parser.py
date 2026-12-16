@@ -155,6 +155,119 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual(1, len(invalid))
         self.assertIn("no explicit no-result marker", invalid[0]["reason"])
 
+    def test_minh_ngoc_visible_history_cards_are_parsed_without_opening_links(self):
+        def numeric_card(product, draw_id, day, main, special=None, hour=None):
+            title = {
+                "MEGA_6_45": "Mega 6/45",
+                "POWER_6_55": "Power 6/55",
+                "LOTTO_5_35": "Lotto 5/35",
+            }[product]
+            time_label = f"<small>({hour})</small>" if hour else ""
+            numbers = "".join(
+                '<span class="kq">' + value + "</span>" for value in main
+            )
+            if special is not None:
+                numbers += '<span class="kq db">' + special + "</span>"
+            return (
+                '<a class="vlitem" href="https://example.invalid/not-to-be-opened" '
+                'title="Kết quả ' + title + ' kỳ #' + draw_id + ' ngày ' + day + '">'
+                '<span class="vlky"><b>#' + draw_id + '</b>'
+                '<time datetime="' + day + '">T.Ba ' + day + time_label + '</time></span>'
+                '<span class="vlso">' + numbers + '</span></a>'
+            )
+
+        def three_digit_card(product, draw_id, day):
+            title = "Max3D PRO" if product == "MAX_3D_PRO" else "Max3D"
+            groups = (
+                ("gdb", ("001", "002")),
+                ("gnhat", ("003", "004", "005", "006")),
+                ("gnhi", ("007", "008", "009", "010", "011", "012")),
+                ("gba", ("013", "014", "015", "016", "017", "018", "019", "020")),
+            )
+            body = ""
+            for group, numbers in groups:
+                body += '<span class="vlg ' + group + '"><span class="vlbs">'
+                body += "".join('<span class="kq">' + value + '</span>' for value in numbers)
+                body += '</span></span>'
+            return (
+                '<a class="vlitem" href="https://example.invalid/not-to-be-opened" '
+                'title="Kết quả ' + title + ' kỳ #' + draw_id + ' ngày ' + day + '">'
+                '<span class="vlky"><b>#' + draw_id + '</b>'
+                '<time datetime="' + day + '">T.Ba ' + day + '</time></span>'
+                '<span class="vlso">' + body + '</span></a>'
+            )
+
+        cases = (
+            (
+                "MEGA_6_45",
+                numeric_card("MEGA_6_45", "01600", "2026-12-11",
+                             ("03", "08", "09", "13", "15", "38")),
+            ),
+            (
+                "POWER_6_55",
+                numeric_card("POWER_6_55", "01436", "2026-12-12",
+                             ("03", "17", "39", "41", "42", "43"), "49"),
+            ),
+            (
+                "LOTTO_5_35",
+                numeric_card("LOTTO_5_35", "01069", "2026-12-15",
+                             ("01", "05", "10", "14", "35"), "09", "13h"),
+            ),
+            ("MAX_3D", three_digit_card("MAX_3D", "01170", "2026-12-11")),
+            ("MAX_3D_PRO", three_digit_card("MAX_3D_PRO", "00817", "2026-12-12")),
+        )
+        for product, card in cases:
+            with self.subTest(product=product):
+                rejected = []
+                records = parser.parse_minh_ngoc_page(
+                    ('<html><body><ul class="visible-history">' + card + '</ul></body></html>').encode("utf-8"),
+                    product,
+                    rejected,
+                )
+                self.assertEqual(1, len(records))
+                self.assertEqual(product, records[0]["product_id"])
+                self.assertEqual({
+                    "MEGA_6_45": "01600",
+                    "POWER_6_55": "01436",
+                    "LOTTO_5_35": "01069",
+                    "MAX_3D": "01170",
+                    "MAX_3D_PRO": "00817",
+                }[product], records[0]["draw_id"])
+                self.assertEqual(
+                    "DAY_13" if product == "LOTTO_5_35" else "EVENING",
+                    records[0]["draw_slot"],
+                )
+                self.assertEqual([], rejected)
+
+    def test_minh_ngoc_current_card_and_visible_history_duplicate_are_deduplicated(self):
+        current_article = (
+            '<article class="vk-niemyet vkt-lotto">'
+            '<header><h2>Xổ số Lotto 5/35</h2>'
+            '<p>Mở thưởng 21 giờ, thứ ba ngày 15/12/2026</p>'
+            '<span>Kỳ vé #01070</span></header>'
+            '<div class="vk-so"><p>Bộ số trúng thưởng, số cuối là số đặc biệt</p>'
+            '<ul><li>05</li><li>07</li><li>26</li><li>28</li><li>35</li><li class="db">02</li></ul>'
+            '</div></article>'
+        )
+        history_duplicate = (
+            '<a class="vlitem" href="https://example.invalid/ignored" '
+            'title="Kết quả Lotto 5/35 kỳ #01070 ngày 15/12/2026">'
+            '<span class="vlky"><b>#01070</b><time datetime="2026-12-15">T.Ba 15/12/2026 (21h)</time></span>'
+            '<span class="vlso"><span class="kq">05</span><span class="kq">07</span>'
+            '<span class="kq">26</span><span class="kq">28</span><span class="kq">35</span>'
+            '<span class="kq db">02</span></span></a>'
+        )
+        rejected = []
+        records = parser.parse_minh_ngoc_page(
+            ("<html><body>" + current_article + history_duplicate + "</body></html>").encode("utf-8"),
+            "LOTTO_5_35",
+            rejected,
+        )
+        self.assertEqual(1, len(records))
+        self.assertEqual("01070", records[0]["draw_id"])
+        self.assertEqual("NIGHT_21", records[0]["draw_slot"])
+        self.assertEqual([], rejected)
+
     def test_draw_id_normalization_uses_natural_numeric_identity(self):
         self.assertEqual("01069", parser.normalize_draw_id("1069"))
         self.assertEqual("00001", parser.normalize_draw_id("1"))
