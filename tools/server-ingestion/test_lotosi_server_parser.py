@@ -455,8 +455,8 @@ class ServerParserSchemaTests(unittest.TestCase):
             parser.add_raw_blobs(records, raw_manifest, verified_bodies, staging_dir)
             staging_archive, archive_manifest = parser.archive_staging(staging_dir)
 
-            self.assertEqual(1009, report["sourceObservations"])
-            self.assertEqual(5, report["trueIdentities"])
+            self.assertEqual(1054, report["sourceObservations"])
+            self.assertEqual(50, report["trueIdentities"])
             self.assertFalse(report["sourceQuorumWindowReady"])
             self.assertFalse(report["canonicalDatabaseReady"])
             self.assertFalse(report["dataPoolReady"])
@@ -468,7 +468,7 @@ class ServerParserSchemaTests(unittest.TestCase):
                 self.assertNotIn("database/lotosi-canonical-history.db", names)
                 metadata_names = [name for name in names if name.endswith(".evidence.gz")]
                 raw_names = [name for name in names if name.endswith(".raw.gz")]
-                self.assertEqual(1009, len(metadata_names))
+                self.assertEqual(1054, len(metadata_names))
                 self.assertGreaterEqual(len(raw_names), 1)
                 for name in metadata_names:
                     record_id = Path(name).name.removesuffix(".evidence.gz")
@@ -491,10 +491,10 @@ class ServerParserSchemaTests(unittest.TestCase):
             self.skipTest("Set LOTOSI_LIVE_INDEX_FIXTURE to the SHA-256-verified Android CI fixture ZIP.")
         records, audits, summary = parser.parse_live_index_fixture_zip(Path(fixture))
         self.assertEqual(15, summary["verifiedIndexPages"])
-        self.assertEqual(1009, len(records))
+        self.assertEqual(1054, len(records))
         self.assertEqual(999, len(audits))
-        self.assertEqual(5, sum(a.status == "TRUE" for a in audits))
-        self.assertEqual(994, sum(a.status == "PENDING" for a in audits))
+        self.assertEqual(50, sum(a.status == "TRUE" for a in audits))
+        self.assertEqual(949, sum(a.status == "PENDING" for a in audits))
         self.assertEqual(0, sum(a.status == "CONFLICT" for a in audits))
         self.assertEqual(1, len(summary["rejectedCards"]))
         rejected = summary["rejectedCards"][0]
