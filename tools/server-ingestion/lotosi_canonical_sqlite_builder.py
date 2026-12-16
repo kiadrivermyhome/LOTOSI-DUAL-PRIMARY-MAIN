@@ -360,6 +360,7 @@ def source_window_blockers(source_report: dict[str, Any]) -> list[str]:
         if (
             latest_observed is not None
             and str(latest_observed).isdigit()
+            and "latestTrueDrawId" in stream
             and (
                 latest_true is None
                 or not str(latest_true).isdigit()
