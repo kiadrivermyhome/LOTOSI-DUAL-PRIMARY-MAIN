@@ -647,7 +647,8 @@ class BulkSourceReservoirCoordinator(
             for (source in listOf(
                 PrimarySource.XSKT_COM_VN,
                 PrimarySource.MINH_CHINH,
-                PrimarySource.MINH_NGOC_NET_VN
+                PrimarySource.MINH_NGOC_NET_VN,
+                PrimarySource.VIETVUDANH_GITHUB
             )) {
                 if (verification.status == VerificationStatus.TRUE) break
                 if (source in captures) continue
@@ -858,7 +859,7 @@ class BulkSourceReservoirCoordinator(
             append(drawIdsLatestFirst.size)
             append(" mã kỳ tự nhiên duy nhất; ")
             append(identities.size)
-            append(" định danh đã đưa qua bộ lọc 2/3; ")
+            append(" định danh đã đưa qua bộ lọc 2/4; ")
             append("mã kỳ mơ hồ bị loại=${ambiguousDrawIdLabels.joinToString(",").ifBlank { "none" }}. ")
             append("Lưu mới ${aggregate.saved}, đã có ${aggregate.alreadyCurrent}, chờ ${aggregate.pending}, ")
             append("mâu thuẫn ${aggregate.conflicts}, lỗi ${aggregate.failed}. ")
