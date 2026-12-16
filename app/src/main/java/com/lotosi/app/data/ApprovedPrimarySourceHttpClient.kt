@@ -192,7 +192,8 @@ class ApprovedPrimarySourceHttpClient(
         val ALLOWED_HOSTS = mapOf(
             PrimarySource.XSKT_COM_VN to setOf("xskt.com.vn"),
             PrimarySource.MINH_CHINH to setOf("minhchinh.com"),
-            PrimarySource.MINH_NGOC_NET_VN to setOf("xosominhngoc.net.vn")
+            PrimarySource.MINH_NGOC_NET_VN to setOf("xosominhngoc.net.vn"),
+            PrimarySource.VIETVUDANH_GITHUB to setOf("raw.githubusercontent.com")
         )
     }
 }
