@@ -288,7 +288,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          raw_dir="$RUNNER_TEMP/lotosi-result-search-dist"
+          # Consume the just-persisted parsed cache and immutable 2-of-3 receipts.
+          raw_dir="$RUNNER_TEMP/lotosi-raw-checkpoint-dist"
           raw_manifest="$raw_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
           raw_archive="$raw_dir/$(jq -er '.archiveName' "$raw_manifest")"
           [[ -f "$raw_archive" ]]
