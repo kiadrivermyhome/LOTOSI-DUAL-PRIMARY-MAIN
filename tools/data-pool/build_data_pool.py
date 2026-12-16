@@ -376,6 +376,7 @@ def _parse_raw_capture_metadata(data: bytes) -> tuple[str, int, str]:
         "XSKT_COM_VN": {"xskt.com.vn"},
         "MINH_CHINH": {"minhchinh.com"},
         "MINH_NGOC_NET_VN": {"xosominhngoc.net.vn"},
+        "VIETVUDANH_GITHUB": {"raw.githubusercontent.com"},
     }
     for value in (requested_url, final_url):
         parsed = urlsplit(value)
@@ -589,9 +590,7 @@ def validate_archive(archive: Path, max_draws: int = MAX_DRAWS_PER_STREAM) -> di
         counts = {scope: len(by_scope.get(scope, [])) for scope in STREAMS}
         for scope, scope_rows in by_scope.items():
             ordered_rows = sorted(scope_rows, key=lambda row: int(row[1]))
-            latest_window = ordered_rows[-max_draws:]
-            latest_ids = [int(row[1]) for row in latest_window]
-            require(len(latest_window) <= max_draws,
+            require(len(ordered_rows) <= max_draws,
                     f"Data pool exceeds the {max_draws}-draw retention limit in {scope}.")
             chronological_ids = [
                 int(row[1]) for row in sorted(scope_rows, key=lambda row: row[2])
