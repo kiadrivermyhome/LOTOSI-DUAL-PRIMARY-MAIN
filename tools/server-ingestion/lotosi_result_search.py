@@ -213,6 +213,8 @@ def _capture_result_page(source, scope, url, manifest, bodies, now, opener_facto
                 "drawId": candidate.get("draw_id"), "reason": str(exc),
                 "canonicalAdmission": False,
             })
+    if rejections:
+        return "PAGE_REJECTED", identities, rejections, None
     return ("RESULTS_FOUND" if identities else "NO_RESULT_ON_SEARCHED_DATE"), identities, rejections, None
 
 
@@ -280,14 +282,24 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
             checkpoint["targetReached"] = checkpoint["latestContiguousParsedDrawIds"] >= MINIMUM_CONTIGUOUS_IDS
             checkpoint["lastUpdatedAtUtc"] = raw.iso(current)
             dates += 1
-            blocked = any(value in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML"} or value.startswith("HTTP_") for value in states)
+            blocked = any(
+                value in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML", "PAGE_REJECTED"}
+                or value.startswith("HTTP_") for value in states
+            )
             if blocked:
-                # Keep this date for the next run; never skip a failed or challenged provider page.
+                # Keep this date for the next run; never skip a failed, rejected or challenged page.
                 checkpoint["nextDate"] = day.isoformat()
                 checkpoint["state"] = "PAUSED_PROVIDER_RESPONSE"
                 paused = True
                 break
             checkpoint["lastSearchedDate"] = day.isoformat()
+            if day == today:
+                # Recheck today's page on the next run: a second Lotto session
+                # or a later result may be published after the first capture.
+                checkpoint["nextDate"] = day.isoformat()
+                checkpoint["state"] = "CURRENT_DATE_RECHECK_REQUIRED"
+                paused = True
+                break
             checkpoint["datesSearched"] += 1
             day -= timedelta(days=1)
             checkpoint["nextDate"] = day.isoformat()
@@ -333,12 +345,17 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         }
         mc["lastUpdatedAtUtc"] = raw.iso(current)
         dates += 1
-        if result in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML"} or result.startswith("HTTP_"):
+        if result in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML", "PAGE_REJECTED"} or result.startswith("HTTP_"):
             mc["nextDate"] = day.isoformat()
             paused = True
             break
         mc["lastSearchedDate"] = day.isoformat()
         mc["datesSearched"] += 1
+        if day == today:
+            mc["nextDate"] = day.isoformat()
+            mc["state"] = "CURRENT_DATE_RECHECK_REQUIRED"
+            paused = True
+            break
         day -= timedelta(days=1)
         mc["nextDate"] = day.isoformat()
     mc_pending = [p for p in PRODUCTS if not mc.get("targetReachedByProduct", {}).get(p, False)]
