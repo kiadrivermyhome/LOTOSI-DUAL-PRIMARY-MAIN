@@ -1,5 +1,24 @@
 # LOTOSI Server-Side RAW Evidence Lake — Phase 1
 
+## Current production method — direct result search (2026-12-16)
+
+The production workflow searches dated result pages directly for the five approved
+Vietlott products on the three fixed third-party providers. It does not follow
+HTML anchors, previous-draw navigation, Draw-ID links or pagination links.
+
+- XSKT: product/date result pages; Lotto 5/35 uses separate 13h and 21h result pages.
+- Minh Ngọc: product/date result pages; the parser reads every result article in the response.
+- Minh Chính: one dated daily result page; the parser reads every valid product result card on that page, including both Lotto sessions.
+- Calendar dates are page-query locators only. A date with no result card is not a missing draw and does not create an expected Draw ID.
+- Only complete parsed result cards contribute to per-source/product depth. Link text, link counts, page counts and HTTP 200 responses never contribute.
+- Search continues backwards until each source/product has at least 199 consecutive parser-confirmed natural Draw IDs or its documented scan anchor is reached.
+- The existing exact-identity 2-of-3 verifier and 161-consecutive-TRUE Canonical/Data Pool gate remain unchanged.
+
+The former `lotosi_history_crawl.py` link-following experiment is superseded and
+is not part of the production ingestion workflow. Link-derived Draw ID labels
+must not anchor depth, quorum readiness or Canonical readiness.
+
+
 This collector runs on GitHub Actions (Ubuntu) and persists a versioned,
 append-only raw archive in the GitHub Release **`raw-evidence-lake-current`**.
 It is deliberately independent from Android, APK UI and WorkManager.
@@ -18,9 +37,11 @@ or the existing 2-of-3 verification rule.
 ## Approved source boundary
 
 Exactly 15 previously observed discovery-index URLs are configured: five
-products each from XSKT, Xổ Số Minh Ngọc and Minh Chính. HTTPS hosts and every
-redirect are allowlisted. The request User-Agent matches the current Android
-provider request profile. No date route or pagination URL is guessed.
+products each from XSKT, Xổ Số Minh Ngọc and Minh Chính. The same three approved
+hosts are used for direct dated result-page queries, using fixed provider/product
+route patterns observed in source pages and verified historical captures. HTTPS
+hosts and every redirect are allowlisted. No HTML href is followed or treated as
+a query target.
 
 ## Persisted evidence
 
@@ -39,9 +60,9 @@ durable GitHub Release storage, not a short-lived Actions artifact.
 
 ## Explicit non-goals in Phase 1
 
-- No HTML parsing into natural Draw IDs; no claim of 199–200 continuous IDs.
-- No dated result-page fetches or synthesized URLs.
-- No TRUE / PENDING / CONFLICT classification and no 2-of-3 quorum.
+- No inference of Draw IDs or result payloads from dates, schedules, counters or links.
+- No HTML-link traversal or pagination crawling.
+- No Canonical TRUE decision in the RAW collector itself; 2-of-3 reconciliation remains downstream.
 - No Canonical SQLite rows, no `data-pool-current` release, no APK or AI changes.
 
 Every capture carries `parserStatus=NOT_APPLIED`,
@@ -59,9 +80,9 @@ python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
 ```
 
 
-## Phase 2 — Deep history by provider-observed links
+## Legacy Phase 2 — Link-following experiment (superseded 2026-12-16)
 
-The same GitHub Actions job now runs `lotosi_history_crawl.py` after the 15 discovery-index captures. It reads the exact raw index bytes from the preceding archive and follows only links actually present in those captured HTML documents.
+Historical design record only: this link-following experiment has been removed from the production workflow. The current workflow runs `lotosi_result_search.py` and does not follow anchors or use link labels for depth.
 
 Provider-specific behavior:
 
