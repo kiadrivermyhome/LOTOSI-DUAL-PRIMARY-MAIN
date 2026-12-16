@@ -229,6 +229,10 @@ class BulkSourceReservoirCoordinator(
 
         if (isInitialBootstrap) {
             for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+                if (source == PrimarySource.VIETVUDANH_GITHUB) {
+                    // VietVuDanh is a raw NDJSON dataset, not an HTML history page.
+                    continue
+                }
                 if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
                     indexOutcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
                     continue
@@ -373,6 +377,7 @@ class BulkSourceReservoirCoordinator(
             // It asks each approved provider only for today's dated result page,
             // on the configured draw day and after the result-available time.
             for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+                if (source == PrimarySource.VIETVUDANH_GITHUB) continue
                 if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
                     indexOutcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
                     continue
@@ -470,6 +475,65 @@ class BulkSourceReservoirCoordinator(
                 plan = initialPlan,
                 summaryMessage = "CHƯA ĐẾN NGÀY/GIỜ CÔNG BỐ KẾT QUẢ; không gọi website."
             )
+        }
+
+        // VietVuDanh is fetched as one read-only NDJSON file. Its Lotto 5/35
+        // rows have no session field, so they are bound only when an exact
+        // product + natural Draw ID + date + result match supplies DAY_13/NIGHT_21.
+        if (isInitialBootstrap || (dailyTarget != null && indexPagesRequested > 0)) {
+            val source = PrimarySource.VIETVUDANH_GITHUB
+            val url = VietVuDanhJsonlParser.urlFor(product.productId)
+            indexPagesRequested++
+            when (val response = try {
+                httpFetcher.fetch(source, url)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                PrimarySourceHttpResult.Unavailable(error.message ?: error.javaClass.simpleName)
+            }) {
+                is PrimarySourceHttpResult.Success -> {
+                    if (HttpAgeHeaderValidator.inspect(response.response.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                        indexOutcomes[source] = "VIETVUDANH_INVALID_AGE_METADATA"
+                    } else {
+                        val parsedRows = runCatching {
+                            VietVuDanhJsonlParser.parse(product.productId, response.response.body)
+                        }.getOrElse { error ->
+                            indexOutcomes[source] = "VIETVUDANH_JSONL_INVALID: ${error.message}"
+                            emptyList()
+                        }
+                        val matched = parsedRows.mapNotNull { row ->
+                            val matches = indexCaptures.filter { candidate ->
+                                val identity = candidate.observation.identity
+                                identity.productId == row.productId &&
+                                    identity.drawId == row.drawId &&
+                                    identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() == row.drawDate &&
+                                    canonicalResult(candidate.payload) == row.normalizedResult
+                            }.distinctBy { it.observation.identity }
+                            matches.singleOrNull()?.let { matchedIdentity ->
+                                VietVuDanhJsonlParser.toCapture(
+                                    record = row,
+                                    identity = matchedIdentity.observation.identity,
+                                    retrievedAt = clock.instant()
+                                )
+                            }
+                        }
+                        indexCaptures += matched
+                        indexPagesParsed += if (matched.isNotEmpty()) 1 else 0
+                        if (isInitialBootstrap) {
+                            sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
+                        }
+                        indexOutcomes[source] = "VIETVUDANH_JSONL_PARSED:${parsedRows.size}:BOUND:${matched.size}"
+                    }
+                }
+                PrimarySourceHttpResult.NotPublished ->
+                    indexOutcomes[source] = "VIETVUDANH_DATASET_NOT_PUBLISHED"
+                is PrimarySourceHttpResult.Unavailable -> {
+                    markSourceCooldownForHttpRefusal(source, response.reason)
+                    indexOutcomes[source] = "VIETVUDANH_UNAVAILABLE: ${response.reason}"
+                }
+                is PrimarySourceHttpResult.Invalid ->
+                    indexOutcomes[source] = "VIETVUDANH_INVALID: ${response.reason}"
+            }
         }
 
         // A repeated manual tap or a second scheduler wake in the same source window
@@ -652,6 +716,10 @@ class BulkSourceReservoirCoordinator(
             )) {
                 if (verification.status == VerificationStatus.TRUE) break
                 if (source in captures) continue
+                if (source == PrimarySource.VIETVUDANH_GITHUB) {
+                    outcomes[source] = "VIETVUDANH_JSONL_ALREADY_CHECKED"
+                    continue
+                }
                 if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
                     outcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
                     continue
