@@ -60,7 +60,7 @@ Ba nguồn được policy hiện hành liệt kê:
 - Minh Ngọc: `MINH_NGOC_NET_VN`
 - Minh Chính: `MINH_CHINH`
 
-Nguồn Vietlott chính thức phải bị loại trừ hoàn toàn khỏi ingestion, resolver, parser, workflow và test fixture. Lưu ý: một URL AJAX của Minh Ngọc có path cũ chứa chữ `vietlott`; host thực tế là `xosominhngoc.net.vn`. Không được nhầm tên path với domain nguồn.
+Không được lấy dữ liệu trực tiếp từ website/API Vietlott. LOTOSI lưu kết quả của các sản phẩm Vietlott, nhưng chỉ thu thập qua ba nhà cung cấp trung gian đã duyệt: XSKT.com.vn, Minh Chính và Xổ Số Minh Ngọc. Phải tách product/operator identity (Vietlott game) khỏi ingestion-provider provenance (domain thực tế phục vụ response bytes). Một page của nhà cung cấp có thể hiển thị nhãn Vietlott mà không làm thay đổi source identity; metadata luôn ghi host và URL thực tế.
 
 Mỗi stream chỉ intake **200 Draw ID tự nhiên mới nhất**. Không crawl all-time, không dùng cursor lịch sử sâu, không lấy thêm dữ liệu cũ để bù một điều kiện coverage. Những dữ liệu cũ đã có trong Canonical History/backup không được xóa.
 
