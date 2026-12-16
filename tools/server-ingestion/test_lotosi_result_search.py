@@ -448,7 +448,7 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertNotIn("targetReached", stream)
         self.assertNotIn("latestContiguousParsedDrawIds", stream)
 
-    def test_unparseable_current_result_page_blocks_stale_depth_backfill(self):
+    def test_unparseable_recent_result_page_blocks_historical_cursor_advance(self):
         manifest = raw.empty_manifest()
         bodies = {}
         with patch(
