@@ -856,7 +856,7 @@ def verify_with_persisted_receipts(
             current_fingerprint = _evidence_fingerprint(rows)
             if audit.status == "TRUE":
                 # A TRUE receipt is final. Its original evidence IDs must still be present,
-                # but a later run never performs another 2-of-3 comparison for this draw.
+                # but a later run never performs another 2-of-4 comparison for this draw.
                 for source, evidence_ids in stored_fingerprint.items():
                     if not set(evidence_ids).issubset(set(current_fingerprint.get(source, []))):
                         raise ParseError(
@@ -911,7 +911,7 @@ def latest_contiguous(ids: list[str], cap: int = TRAINING_WINDOW_DRAWS) -> int:
 def contiguous_true_from_latest_observed(
     latest_observed_draw_id: str | None,
     true_draw_ids: list[str] | set[str],
-    cap: int = MINIMUM_DRAWS_PER_STREAM,
+    cap: int = TRAINING_WINDOW_DRAWS,
 ) -> int:
     """Count TRUE natural IDs backwards from the newest provider-observed ID.
 
@@ -1267,7 +1267,7 @@ def cross_source_identity_mismatches(records: list[ParsedDraw]) -> list[dict[str
     """Report same product/date/session/payload carrying different source Draw IDs.
 
     This is diagnostic only: it never rewrites a source Draw ID or changes the
-    existing exact-identity 2-of-3 TRUE/PENDING/CONFLICT decision.
+    existing exact-identity 2-of-4 TRUE/PENDING/CONFLICT decision.
     """
     grouped: dict[tuple[str, str, str, str], dict[str, set[str]]] = defaultdict(
         lambda: defaultdict(set)
@@ -1336,8 +1336,8 @@ def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audi
             "latestObservedDrawId": latest_observed_id,
             "latestTrueDrawId": latest_true_id,
             "latestContiguousTrueDrawCount": contiguous_from_latest_observed,
-            "minimumRequired": MINIMUM_DRAWS_PER_STREAM,
-            "quorumWindowReady": contiguous_from_latest_observed >= MINIMUM_DRAWS_PER_STREAM,
+            "trainingWindowPreferred": TRAINING_WINDOW_DRAWS,
+            "quorumWindowReady": contiguous_from_latest_observed > 0,
             "statusCounts": {
                 "TRUE": len(rows),
                 "PENDING": sum(a.product_id == product and a.draw_slot in slots and a.status == "PENDING" for a in audits),
@@ -1366,7 +1366,7 @@ def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audi
         "canonicalRowsCreated": 0,
         "canonicalAdmission": "NOT_RUN",
         "trainingEligible": False,
-        "notice": "2-of-3 TRUE is source quorum only. Canonical SQLite publication remains separately gated by full provenance/schema/raw-hash/161-consecutive checks.",
+        "notice": "2-of-4 TRUE is source quorum only; there is no minimum depth gate. Up to 200 latest records are retained and up to 161 latest consecutive TRUE records are preferred for training.",
         "audits": report_audits,
         "invalid": invalid,
     }
@@ -1482,7 +1482,7 @@ def main(argv=None) -> int:
     summary["verificationReceiptStats"] = receipt_stats
     summary["verificationReceiptPolicy"] = (
         "TRUE receipts are immutable; later runs reuse the stored mark and evidence references "
-        "without re-running the 2-of-3 comparison."
+        "without re-running the 2-of-4 comparison."
     )
     summary["sourceCommitSha"] = raw.source_commit_sha()
     summary["rawLakeArchiveSha256"] = sha256(args.base_archive.read_bytes())
@@ -1490,7 +1490,7 @@ def main(argv=None) -> int:
     checkpoint_archive_meta = None
     if args.checkpoint_output_dir is not None:
         checkpoint_run = {
-            "workflow": "LOTOSI persisted parsed capture cache and 2-of-3 verification receipts",
+            "workflow": "LOTOSI persisted parsed capture cache and 2-of-4 verification receipts",
             "sourceCommit": raw.source_commit_sha(),
             "capturedAtUtc": raw.iso(),
             "captureCount": len(manifest.get("captures", [])),
