@@ -17,9 +17,9 @@ class GitHubDataPoolManifestInstrumentedTest {
           "formatVersion":1,
           "status":"READY",
           "databaseSchemaVersion":3,
-          "minimumDrawsPerStream":161,
+          "maximumDrawsPerStream":200,
           "requiredQuorum":2,
-          "activeSources":["XSKT_COM_VN","MINH_CHINH","MINH_NGOC_NET_VN"],
+          "activeSources":["XSKT_COM_VN","MINH_CHINH","MINH_NGOC_NET_VN","VIETVUDANH_GITHUB"],
           "sourceCommitSha":"0123456789abcdef0123456789abcdef01234567",
           "totalCanonicalRecords":805,
           "totalEvidenceReferences":1610,
@@ -40,16 +40,16 @@ class GitHubDataPoolManifestInstrumentedTest {
     )
 
     @Test
-    fun acceptsExactlyFiveCompleteProductStreamsIncludingBothLottoSessions() {
+    fun acceptsFiveStreamsWithoutAnyMinimumDepthGate() {
         val parsed = GitHubDataPoolManifest.parse(manifest())
         assertEquals(805, parsed.totalCanonicalRecords)
         assertEquals(5, parsed.streamCounts.size)
-        assertTrue(parsed.streamCounts.values.all { it >= 161 })
-        assertEquals(161, parsed.minimumDrawsPerStream)
+        assertTrue(parsed.streamCounts.values.all { it in 0..200 })
+        assertEquals(0, parsed.minimumDrawsPerStream)
     }
 
     @Test
-    fun acceptsRetainedHistoryBeyondThe161DrawInputWindow() {
+    fun acceptsRetainedHistoryUpToThe200DrawLimit() {
         val json = manifest()
         json.getJSONObject("streamCounts").put("LOTTO_5_35::ALL_SESSIONS", 162)
         json.put("totalCanonicalRecords", 806)
@@ -61,11 +61,12 @@ class GitHubDataPoolManifestInstrumentedTest {
     }
 
     @Test
-    fun rejectsPoolWhenCombinedLottoStreamIsBelow161() {
+    fun acceptsPoolWhenCombinedLottoStreamHasOnly160Draws() {
         val json = manifest()
         json.getJSONObject("streamCounts").put("LOTTO_5_35::ALL_SESSIONS", 160)
-        val rejected = runCatching { GitHubDataPoolManifest.parse(json) }.isFailure
-        assertTrue(rejected)
+        json.put("totalCanonicalRecords", 804)
+        val parsed = GitHubDataPoolManifest.parse(json)
+        assertEquals(160, parsed.streamCounts["LOTTO_5_35::ALL_SESSIONS"])
     }
 
     @Test
