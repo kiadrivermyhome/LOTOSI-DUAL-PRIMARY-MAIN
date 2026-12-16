@@ -549,7 +549,7 @@ class ServerParserSchemaTests(unittest.TestCase):
         )
 
 
-    def test_raw_processing_window_keeps_latest_200_ids_and_discards_older_from_active_set(self):
+    def test_rolling_raw_window_keeps_latest_200_draw_ids_and_excludes_older_records(self):
         rows = []
         for value in range(1300, 1095, -1):
             item, candidate, body = capture(
