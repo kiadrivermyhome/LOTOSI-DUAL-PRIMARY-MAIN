@@ -72,3 +72,40 @@ The same manifest contains `scheduleExpressionUtc=30 14 * * *`, while its captur
 Next safe action is to validate the corrected workflow contract, then run the approved parser over immutable captures. The parser must assign the slot from each result card/page, retain rejected/unavailable observations separately, and only the existing exact-identity + exact-payload 2-of-3 verifier may admit Canonical TRUE.
 
 No provider membership, source priority, source payload, schedule, canonical schema, quorum, forecast algorithm, model weights or training inputs are changed by this audit.
+
+
+## 7. Verified parser-depth snapshot — 15 live index pages
+
+Source: PR validation run `49679036140`, exact checked-out PR head `08b25219bfa3685c7fefc90113a17c48bf96f56d`, using immutable source-capture artifact `16851632813`. This is a parser fixture snapshot from the 15 verified index pages; it is not a current full-history Raw Lake crawl.
+
+| Approved provider | MEGA 6/45 | POWER 6/55 | MAX 3D | MAX 3D PRO | LOTTO 5/35 |
+|---|---:|---:|---:|---:|---:|
+| XSKT.com.vn | 200 | 200 | 200 | 200 | 199 |
+| Xổ Số Minh Ngọc | 1 | 1 | 1 | 1 | 1 |
+| Minh Chính | 1 | 1 | 1 | 1 | 1 |
+
+Interpretation:
+- The counts are parser-produced source observations from those index pages, not Canonical TRUE rows.
+- XSKT supplied 999 parsed observations across five products. Each other provider supplied only one parser observation per product in this snapshot.
+- One additional XSKT Lotto card, Draw ID `00964`, was rejected because the payload did not contain exactly five main numbers plus one special number. It remains rejected; no values were inferred or truncated.
+- This disproves any claim that all three providers already supplied 199–200 parsed Draw IDs per product. The two secondary providers need deeper evidence capture from provider-published links/navigation; do not synthesize URL pagination or Draw IDs.
+
+The same validation produced 1,009 observations, 999 distinct identity keys, 5 exact 3-of-3 TRUE identities, 994 PENDING and 0 CONFLICT. The five TRUE identities were:
+- LOTTO_5_35 — `01069`, 2026-12-15, `DAY_13`.
+- MAX_3D — `01171`, 2026-12-14.
+- MAX_3D_PRO — `00817`, 2026-12-12.
+- MEGA_6_45 — `01601`, 2026-12-13.
+- POWER_6_55 — `01436`, 2026-12-12.
+
+For each of these five identities, all three approved providers agreed in that captured-index fixture. This is only one verified identity per product, not a 161-draw contiguous window. The run explicitly reported `canonicalRowsCreated=0`; it did not create production Canonical History or enable AI Training.
+
+## 8. Validation after requested-slot contract correction
+
+On PR head `b4d6361b20bf9f32955bad891b756b8894832986`:
+- LOTOSI Data Pool Validation run `49693036028`: SUCCESS.
+- Data Pool builder tests: 36/36 PASS.
+- Server ingestion tests: 46 executed, 44 PASS + 2 fixture-dependent SKIPPED because the optional live fixture was not supplied to this suite.
+- The earlier failing Data Pool run `49692842796` was caused by a legacy assertion expecting the old warning substring `No parsing, 2-of-3 result`; the raw-capture warning was restored to the compatible phrase, and the contract test was extended to verify `requestedSlot` and prevent `drawSlot` misclassification.
+- CodeQL run `49693036063` was still pending at the time of this report. Clean Source Guard most recently passed on ancestor head `9e068ec9607bd2e7af106793e19262af62297bcb`; Android CI also has a prior successful run on older head `08b25219bfa3685c7fefc90113a17c48bf96f56d`. Do not describe all four checks as passing on `b4d6361...`.
+
+The PR is still OPEN/DRAFT and unmerged. Canonical `main` remains `bbb37b0b353aeaef0bc822b36c24ac276d2dafb7`. No production Release or `data-pool-current` has been published.
