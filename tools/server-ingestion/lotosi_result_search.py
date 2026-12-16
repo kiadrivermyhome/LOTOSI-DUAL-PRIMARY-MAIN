@@ -263,59 +263,87 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         time.sleep(max(0.0, sleep_seconds))
         return result
 
+    def blocked_result(value):
+        return value in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML", "PAGE_REJECTED"} or value.startswith("HTTP_")
+
     def stream(source, product):
         key = source + "::" + product
         checkpoint = cursors.setdefault(key, {
-            "source": source, "product": product, "nextDate": today.isoformat(),
+            "source": source, "product": product,
+            "nextDate": (today - timedelta(days=1)).isoformat(),
             "datesSearched": 0, "targetMinimum": MINIMUM_CONTIGUOUS_IDS,
             "targetMaximum": TARGET_CONTIGUOUS_IDS,
         })
-        day = date.fromisoformat(checkpoint["nextDate"])
         anchor = PRODUCT_ANCHORS[product]
+
+        # Refresh today's result page on every run, independently from historical backfill.
+        current_urls = result_search_urls(source, product, today)
+        current_states = [query_page(source, product, url) for url in current_urls]
+        checkpoint["lastCurrentDateChecked"] = today.isoformat()
+        checkpoint["currentDateStates"] = current_states
+        checkpoint["lastUpdatedAtUtc"] = raw.iso(current)
+
+        cursor_day = date.fromisoformat(checkpoint.get("nextDate", (today - timedelta(days=1)).isoformat()))
+        if cursor_day >= today:
+            cursor_day = today - timedelta(days=1)
+        day = cursor_day
         dates = 0
-        paused = False
-        current_date_recheck = False
-        while dates < max_dates_per_stream and day >= anchor and _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product]) < MINIMUM_CONTIGUOUS_IDS:
+        history_paused = False
+        current_blocked = any(
+            value in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML"} or value.startswith("HTTP_")
+            for value in current_states
+        )
+
+        # Backfill only older dates. The current date is never consumed by this cursor.
+        while (
+            not current_blocked
+            and dates < max_dates_per_stream
+            and day >= anchor
+            and _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product]) < MINIMUM_CONTIGUOUS_IDS
+        ):
             states = [query_page(source, product, url) for url in result_search_urls(source, product, day)]
             checkpoint["lastAttemptedDate"] = day.isoformat()
             checkpoint["parsedDrawIdCount"] = len(parsed[source][product])
-            checkpoint["latestContiguousParsedDrawIds"] = _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product])
+            checkpoint["rejectedDrawIdCount"] = len(rejected_ids[source][product])
+            checkpoint["latestContiguousParsedDrawIds"] = _contiguous_from_latest_observed(
+                parsed[source][product], rejected_ids[source][product]
+            )
             checkpoint["targetReached"] = checkpoint["latestContiguousParsedDrawIds"] >= MINIMUM_CONTIGUOUS_IDS
             checkpoint["lastUpdatedAtUtc"] = raw.iso(current)
             dates += 1
-            blocked = any(
-                value in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML", "PAGE_REJECTED"}
-                or value.startswith("HTTP_") for value in states
-            )
-            if blocked:
-                # Keep this date for the next run; never skip a failed, rejected or challenged page.
+            if any(blocked_result(value) for value in states):
                 checkpoint["nextDate"] = day.isoformat()
-                checkpoint["state"] = "PAUSED_PROVIDER_RESPONSE"
-                paused = True
+                history_paused = True
                 break
             checkpoint["lastSearchedDate"] = day.isoformat()
-            if day == today:
-                # Recheck today's page on the next run: a second Lotto session
-                # or a later result may be published after the first capture.
-                checkpoint["nextDate"] = day.isoformat()
-                current_date_recheck = True
-                paused = True
-                break
             checkpoint["datesSearched"] += 1
             day -= timedelta(days=1)
             checkpoint["nextDate"] = day.isoformat()
+
+        checkpoint["parsedDrawIdCount"] = len(parsed[source][product])
+        checkpoint["rejectedDrawIdCount"] = len(rejected_ids[source][product])
+        checkpoint["latestObservedDrawId"] = max(
+            parsed[source][product] | rejected_ids[source][product], key=int
+        ) if (parsed[source][product] | rejected_ids[source][product]) else None
+        checkpoint["latestContiguousParsedDrawIds"] = _contiguous_from_latest_observed(
+            parsed[source][product], rejected_ids[source][product]
+        )
+        checkpoint["targetReached"] = checkpoint["latestContiguousParsedDrawIds"] >= MINIMUM_CONTIGUOUS_IDS
         checkpoint["state"] = (
-            "RESULT_DEPTH_TARGET_REACHED" if checkpoint.get("targetReached") else
-            "CURRENT_DATE_RECHECK_REQUIRED" if current_date_recheck else
-            "PAUSED_PROVIDER_RESPONSE" if paused else
+            "RESULT_DEPTH_TARGET_REACHED" if checkpoint["targetReached"] else
+            "PAUSED_PROVIDER_RESPONSE" if (current_blocked or history_paused) else
             "SOURCE_SCAN_ANCHOR_REACHED_BEFORE_TARGET" if day < anchor else
             "SEARCHING_DATED_RESULT_PAGES"
         )
         report["streams"][key] = {
+            "currentDateChecked": today.isoformat(),
+            "currentDateStates": current_states,
             "datesSearchedThisRun": dates,
             "parsedDrawIdCount": len(parsed[source][product]),
-            "latestContiguousParsedDrawIds": _contiguous_from_latest_observed(parsed[source][product], rejected_ids[source][product]),
-            "targetReached": checkpoint.get("targetReached", False),
+            "rejectedDrawIdCount": len(rejected_ids[source][product]),
+            "latestObservedDrawId": checkpoint["latestObservedDrawId"],
+            "latestContiguousParsedDrawIds": checkpoint["latestContiguousParsedDrawIds"],
+            "targetReached": checkpoint["targetReached"],
             "state": checkpoint["state"], "nextDate": checkpoint["nextDate"],
         }
 
@@ -326,54 +354,80 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
     mc_key = "MINH_CHINH::ALL_PRODUCTS"
     mc = cursors.setdefault(mc_key, {
         "source": "MINH_CHINH", "product": "ALL_PRODUCTS",
-        "nextDate": today.isoformat(), "datesSearched": 0,
+        "nextDate": (today - timedelta(days=1)).isoformat(), "datesSearched": 0,
         "targetMinimum": MINIMUM_CONTIGUOUS_IDS, "targetMaximum": TARGET_CONTIGUOUS_IDS,
     })
-    day = date.fromisoformat(mc["nextDate"])
+
+    # The dated Minh Chính page is refreshed for today every run and parsed for all five products.
+    current_url = result_search_urls("MINH_CHINH", "MEGA_6_45", today)[0]
+    current_state = query_page("MINH_CHINH", "ALL_PRODUCTS", current_url)
+    mc["lastCurrentDateChecked"] = today.isoformat()
+    mc["currentDateState"] = current_state
+    mc["lastUpdatedAtUtc"] = raw.iso(current)
+
     anchor = min(PRODUCT_ANCHORS.values())
+    cursor_day = date.fromisoformat(mc.get("nextDate", (today - timedelta(days=1)).isoformat()))
+    if cursor_day >= today:
+        cursor_day = today - timedelta(days=1)
+    day = cursor_day
     dates = 0
-    paused = False
-    current_date_recheck = False
-    while dates < max_dates_per_stream and day >= anchor:
-        pending = [p for p in PRODUCTS if _contiguous_from_latest_observed(parsed["MINH_CHINH"][p], rejected_ids["MINH_CHINH"][p]) < MINIMUM_CONTIGUOUS_IDS]
+    history_paused = False
+    current_blocked = current_state in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML"} or current_state.startswith("HTTP_")
+
+    while not current_blocked and dates < max_dates_per_stream and day >= anchor:
+        pending = [
+            product for product in PRODUCTS
+            if _contiguous_from_latest_observed(
+                parsed["MINH_CHINH"][product], rejected_ids["MINH_CHINH"][product]
+            ) < MINIMUM_CONTIGUOUS_IDS
+        ]
         if not pending:
             break
         url = result_search_urls("MINH_CHINH", pending[0], day)[0]
         result = query_page("MINH_CHINH", "ALL_PRODUCTS", url)
         mc["lastAttemptedDate"] = day.isoformat()
-        mc["parsedDrawIdCountByProduct"] = {p: len(parsed["MINH_CHINH"][p]) for p in PRODUCTS}
-        mc["latestContiguousParsedDrawIdsByProduct"] = {p: _contiguous_from_latest_observed(parsed["MINH_CHINH"][p], rejected_ids["MINH_CHINH"][p]) for p in PRODUCTS}
-        mc["targetReachedByProduct"] = {
-            p: _contiguous_from_latest_observed(parsed["MINH_CHINH"][p], rejected_ids["MINH_CHINH"][p]) >= MINIMUM_CONTIGUOUS_IDS for p in PRODUCTS
-        }
         mc["lastUpdatedAtUtc"] = raw.iso(current)
         dates += 1
-        if result in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML", "PAGE_REJECTED"} or result.startswith("HTTP_"):
+        if blocked_result(result):
             mc["nextDate"] = day.isoformat()
-            paused = True
+            history_paused = True
             break
         mc["lastSearchedDate"] = day.isoformat()
         mc["datesSearched"] += 1
-        if day == today:
-            mc["nextDate"] = day.isoformat()
-            current_date_recheck = True
-            paused = True
-            break
         day -= timedelta(days=1)
         mc["nextDate"] = day.isoformat()
-    mc_pending = [p for p in PRODUCTS if not mc.get("targetReachedByProduct", {}).get(p, False)]
+
+    mc["parsedDrawIdCountByProduct"] = {
+        product: len(parsed["MINH_CHINH"][product]) for product in PRODUCTS
+    }
+    mc["rejectedDrawIdCountByProduct"] = {
+        product: len(rejected_ids["MINH_CHINH"][product]) for product in PRODUCTS
+    }
+    mc["latestContiguousParsedDrawIdsByProduct"] = {
+        product: _contiguous_from_latest_observed(
+            parsed["MINH_CHINH"][product], rejected_ids["MINH_CHINH"][product]
+        ) for product in PRODUCTS
+    }
+    mc["targetReachedByProduct"] = {
+        product: mc["latestContiguousParsedDrawIdsByProduct"][product] >= MINIMUM_CONTIGUOUS_IDS
+        for product in PRODUCTS
+    }
+    mc_pending = [product for product in PRODUCTS if not mc["targetReachedByProduct"][product]]
     mc["state"] = (
         "RESULT_DEPTH_TARGET_REACHED" if not mc_pending else
-        "CURRENT_DATE_RECHECK_REQUIRED" if current_date_recheck else
-        "PAUSED_PROVIDER_RESPONSE" if paused else
+        "PAUSED_PROVIDER_RESPONSE" if (current_blocked or history_paused) else
         "SOURCE_SCAN_ANCHOR_REACHED_BEFORE_TARGET" if day < anchor else
         "SEARCHING_DATED_RESULT_PAGES"
     )
     report["streams"][mc_key] = {
-        "datesSearchedThisRun": dates, "pendingProducts": mc_pending,
-        "parsedDrawIdCountByProduct": mc.get("parsedDrawIdCountByProduct", {}),
-        "latestContiguousParsedDrawIdsByProduct": mc.get("latestContiguousParsedDrawIdsByProduct", {}),
-        "targetReachedByProduct": mc.get("targetReachedByProduct", {}),
+        "currentDateChecked": today.isoformat(),
+        "currentDateState": current_state,
+        "datesSearchedThisRun": dates,
+        "pendingProducts": mc_pending,
+        "parsedDrawIdCountByProduct": mc["parsedDrawIdCountByProduct"],
+        "rejectedDrawIdCountByProduct": mc["rejectedDrawIdCountByProduct"],
+        "latestContiguousParsedDrawIdsByProduct": mc["latestContiguousParsedDrawIdsByProduct"],
+        "targetReachedByProduct": mc["targetReachedByProduct"],
         "state": mc["state"], "nextDate": mc["nextDate"],
     }
     report["sourceProductDepth"] = {
