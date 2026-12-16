@@ -31,6 +31,20 @@ class FakeOpener:
 
 
 class RawLakeTests(unittest.TestCase):
+    def test_source_commit_prefers_exact_custom_pr_head_over_github_merge_sha(self):
+        with lake.__import_os_patch_for_test() if False else unittest.mock.patch.dict(
+            "os.environ",
+            {"GITHUB_SHA": "merge-ref-sha", "LOTOSI_SOURCE_COMMIT_SHA": "pr-head-sha"},
+            clear=True,
+        ):
+            self.assertEqual("pr-head-sha", lake.source_commit_sha())
+        with unittest.mock.patch.dict(
+            "os.environ",
+            {"GITHUB_SHA": "merge-ref-sha"},
+            clear=True,
+        ):
+            self.assertEqual("merge-ref-sha", lake.source_commit_sha())
+
     def test_min_chinh_lotto_target_uses_the_live_verified_url_path(self):
         target = next(x for x in lake.TARGETS
                       if x["source"] == "MINH_CHINH" and x["product"] == "LOTTO_5_35")
