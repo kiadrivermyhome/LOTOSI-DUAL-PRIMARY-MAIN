@@ -77,6 +77,75 @@ class ServerParserSchemaTests(unittest.TestCase):
             "<html><title>Kết quả Lotto 5/35</title>Kết quả QSMT kỳ #01069</html>".encode("utf-8")
         ))
 
+    def test_explicit_no_result_pages_are_not_counted_as_invalid_html(self):
+        captures = (
+            b"<html><body>Kh\xc3\xb4ng c\xc3\xb3 k\xe1\xba\xbf t\xe1\xba\xa3 n\xc3\xa0o \xc4\x91\xc6\xb0\xe1\xbb\xa3c t\xc3\xacm th\xe1\xba\xa5y!</body></html>",
+            "Không tìm thấy kết quả: Ngày bạn chọn không hợp lệ hoặc chưa mở thưởng!".encode("utf-8"),
+        )
+        for body in captures:
+            with self.subTest(body=body[:40]):
+                manifest = raw_lake.empty_manifest()
+                body_path = "raw/MINH_NGOC_NET_VN/LOTTO_5_35/" + parser.sha256(body) + ".body"
+                url = "https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-16-12-2026"
+                manifest["captures"].append({
+                    "captureId": "NO-RESULT-" + parser.sha256(body),
+                    "source": "MINH_NGOC_NET_VN",
+                    "product": "LOTTO_5_35",
+                    "role": "RESULT_SEARCH_PAGE",
+                    "classification": "UNPARSED_RESULT_SEARCH_PAGE",
+                    "parserStatus": "NOT_APPLIED",
+                    "quorumStatus": "NOT_EVALUATED",
+                    "canonicalAdmission": False,
+                    "requestedUrl": url,
+                    "finalUrl": url,
+                    "httpStatus": 200,
+                    "retrievedAtUtc": "2026-12-16T03:00:00Z",
+                    "responseHeaders": {"content-type": "text/html; charset=utf-8"},
+                    "bodyBytes": len(body),
+                    "sha256": parser.sha256(body),
+                    "bodyPath": body_path,
+                })
+                with tempfile.TemporaryDirectory(prefix="lotosi-no-result-") as temp:
+                    archive, _, _ = raw_lake.write_bundle(
+                        manifest,
+                        {body_path: body},
+                        Path(temp),
+                        {"workflow": "explicit-no-result-test", "canonicalRowsCreated": 0},
+                    )
+                    with unittest.mock.patch.object(parser, "parse_capture", return_value=[]):
+                        records, invalid, summary = parser.parse_raw_archive(archive)
+                self.assertEqual([], records)
+                self.assertEqual([], invalid)
+                self.assertEqual(1, summary["htmlPagesParsed"])
+
+    def test_unknown_html_without_result_or_no_result_marker_remains_invalid(self):
+        body = b"<html><body><div>Unknown provider shell</div></body></html>"
+        manifest = raw_lake.empty_manifest()
+        body_path = "raw/MINH_NGOC_NET_VN/LOTTO_5_35/" + parser.sha256(body) + ".body"
+        url = "https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-16-12-2026"
+        manifest["captures"].append({
+            "captureId": "UNKNOWN-" + parser.sha256(body),
+            "source": "MINH_NGOC_NET_VN",
+            "product": "LOTTO_5_35",
+            "role": "RESULT_SEARCH_PAGE",
+            "classification": "UNPARSED_RESULT_SEARCH_PAGE",
+            "httpStatus": 200,
+            "retrievedAtUtc": "2026-12-16T03:00:00Z",
+            "responseHeaders": {"content-type": "text/html; charset=utf-8"},
+            "bodyBytes": len(body),
+            "sha256": parser.sha256(body),
+            "bodyPath": body_path,
+        })
+        with tempfile.TemporaryDirectory(prefix="lotosi-unknown-html-") as temp:
+            archive, _, _ = raw_lake.write_bundle(
+                manifest, {body_path: body}, Path(temp),
+                {"workflow": "unknown-html-test", "canonicalRowsCreated": 0},
+            )
+            with unittest.mock.patch.object(parser, "parse_capture", return_value=[]):
+                _, invalid, _ = parser.parse_raw_archive(archive)
+        self.assertEqual(1, len(invalid))
+        self.assertIn("no explicit no-result marker", invalid[0]["reason"])
+
     def test_draw_id_normalization_uses_natural_numeric_identity(self):
         self.assertEqual("01069", parser.normalize_draw_id("1069"))
         self.assertEqual("00001", parser.normalize_draw_id("1"))
