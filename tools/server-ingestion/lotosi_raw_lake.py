@@ -327,7 +327,7 @@ def write_bundle(manifest, bodies, output_dir: Path, run_metadata):
         "schemaVersion": SCHEMA_VERSION,
         "captureCount": len(manifest.get("captures", [])), "bodyCount": len(bodies),
         "lastRun": run_metadata, "canonicalAdmissionEnabled": False,
-        "notice": "UNPARSED discovery-index and provider-observed history-page evidence only. No result parser, 2-of-3 reconciliation, Canonical admission or AI Training has run.",
+        "notice": "UNPARSED discovery indexes and direct dated provider result-search pages. HTML anchors are never followed; result parsing, 2-of-3 reconciliation, Canonical admission and AI Training are separate downstream steps.",
     }
     external_path = output_dir / "LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
     external_path.write_text(json.dumps(external, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
