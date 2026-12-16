@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+import unittest
+from datetime import date, datetime, timezone
+
+import lotosi_raw_lake as raw
+from lotosi_result_search import _capture_result_page, result_search_urls
+
+
+class FakeResponse:
+    def __init__(self, url: str, body: bytes):
+        self.url = url
+        self.body = body
+        self.status = 200
+        self.headers = {"Content-Type": "text/html; charset=utf-8"}
+
+    def getcode(self):
+        return self.status
+
+    def geturl(self):
+        return self.url
+
+    def read(self, size=-1):
+        return self.body if size < 0 else self.body[:size]
+
+    def close(self):
+        pass
+
+
+class FakeOpener:
+    def __init__(self, url: str, body: bytes):
+        self.url = url
+        self.body = body
+        self.requested = []
+
+    def open(self, request, timeout=None):
+        self.requested.append(request.full_url)
+        if request.full_url != self.url:
+            raise AssertionError("Unexpected URL request: " + request.full_url)
+        return FakeResponse(self.url, self.body)
+
+
+def lotto_card(draw_id: str, time_label: str, numbers: tuple[str, ...]) -> str:
+    balls = "".join('<span class="ball_lotto">' + value + "</span>" for value in numbers[:5])
+    special = '<span class="ball_lotto_2">' + numbers[5] + "</span>"
+    return (
+        '<div class="result_wrap"><div class="title">Lotto 5/35</div>'
+        '<div class="content_vl"><div class="ngay">'
+        'Kết quả QSMT kỳ <a href="/xs-lotto-535-ket-qua-lotto-535-ngay-15-12-2026.html">'
+        "#" + draw_id + "</a> ngày 15/12/2026 - Lúc " + time_label
+        + '</div><div class="box_ketqua">' + balls + special
+        + "</div></div></div>"
+    )
+
+
+class DirectResultSearchTests(unittest.TestCase):
+    def test_direct_result_routes_are_product_and_source_scoped(self):
+        day = date(2026, 12, 15)
+        self.assertEqual(
+            [
+                "https://xskt.com.vn/xslotto-13h/ngay-15-12-2026",
+                "https://xskt.com.vn/xslotto-21h/ngay-15-12-2026",
+            ],
+            result_search_urls("XSKT_COM_VN", "LOTTO_5_35", day),
+        )
+        self.assertEqual(
+            ["https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-15-12-2026"],
+            result_search_urls("MINH_NGOC_NET_VN", "LOTTO_5_35", day),
+        )
+        self.assertEqual(
+            ["https://www.minhchinh.com/xo-so-dien-toan/15-12-2026.html"],
+            result_search_urls("MINH_CHINH", "LOTTO_5_35", day),
+        )
+        with self.assertRaises(ValueError):
+            result_search_urls("vietlott.vn", "LOTTO_5_35", day)
+
+    def test_min_chinh_single_dated_page_yields_both_real_lotto_sessions(self):
+        url = result_search_urls("MINH_CHINH", "LOTTO_5_35", date(2026, 12, 15))[0]
+        html = (
+            "<html><body>"
+            + lotto_card("01069", "13:00", ("01", "05", "10", "14", "35", "09"))
+            + lotto_card("01070", "21:00", ("05", "07", "26", "28", "35", "02"))
+            + "</body></html>"
+        ).encode("utf-8")
+        opener = FakeOpener(url, html)
+        manifest = raw.empty_manifest()
+        bodies = {}
+        state, identities, rejected, error = _capture_result_page(
+            "MINH_CHINH", "ALL_PRODUCTS", url, manifest, bodies,
+            datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc),
+            opener_factory=lambda _source: opener,
+        )
+        self.assertEqual("RESULTS_FOUND", state)
+        self.assertEqual(
+            [("LOTTO_5_35", "01069"), ("LOTTO_5_35", "01070")],
+            identities,
+        )
+        self.assertEqual([], rejected)
+        self.assertIsNone(error)
+        self.assertEqual([url], opener.requested)
+        self.assertEqual(1, len(manifest["captures"]))
+        self.assertEqual("RESULT_SEARCH_PAGE", manifest["captures"][0]["role"])
+        self.assertEqual("ALL_PRODUCTS", manifest["captures"][0]["product"])
+        self.assertEqual(1, len(bodies))
+
+    def test_anchor_urls_inside_result_html_are_not_requested(self):
+        url = result_search_urls("MINH_CHINH", "LOTTO_5_35", date(2026, 12, 15))[0]
+        html = (
+            "<html><body>"
+            + lotto_card("01070", "21:00", ("05", "07", "26", "28", "35", "02"))
+            + '<a href="https://www.minhchinh.com/xs-lotto-535-ket-qua-lotto-535-ngay-14-12-2026.html">Kỳ trước</a>'
+            + "</body></html>"
+        ).encode("utf-8")
+        opener = FakeOpener(url, html)
+        manifest = raw.empty_manifest()
+        bodies = {}
+        state, identities, _, _ = _capture_result_page(
+            "MINH_CHINH", "ALL_PRODUCTS", url, manifest, bodies,
+            datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc),
+            opener_factory=lambda _source: opener,
+        )
+        self.assertEqual("RESULTS_FOUND", state)
+        self.assertEqual([("LOTTO_5_35", "01070")], identities)
+        self.assertEqual(1, len(opener.requested))
+        self.assertEqual(url, opener.requested[0])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
