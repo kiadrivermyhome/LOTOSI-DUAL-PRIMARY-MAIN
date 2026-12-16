@@ -114,7 +114,7 @@ class RecoveryTests(unittest.TestCase):
         manifest, bodies = raw.load_archive(archive)
         self.assertEqual("IMPORTED", results[0]["status"])
         self.assertEqual(5, len(manifest["captures"]))
-        self.assertEqual(1, len(bodies))
+        self.assertEqual(5, len(bodies))
         self.assertTrue(all(c["role"] == "OBSERVED_HISTORY_PAGE" for c in manifest["captures"]))
         self.assertTrue(all(c["canonicalAdmission"] is False for c in manifest["captures"]))
         self.assertEqual(0, external["lastRun"]["networkRequests"])
