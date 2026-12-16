@@ -330,6 +330,47 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual("01069", audit.draw_id)
         self.assertEqual("DAY_13", audit.draw_slot)
 
+    def test_same_payload_with_different_source_draw_ids_is_diagnostic_only(self):
+        result = {
+            "mainNumbers": ["13", "23", "30", "32", "33", "40"],
+            "specialNumber": None,
+        }
+        rows = []
+        for source, draw_id in (
+            ("XSKT_COM_VN", "01598"),
+            ("MINH_CHINH", "01597"),
+            ("MINH_NGOC_NET_VN", "01597"),
+        ):
+            item, candidate, body = capture(
+                source,
+                "MEGA_6_45",
+                draw_id=draw_id,
+                draw_date="2026-12-04",
+                slot="EVENING",
+                result=result,
+            )
+            rows.append(parser.build_observation(item, candidate, body))
+
+        mismatches = parser.cross_source_identity_mismatches(rows)
+        self.assertEqual(1, len(mismatches))
+        mismatch = mismatches[0]
+        self.assertEqual("MEGA_6_45", mismatch["productId"])
+        self.assertEqual("2026-12-04", mismatch["drawDate"])
+        self.assertEqual({
+            "XSKT_COM_VN": ["01598"],
+            "MINH_CHINH": ["01597"],
+            "MINH_NGOC_NET_VN": ["01597"],
+        }, mismatch["sourceDrawIds"])
+
+        # Keep exact source IDs and the exact-identity 2-of-3 vote unchanged.
+        audits = parser.verify_reconciliation(rows)
+        by_id = {audit.draw_id: audit for audit in audits}
+        self.assertEqual({"01597", "01598"}, set(by_id))
+        self.assertEqual("TRUE", by_id["01597"].status)
+        self.assertEqual(("MINH_CHINH", "MINH_NGOC_NET_VN"), by_id["01597"].agreeing_sources)
+        self.assertEqual("PENDING", by_id["01598"].status)
+        self.assertEqual(("XSKT_COM_VN",), by_id["01598"].observed_sources)
+
     def test_one_pair_with_one_dissenting_source_is_true_and_dissent_is_retained(self):
         rows = []
         for source, special in (("XSKT_COM_VN", "9"), ("MINH_CHINH", "9"), ("MINH_NGOC_NET_VN", "8")):
