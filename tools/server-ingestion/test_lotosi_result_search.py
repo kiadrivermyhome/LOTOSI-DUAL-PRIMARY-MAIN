@@ -353,6 +353,27 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual(200, len(parsed))
         self.assertEqual(0, _contiguous_from_latest_observed(parsed, rejected))
 
+    def test_unparseable_current_result_page_blocks_stale_depth_backfill(self):
+        manifest = raw.empty_manifest()
+        bodies = {}
+        with patch(
+            "lotosi_result_search._capture_result_page",
+            return_value=("PAGE_REJECTED", [], [], "Unexpected HTML structure"),
+        ):
+            report = search_result_pages(
+                manifest,
+                bodies,
+                now=datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc),
+                max_dates_per_stream=1,
+                sleep_seconds=0,
+            )
+        for key, checkpoint in manifest["resultSearch"]["cursors"].items():
+            self.assertEqual("2026-12-16", checkpoint["lastCurrentDateChecked"])
+            self.assertEqual("2026-12-15", checkpoint["nextDate"])
+            self.assertEqual("PAUSED_PROVIDER_RESPONSE", checkpoint["state"])
+            self.assertEqual(0, checkpoint["datesSearched"])
+            self.assertEqual(0, report["streams"][key]["datesSearchedThisRun"])
+
     def test_blocked_current_provider_response_keeps_backfill_cursor(self):
         manifest = raw.empty_manifest()
         bodies = {}
