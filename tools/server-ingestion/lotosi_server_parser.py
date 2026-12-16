@@ -925,6 +925,38 @@ def parse_live_index_fixture_zip(path: Path) -> tuple[list[ParsedDraw], list[Dra
     return observations, audits, metadata
 
 
+def cross_source_identity_mismatches(records: list[ParsedDraw]) -> list[dict[str, Any]]:
+    """Report same product/date/session/payload carrying different source Draw IDs.
+
+    This is diagnostic only: it never rewrites a source Draw ID or changes the
+    existing exact-identity 2-of-3 TRUE/PENDING/CONFLICT decision.
+    """
+    grouped: dict[tuple[str, str, str, str], dict[str, set[str]]] = defaultdict(
+        lambda: defaultdict(set)
+    )
+    for row in records:
+        key = (row.product_id, row.draw_date, row.draw_slot, row.normalized_result)
+        grouped[key][row.source].add(row.draw_id)
+
+    mismatches: list[dict[str, Any]] = []
+    for (product, day, slot, normalized), by_source in sorted(grouped.items()):
+        observed_ids = {draw_id for ids in by_source.values() for draw_id in ids}
+        if len(by_source) < 2 or len(observed_ids) < 2:
+            continue
+        mismatches.append({
+            "productId": product,
+            "drawDate": day,
+            "drawSlot": slot,
+            "normalizedResult": normalized,
+            "sourceDrawIds": {
+                source: sorted(ids, key=int)
+                for source, ids in sorted(by_source.items())
+            },
+            "detail": "Same product/date/session/payload was published with different source Draw IDs. Source IDs are preserved; no automatic remapping is applied.",
+        })
+    return mismatches
+
+
 def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audits: list[DrawAudit], metadata: dict[str, Any], output_dir: Path) -> dict[str, Any]:
     output_dir.mkdir(parents=True, exist_ok=True)
     evidence_dir = output_dir / "app_files" / "master-raw-lake" / "verified-source-evidence"
@@ -939,6 +971,7 @@ def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audi
             metadata_path.write_bytes(gzip.compress(encoded, compresslevel=9, mtime=0))
 
     report_audits = [asdict(a) for a in audits]
+    identity_mismatches = cross_source_identity_mismatches(records)
     true_audits = [a for a in audits if a.status == "TRUE"]
     streams: dict[str, Any] = {}
     for scope, (product, slots) in STREAMS.items():
@@ -985,6 +1018,8 @@ def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audi
         "pendingIdentities": sum(a.status == "PENDING" for a in audits),
         "conflictIdentities": sum(a.status == "CONFLICT" for a in audits),
         "invalidCaptureOrCardCount": len(invalid),
+        "identityMismatchCount": len(identity_mismatches),
+        "identityMismatches": identity_mismatches,
         "rawCaptureSummary": metadata,
         "streams": streams,
         "sourceQuorumWindowReady": all(row["quorumWindowReady"] for row in streams.values()),
@@ -1060,6 +1095,7 @@ def archive_staging(output_dir: Path) -> tuple[Path, dict[str, Any]]:
         "pendingIdentities": report["pendingIdentities"],
         "conflictIdentities": report["conflictIdentities"],
         "invalidCaptureOrCardCount": report["invalidCaptureOrCardCount"],
+        "identityMismatchCount": report.get("identityMismatchCount", 0),
         "sourceQuorumWindowReady": report["sourceQuorumWindowReady"],
         "streams": report["streams"],
         "canonicalDatabaseReady": False,
