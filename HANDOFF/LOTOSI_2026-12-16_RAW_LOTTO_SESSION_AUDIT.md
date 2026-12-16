@@ -225,3 +225,63 @@ The 20-day PR-only run is successful as a collection/parser/reconciliation exper
 
 PR #31 remains OPEN/DRAFT and unmerged. Current main is still `bbb37b0b353aeaef0bc822b36c24ac276d2dafb7`. Keep the 20-day result artifact as audit evidence only; do not publish it as the production `raw-evidence-lake-current` Release.
 
+## 10. PR-only 20-day direct dated result backfill — completed RAW snapshot
+
+**Run:** [49713333936 — LOTOSI Server-Side Data Ingestion](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/actions/runs/49713333936)  
+**GitHub Actions PR head:** `0cb8ba5852992ea0548d9c4fb52cbe74e410b544`  
+**Recorded evidence sourceCommitSha:** `7a987beb1dc7ad90c18dd588f435a0ced18a7ca6` (GitHub PR merge ref; this is not the exact PR-head SHA and is a provenance defect being corrected separately)  
+**Outer artifact:** `LOTOSI-PR-Live-Result-Search-49713333936.zip`, SHA-256 `a14336c0463457f2331cfb06678eae126e0851df9872fde6aa85dda6e8525832`  
+**RAW archive:** `LOTOSI_RAW_EVIDENCE_LAKE_c45f5e0790c48b35.zip`, SHA-256 `c45f5e0790c48b35554c4971150e6c7678b7a5c932155e3b339f8b1f69eaa446`  
+**Reconciliation staging archive:** `LOTOSI_SOURCE_RECONCILIATION_STAGING_c0cd0881ea527959.zip`, SHA-256 `c0cd0881ea5279598c47e4aab6100195baa7a2b0bc16f8ee807b06def67ab2a7`
+
+### Live search execution
+
+- 15 discovery index pages captured.
+- 256 direct dated-result requests made across the 15 source × product cursors.
+- 201 dated pages contained result cards; 55 dates returned no result cards.
+- Provider failures: 0.
+- Access challenges: 0.
+- Captures in final RAW Lake: 271 (15 discovery indexes + 256 dated result pages).
+- RAW bodies: 266.
+- Every request was made against the provider's approved product/date URL. The crawler did not follow HTML `href` values or invent Draw IDs.
+
+### Result depth by source × product
+
+Counts below are parsed Draw IDs / latest contiguous parsed Draw IDs. The target is 199–200 contiguous, not simply 199 total records.
+
+| Provider | Mega 6/45 | Power 6/55 | Max 3D | Max 3D Pro | Lotto 5/35 |
+|---|---:|---:|---:|---:|---:|
+| XSKT.com.vn | 200 / 200 | 203 / 200 | 200 / 200 | 202 / 200 | 199 / 106 |
+| Minh Ngọc | 10 / 10 | 10 / 10 | 10 / 10 | 10 / 10 | 40 / 40 |
+| Minh Chính | 12 / 12 | 13 / 13 | 12 / 12 | 13 / 13 | 44 / 44 |
+
+**Target reached:** 4 of 15 streams — XSKT Mega 6/45, Power 6/55, Max 3D and Max 3D Pro. The remaining 11 streams did not meet the 199-contiguous target.
+
+The previous XSKT Mega gap at Draw ID `01597` is resolved in this snapshot: IDs `01402` through `01601` form a complete 200-ID sequence. The Lotto 5/35 obstruction remains: XSKT has 199 parsed IDs, but only 106 contiguous from the latest `01070`; Draw ID `00964` is still rejected because its captured card does not satisfy the exact five-main-plus-one-bonus schema. It remains quarantined and is not silently corrected.
+
+### Reconciliation and admission result
+
+| Metric | Result |
+|---|---:|
+| Source observations | 1,677 |
+| Distinct draw identities | 1,004 |
+| TRUE (2-of-3 exact payload agreement) | 94 |
+| PENDING | 910 |
+| CONFLICT | 0 |
+| Rejected capture/card | 1 |
+| Canonical rows created | 0 |
+| Canonical database ready | false |
+| Data Pool ready | false |
+| 161-consecutive-TRUE window ready | false |
+| AI Training eligible | false |
+
+The 94 TRUE identities reconcile as Lotto 44, Max 3D 12, Max 3D Pro 13, Mega 12 and Power 13. These are not 161 consecutive TRUE rows in any stream. The RAW evidence and reconciliation staging files are PR artifacts only; no Release, Canonical SQLite, `data-pool-current`, APK runtime store or AI Training input was modified.
+
+### Provenance correction required
+
+The artifact's source commit field is `7a987...`, which is the synthetic pull-request merge commit whose parents are `main=b bb37b0...` and PR head `0cb8ba...`. The workflow run itself checked out PR head `0cb8ba...`. Because the evidence metadata must identify the exact checked-out source commit rather than the merge ref, the PR workflow is being changed to export `LOTOSI_SOURCE_COMMIT_SHA` from `git rev-parse HEAD`, prefer that custom variable in all three ingestion/parser stages, and hard-fail unless both the RAW manifest and reconciliation manifest match it. Do not use the above artifact's recorded sourceCommitSha as exact-head provenance.
+
+### PR status at this checkpoint
+
+PR #31 remains OPEN/DRAFT and unmerged. Canonical `main` remains `bbb37b0b353aeaef0bc822b36c24ac276d2dafb7`. The latest provenance-fix head is being validated independently; do not backdate its CI status onto this 20-day artifact.
+
