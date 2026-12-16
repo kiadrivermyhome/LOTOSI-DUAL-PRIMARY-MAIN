@@ -1381,10 +1381,17 @@ def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audi
 
 def add_raw_blobs(records: list[ParsedDraw], manifest: dict[str, Any], bodies: dict[str, bytes], output_dir: Path) -> None:
     evidence_dir = output_dir / "app_files" / "master-raw-lake" / "verified-source-evidence"
+    evidence_dir.mkdir(parents=True, exist_ok=True)
     for row in records:
         body = next((bodies.get(c.get("bodyPath", "")) for c in manifest.get("captures", []) if c.get("captureId") == row.capture_id), None)
         if body is None or sha256(body) != row.raw_sha256:
             raise ParseError(f"Cannot resolve verified raw blob for evidence {row.evidence_record_id}.")
+        metadata = encode_evidence_v4(row)
+        if sha256(metadata) != row.evidence_record_id:
+            raise ParseError(f"Cannot rebuild verified evidence metadata {row.evidence_record_id}.")
+        metadata_path = evidence_dir / f"{row.evidence_record_id}.evidence.gz"
+        if not metadata_path.exists():
+            metadata_path.write_bytes(gzip.compress(metadata, compresslevel=9, mtime=0))
         raw_path = evidence_dir / f"{row.raw_sha256}.raw.gz"
         if not raw_path.exists():
             raw_path.write_bytes(gzip.compress(body, compresslevel=9, mtime=0))
