@@ -850,8 +850,8 @@ def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audi
             and str(item["drawId"]).isdigit()
             and int(item["drawId"]) > 0
         }
-        linked_ids = set(metadata.get("observedDrawIdsByProduct", {}).get(product, []))
-        observed_ids = audited_ids | invalid_ids | linked_ids
+        parsed_result_ids = set(metadata.get("observedDrawIdsByProduct", {}).get(product, []))
+        observed_ids = audited_ids | invalid_ids | parsed_result_ids
         latest_observed_id = max(observed_ids, key=int) if observed_ids else None
         latest_true_id = max(true_ids, key=int) if true_ids else None
         contiguous_from_latest_observed = contiguous_true_from_latest_observed(latest_observed_id, true_ids)
