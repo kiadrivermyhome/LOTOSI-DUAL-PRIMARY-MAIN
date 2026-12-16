@@ -101,9 +101,10 @@ class RawLakeTests(unittest.TestCase):
         self.assertEqual(lake.collect_target(first, manifest, bodies, now=now,
                          opener=FakeOpener(FakeResponse(body=body, url=first["url"]))),
                          "RAW_CAPTURE_APPENDED")
-        self.assertEqual(lake.collect_target(first, manifest, bodies, now=now,
-                         opener=FakeOpener(FakeResponse(body=body, url=first["url"]))),
-                         "RAW_CAPTURE_REUSED")
+        second = FakeOpener(FakeResponse(body=body, url=first["url"]))
+        self.assertEqual(lake.collect_target(first, manifest, bodies, now=now, opener=second),
+                         "INITIAL_INDEX_ALREADY_CAPTURED_NO_REQUEST")
+        self.assertIsNone(second.request)
         self.assertEqual(lake.collect_target(second, manifest, bodies, now=now,
                          opener=FakeOpener(FakeResponse(body=body, url=second["url"]))),
                          "RAW_CAPTURE_APPENDED")
@@ -130,17 +131,16 @@ class RawLakeTests(unittest.TestCase):
         self.assertEqual(1, len(manifest["captures"]))
         self.assertEqual(1, len(bodies))
 
-    def test_304_reuses_body_and_sends_etag(self):
+    def test_304_checkpoint_sends_etag_when_seed_body_is_not_in_manifest(self):
         manifest, bodies = lake.empty_manifest(), {}
         target = lake.TARGETS[0]
         now = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
-        lake.collect_target(target, manifest, bodies, now=now,
-                            opener=FakeOpener(FakeResponse(url=target["url"])))
+        manifest["sourceCheckpoints"][lake.key(target)] = {"etag": '"v1"'}
         fake = FakeOpener(FakeResponse(status=304, body=b"", headers={"ETag": '"v1"'}, url=target["url"]))
         self.assertEqual(lake.collect_target(target, manifest, bodies, now=now, opener=fake),
                          "NOT_MODIFIED_REUSED_RAW")
-        self.assertEqual(len(manifest["captures"]), 1)
         self.assertEqual(fake.request.get_header("If-none-match"), '"v1"')
+        self.assertEqual(len(manifest["captures"]), 0)
 
     def test_blocked_http_body_remains_unparsed_and_enters_cooldown(self):
         manifest, bodies = lake.empty_manifest(), {}
