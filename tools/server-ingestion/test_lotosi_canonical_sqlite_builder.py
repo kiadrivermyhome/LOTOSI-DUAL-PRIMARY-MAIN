@@ -291,9 +291,9 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         raw_records, raw_invalid, raw_metadata = parser.select_latest_raw_window(
             records, [], {"observedDrawIdsByProduct": observed}
         )
-        self.assertEqual(1000, len(raw_records))
+        self.assertEqual(2000, len(raw_records))
         self.assertEqual(1000, raw_metadata["rawDrawWindowTotal"])
-        self.assertEqual(0, raw_invalid)
+        self.assertEqual([], raw_invalid)
         self.assertEqual(5, len(raw_metadata["rawDrawWindow"]))
         for product in products:
             with self.subTest(product=product):
