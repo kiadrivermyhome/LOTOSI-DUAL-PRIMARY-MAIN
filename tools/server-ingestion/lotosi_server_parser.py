@@ -829,8 +829,9 @@ def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]
     unique = {row.evidence_record_id: row for row in observations}
 
     # Only IDs extracted from complete result cards or rejected result cards
-    # may anchor history depth. HTML link labels and crawler-discovered IDs are
-    # intentionally excluded from completeness and readiness calculations.
+    # may establish the newest provider-observed Draw ID used by the Canonical
+    # 161-consecutive-TRUE selection gate. HTML link labels and crawler-discovered
+    # IDs are intentionally excluded from the Canonical anchor.
     observed_ids_by_product: dict[str, set[str]] = defaultdict(set)
     for row in unique.values():
         observed_ids_by_product[row.product_id].add(row.draw_id)
