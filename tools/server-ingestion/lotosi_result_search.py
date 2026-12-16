@@ -426,7 +426,7 @@ def main(argv=None):
     metadata = {
         "workflow": "LOTOSI Direct Dated Result Search",
         "runId": os.environ.get("GITHUB_RUN_ID"),
-        "sourceCommit": os.environ.get("GITHUB_SHA"),
+        "sourceCommit": raw.source_commit_sha(),
         "capturedAtUtc": raw.iso(),
         "pagesRequested": report["pagesRequested"],
         "sourceProductDepth": report["sourceProductDepth"],
