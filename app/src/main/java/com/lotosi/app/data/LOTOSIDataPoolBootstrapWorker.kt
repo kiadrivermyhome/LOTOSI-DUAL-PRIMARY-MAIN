@@ -11,6 +11,21 @@ import androidx.work.workDataOf
  * GitHub Data Pool bootstrap is intentionally disabled in the Android app.
  * Local provider ingestion and local verified-pool storage are not affected.
  */
+object LOTOSIDataPoolBootstrapScheduler {
+    const val UNIQUE_WORK_NAME = "lotosi-github-data-pool-first-install-v1"
+    const val WORK_TAG = "lotosi-github-data-pool-bootstrap"
+
+    fun cancel(context: Context) {
+        androidx.work.WorkManager.getInstance(context.applicationContext)
+            .cancelUniqueWork(UNIQUE_WORK_NAME)
+        androidx.work.WorkManager.getInstance(context.applicationContext)
+            .cancelAllWorkByTag(WORK_TAG)
+    }
+
+    fun ensureScheduled(context: Context) = cancel(context)
+    fun retryAfterAuthorization(context: Context) = cancel(context)
+}
+
 class LOTOSIDataPoolBootstrapWorker(
     appContext: Context,
     params: WorkerParameters
