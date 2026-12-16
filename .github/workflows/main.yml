@@ -17,7 +17,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  find-live-provider-capture:
+    runs-on: ubuntu-latest
+    outputs:
+      run_id: ${{ steps.lookup.outputs.run_id }}
+    steps:
+      - name: Reuse the newest unexpired approved-provider capture artifact
+        id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for workflow_path in source-raw-capture.yml main.yml; do
+            runs_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_path/runs?status=success&per_page=100")"
+            while IFS= read -r run_id; do
+              [[ -n "$run_id" ]] || continue
+              artifacts_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100")"
+              artifact_id="$(jq -r '.artifacts[]? | select(.name == "LOTOSI-Live-Discovery-Index-Capture" and .expired == false) | .id' <<<"$artifacts_json" | head -n 1)"
+              if [[ -n "$artifact_id" ]]; then
+                echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+                echo "Reusing verified live provider capture artifact $artifact_id from run $run_id."
+                exit 0
+              fi
+            done < <(jq -r --arg repository "$GITHUB_REPOSITORY" '.workflow_runs[] | select(.conclusion == "success" and .head_repository.full_name == $repository) | .id' <<<"$runs_json")
+          done
+          echo "run_id=" >> "$GITHUB_OUTPUT"
+          echo "No unexpired approved-provider capture artifact exists; a one-time capture is required."
+
+  capture-live-provider-index:
+    needs: find-live-provider-capture
+    if: needs.find-live-provider-capture.outputs.run_id == '' && github.event_name != 'pull_request'
+    uses: ./.github/workflows/source-raw-capture.yml
+
   android-tests:
+    needs:
+      - find-live-provider-capture
+      - capture-live-provider-index
+    if: >-
+      always() &&
+      needs.find-live-provider-capture.result == 'success' &&
+      (needs.capture-live-provider-index.result == 'success' || needs.capture-live-provider-index.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -112,52 +152,32 @@ jobs:
       - name: Verify Kotlin compilation
         run: gradle --no-daemon :app:compileDebugKotlin
 
-      - name: Locate a previously verified live Discovery Index artifact
+      - name: Select the reusable live Discovery Index artifact
         id: live_capture
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          EXISTING_CAPTURE_RUN_ID: ${{ needs.find-live-provider-capture.outputs.run_id }}
+          CAPTURE_JOB_RESULT: ${{ needs.capture-live-provider-index.result }}
         shell: bash
         run: |
           set -euo pipefail
-          head_branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
-
-          find_capture() {
-            local workflow_path="$1"
-            local branch="${2:-}"
-            local runs_query="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_path/runs?status=success&per_page=100"
-            if [[ -n "$branch" ]]; then
-              runs_query+="&branch=$branch"
+          run_id="$EXISTING_CAPTURE_RUN_ID"
+          if [[ -z "$run_id" ]]; then
+            if [[ "$CAPTURE_JOB_RESULT" != "success" ]]; then
+              echo "::error::No unexpired approved-provider live capture exists and this event is not allowed to create one."
+              exit 1
             fi
-            local runs_json
-            runs_json="$(gh api "$runs_query")" || return 1
-            while IFS= read -r run_id; do
-              [[ -n "$run_id" ]] || continue
-              local artifacts_json
-              artifacts_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100")" || continue
-              local artifact_id
-              artifact_id="$(jq -r '.artifacts[]? | select(.name == "LOTOSI-Live-Discovery-Index-Capture" and .expired == false) | .id' <<<"$artifacts_json" | head -n 1)"
-              if [[ -n "$artifact_id" ]]; then
-                echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-                echo "Reusing verified source capture artifact $artifact_id from run $run_id ($workflow_path, ${branch:-any same-repository branch})."
-                return 0
-              fi
-            done < <(jq -r --arg repository "$GITHUB_REPOSITORY" '.workflow_runs[] | select(.conclusion == "success" and .head_repository.full_name == $repository) | .id' <<<"$runs_json")
-            return 1
-          }
-
-          found=false
-          for workflow_path in main.yml source-raw-capture.yml; do
-            if find_capture "$workflow_path" "$head_branch"; then found=true; break; fi
-            if [[ "$head_branch" != "main" ]] && find_capture "$workflow_path" "main"; then found=true; break; fi
-            # Branch-specific lookups can miss a still-valid artifact from an
-            # earlier PR branch. Reuse the newest same-repository verified
-            # capture before ever requesting a new provider page.
-            if find_capture "$workflow_path"; then found=true; break; fi
-          done
-          if [[ "$found" != true ]]; then
-            echo "::error::No unexpired verified provider capture artifact exists. Manually run the 'LOTOSI Approved Provider Live Discovery Index Capture' workflow once; PR CI will reuse it and will not query websites."
+            # Reusable workflow jobs publish their artifact on the caller run.
+            run_id="$GITHUB_RUN_ID"
+          fi
+          artifacts_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100")"
+          artifact_id="$(jq -r '.artifacts[]? | select(.name == "LOTOSI-Live-Discovery-Index-Capture" and .expired == false) | .id' <<<"$artifacts_json" | head -n 1)"
+          if [[ -z "$artifact_id" ]]; then
+            echo "::error::The selected run does not contain an unexpired LOTOSI-Live-Discovery-Index-Capture artifact."
             exit 1
           fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "Using approved-provider live capture artifact $artifact_id from run $run_id."
 
       - name: Download the reused live Discovery Index artifact
         uses: actions/download-artifact@v4
