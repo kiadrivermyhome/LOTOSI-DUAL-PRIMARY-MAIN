@@ -225,7 +225,13 @@ def _capture_result_page(source, scope, url, manifest, bodies, now, opener_facto
             })
     if rejections:
         return "PAGE_REJECTED", identities, rejections, None
-    return ("RESULTS_FOUND" if identities else "NO_RESULT_ON_SEARCHED_DATE"), identities, rejections, None
+    if identities:
+        return "RESULTS_FOUND", identities, rejections, None
+    if rejections:
+        return "PAGE_REJECTED", [], rejections, "Provider result card(s) were present but rejected by schema/identity validation."
+    if _explicit_no_result(body):
+        return "NO_RESULT_ON_SEARCHED_DATE", [], [], None
+    return "PAGE_REJECTED", [], [], "HTTP 200 HTML did not contain a recognized no-result marker or a complete result card."
 
 
 def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, opener_factory=None, sleep_seconds=0.15):
