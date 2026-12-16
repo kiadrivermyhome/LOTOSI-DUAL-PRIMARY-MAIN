@@ -305,8 +305,12 @@ class RecoveryTests(unittest.TestCase):
         bad["sha256"] = "0" * 64
         with self.assertRaises(RecoveryError):
             self.run_recovery([bad])
-        bad_url = metadata(path, 8, "LOTOSI-Approved-Provider-Raw-Capture", "provider-capture")
-        bad_url["artifactId"] = 8
+        bad_url_path = self.make_provider_artifact(
+            8, "LOTOSI-Approved-Provider-Raw-Capture", [item], {"body.response": body}
+        )
+        bad_url = metadata(
+            bad_url_path, 8, "LOTOSI-Approved-Provider-Raw-Capture", "provider-capture"
+        )
         with self.assertRaises(ValueError):
             self.run_recovery([bad_url])
 
