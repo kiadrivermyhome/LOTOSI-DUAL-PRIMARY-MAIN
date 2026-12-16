@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 from datetime import date, datetime, timezone
 
@@ -420,7 +421,7 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual(200, len(parsed))
         self.assertEqual(0, _contiguous_from_latest_observed(parsed, rejected))
 
-    def test_current_page_parse_failure_blocks_old_200_draw_depth_target(self):
+    def test_current_page_parse_failure_blocks_stale_depth_even_when_161_ids_available(self):
         products = ("MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35")
         sources = ("XSKT_COM_VN", "MINH_NGOC_NET_VN", "MINH_CHINH")
         parsed = {source: {product: set() for product in products} for source in sources}
@@ -444,7 +445,7 @@ class DirectResultSearchTests(unittest.TestCase):
         key = "XSKT_COM_VN::MEGA_6_45"
         stream = report["streams"][key]
         depth = report["sourceProductDepth"][key]
-        self.assertEqual(200, stream["latestContiguousParsedDrawIds"])
+        self.assertEqual(161, stream["latestContiguousParsedDrawIds"])
         self.assertTrue(stream["currentDateBlocked"])
         self.assertFalse(stream["targetReached"])
         self.assertEqual("PAUSED_PROVIDER_RESPONSE", stream["state"])
