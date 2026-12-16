@@ -282,7 +282,15 @@ def collect_target(target, manifest, bodies, *, now=None, opener=None):
             state = "EMPTY_HTTP_RESPONSE_UNPARSED"
 
         checkpoint.update({"lastCheckedAtUtc": timestamp, "lastHttpStatus": status})
-        if status == 200:
+        result_state = state
+        access_challenge = status == 200 and is_access_challenge_body(body)
+        if access_challenge:
+            # HTTP 200 challenge documents are captured as UNPARSED evidence,
+            # but they do not count as a successful discovery index and trigger cooldown.
+            checkpoint["lastAccessChallengeAtUtc"] = timestamp
+            checkpoint["cooldownUntilUtc"] = iso(current + timedelta(hours=BLOCK_COOLDOWN_HOURS))
+            result_state = "ACCESS_CHALLENGE_UNPARSED"
+        elif status == 200:
             checkpoint["lastSuccessfulHttp200AtUtc"] = timestamp
             checkpoint.pop("cooldownUntilUtc", None)
             if meta.get("etag"):
@@ -298,10 +306,10 @@ def collect_target(target, manifest, bodies, *, now=None, opener=None):
             "source": target["source"], "product": target["product"],
             "role": "DISCOVERY_INDEX", "requestedUrl": target["url"],
             "finalUrl": final_url, "checkedAtUtc": timestamp,
-            "httpStatus": status, "state": state,
+            "httpStatus": status, "state": result_state, "captureState": state,
             "reusedRawSha256": entry["sha256"] if body else previous_sha,
         }
-        return state
+        return result_state
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
         checkpoint.update({
             "lastCheckedAtUtc": timestamp, "lastHttpStatus": None,
