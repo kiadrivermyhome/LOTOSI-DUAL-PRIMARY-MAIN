@@ -223,15 +223,37 @@ class DirectResultSearchTests(unittest.TestCase):
     def test_persisted_true_receipt_skips_all_three_provider_requests_for_that_draw_date(self):
         manifest = raw.empty_manifest()
         bodies = {}
+        receipt_audit = result_parser.DrawAudit(
+            product_id="MEGA_6_45",
+            draw_id="01600",
+            draw_date="2026-12-15",
+            draw_slot="EVENING",
+            status="TRUE",
+            agreeing_sources=("MINH_CHINH", "XSKT_COM_VN"),
+            dissenting_sources=(),
+            unusable_sources=(),
+            observed_sources=("MINH_CHINH", "XSKT_COM_VN"),
+            result={
+                "mainNumbers": ["1", "5", "10", "14", "35", "45"],
+                "specialNumber": None,
+            },
+            evidence_record_ids_by_source={
+                "MINH_CHINH": ("a" * 64,),
+                "XSKT_COM_VN": ("b" * 64,),
+            },
+            detail="persisted TRUE receipt test",
+        )
+        fingerprint = {
+            "MINH_CHINH": ["a" * 64],
+            "XSKT_COM_VN": ["b" * 64],
+        }
+        receipt_core = result_parser._receipt_core(
+            receipt_audit, fingerprint, "2026-12-16T02:00:00Z"
+        )
         manifest["verificationReceipts"] = {
-            "MEGA_6_45|01600|2026-12-15|EVENING": {
-                "status": "TRUE",
-                "identity": {
-                    "productId": "MEGA_6_45",
-                    "drawId": "01600",
-                    "drawDate": "2026-12-15",
-                    "drawSlot": "EVENING",
-                },
+            result_parser._audit_identity_key(receipt_audit): {
+                **receipt_core,
+                "receiptSha256": result_parser._json_sha256(receipt_core),
             }
         }
         requested = []
