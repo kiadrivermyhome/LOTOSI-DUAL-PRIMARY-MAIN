@@ -55,13 +55,16 @@ jobs:
           inventory="$RUNNER_TEMP/lotosi-github-source-artifact-inventory.json"
           python tools/server-ingestion/lotosi_github_artifact_inventory.py "$inventory"
           test -s "$inventory"
-          echo "path=$inventory" >> "$GITHUB_OUTPUT"
-          echo "artifact_count=$(jq -er '.eligibleArtifactCount' "$inventory")" >> "$GITHUB_OUTPUT"
-          echo "### GitHub source artifact inventory" >> "$GITHUB_STEP_SUMMARY"
-          jq -r '"- Total GitHub Actions artifacts: " + (.githubArtifactTotalCount|tostring),
-                 "- Eligible source artifacts: " + (.eligibleArtifactCount|tostring),
-                 (.artifactKinds|to_entries[]|"- " + .key + ": " + (.value|tostring))' \
-            "$inventory" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "path=$inventory"
+            echo "artifact_count=$(jq -er '.eligibleArtifactCount' "$inventory")"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### GitHub source artifact inventory"
+            jq -r '"- Total GitHub Actions artifacts: " + (.githubArtifactTotalCount|tostring),
+                   "- Eligible source artifacts: " + (.eligibleArtifactCount|tostring),
+                   (.artifactKinds|to_entries[]|"- " + .key + ": " + (.value|tostring))' "$inventory"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Download and verify current durable RAW Lake base
         id: base
@@ -89,8 +92,10 @@ jobs:
           [[ "$actual_sha" == "$expected_sha" ]]
           [[ "$actual_bytes" == "$expected_bytes" ]]
           unzip -t "$archive"
-          echo "path=$archive" >> "$GITHUB_OUTPUT"
-          echo "name=$archive_name" >> "$GITHUB_OUTPUT"
+          {
+            echo "path=$archive"
+            echo "name=$archive_name"
+          } >> "$GITHUB_OUTPUT"
           echo "Verified existing RAW Lake base: $archive_name ($actual_sha)"
 
       - name: Download all inventoried GitHub artifacts and verify outer SHA-256
@@ -150,18 +155,21 @@ jobs:
           unzip -t "$archive"
           [[ "$(jq -er '.networkRequests' "$RUNNER_TEMP/lotosi-recovery-result.json")" == "0" ]]
           [[ "$(jq -er '.canonicalRowsCreated' "$RUNNER_TEMP/lotosi-recovery-result.json")" == "0" ]]
-          echo "path=$archive" >> "$GITHUB_OUTPUT"
-          echo "name=$archive_name" >> "$GITHUB_OUTPUT"
-          echo "sha256=$expected_sha" >> "$GITHUB_OUTPUT"
-          echo "### RAW artifact recovery" >> "$GITHUB_STEP_SUMMARY"
-          jq -r '"- Recovered GitHub artifacts: " + (.artifactCount|tostring),
-                 "- RAW captures: " + (.captureCount|tostring),
-                 "- RAW bodies: " + (.bodyCount|tostring),
-                 "- Network requests to providers: " + (.networkRequests|tostring),
-                 "- Captures appended: " + ((.artifactResults|map(.capturesAppended)|add)|tostring),
-                 "- Captures reused: " + ((.artifactResults|map(.capturesReused)|add)|tostring),
-                 "- Canonical rows created: " + (.canonicalRowsCreated|tostring)' \
-            "$RUNNER_TEMP/lotosi-recovery-result.json" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "path=$archive"
+            echo "name=$archive_name"
+            echo "sha256=$expected_sha"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### RAW artifact recovery"
+            jq -r '"- Recovered GitHub artifacts: " + (.artifactCount|tostring),
+                   "- RAW captures: " + (.captureCount|tostring),
+                   "- RAW bodies: " + (.bodyCount|tostring),
+                   "- Network requests to providers: " + (.networkRequests|tostring),
+                   "- Captures appended: " + ((.artifactResults|map(.capturesAppended)|add)|tostring),
+                   "- Captures reused: " + ((.artifactResults|map(.capturesReused)|add)|tostring),
+                   "- Canonical rows created: " + (.canonicalRowsCreated|tostring)' "$RUNNER_TEMP/lotosi-recovery-result.json"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Parse recovered RAW HTML and recompute exact 2-of-3 receipts on canonical main
         shell: bash
@@ -210,8 +218,10 @@ jobs:
             echo "::error::Reconciliation staging must not contain Canonical SQLite."
             exit 1
           fi
-          echo "raw_asset=$raw_asset" >> "$GITHUB_OUTPUT"
-          echo "rec_asset=$rec_asset" >> "$GITHUB_OUTPUT"
+          {
+            echo "raw_asset=$raw_asset"
+            echo "rec_asset=$rec_asset"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Persist recovered RAW Lake and parser receipts
         env:
