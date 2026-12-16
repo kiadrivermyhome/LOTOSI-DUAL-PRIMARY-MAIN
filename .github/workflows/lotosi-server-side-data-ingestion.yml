@@ -165,6 +165,7 @@ jobs:
             [[ -z "$old_asset" || "$old_asset" == "$CURRENT_ASSET" ]] && continue
             gh release delete-asset "$tag" "$old_asset" --repo "$GITHUB_REPOSITORY" --yes
           done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -E '^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\.zip$' || true)
+          echo "Persisted parser caches and 2-of-3 receipts. TRUE receipts are reused on future runs."
 
       - name: Parse RAW HTML and reconcile exact source identities on GitHub
         env:
@@ -467,7 +468,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-          echo "Persisted parser caches and 2-of-3 receipts. TRUE receipts are reused on future runs."
 
       - name: Verify source reconciliation staging bundle and publication boundary
         id: reconciliation
