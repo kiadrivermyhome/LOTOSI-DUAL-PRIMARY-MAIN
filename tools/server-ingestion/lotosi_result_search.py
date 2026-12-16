@@ -340,10 +340,19 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         checkpoint["rawDrawWindowLimit"] = RAW_DRAW_WINDOW_LIMIT
         anchor = PRODUCT_ANCHORS[product]
 
-        # Refresh today's result page on every run, independently from historical backfill.
-        current_urls = result_search_urls(source, product, today)
-        current_states = [query_page(source, product, url, today) for url in current_urls]
+        # Daily delta refresh checks today and yesterday. The scheduled run is
+        # 07:15 Vietnam time, so yesterday's evening draw is normally the newest
+        # published result. Existing complete pages are reused without requests.
+        refresh_days = (today - timedelta(days=1), today)
+        recent_states = {}
+        for refresh_day in refresh_days:
+            urls = result_search_urls(source, product, refresh_day)
+            recent_states[refresh_day.isoformat()] = [
+                query_page(source, product, url, refresh_day) for url in urls
+            ]
+        current_states = recent_states[today.isoformat()]
         checkpoint["lastCurrentDateChecked"] = today.isoformat()
+        checkpoint["recentRefreshStates"] = recent_states
         checkpoint["currentDateStates"] = current_states
         checkpoint["lastUpdatedAtUtc"] = raw.iso(current)
 
@@ -355,7 +364,9 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         history_paused = False
         current_blocked = any(
             value in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML", "PAGE_REJECTED"}
-            or value.startswith("HTTP_") for value in current_states
+            or value.startswith("HTTP_")
+            for states in recent_states.values()
+            for value in states
         )
 
         # Backfill only older dates. The current date is never consumed by this cursor.
