@@ -23,7 +23,7 @@ jobs:
           set -euo pipefail
           ruby -ryaml -e 'ARGV.each { |path| YAML.parse_file(path); puts "YAML PASS: #{path}" }' .github/workflows/*.yml
 
-      - name: Lint main ingestion and Android workflows with actionlint
+      - name: Lint all remaining GitHub Actions workflows with actionlint
         shell: bash
         run: |
           set -euo pipefail
@@ -33,7 +33,7 @@ jobs:
             --output "$archive"
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8" "$archive" | sha256sum --check --status
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint" .github/workflows/lotosi-server-side-data-ingestion.yml .github/workflows/main.yml
+          "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
 
       - name: Verify G0 main CI gate contract
         run: python tools/source-audit/verify_g0_ci_contract.py
