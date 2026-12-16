@@ -1510,7 +1510,9 @@ def main(argv=None) -> int:
             "archiveName": checkpoint_archive.name,
             "archiveSha256": checkpoint_external["archiveSha256"],
             "archiveBytes": checkpoint_external["archiveBytes"],
-            "manifestPath": str(checkpoint_manifest_path),
+            "verificationReceiptCount": checkpoint_external["verificationReceiptCount"],
+            "immutableTrueReceiptCount": checkpoint_external["immutableTrueReceiptCount"],
+            "parsedCaptureCacheCount": checkpoint_external["parsedCaptureCacheCount"],
         }
         summary["persistedRawLakeCheckpoint"] = checkpoint_archive_meta
 
