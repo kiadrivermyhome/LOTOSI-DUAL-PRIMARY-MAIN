@@ -681,6 +681,16 @@ def is_access_challenge(body: bytes) -> bool:
     ))
 
 
+def is_explicit_no_result(body: bytes) -> bool:
+    text = body[:200_000].decode("utf-8", "replace").lower()
+    return any(marker in text for marker in (
+        "không có kết quả nào được tìm thấy",
+        "không tìm thấy kết quả",
+        "chưa có kết quả",
+        "no results were found",
+    ))
+
+
 def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]], dict[str, Any]]:
     manifest, bodies = load_raw_archive(path)
     observations: list[ParsedDraw] = []
@@ -717,8 +727,8 @@ def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]
             for rejected in card_rejections:
                 invalid.append({"captureId": capture.get("captureId"), **rejected})
             if not candidates:
-                if not card_rejections:
-                    invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": "Provider HTML returned no complete result card matching its DOM contract."})
+                if not card_rejections and not is_explicit_no_result(body):
+                    invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": "Provider HTML returned no complete result card matching its DOM contract and no explicit no-result marker."})
                 continue
             for candidate in candidates:
                 try:
