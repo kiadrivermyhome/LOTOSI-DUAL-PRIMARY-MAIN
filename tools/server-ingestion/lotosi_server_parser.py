@@ -707,6 +707,189 @@ def verify_reconciliation(records: list[ParsedDraw]) -> list[DrawAudit]:
     return audits
 
 
+
+def _audit_identity_key(audit: DrawAudit) -> str:
+    return "|".join((audit.product_id, audit.draw_id, audit.draw_date, audit.draw_slot))
+
+
+def _evidence_fingerprint(rows: list[ParsedDraw]) -> dict[str, list[str]]:
+    by_source: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        by_source[row.source].add(row.evidence_record_id)
+    return {
+        source: sorted(ids)
+        for source, ids in sorted(by_source.items())
+    }
+
+
+def _audit_from_receipt(value: dict[str, Any]) -> DrawAudit:
+    row = value.get("audit")
+    if not isinstance(row, dict):
+        raise ParseError("Persisted reconciliation receipt has no audit payload.")
+    try:
+        return DrawAudit(
+            product_id=row["product_id"],
+            draw_id=row["draw_id"],
+            draw_date=row["draw_date"],
+            draw_slot=row["draw_slot"],
+            status=row["status"],
+            agreeing_sources=tuple(row.get("agreeing_sources", [])),
+            dissenting_sources=tuple(row.get("dissenting_sources", [])),
+            unusable_sources=tuple(row.get("unusable_sources", [])),
+            observed_sources=tuple(row.get("observed_sources", [])),
+            result=row.get("result"),
+            evidence_record_ids_by_source={
+                source: tuple(ids)
+                for source, ids in row.get("evidence_record_ids_by_source", {}).items()
+            },
+            detail=row.get("detail", ""),
+        )
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ParseError("Persisted reconciliation receipt has an invalid audit schema.") from exc
+
+
+def _receipt_core(audit: DrawAudit, evidence_fingerprint: dict[str, list[str]], timestamp: str) -> dict[str, Any]:
+    return {
+        "schemaVersion": RECONCILIATION_RECEIPT_SCHEMA,
+        "parserVersion": PARSER_VERSION,
+        "identity": {
+            "productId": audit.product_id,
+            "drawId": audit.draw_id,
+            "drawDate": audit.draw_date,
+            "drawSlot": audit.draw_slot,
+        },
+        "status": audit.status,
+        "normalizedResult": (
+            normalized_result(audit.product_id, audit.result)
+            if audit.status == "TRUE" and audit.result is not None else None
+        ),
+        "evidenceFingerprint": evidence_fingerprint,
+        "audit": asdict(audit),
+        "markedAtUtc": timestamp,
+        "immutable": audit.status == "TRUE",
+    }
+
+
+def _make_reconciliation_receipt(
+    audit: DrawAudit, rows: list[ParsedDraw], timestamp: str
+) -> dict[str, Any]:
+    fingerprint = _evidence_fingerprint(rows)
+    core = _receipt_core(audit, fingerprint, timestamp)
+    return {**core, "receiptSha256": _json_sha256(core)}
+
+
+def _validate_reconciliation_receipt(key: str, receipt: dict[str, Any]) -> DrawAudit:
+    if not isinstance(receipt, dict):
+        raise ParseError(f"Persisted reconciliation receipt {key} is not an object.")
+    if receipt.get("schemaVersion") != RECONCILIATION_RECEIPT_SCHEMA:
+        raise ParseError(f"Persisted reconciliation receipt {key} has an unsupported schema.")
+    if receipt.get("parserVersion") != PARSER_VERSION:
+        raise ParseError(f"Persisted reconciliation receipt {key} was created by a different parser version.")
+    core = {name: value for name, value in receipt.items() if name != "receiptSha256"}
+    if receipt.get("receiptSha256") != _json_sha256(core):
+        raise ParseError(f"Persisted reconciliation receipt {key} checksum is invalid.")
+    audit = _audit_from_receipt(receipt)
+    if _audit_identity_key(audit) != key:
+        raise ParseError(f"Persisted reconciliation receipt {key} identity does not match its key.")
+    identity = receipt.get("identity", {})
+    expected_identity = {
+        "productId": audit.product_id,
+        "drawId": audit.draw_id,
+        "drawDate": audit.draw_date,
+        "drawSlot": audit.draw_slot,
+    }
+    if identity != expected_identity or receipt.get("status") != audit.status:
+        raise ParseError(f"Persisted reconciliation receipt {key} identity/status is inconsistent.")
+    if audit.status not in {"TRUE", "PENDING", "CONFLICT"}:
+        raise ParseError(f"Persisted reconciliation receipt {key} has an invalid state.")
+    if audit.status == "TRUE":
+        agreeing = set(audit.agreeing_sources)
+        if len(agreeing) < 2 or not agreeing.issubset(ACTIVE_SOURCES) or audit.result is None:
+            raise ParseError(f"Persisted TRUE receipt {key} lacks two distinct approved agreeing sources.")
+        for source in agreeing:
+            if not audit.evidence_record_ids_by_source.get(source):
+                raise ParseError(f"Persisted TRUE receipt {key} lacks evidence reference for {source}.")
+        expected_normalized = normalized_result(audit.product_id, audit.result)
+        if receipt.get("normalizedResult") != expected_normalized:
+            raise ParseError(f"Persisted TRUE receipt {key} normalized result is inconsistent.")
+        if receipt.get("immutable") is not True:
+            raise ParseError(f"Persisted TRUE receipt {key} is not marked immutable.")
+    return audit
+
+
+def verify_with_persisted_receipts(
+    records: list[ParsedDraw],
+    manifest: dict[str, Any],
+    *,
+    now: datetime | None = None,
+) -> tuple[list[DrawAudit], dict[str, int]]:
+    """Reuse completed TRUE marks; compare only identities whose evidence changed or is new."""
+    receipts = manifest.setdefault("verificationReceipts", {})
+    if not isinstance(receipts, dict):
+        raise ParseError("RAW Lake verificationReceipts must be an object.")
+    parsed_by_key: dict[str, list[ParsedDraw]] = defaultdict(list)
+    for row in records:
+        key = "|".join((row.product_id, row.draw_id, row.draw_date, row.draw_slot))
+        parsed_by_key[key].append(row)
+
+    validated_receipts: dict[str, DrawAudit] = {}
+    for key, value in receipts.items():
+        validated_receipts[key] = _validate_reconciliation_receipt(key, value)
+
+    reused_audits: list[DrawAudit] = []
+    rows_to_verify: list[ParsedDraw] = []
+    receipt_reused = 0
+    true_receipt_reused = 0
+    identities_to_verify = 0
+
+    for key, rows in parsed_by_key.items():
+        receipt = receipts.get(key)
+        if receipt is not None:
+            audit = validated_receipts[key]
+            stored_fingerprint = receipt.get("evidenceFingerprint", {})
+            current_fingerprint = _evidence_fingerprint(rows)
+            if audit.status == "TRUE":
+                # A TRUE receipt is final. Its original evidence IDs must still be present,
+                # but a later run never performs another 2-of-3 comparison for this draw.
+                for source, evidence_ids in stored_fingerprint.items():
+                    if not set(evidence_ids).issubset(set(current_fingerprint.get(source, []))):
+                        raise ParseError(
+                            f"Persisted TRUE receipt {key} references missing evidence for {source}."
+                        )
+                reused_audits.append(audit)
+                receipt_reused += 1
+                true_receipt_reused += 1
+                continue
+            if current_fingerprint == stored_fingerprint:
+                reused_audits.append(audit)
+                receipt_reused += 1
+                continue
+        rows_to_verify.extend(rows)
+        identities_to_verify += 1
+
+    newly_verified = verify_reconciliation(rows_to_verify) if rows_to_verify else []
+    timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    rows_by_key = {
+        key: values for key, values in parsed_by_key.items()
+    }
+    for audit in newly_verified:
+        key = _audit_identity_key(audit)
+        rows = rows_by_key.get(key, [])
+        receipts[key] = _make_reconciliation_receipt(audit, rows, timestamp)
+
+    merged = reused_audits + newly_verified
+    merged.sort(key=lambda item: (item.product_id, int(item.draw_id), item.draw_date, item.draw_slot))
+    return merged, {
+        "receiptCount": len(receipts),
+        "receiptReusedCount": receipt_reused,
+        "trueReceiptReusedCount": true_receipt_reused,
+        "identitiesComparedThisRun": identities_to_verify,
+        "newTrueReceiptsCreated": sum(audit.status == "TRUE" for audit in newly_verified),
+        "newPendingReceiptsCreated": sum(audit.status == "PENDING" for audit in newly_verified),
+        "newConflictReceiptsCreated": sum(audit.status == "CONFLICT" for audit in newly_verified),
+    }
+
+
 def latest_contiguous(ids: list[str], cap: int = MINIMUM_DRAWS_PER_STREAM) -> int:
     values = {int(value) for value in ids if str(value).isdigit() and int(value) > 0}
     if not values:
