@@ -800,6 +800,12 @@ def _validate_reconciliation_receipt(key: str, receipt: dict[str, Any]) -> DrawA
     }
     if identity != expected_identity or receipt.get("status") != audit.status:
         raise ParseError(f"Persisted reconciliation receipt {key} identity/status is inconsistent.")
+    expected_fingerprint = {
+        source: sorted(ids)
+        for source, ids in sorted(audit.evidence_record_ids_by_source.items())
+    }
+    if receipt.get("evidenceFingerprint") != expected_fingerprint:
+        raise ParseError(f"Persisted reconciliation receipt {key} evidence fingerprint is inconsistent.")
     if audit.status not in {"TRUE", "PENDING", "CONFLICT"}:
         raise ParseError(f"Persisted reconciliation receipt {key} has an invalid state.")
     if audit.status == "TRUE":
