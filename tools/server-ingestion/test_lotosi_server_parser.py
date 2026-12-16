@@ -79,18 +79,26 @@ class ServerParserSchemaTests(unittest.TestCase):
         ))
 
     def test_explicit_no_result_pages_are_not_counted_as_invalid_html(self):
-        captures = (
-            b"<html><body>Kh\xc3\xb4ng c\xc3\xb3 k\xe1\xba\xbf t\xe1\xba\xa3 n\xc3\xa0o \xc4\x91\xc6\xb0\xe1\xbb\xa3c t\xc3\xacm th\xe1\xba\xa5y!</body></html>",
-            "Không tìm thấy kết quả: Ngày bạn chọn không hợp lệ hoặc chưa mở thưởng!".encode("utf-8"),
+        cases = (
+            (
+                "XSKT_COM_VN",
+                "https://xskt.com.vn/xslotto-21h/ngay-16-12-2026",
+                "<html><body>Không có kết quả nào được tìm thấy!</body></html>",
+            ),
+            (
+                "MINH_NGOC_NET_VN",
+                "https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-16-12-2026",
+                "<html><body>Không tìm thấy kết quả: Ngày bạn chọn không hợp lệ hoặc chưa mở thưởng!</body></html>",
+            ),
         )
-        for body in captures:
-            with self.subTest(body=body[:40]):
+        for source, url, html in cases:
+            body = html.encode("utf-8")
+            with self.subTest(source=source):
                 manifest = raw_lake.empty_manifest()
-                body_path = "raw/MINH_NGOC_NET_VN/LOTTO_5_35/" + parser.sha256(body) + ".body"
-                url = "https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-16-12-2026"
+                body_path = "raw/" + source + "/LOTTO_5_35/" + parser.sha256(body) + ".body"
                 manifest["captures"].append({
                     "captureId": "NO-RESULT-" + parser.sha256(body),
-                    "source": "MINH_NGOC_NET_VN",
+                    "source": source,
                     "product": "LOTTO_5_35",
                     "role": "RESULT_SEARCH_PAGE",
                     "classification": "UNPARSED_RESULT_SEARCH_PAGE",
