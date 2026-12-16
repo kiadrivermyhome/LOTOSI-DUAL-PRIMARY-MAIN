@@ -803,7 +803,7 @@ def parse_raw_archive(path: Path) -> tuple[list[ParsedDraw], list[dict[str, Any]
         url = capture.get("finalUrl") or capture.get("requestedUrl")
         try:
             card_rejections: list[dict[str, Any]] = []
-            candidates = parse_capture(source, product_scope, role, body, card_rejections)
+            candidates = parse_capture(source, product_scope, role, body, url, card_rejections)
             page_count += 1
             explicit_no_result = is_explicit_no_result(body)
             has_rejected_draw_identity = any(item.get("drawId") for item in card_rejections)
