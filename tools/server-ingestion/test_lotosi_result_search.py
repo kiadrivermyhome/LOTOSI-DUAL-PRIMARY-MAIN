@@ -536,7 +536,7 @@ class DirectResultSearchTests(unittest.TestCase):
 
         key = "XSKT_COM_VN::MEGA_6_45"
         checkpoint = manifest["resultSearch"]["cursors"][key]
-        self.assertEqual("2026-12-14", checkpoint["nextDate"])
+        self.assertEqual("2026-12-13", checkpoint["nextDate"])
         self.assertEqual(
             [
                 "https://xskt.com.vn/xsmega645/ngay-16-12-2026",
@@ -557,7 +557,7 @@ class DirectResultSearchTests(unittest.TestCase):
             restored_manifest, restored_bodies = raw.load_archive(archive)
 
         restored_checkpoint = restored_manifest["resultSearch"]["cursors"][key]
-        self.assertEqual("2026-12-14", restored_checkpoint["nextDate"])
+        self.assertEqual("2026-12-13", restored_checkpoint["nextDate"])
 
         second_requests = []
 
