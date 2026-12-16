@@ -353,6 +353,36 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual(200, len(parsed))
         self.assertEqual(0, _contiguous_from_latest_observed(parsed, rejected))
 
+    def test_current_page_parse_failure_blocks_old_200_draw_depth_target(self):
+        products = ("MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35")
+        sources = ("XSKT_COM_VN", "MINH_NGOC_NET_VN", "MINH_CHINH")
+        parsed = {source: {product: set() for product in products} for source in sources}
+        rejected = {source: {product: set() for product in products} for source in sources}
+        parsed["XSKT_COM_VN"]["MEGA_6_45"] = {
+            str(value).zfill(5) for value in range(1000, 800, -1)
+        }
+
+        with patch("lotosi_result_search._load_parsed_ids", return_value=(parsed, rejected)), patch(
+            "lotosi_result_search._capture_result_page",
+            return_value=("PAGE_REJECTED", [], [], "Unexpected HTML structure"),
+        ):
+            report = search_result_pages(
+                raw.empty_manifest(),
+                {},
+                now=datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc),
+                max_dates_per_stream=1,
+                sleep_seconds=0,
+            )
+
+        key = "XSKT_COM_VN::MEGA_6_45"
+        stream = report["streams"][key]
+        depth = report["sourceProductDepth"][key]
+        self.assertEqual(200, stream["latestContiguousParsedDrawIds"])
+        self.assertTrue(stream["currentDateBlocked"])
+        self.assertFalse(stream["targetReached"])
+        self.assertEqual("PAUSED_PROVIDER_RESPONSE", stream["state"])
+        self.assertFalse(depth["targetReached"])
+
     def test_unparseable_current_result_page_blocks_stale_depth_backfill(self):
         manifest = raw.empty_manifest()
         bodies = {}
