@@ -75,8 +75,24 @@ class DirectResultSearchTests(unittest.TestCase):
             result_search_urls("MINH_NGOC_NET_VN", "LOTTO_5_35", day),
         )
         self.assertEqual(
-            ["https://www.minhchinh.com/xo-so-dien-toan/15-12-2026.html"],
+            ["https://www.minhchinh.com/xs-lotto-535-ket-qua-lotto-535-ngay-15-12-2026.html"],
             result_search_urls("MINH_CHINH", "LOTTO_5_35", day),
+        )
+        self.assertEqual(
+            ["https://www.minhchinh.com/xs-mega-645-ket-qua-mega-645-ngay-15-12-2026.html"],
+            result_search_urls("MINH_CHINH", "MEGA_6_45", day),
+        )
+        self.assertEqual(
+            ["https://www.minhchinh.com/xs-power-655-ket-qua-power-655-ngay-15-12-2026.html"],
+            result_search_urls("MINH_CHINH", "POWER_6_55", day),
+        )
+        self.assertEqual(
+            ["https://www.minhchinh.com/xs-max-3d-ket-qua-max-3d-ngay-15-12-2026.html"],
+            result_search_urls("MINH_CHINH", "MAX_3D", day),
+        )
+        self.assertEqual(
+            ["https://www.minhchinh.com/xs-max3d-pro-ket-qua-max3d-pro-ngay-15-12-2026.html"],
+            result_search_urls("MINH_CHINH", "MAX_3D_PRO", day),
         )
         with self.assertRaises(ValueError):
             result_search_urls("UNAPPROVED_SOURCE", "LOTTO_5_35", day)
@@ -93,7 +109,7 @@ class DirectResultSearchTests(unittest.TestCase):
         manifest = raw.empty_manifest()
         bodies = {}
         state, identities, rejected, error = _capture_result_page(
-            "MINH_CHINH", "ALL_PRODUCTS", url, manifest, bodies,
+            "MINH_CHINH", "LOTTO_5_35", url, manifest, bodies,
             datetime(2026, 12, 16, 2, 0, tzinfo=timezone.utc),
             opener_factory=lambda _source: opener,
         )
@@ -107,7 +123,7 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual([url], opener.requested)
         self.assertEqual(1, len(manifest["captures"]))
         self.assertEqual("RESULT_SEARCH_PAGE", manifest["captures"][0]["role"])
-        self.assertEqual("ALL_PRODUCTS", manifest["captures"][0]["product"])
+        self.assertEqual("LOTTO_5_35", manifest["captures"][0]["product"])
         self.assertEqual(1, len(bodies))
 
     def test_explicit_no_result_404_is_not_misclassified_as_a_draw(self):
