@@ -95,18 +95,18 @@ class RawLakeTests(unittest.TestCase):
         manifest, bodies = lake.empty_manifest(), {}
         now = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
         first = lake.TARGETS[0]
-        second = next(x for x in lake.TARGETS
-                      if x["source"] == "MINH_NGOC_NET_VN" and x["product"] == first["product"])
+        second_provider_target = next(x for x in lake.TARGETS
+                                      if x["source"] == "MINH_NGOC_NET_VN" and x["product"] == first["product"])
         body = b"<html>same bytes</html>"
         self.assertEqual(lake.collect_target(first, manifest, bodies, now=now,
                          opener=FakeOpener(FakeResponse(body=body, url=first["url"]))),
                          "RAW_CAPTURE_APPENDED")
-        second = FakeOpener(FakeResponse(body=body, url=first["url"]))
-        self.assertEqual(lake.collect_target(first, manifest, bodies, now=now, opener=second),
+        same_source_retry = FakeOpener(FakeResponse(body=body, url=first["url"]))
+        self.assertEqual(lake.collect_target(first, manifest, bodies, now=now, opener=same_source_retry),
                          "INITIAL_INDEX_ALREADY_CAPTURED_NO_REQUEST")
-        self.assertIsNone(second.request)
-        self.assertEqual(lake.collect_target(second, manifest, bodies, now=now,
-                         opener=FakeOpener(FakeResponse(body=body, url=second["url"]))),
+        self.assertIsNone(same_source_retry.request)
+        self.assertEqual(lake.collect_target(second_provider_target, manifest, bodies, now=now,
+                         opener=FakeOpener(FakeResponse(body=body, url=second_provider_target["url"]))),
                          "RAW_CAPTURE_APPENDED")
         self.assertEqual(len(manifest["captures"]), 2)
         self.assertEqual(len(bodies), 2)
