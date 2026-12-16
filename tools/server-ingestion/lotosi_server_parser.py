@@ -474,6 +474,87 @@ def parse_minh_ngoc_page(
             records.append({"product_id": product, "draw_id": did, "draw_date": day, "draw_slot": slot, "result": result})
         except ParseError as exc:
             append_card_rejection(rejections, "MINH_NGOC_NET_VN", product, text, exc)
+
+    # Parse the visible history result cards in this captured page. The
+    # provider-issued ID, date, slot and payload are present in each .vlitem;
+    # href attributes are deliberately ignored and never requested.
+    existing = {
+        (row["product_id"], row["draw_id"], row["draw_date"], row["draw_slot"]):
+            normalized_result(row["product_id"], row["result"])
+        for row in records
+    }
+    for item in soup.select("a.vlitem"):
+        title = item.get("title") or ""
+        if product_from_text(title) != product:
+            continue
+        meta = compact(item.select_one(".vlky"))
+        try:
+            did = draw_id(meta)
+            time_node = item.select_one(".vlky time")
+            if time_node is None or not time_node.get("datetime"):
+                raise ParseError("Minh Ngọc history card ISO date is missing.")
+            try:
+                day = date.fromisoformat(time_node.get("datetime")).isoformat()
+            except ValueError as exc:
+                raise ParseError("Minh Ngọc history card ISO date is invalid.") from exc
+            slot = lotto_slot(compact(time_node)) if product == "LOTTO_5_35" else "EVENING"
+            balls = item.select(".vlso .kq")
+            values = [node.get_text(strip=True) for node in balls]
+            special_values = [
+                node.get_text(strip=True)
+                for node in balls if "db" in (node.get("class") or [])
+            ]
+            if product == "MEGA_6_45":
+                if special_values:
+                    raise ParseError("Minh Ngọc Mega history card must not contain a special number.")
+                result = number_result(product, values, None)
+            elif product in {"POWER_6_55", "LOTTO_5_35"}:
+                main = [
+                    node.get_text(strip=True)
+                    for node in balls if "db" not in (node.get("class") or [])
+                ]
+                if len(special_values) != 1:
+                    raise ParseError(f"Minh Ngọc {product} history card requires one labelled special number.")
+                result = number_result(product, main, special_values[0])
+            else:
+                group_map = {
+                    "gdb": "SPECIAL",
+                    "gnhat": "FIRST",
+                    "gnhi": "SECOND",
+                    "gba": "THIRD",
+                }
+                groups: dict[str, list[str]] = {}
+                for group_node in item.select(".vlso .vlg"):
+                    classes = set(group_node.get("class") or [])
+                    group_name = next(
+                        (name for marker, name in group_map.items() if marker in classes),
+                        None,
+                    )
+                    if group_name is None:
+                        continue
+                    if group_name in groups:
+                        raise ParseError(f"Minh Ngọc {product} history card has duplicate group {group_name}.")
+                    groups[group_name] = [
+                        node.get_text(strip=True) for node in group_node.select(".kq")
+                    ]
+                result = three_digit_result(product, groups)
+
+            identity = (product, did, day, slot)
+            normalized = normalized_result(product, result)
+            if identity in existing:
+                if existing[identity] != normalized:
+                    raise ParseError("Minh Ngọc current card and visible history card disagree for the same identity.")
+                continue
+            existing[identity] = normalized
+            records.append({
+                "product_id": product,
+                "draw_id": did,
+                "draw_date": day,
+                "draw_slot": slot,
+                "result": result,
+            })
+        except ParseError as exc:
+            append_card_rejection(rejections, "MINH_NGOC_NET_VN", product, meta, exc)
     return records
 
 def parse_capture(
