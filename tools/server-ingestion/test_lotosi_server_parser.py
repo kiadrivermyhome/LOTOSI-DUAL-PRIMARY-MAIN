@@ -9,6 +9,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -112,7 +113,7 @@ class ServerParserSchemaTests(unittest.TestCase):
                         Path(temp),
                         {"workflow": "explicit-no-result-test", "canonicalRowsCreated": 0},
                     )
-                    with unittest.mock.patch.object(parser, "parse_capture", return_value=[]):
+                    with mock.patch.object(parser, "parse_capture", return_value=[]):
                         records, invalid, summary = parser.parse_raw_archive(archive)
                 self.assertEqual([], records)
                 self.assertEqual([], invalid)
@@ -141,7 +142,7 @@ class ServerParserSchemaTests(unittest.TestCase):
                 manifest, {body_path: body}, Path(temp),
                 {"workflow": "unknown-html-test", "canonicalRowsCreated": 0},
             )
-            with unittest.mock.patch.object(parser, "parse_capture", return_value=[]):
+            with mock.patch.object(parser, "parse_capture", return_value=[]):
                 _, invalid, _ = parser.parse_raw_archive(archive)
         self.assertEqual(1, len(invalid))
         self.assertIn("no explicit no-result marker", invalid[0]["reason"])
