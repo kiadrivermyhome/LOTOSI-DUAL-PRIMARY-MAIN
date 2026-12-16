@@ -349,11 +349,21 @@ class ServerParserSchemaTests(unittest.TestCase):
             manifest["captures"].append(item)
             bodies[body_path] = body
 
-        first_records, first_invalid, first_meta = parser.parse_raw_manifest(manifest, bodies)
+        candidates_by_source = {
+            source: capture(source, "LOTTO_5_35")[1]
+            for source in ("XSKT_COM_VN", "MINH_CHINH")
+        }
+        with mock.patch.object(
+            parser, "parse_capture",
+            side_effect=lambda source, _product, _role, _body, _url, _rejected:
+                [candidates_by_source[source]],
+        ) as first_parse:
+            first_records, first_invalid, first_meta = parser.parse_raw_manifest(manifest, bodies)
         self.assertEqual(2, len(first_records))
         self.assertEqual([], first_invalid)
         self.assertEqual(2, first_meta["htmlPagesParsed"])
         self.assertEqual(0, first_meta["htmlPagesReusedFromParsedCache"])
+        self.assertEqual(2, first_parse.call_count)
         self.assertTrue(all(row.get("_parsedCaptureCache") for row in manifest["captures"]))
 
         with tempfile.TemporaryDirectory(prefix="lotosi-parsed-cache-roundtrip-") as temp:
