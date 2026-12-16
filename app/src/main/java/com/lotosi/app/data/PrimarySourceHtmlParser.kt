@@ -104,6 +104,7 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                 if (isMinhNgocExplicitNoResult(query, requestedUrl, sourceUrl, document)) {
                     SourceFetchResult.NotPublished
                 } else null
+            PrimarySource.VIETVUDANH_GITHUB -> null // JSONL handled by the dedicated dataset parser.
             PrimarySource.MINH_CHINH ->
                 if (
                     isMinhChinhPriorDayRedirect(query, requestedUrl, sourceUrl, document) ||
@@ -111,6 +112,7 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                 ) {
                     SourceFetchResult.NotPublished
                 } else null
+            PrimarySource.VIETVUDANH_GITHUB -> reject("VietVuDanh JSONL must use the dedicated dataset parser.")
             PrimarySource.XOSO_XYZ,
             PrimarySource.XOSO_XYZ_ARCHIVED -> null
         }
@@ -486,6 +488,7 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                     candidate(article.text(), product.productId)
                 }
             }
+            PrimarySource.VIETVUDANH_GITHUB -> reject("VietVuDanh JSONL must use the dedicated dataset parser.")
             PrimarySource.XOSO_XYZ,
             PrimarySource.XOSO_XYZ_ARCHIVED -> reject("Historical sources are inactive.")
         }
@@ -632,6 +635,7 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                 PrimarySource.XSKT_COM_VN -> parseXskt(identity, document)
                 PrimarySource.MINH_CHINH -> parseMinhChinh(identity, document)
                 PrimarySource.MINH_NGOC_NET_VN -> parseMinhNgoc(identity, document)
+                PrimarySource.VIETVUDANH_GITHUB -> reject("VietVuDanh JSONL must use the dedicated dataset parser.")
                 PrimarySource.XOSO_XYZ,
                 PrimarySource.XOSO_XYZ_ARCHIVED -> reject("Historical source is inactive.")
             }
@@ -1083,7 +1087,8 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
         val hosts = when (source) {
             PrimarySource.XSKT_COM_VN -> setOf("xskt.com.vn")
             PrimarySource.MINH_CHINH -> setOf("minhchinh.com")
-            PrimarySource.MINH_NGOC_NET_VN -> setOf("xosominhngoc.net.vn")
+            PrimarySource.MINH_NGOC_NET_VN -> setOf("xosominhngoc.net.vn"),
+            PrimarySource.VIETVUDANH_GITHUB -> setOf("raw.githubusercontent.com")
             else -> emptySet()
         }
         val host = uri.host?.lowercase(Locale.ROOT)
