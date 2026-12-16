@@ -1140,7 +1140,7 @@ def main(argv=None) -> int:
     manifest, bodies = load_raw_archive(args.base_archive)
     records, invalid, summary = parse_raw_archive(args.base_archive)
     audits = verify_reconciliation(records)
-    summary["sourceCommitSha"] = __import__("os").environ.get("GITHUB_SHA")
+    summary["sourceCommitSha"] = raw.source_commit_sha()
     summary["rawLakeArchiveSha256"] = sha256(args.base_archive.read_bytes())
     report = write_staging(records, invalid, audits, summary, args.output_dir)
     add_raw_blobs(records, manifest, bodies, args.output_dir)
