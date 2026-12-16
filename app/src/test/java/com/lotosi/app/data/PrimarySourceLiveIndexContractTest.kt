@@ -175,7 +175,7 @@ class PrimarySourceLiveIndexContractTest {
                 </table>
               </div>
               <div class="box-ketqua">
-                <h2>2. Xổ số Lotto 5/35 ngày 11/12 (Thứ Sáu)</h2>
+                <h2>2. Xổ số Lotto Vietlott ngày 11/12 (Thứ Sáu)</h2>
                 <table class="result">
                   <tr><td class="kmt"><span>Kỳ mở thưởng:</span><a href="/xslotto-21h/ngay-11-12-2026"><b>#01062 (21h)</b></a></td></tr>
                   <tr><td class="megaresult"><em>02 03 06 16 26 <span>11</span></em></td></tr>
