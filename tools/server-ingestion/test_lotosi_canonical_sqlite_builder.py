@@ -176,8 +176,8 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                 "sourceQuorumWindowReady": False,
             }
             with (
-                patch.object(parser, "parse_raw_archive", return_value=([], [], {})),
-                patch.object(parser, "verify_reconciliation", return_value=[]),
+                patch.object(parser, "parse_raw_manifest", return_value=([], [], {})),
+                patch.object(parser, "verify_with_persisted_receipts", return_value=([], {})),
                 patch.object(parser, "write_staging", return_value=source_report),
             ):
                 result = builder.build_from_raw_archive(
