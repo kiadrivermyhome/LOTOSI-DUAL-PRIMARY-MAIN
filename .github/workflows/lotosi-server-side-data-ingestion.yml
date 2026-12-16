@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   collect-and-persist-raw:
-    if: github.ref == 'refs/heads/main'
+    if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
