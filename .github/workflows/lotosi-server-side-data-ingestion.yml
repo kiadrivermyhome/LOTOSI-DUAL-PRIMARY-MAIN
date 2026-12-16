@@ -90,7 +90,7 @@ jobs:
           fi
           python tools/server-ingestion/lotosi_raw_lake.py "${args[@]}"
 
-      - name: Follow exact result-history links and append raw page evidence
+      - name: Search dated provider result pages directly — no HTML link traversal
         env:
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_SHA: ${{ github.sha }}
@@ -102,17 +102,17 @@ jobs:
           base_asset="$(jq -er '.archiveName' "$raw_manifest")"
           base_archive="$raw_dir/$base_asset"
           [[ -f "$base_archive" ]]
-          python tools/server-ingestion/lotosi_history_crawl.py \
+          python tools/server-ingestion/lotosi_result_search.py \
             --base-archive "$base_archive" \
-            --output-dir "$RUNNER_TEMP/lotosi-history-dist" \
-            --per-stream-budget 4
+            --output-dir "$RUNNER_TEMP/lotosi-result-search-dist" \
+            --max-dates-per-stream 4
 
       - name: Verify archive checksum and ZIP structure
         id: bundle
         shell: bash
         run: |
           set -euo pipefail
-          dist="$RUNNER_TEMP/lotosi-history-dist"
+          dist="$RUNNER_TEMP/lotosi-result-search-dist"
           manifest="$dist/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
           asset="$(jq -er '.archiveName' "$manifest")"
           expected_sha="$(jq -er '.archiveSha256' "$manifest")"
@@ -132,9 +132,9 @@ jobs:
         run: |
           set -euo pipefail
           tag='raw-evidence-lake-current'
-          dist="$RUNNER_TEMP/lotosi-history-dist"
+          dist="$RUNNER_TEMP/lotosi-result-search-dist"
           title='LOTOSI RAW Evidence Lake — unparsed source evidence only'
-          notes='Append-only server-side raw evidence from the three approved providers. This release is not Canonical Data Pool and is not an APK/AI input.'
+          notes='Append-only raw evidence from direct dated result-page searches across the three approved providers. No HTML links are followed. This release is not Canonical Data Pool and is not an APK/AI input.'
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" "$dist/$ASSET" --repo "$GITHUB_REPOSITORY"
             gh release upload "$tag" "$dist/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json" \
@@ -167,7 +167,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          raw_dir="$RUNNER_TEMP/lotosi-history-dist"
+          raw_dir="$RUNNER_TEMP/lotosi-result-search-dist"
           raw_manifest="$raw_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
           raw_archive="$raw_dir/$(jq -er '.archiveName' "$raw_manifest")"
           [[ -f "$raw_archive" ]]
@@ -242,7 +242,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          raw_dir="$RUNNER_TEMP/lotosi-history-dist"
+          raw_dir="$RUNNER_TEMP/lotosi-result-search-dist"
           raw_manifest="$raw_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
           raw_archive="$raw_dir/$(jq -er '.archiveName' "$raw_manifest")"
           [[ -f "$raw_archive" ]]
@@ -276,7 +276,7 @@ jobs:
             echo '## LOTOSI Server-Side Ingestion'
             echo
             echo '- Sources: XSKT, Minh Chính and Minh Ngọc; five product indexes each.'
-            echo '- RAW/deep-history persistence: GitHub Release raw-evidence-lake-current.'
+            echo '- RAW/deep-history persistence: GitHub Release raw-evidence-lake-current; direct dated result-page search, no HTML-link traversal.'
             echo '- Parser: provider DOM contracts on GitHub; malformed cards stay rejected and auditable.'
             echo '- Reconciliation identity: Product ID + natural Draw ID + date + slot + normalized result.'
             echo '- Quorum: fixed at 2 of 3 active sources.'
