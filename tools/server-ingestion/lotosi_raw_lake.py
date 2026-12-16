@@ -189,6 +189,28 @@ def collect_target(target, manifest, bodies, *, now=None, opener=None):
     checkpoint_key = key(target)
     checkpoints = manifest.setdefault("sourceCheckpoints", {})
     checkpoint = checkpoints.get(checkpoint_key, {})
+    # Discovery index pages seed the initial rolling window once. Daily refreshes
+    # use dated result pages instead; do not re-request an index already captured.
+    existing_index = next((
+        row for row in reversed(manifest.get("captures", []))
+        if row.get("source") == target["source"]
+        and row.get("product") == target["product"]
+        and row.get("role") == "DISCOVERY_INDEX"
+        and row.get("httpStatus") == 200
+        and row.get("bodyPath") in bodies
+        and len(bodies[row["bodyPath"]]) == row.get("bodyBytes")
+        and digest(bodies[row["bodyPath"]]) == row.get("sha256")
+    ), None)
+    if existing_index is not None:
+        manifest.setdefault("latestAttempts", {})[checkpoint_key] = {
+            "source": target["source"], "product": target["product"],
+            "role": "DISCOVERY_INDEX", "requestedUrl": target["url"],
+            "checkedAtUtc": timestamp, "httpStatus": 200,
+            "state": "INITIAL_INDEX_ALREADY_CAPTURED_NO_REQUEST",
+            "reusedRawSha256": existing_index["sha256"],
+        }
+        return "INITIAL_INDEX_ALREADY_CAPTURED_NO_REQUEST"
+
     cooldown = parse_time(checkpoint.get("cooldownUntilUtc"))
     if cooldown and cooldown > current:
         manifest.setdefault("latestAttempts", {})[checkpoint_key] = {
