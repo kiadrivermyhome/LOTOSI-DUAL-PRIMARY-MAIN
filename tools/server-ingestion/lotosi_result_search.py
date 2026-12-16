@@ -226,18 +226,23 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         paused = False
         while dates < max_dates_per_stream and day >= anchor and _contiguous(parsed[source][product]) < MINIMUM_CONTIGUOUS_IDS:
             states = [query_page(source, product, url) for url in result_search_urls(source, product, day)]
-            checkpoint["lastSearchedDate"] = day.isoformat()
-            checkpoint["datesSearched"] += 1
-            day -= timedelta(days=1)
-            checkpoint["nextDate"] = day.isoformat()
+            checkpoint["lastAttemptedDate"] = day.isoformat()
             checkpoint["parsedDrawIdCount"] = len(parsed[source][product])
             checkpoint["latestContiguousParsedDrawIds"] = _contiguous(parsed[source][product])
             checkpoint["targetReached"] = checkpoint["latestContiguousParsedDrawIds"] >= MINIMUM_CONTIGUOUS_IDS
             checkpoint["lastUpdatedAtUtc"] = raw.iso(current)
             dates += 1
-            if any(value in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML"} or value.startswith("HTTP_") for value in states):
+            blocked = any(value in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML"} or value.startswith("HTTP_") for value in states)
+            if blocked:
+                # Keep this date for the next run; never skip a failed or challenged provider page.
+                checkpoint["nextDate"] = day.isoformat()
+                checkpoint["state"] = "PAUSED_PROVIDER_RESPONSE"
                 paused = True
                 break
+            checkpoint["lastSearchedDate"] = day.isoformat()
+            checkpoint["datesSearched"] += 1
+            day -= timedelta(days=1)
+            checkpoint["nextDate"] = day.isoformat()
         checkpoint["state"] = (
             "RESULT_DEPTH_TARGET_REACHED" if checkpoint.get("targetReached") else
             "PAUSED_PROVIDER_RESPONSE" if paused else
@@ -272,10 +277,7 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
             break
         url = result_search_urls("MINH_CHINH", pending[0], day)[0]
         result = query_page("MINH_CHINH", "ALL_PRODUCTS", url)
-        mc["lastSearchedDate"] = day.isoformat()
-        mc["datesSearched"] += 1
-        day -= timedelta(days=1)
-        mc["nextDate"] = day.isoformat()
+        mc["lastAttemptedDate"] = day.isoformat()
         mc["parsedDrawIdCountByProduct"] = {p: len(parsed["MINH_CHINH"][p]) for p in PRODUCTS}
         mc["latestContiguousParsedDrawIdsByProduct"] = {p: _contiguous(parsed["MINH_CHINH"][p]) for p in PRODUCTS}
         mc["targetReachedByProduct"] = {
@@ -284,8 +286,13 @@ def search_result_pages(manifest, bodies, *, now=None, max_dates_per_stream=4, o
         mc["lastUpdatedAtUtc"] = raw.iso(current)
         dates += 1
         if result in {"ACCESS_CHALLENGE", "FETCH_FAILED", "NON_HTML"} or result.startswith("HTTP_"):
+            mc["nextDate"] = day.isoformat()
             paused = True
             break
+        mc["lastSearchedDate"] = day.isoformat()
+        mc["datesSearched"] += 1
+        day -= timedelta(days=1)
+        mc["nextDate"] = day.isoformat()
     mc_pending = [p for p in PRODUCTS if not mc.get("targetReachedByProduct", {}).get(p, False)]
     mc["state"] = (
         "RESULT_DEPTH_TARGET_REACHED" if not mc_pending else
