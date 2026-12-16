@@ -123,9 +123,13 @@ jobs:
 
           find_capture() {
             local workflow_path="$1"
-            local branch="$2"
+            local branch="${2:-}"
+            local runs_query="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_path/runs?status=success&per_page=100"
+            if [[ -n "$branch" ]]; then
+              runs_query+="&branch=$branch"
+            fi
             local runs_json
-            runs_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_path/runs?branch=$branch&status=success&per_page=30")" || return 1
+            runs_json="$(gh api "$runs_query")" || return 1
             while IFS= read -r run_id; do
               [[ -n "$run_id" ]] || continue
               local artifacts_json
@@ -134,10 +138,10 @@ jobs:
               artifact_id="$(jq -r '.artifacts[]? | select(.name == "LOTOSI-Live-Discovery-Index-Capture" and .expired == false) | .id' <<<"$artifacts_json" | head -n 1)"
               if [[ -n "$artifact_id" ]]; then
                 echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-                echo "Reusing verified source capture artifact $artifact_id from run $run_id ($workflow_path, $branch)."
+                echo "Reusing verified source capture artifact $artifact_id from run $run_id ($workflow_path, ${branch:-any same-repository branch})."
                 return 0
               fi
-            done < <(jq -r '.workflow_runs[] | select(.conclusion == "success") | .id' <<<"$runs_json")
+            done < <(jq -r --arg repository "$GITHUB_REPOSITORY" '.workflow_runs[] | select(.conclusion == "success" and .head_repository.full_name == $repository) | .id' <<<"$runs_json")
             return 1
           }
 
@@ -145,6 +149,10 @@ jobs:
           for workflow_path in main.yml source-raw-capture.yml; do
             if find_capture "$workflow_path" "$head_branch"; then found=true; break; fi
             if [[ "$head_branch" != "main" ]] && find_capture "$workflow_path" "main"; then found=true; break; fi
+            # Branch-specific lookups can miss a still-valid artifact from an
+            # earlier PR branch. Reuse the newest same-repository verified
+            # capture before ever requesting a new provider page.
+            if find_capture "$workflow_path"; then found=true; break; fi
           done
           if [[ "$found" != true ]]; then
             echo "::error::No unexpired verified provider capture artifact exists. Manually run the 'LOTOSI Approved Provider Live Discovery Index Capture' workflow once; PR CI will reuse it and will not query websites."
