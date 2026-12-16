@@ -219,6 +219,7 @@ are the only record identity evidence.
 - Minh Chính uses a product-specific dated result URL for each of the five
   products. Its Lotto 5/35 dated page can expose both session cards in the same
   response; both are parsed independently with their own Draw ID and slot.
+- The Production workflow searches up to 20 calendar dates per source/product each scheduled run (the PR-only validator uses the same 20-day window). The collector supports a maximum of 31 dates per stream per run; verified RAW captures and search cursors persist in the GitHub RAW Lake between Production runs.
 - Search cursors advance backwards through calendar dates. A provider failure,
   HTTP challenge, non-HTML response or ambiguous page leaves the current date
   pending for retry; it is not silently skipped.
