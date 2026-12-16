@@ -467,7 +467,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
- || true)
           echo "Persisted parser caches and 2-of-3 receipts. TRUE receipts are reused on future runs."
 
       - name: Verify source reconciliation staging bundle and publication boundary
