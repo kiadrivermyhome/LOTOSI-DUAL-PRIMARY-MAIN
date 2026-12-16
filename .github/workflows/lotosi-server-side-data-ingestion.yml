@@ -356,7 +356,7 @@ jobs:
           python tools/server-ingestion/lotosi_result_search.py \
             --base-archive "$base_archive" \
             --output-dir "$RUNNER_TEMP/lotosi-pr-result-search" \
-            --max-dates-per-stream 1
+            --max-dates-per-stream 20
 
       - name: Parse exact direct-result RAW pages and build read-only reconciliation report
         env:
