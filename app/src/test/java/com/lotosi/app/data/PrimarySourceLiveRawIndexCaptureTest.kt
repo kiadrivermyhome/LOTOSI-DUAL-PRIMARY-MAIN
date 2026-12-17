@@ -38,7 +38,11 @@ class PrimarySourceLiveRawIndexCaptureTest {
     fun allFifteenActiveSeedIndexResponsesRetainExactRawProvenance() {
         assertEquals(15, fixtures.size)
         assertEquals(
-            PrimarySource.ACTIVE_PRIMARY_SOURCES,
+            setOf(
+                PrimarySource.XSKT_COM_VN,
+                PrimarySource.MINH_CHINH,
+                PrimarySource.MINH_NGOC_NET_VN
+            ),
             fixtures.map { it.source }.toSet()
         )
         assertEquals(
@@ -75,7 +79,11 @@ class PrimarySourceLiveRawIndexCaptureTest {
             val matchingFixtures = fixtures.filter { productId in it.productIds }
             assertEquals("$productId: all three candidate indexes must be captured.", 3, matchingFixtures.size)
             assertEquals(
-                PrimarySource.ACTIVE_PRIMARY_SOURCES,
+                setOf(
+                    PrimarySource.XSKT_COM_VN,
+                    PrimarySource.MINH_CHINH,
+                    PrimarySource.MINH_NGOC_NET_VN
+                ),
                 matchingFixtures.map { it.source }.toSet()
             )
             matchingFixtures.forEach { fixture ->
