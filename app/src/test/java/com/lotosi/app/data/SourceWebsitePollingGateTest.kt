@@ -27,6 +27,10 @@ class SourceWebsitePollingGateTest {
         assertTrue(gate.hasPendingInitialBootstrap("MEGA_6_45"))
 
         gate.markInitialBootstrapCaptured("MEGA_6_45", PrimarySource.MINH_CHINH)
+        // VietVuDanh has its own JSONL bootstrap checkpoint, separate from HTML indexes.
+        assertTrue(gate.hasPendingInitialBootstrap("MEGA_6_45"))
+        assertFalse(gate.isInitialBootstrapCaptured("MEGA_6_45", PrimarySource.VIETVUDANH_GITHUB))
+        gate.markInitialBootstrapCaptured("MEGA_6_45", PrimarySource.VIETVUDANH_GITHUB)
         assertFalse(gate.hasPendingInitialBootstrap("MEGA_6_45"))
         assertTrue(gate.hasPendingInitialBootstrap("POWER_6_55"))
     }
