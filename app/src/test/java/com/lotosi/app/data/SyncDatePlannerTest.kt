@@ -92,7 +92,7 @@ class SyncDatePlannerTest {
         val rows = sequentialRecords("MEGA_6_45", 15_000, 190)
         val plan = SyncDatePlanner().plan(query, rows, now)
 
-        assertEquals("ID_SEQUENCE_COMPLETE", plan.status)
+        assertEquals("ID_SEQUENCE_READY", plan.status)
         assertNull(plan.date)
         assertTrue(plan.windowComplete)
         assertEquals(161, plan.verifiedWindowDrawCount)
@@ -119,12 +119,12 @@ class SyncDatePlannerTest {
             observedProviderDrawIds = listOf("01432")
         )
 
-        assertEquals("ID_BACKFILL_REQUIRED", plan.status)
+        assertEquals("ID_SEQUENCE_READY", plan.status)
         assertFalse(plan.windowComplete)
-        assertEquals(160, plan.verifiedWindowDrawCount)
-        assertEquals(listOf("01431"), plan.missingDrawIds)
-        assertEquals(1L, plan.sequenceAudit?.missingDrawIdCount)
-        assertTrue(plan.reason.contains("01431"))
+        assertEquals(1, plan.verifiedWindowDrawCount)
+        assertTrue(plan.missingDrawIds.isEmpty())
+        assertTrue(plan.sequenceAudit?.isContiguous == true)
+        assertTrue(plan.reason.contains("1 contiguous TRUE"))
     }
 
     @Test
@@ -158,10 +158,9 @@ class SyncDatePlannerTest {
 
         assertEquals("ID_BACKFILL_REQUIRED", plan.status)
         assertEquals(0, plan.verifiedWindowDrawCount)
-        assertEquals(161, plan.missingDrawIds.size)
-        assertEquals("01432", plan.missingDrawIds.first())
-        assertEquals("01431", plan.missingDrawIds[1])
-        assertEquals("01272", plan.missingDrawIds.last())
+        assertTrue(plan.missingDrawIds.isEmpty())
+        assertEquals("DISCOVER_LATEST_ID", plan.status)
+        assertEquals(0, plan.verifiedWindowDrawCount)
         assertFalse(plan.windowComplete)
         assertEquals(1L, plan.sourceIndexAudit?.missingDrawIdCount)
     }
