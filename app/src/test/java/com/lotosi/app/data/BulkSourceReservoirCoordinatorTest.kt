@@ -484,7 +484,8 @@ class BulkSourceReservoirCoordinatorTest {
         assertEquals(5, summary.counts.saved)
         assertEquals(5, manual.calls.size)
         assertTrue(manual.calls.none { it.identity.productId == "MEGA_6_45" })
-        assertEquals(15, requests.size)
+        // Four active providers are queried once for each of the five product streams.
+        assertEquals(20, requests.size)
         assertEquals(
             PrimarySource.ACTIVE_PRIMARY_SOURCES.associateWith { 5 },
             PrimarySource.ACTIVE_PRIMARY_SOURCES.associateWith { source ->
