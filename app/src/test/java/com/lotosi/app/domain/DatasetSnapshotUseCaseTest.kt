@@ -403,9 +403,19 @@ class DatasetSnapshotUseCaseTest {
         val latestSuffix = (missingNightResult as DatasetSnapshotCreateResult.CREATED).snapshot
         val suffixDecision = TrainingHistoryWindowPolicy.evaluate(latestSuffix)
         assertTrue(suffixDecision.reason, suffixDecision.eligible)
-        assertEquals(86, latestSuffix.draws.size)
-        assertEquals("01137", suffixDecision.firstDrawId)
-        assertEquals("01222", suffixDecision.lastDrawId)
+        val availableNaturalIds = missingNight.map { it.identity.drawId.toInt() }.toSet()
+        val latestNaturalId = availableNaturalIds.maxOrNull() ?: error("Missing Lotto fixture IDs.")
+        var firstLatestContiguousId = latestNaturalId
+        while (firstLatestContiguousId - 1 in availableNaturalIds) {
+            firstLatestContiguousId -= 1
+        }
+        val expectedLatestSuffix = (firstLatestContiguousId..latestNaturalId)
+            .takeLast(TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT)
+            .map { it.toString().padStart(5, '0') }
+        assertEquals(expectedLatestSuffix, latestSuffix.draws.map { it.identity.drawId })
+        assertEquals(expectedLatestSuffix.size, suffixDecision.observedDrawCount)
+        assertEquals(expectedLatestSuffix.first(), suffixDecision.firstDrawId)
+        assertEquals(expectedLatestSuffix.last(), suffixDecision.lastDrawId)
         assertEquals(0L, suffixDecision.missingDrawIdCount)
         assertEquals(setOf("DAY_13", "NIGHT_21"),
             latestSuffix.draws.map { it.identity.drawSlot }.toSet())
