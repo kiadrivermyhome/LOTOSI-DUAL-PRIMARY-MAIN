@@ -55,7 +55,7 @@ class SyncDatePlannerTest {
         }
         val plan = planner().plan(query, rows, now)
 
-        assertEquals("ID_SEQUENCE_COMPLETE", plan.status)
+        assertEquals("ID_SEQUENCE_READY", plan.status)
         assertTrue(plan.windowComplete)
         assertTrue(plan.sequenceAudit?.isContiguous == true)
         assertEquals(161, plan.verifiedWindowDrawCount)
@@ -90,12 +90,12 @@ class SyncDatePlannerTest {
             now
         )
 
-        assertEquals("ID_BACKFILL_REQUIRED", plan.status)
-        assertEquals(159, plan.missingDrawIds.size)
-        assertEquals("01595", plan.missingDrawIds.first())
-        assertEquals("01436", plan.missingDrawIds.last())
-        // The 161-ID window has 159 IDs still to fetch; the canonical sequence audit sees one internal gap between the two stored IDs.
-        assertEquals(1L, plan.sequenceAudit?.missingDrawIdCount)
+        assertEquals("ID_SEQUENCE_READY", plan.status)
+        assertEquals(1, plan.verifiedWindowDrawCount)
+        assertTrue(plan.missingDrawIds.isEmpty())
+        assertEquals(1, plan.sequenceAudit?.observedRecordCount)
+        assertTrue(plan.sequenceAudit?.isContiguous == true)
+        // Older missing history does not block use of the newest contiguous TRUE suffix.
         assertNull(plan.date)
         assertNull(plan.inspectedDate)
     }
