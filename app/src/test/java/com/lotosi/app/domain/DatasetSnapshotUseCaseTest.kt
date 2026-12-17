@@ -409,9 +409,14 @@ class DatasetSnapshotUseCaseTest {
         while (firstLatestContiguousId - 1 in availableNaturalIds) {
             firstLatestContiguousId -= 1
         }
-        val expectedLatestSuffix = (firstLatestContiguousId..latestNaturalId)
-            .takeLast(TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT)
-            .map { it.toString().padStart(5, '0') }
+        val expectedLatestSuffixIds = mutableListOf<Int>()
+        for (drawId in firstLatestContiguousId..latestNaturalId) {
+            expectedLatestSuffixIds += drawId
+        }
+        while (expectedLatestSuffixIds.size > TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT) {
+            expectedLatestSuffixIds.removeAt(0)
+        }
+        val expectedLatestSuffix = expectedLatestSuffixIds.map { it.toString().padStart(5, '0') }
         assertEquals(expectedLatestSuffix, latestSuffix.draws.map { it.identity.drawId })
         assertEquals(expectedLatestSuffix.size, suffixDecision.observedDrawCount)
         assertEquals(expectedLatestSuffix.first(), suffixDecision.firstDrawId)
