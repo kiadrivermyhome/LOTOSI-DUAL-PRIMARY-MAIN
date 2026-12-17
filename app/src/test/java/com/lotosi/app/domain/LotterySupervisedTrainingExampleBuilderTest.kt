@@ -293,7 +293,7 @@ class LotterySupervisedTrainingExampleBuilderTest {
     }
 
     @Test
-    fun supervisedTrainingBuilderRejects160DrawSnapshot() {
+    fun supervisedTrainingBuilderAccepts160DrawSnapshotWhenFeatureLookbackFits() {
         val f = fixture("MEGA_6_45", "NUMBER_CHANNELS", drawCount = 160)
         val result = LotterySupervisedTrainingExampleBuilder.build(
             f.snapshot,
@@ -304,8 +304,13 @@ class LotterySupervisedTrainingExampleBuilderTest {
                 f.dataset.schema.schemaId, f.catalog.catalogId
             )
         )
-        assertTrue(result is LotterySupervisedTrainingExampleResult.REJECTED)
-        assertTrue((result as LotterySupervisedTrainingExampleResult.REJECTED).reason.contains("161"))
+
+        assertTrue("A valid 160-draw contiguous input should be accepted: $result",
+            result is LotterySupervisedTrainingExampleResult.BUILT)
+        val example = (result as LotterySupervisedTrainingExampleResult.BUILT).example
+        assertEquals(f.targetIdentity, example.targetIdentity)
+        assertEquals(f.snapshot.snapshotId, example.sourceSnapshotId)
+        assertEquals(listOf(2, f.dataset.schema.fields.size), example.sequenceTensor.dimensions)
     }
 
     @Test
