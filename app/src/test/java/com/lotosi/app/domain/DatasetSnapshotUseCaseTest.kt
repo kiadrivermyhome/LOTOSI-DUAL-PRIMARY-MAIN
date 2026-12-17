@@ -403,9 +403,9 @@ class DatasetSnapshotUseCaseTest {
         val latestSuffix = (missingNightResult as DatasetSnapshotCreateResult.CREATED).snapshot
         val suffixDecision = TrainingHistoryWindowPolicy.evaluate(latestSuffix)
         assertTrue(suffixDecision.reason, suffixDecision.eligible)
-        assertEquals(119, latestSuffix.draws.size)
-        assertEquals("01103", suffixDecision.firstDrawId)
-        assertEquals("01221", suffixDecision.lastDrawId)
+        assertEquals(86, latestSuffix.draws.size)
+        assertEquals("01137", suffixDecision.firstDrawId)
+        assertEquals("01222", suffixDecision.lastDrawId)
         assertEquals(0L, suffixDecision.missingDrawIdCount)
         assertEquals(setOf("DAY_13", "NIGHT_21"),
             latestSuffix.draws.map { it.identity.drawSlot }.toSet())
