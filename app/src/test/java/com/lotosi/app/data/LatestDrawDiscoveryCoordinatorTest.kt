@@ -192,7 +192,7 @@ class LatestDrawDiscoveryCoordinatorTest {
             clock = fixedClock(LocalDate.of(2026, 12, 6), LocalTime.of(7, 0))
         ).discover(LatestDrawDiscoveryQuery("LOTTO_5_35", "NIGHT_21"))
 
-        assertEquals(LatestDrawDiscoveryStatus.NO_DATA, result.status)
+        assertEquals(LatestDrawDiscoveryStatus.PENDING, result.status)
         assertEquals(3, calls.size)
         assertTrue(calls.all { it == null })
         assertNull(result.refreshCandidate)
