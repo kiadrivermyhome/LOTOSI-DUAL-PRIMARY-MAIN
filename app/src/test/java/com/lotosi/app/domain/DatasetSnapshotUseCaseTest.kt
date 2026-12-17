@@ -342,7 +342,7 @@ class DatasetSnapshotUseCaseTest {
     }
 
     @Test
-    fun missingNaturalDrawIDIsRejectedBeforeDatasetSnapshotPersistence() {
+    fun missingOlderNaturalDrawIDKeepsNewestContiguousSuffixBeforePersistence() {
         val rows = listOf(
             powerRow("01430", "2026-12-02T11:00:00Z"),
             powerRow("01432", "2026-12-03T11:00:00Z")
@@ -352,13 +352,19 @@ class DatasetSnapshotUseCaseTest {
             CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
         )
 
-        assertTrue(result is DatasetSnapshotCreateResult.REJECTED)
-        assertTrue((result as DatasetSnapshotCreateResult.REJECTED).reason.contains("01431"))
-        assertTrue(store.allSnapshots().isEmpty())
+        assertTrue("The latest contiguous TRUE suffix should be retained: $result",
+            result is DatasetSnapshotCreateResult.CREATED)
+        val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
+        assertEquals(listOf("01432"), snapshot.draws.map { it.identity.drawId })
+        val decision = TrainingHistoryWindowPolicy.evaluate(snapshot)
+        assertTrue(decision.reason, decision.eligible)
+        assertEquals(1, decision.observedDrawCount)
+        assertEquals(0L, decision.missingDrawIdCount)
+        assertEquals(1, store.allSnapshots().size)
     }
 
     @Test
-    fun lottoSharedSnapshotRequiresOneContinuousIDChainAcrossBothSessions() {
+    fun lottoSharedSnapshotUsesLatestContiguousSuffixAcrossBothSessions() {
         val lottoCutoff = Instant.parse("2026-12-04T15:00:00Z")
         val cutoffDate = lottoCutoff.atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate()
         val bothSessions = completeLottoHistory(cutoffDate)
@@ -392,12 +398,18 @@ class DatasetSnapshotUseCaseTest {
             FakeReader(missingNight),
             missingNightStore
         ).execute(CreateDatasetSnapshotRequest("LOTTO_5_35", lottoCutoff))
-        assertTrue("A missing NIGHT_21 draw on one date must block the snapshot: $missingNightResult",
-            missingNightResult is DatasetSnapshotCreateResult.REJECTED)
-        assertTrue(
-            (missingNightResult as DatasetSnapshotCreateResult.REJECTED).reason.contains("010")
-        )
-        assertTrue(missingNightStore.allSnapshots().isEmpty())
+        assertTrue("The latest contiguous Lotto suffix should be retained: $missingNightResult",
+            missingNightResult is DatasetSnapshotCreateResult.CREATED)
+        val latestSuffix = (missingNightResult as DatasetSnapshotCreateResult.CREATED).snapshot
+        val suffixDecision = TrainingHistoryWindowPolicy.evaluate(latestSuffix)
+        assertTrue(suffixDecision.reason, suffixDecision.eligible)
+        assertEquals(119, latestSuffix.draws.size)
+        assertEquals("01103", suffixDecision.firstDrawId)
+        assertEquals("01221", suffixDecision.lastDrawId)
+        assertEquals(0L, suffixDecision.missingDrawIdCount)
+        assertEquals(setOf("DAY_13", "NIGHT_21"),
+            latestSuffix.draws.map { it.identity.drawSlot }.toSet())
+        assertEquals(1, missingNightStore.allSnapshots().size)
     }
 
     @Test
