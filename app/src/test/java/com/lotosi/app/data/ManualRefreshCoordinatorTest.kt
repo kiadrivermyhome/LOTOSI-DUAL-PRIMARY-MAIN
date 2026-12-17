@@ -115,7 +115,11 @@ class ManualRefreshCoordinatorTest {
         responses: Map<PrimarySource, SourceFetchResult>,
         historyResult: CanonicalDrawWriteResult = CanonicalDrawWriteResult.INSERTED,
         clock: () -> Instant = { evaluatedAt },
-        adapterSources: List<PrimarySource> = PrimarySource.ACTIVE_PRIMARY_SOURCES.toList(),
+        adapterSources: List<PrimarySource> = listOf(
+            PrimarySource.XSKT_COM_VN,
+            PrimarySource.MINH_CHINH,
+            PrimarySource.MINH_NGOC_NET_VN
+        ),
         auditWriteFailure: Boolean = false,
         evidenceAppendFailure: Boolean = false,
         adapterFailures: Map<PrimarySource, Exception> = emptyMap()
