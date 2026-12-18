@@ -10,6 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Duration
 import java.time.Instant
 
 class SyncDatePlannerTest {
@@ -213,6 +214,37 @@ class SyncDatePlannerTest {
         assertTrue(plan.windowComplete)
         assertEquals(161, plan.verifiedWindowDrawCount)
         assertEquals(emptyList<String>(), plan.missingDrawIds)
+    }
+
+    @Test
+    fun readinessUsesNaturalDrawCountAcrossDifferentCalendarSpans() {
+        val powerRows = sequentialRecords("POWER_6_55", 20_000, 161)
+        val lottoRows = sequentialRecords("LOTTO_5_35", 10_000, 161)
+        val powerSpanDays = Duration.between(
+            powerRows.first().identity.drawAt,
+            powerRows.last().identity.drawAt
+        ).toDays()
+        val lottoSpanDays = Duration.between(
+            lottoRows.first().identity.drawAt,
+            lottoRows.last().identity.drawAt
+        ).toDays()
+
+        assertTrue("Three-draws-per-week stream spans more than one calendar year.", powerSpanDays > 365)
+        assertTrue("Two-session daily Lotto stream spans less than one calendar year.", lottoSpanDays < 365)
+
+        val powerPlan = SyncDatePlanner().plan(
+            LatestDrawDiscoveryQuery("POWER_6_55", "EVENING"), powerRows, now
+        )
+        val lottoPlan = SyncDatePlanner().plan(
+            LatestDrawDiscoveryQuery("LOTTO_5_35", DatasetSnapshotScope.ALL_SESSIONS),
+            lottoRows,
+            now
+        )
+
+        assertEquals("ID_SEQUENCE_READY", powerPlan.status)
+        assertEquals("ID_SEQUENCE_READY", lottoPlan.status)
+        assertEquals(161, powerPlan.verifiedWindowDrawCount)
+        assertEquals(161, lottoPlan.verifiedWindowDrawCount)
     }
 
     @Test
