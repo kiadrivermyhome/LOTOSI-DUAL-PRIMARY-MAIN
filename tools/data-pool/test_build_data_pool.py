@@ -335,23 +335,17 @@ class DataPoolBuilderTest(unittest.TestCase):
             pool.build_archive(self.database, self.evidence, self.archive)
         self.assertFalse(self.archive.exists())
 
-    def test_preserves_all_history_well_beyond_the_latest161_training_window(self):
+    def test_rejects_pool_with_more_than_161_canonical_draws_even_when_under_200_raw_limit(self):
         self.make_database(per_stream=190)
         pool.build_archive(self.database, self.evidence, self.archive)
-        manifest = pool.validate_archive(self.archive)
-        self.assertEqual("READY", manifest["status"])
-        self.assertEqual(950, manifest["totalCanonicalRecords"])
-        self.assertTrue(all(count == 190 for count in manifest["streamCounts"].values()))
-        self.assertEqual(190, manifest["streamCounts"]["POWER_6_55::EVENING"])
-        self.assertEqual(190, manifest["streamCounts"]["LOTTO_5_35::ALL_SESSIONS"])
+        with self.assertRaisesRegex(pool.PoolValidationError, "requires exactly 161 consecutive TRUE draws"):
+            pool.validate_archive(self.archive)
 
-    def test_accepts_pool_when_streams_have_fewer_than_161_verified_draws(self):
+    def test_rejects_pool_when_any_stream_has_fewer_than_161_verified_draws(self):
         self.make_database(per_stream=160)
         pool.build_archive(self.database, self.evidence, self.archive)
-        manifest = pool.validate_archive(self.archive)
-        self.assertEqual("READY", manifest["status"])
-        self.assertEqual(800, manifest["totalCanonicalRecords"])
-        self.assertTrue(all(count == 160 for count in manifest["streamCounts"].values()))
+        with self.assertRaisesRegex(pool.PoolValidationError, "requires exactly 161 consecutive TRUE draws"):
+            pool.validate_archive(self.archive)
 
     def test_refuses_pool_if_evidence_metadata_record_is_missing(self):
         self.make_database()

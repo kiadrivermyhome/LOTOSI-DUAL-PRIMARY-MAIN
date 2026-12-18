@@ -114,19 +114,18 @@ class TrainingHistoryWindowPolicyTest {
     }
 
     @Test
-    fun allFiveProductsAcceptUpTo160RowsWhenTheAvailableSuffixIsContinuous() {
+    fun allFiveProductsReject160RowsBecauseCanonicalRequiresExactly161() {
         LotteryProduct.entries.forEach { product ->
             val selected = TrainingHistoryWindowPolicy.selectInputWindow(
                 product.productId,
                 sequentialDraws(product.productId, 160),
                 Instant.parse("2026-12-11T23:59:00Z")
             )
-            assertTrue(product.productId + ": " + selected.reason, selected.ready)
+            assertFalse(product.productId + ": " + selected.reason, selected.ready)
             assertEquals(161, selected.requiredDrawCount)
             assertEquals(160, selected.availableNaturalDrawCount)
-            assertEquals(160, selected.inputWindowDrawCount)
-            assertEquals(160, selected.selectedDraws.size)
-            assertTrue(selected.sequence?.isContiguous == true)
+            assertEquals(0, selected.inputWindowDrawCount)
+            assertTrue(selected.selectedDraws.isEmpty())
         }
     }
 
@@ -139,13 +138,13 @@ class TrainingHistoryWindowPolicyTest {
         val selected = TrainingHistoryWindowPolicy.selectInputWindow(
             productId, rows, Instant.parse("2026-12-11T23:59:00Z")
         )
-        assertTrue(selected.reason, selected.ready)
+        assertFalse(selected.reason, selected.ready)
         assertEquals(161, selected.requiredDrawCount)
-        assertEquals(89, selected.inputWindowDrawCount)
+        assertEquals(161, selected.inputWindowDrawCount)
         assertEquals(189, selected.availableNaturalDrawCount)
-        assertTrue(selected.sequence?.isContiguous == true)
-        assertEquals(0L, selected.sequence?.missingDrawIdCount)
-        assertEquals("10101", selected.selectedDraws.first().identity.drawId)
+        assertFalse(selected.sequence?.isContiguous == true)
+        assertEquals(1L, selected.sequence?.missingDrawIdCount)
+        assertEquals("10029", selected.selectedDraws.first().identity.drawId)
         assertEquals("10189", selected.selectedDraws.last().identity.drawId)
     }
 
@@ -167,7 +166,7 @@ class TrainingHistoryWindowPolicyTest {
     }
 
     @Test
-    fun trainingAdmissionAcceptsShorterContinuousInputWithoutChangingThe161DrawCap() {
+    fun trainingAdmissionRejectsAnyInputShorterThanExactly161Draws() {
         LotteryProduct.entries.forEach { product ->
             val enough = TrainingHistoryWindowPolicy.evaluate(
                 snapshot(product.productId, sequentialDraws(product.productId, 161))
@@ -180,7 +179,7 @@ class TrainingHistoryWindowPolicyTest {
             val oneShort = TrainingHistoryWindowPolicy.evaluate(
                 snapshot(product.productId, sequentialDraws(product.productId, 160))
             )
-            assertTrue(product.productId + ": " + oneShort.reason, oneShort.eligible)
+            assertFalse(product.productId + ": " + oneShort.reason, oneShort.eligible)
             assertEquals(161, oneShort.requiredDrawCount)
             assertEquals(160, oneShort.observedDrawCount)
             assertTrue(oneShort.sequenceComplete)

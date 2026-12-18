@@ -97,21 +97,21 @@ object TrainingHistoryWindowPolicy {
 
         val groupedByNumericId = draws.groupBy { BigInteger(it.identity.drawId) }.toSortedMap()
         val available = groupedByNumericId.size
-        if (available == 0) {
-            return selectionRejected(0, INPUT_WINDOW_DRAW_COUNT, 0, emptyList(), null,
-                "No verified natural Draw IDs are available for training.")
+        if (available < INPUT_WINDOW_DRAW_COUNT) {
+            return selectionRejected(
+                0,
+                INPUT_WINDOW_DRAW_COUNT,
+                available,
+                emptyList(),
+                null,
+                "Exactly 161 consecutive natural Draw IDs are required; only ${available} are available."
+            )
         }
 
-        // Keep up to 161 newest, consecutive natural IDs. A shorter contiguous
-        // suffix is valid; it must not be rejected for lacking data depth.
-        val selectedGroups = mutableListOf<List<DatasetSnapshotDraw>>()
-        var expected = groupedByNumericId.lastKey()
-        while (selectedGroups.size < INPUT_WINDOW_DRAW_COUNT) {
-            val group = groupedByNumericId[expected] ?: break
-            selectedGroups += group
-            expected = expected.subtract(BigInteger.ONE)
-        }
-        val selected = selectedGroups.asReversed().flatten().sortedWith { first, second ->
+        // Canonical input is exactly the latest 161 consecutive natural Draw IDs.
+        // A gap in that latest window blocks selection; older rows cannot replace it.
+        val latestGroups = groupedByNumericId.entries.toList().takeLast(INPUT_WINDOW_DRAW_COUNT)
+        val selected = latestGroups.flatMap { it.value }.sortedWith { first, second ->
             val idOrder = DrawIdSequenceAuditor.compareNaturalDrawIds(
                 first.identity.drawId, second.identity.drawId
             )
@@ -121,13 +121,18 @@ object TrainingHistoryWindowPolicy {
             )
         }
         val sequence = DrawIdSequenceAuditor.audit(productId, selected.map { it.identity.drawId })
-        val ready = selected.isNotEmpty() && sequence.isContiguous &&
-            selected.size <= INPUT_WINDOW_DRAW_COUNT
+        val countReady = available >= INPUT_WINDOW_DRAW_COUNT &&
+            latestGroups.size == INPUT_WINDOW_DRAW_COUNT &&
+            selected.size == INPUT_WINDOW_DRAW_COUNT &&
+            sequence.observedRecordCount == INPUT_WINDOW_DRAW_COUNT
+        val ready = countReady && sequence.isContiguous
         val reason = when {
-            !ready -> "Latest verified Draw IDs do not form a consecutive sequence: " + sequence.reason
-            selected.size < INPUT_WINDOW_DRAW_COUNT ->
-                "Selected all ${selected.size} available latest consecutive TRUE Draw IDs; 161 is a preferred cap, not a minimum."
-            else -> "Selected the latest 161 consecutive natural Draw IDs."
+            !countReady ->
+                "Training blocked: exactly 161 natural Draw IDs are required; observed ${selected.size}."
+            !sequence.isContiguous ->
+                "The latest 161 natural Draw IDs are not one continuous sequence: " + sequence.reason
+            else -> "Selected exactly 161 consecutive natural Draw IDs " +
+                sequence.firstDrawId + " → " + sequence.lastDrawId + "."
         }
         return DrawIdInputWindowSelection(
             ready = ready,
@@ -195,16 +200,15 @@ object TrainingHistoryWindowPolicy {
             productId = product.productId,
             chronologicalDrawIds = snapshot.draws.map { it.identity.drawId }
         )
-        val countReady = snapshot.draws.isNotEmpty() &&
-            snapshot.draws.size <= INPUT_WINDOW_DRAW_COUNT &&
-            sequence.observedRecordCount == snapshot.draws.size
-        val eligible = validScope && sequence.isContiguous && countReady
+        val countReady = snapshot.draws.size == INPUT_WINDOW_DRAW_COUNT &&
+            sequence.observedRecordCount == INPUT_WINDOW_DRAW_COUNT
+        val eligible = validScope && countReady && sequence.isContiguous
         val reason = when {
+            !countReady ->
+                "Training blocked: exactly 161 natural Draw IDs are required; observed " +
+                    sequence.observedRecordCount + "."
             !sequence.isContiguous -> "Training blocked: " + sequence.reason
-            !countReady -> "Training blocked: no valid latest consecutive natural Draw IDs are available."
-            snapshot.draws.size < INPUT_WINDOW_DRAW_COUNT ->
-                "Training input accepted with ${snapshot.draws.size} latest consecutive verified draws; 161 is a preferred cap, not a minimum."
-            else -> "Selected the latest 161 consecutive natural Draw IDs " +
+            else -> "Selected exactly 161 consecutive natural Draw IDs " +
                 sequence.firstDrawId + " → " + sequence.lastDrawId + "."
         }
 

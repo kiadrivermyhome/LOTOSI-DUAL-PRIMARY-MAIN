@@ -307,8 +307,14 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         self.assertEqual(1000, len(audits))
         self.assertTrue(all(row.status == "TRUE" for row in audits))
         source_report = {
+            "sourceQuorumWindowReady": True,
             "streams": {
-                scope: {"latestObservedDrawId": "00200"}
+                scope: {
+                    "latestObservedDrawId": "00200",
+                    "latestTrueDrawId": "00200",
+                    "latestContiguousTrueDrawCount": 200,
+                    "quorumWindowReady": True,
+                }
                 for scope in parser.STREAMS
             },
             "rawCaptureSummary": {
@@ -316,14 +322,15 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             },
         }
         selected, windows = builder.select_latest_canonical_window(audits, source_report)
-        self.assertEqual(1000, len(selected))
+        self.assertEqual(805, len(selected))
         self.assertEqual(5, len(windows))
         for scope, window in windows.items():
             with self.subTest(scope=scope):
                 rows = [row for row in selected if row.product_id == parser.STREAMS[scope][0]]
-                self.assertEqual(200, len(rows))
+                self.assertEqual(161, len(rows))
+                self.assertEqual(161, window["drawCount"])
                 self.assertEqual("00200", window["latestDrawId"])
-                self.assertEqual("00001", window["oldestDrawId"])
+                self.assertEqual("00040", window["oldestDrawId"])
                 self.assertTrue(all(row.status == "TRUE" for row in rows))
 
     def test_raw_199_and_198_draws_are_accepted_when_latest_161_are_true(self):
@@ -374,12 +381,12 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                 self.assertEqual([], builder.source_window_blockers(source_report))
 
                 selected, windows = builder.select_latest_canonical_window(audits, source_report)
-                self.assertEqual(available_count * 5, len(selected))
+                self.assertEqual(805, len(selected))
                 self.assertEqual(5, len(windows))
                 self.assertTrue(all(
-                    window["drawCount"] == available_count
+                    window["drawCount"] == 161
                     and window["latestDrawId"] == str(available_count).zfill(5)
-                    and window["oldestDrawId"] == "00001"
+                    and window["oldestDrawId"] == str(available_count - 160).zfill(5)
                     for window in windows.values()
                 ))
 
@@ -408,6 +415,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             source_report = {
                 "streams": {
                     scope: {"latestObservedDrawId": "00200",
+                            "latestTrueDrawId": "00200",
                             "latestContiguousTrueDrawCount": 161,
                             "quorumWindowReady": True}
                     for scope in parser.STREAMS

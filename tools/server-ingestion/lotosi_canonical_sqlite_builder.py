@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build LOTOSI SQLite v3 with up to 200 latest consecutive verified TRUE draws per stream.
+"""Build LOTOSI SQLite v3 with exactly 161 latest consecutive verified TRUE draws per stream.
 
 The resulting directory is staging input for the existing manual
 publish-data-pool workflow. This script never publishes a Release or changes APK data.
@@ -345,7 +345,7 @@ def build_sqlite_database(
 
 
 def source_window_blockers(source_report: dict[str, Any]) -> list[str]:
-    """Validate report structure only; data depth is never a publication gate."""
+    """Require the latest observed anchor and its exact 161-ID TRUE suffix per stream."""
     streams = source_report.get("streams")
     if not isinstance(streams, dict):
         return ["Source reconciliation report has no stream diagnostics."]
@@ -353,24 +353,27 @@ def source_window_blockers(source_report: dict[str, Any]) -> list[str]:
     if set(streams) != expected:
         return [f"Required stream set mismatch: expected={sorted(expected)}, actual={sorted(streams)}"]
     blockers: list[str] = []
+    if source_report.get("sourceQuorumWindowReady") is not True:
+        blockers.append("Global sourceQuorumWindowReady flag is not true.")
     for scope in sorted(expected):
         stream = streams[scope]
         latest_observed = stream.get("latestObservedDrawId")
         latest_true = stream.get("latestTrueDrawId")
-        if (
-            latest_observed is not None
-            and str(latest_observed).isdigit()
-            and "latestTrueDrawId" in stream
-            and (
-                latest_true is None
-                or not str(latest_true).isdigit()
-                or int(latest_true) < int(latest_observed)
-            )
-        ):
+        contiguous = int(stream.get("latestContiguousTrueDrawCount", 0) or 0)
+        if latest_observed is None or not str(latest_observed).isdigit():
+            blockers.append(f"{scope}: latest observed natural Draw ID is missing or invalid.")
+        elif latest_true != latest_observed:
             blockers.append(
-                f"{scope}: newest observed draw {latest_observed} is not verified TRUE "
-                f"(latest TRUE={latest_true}); stale Canonical window is blocked."
+                f"{scope}: latest observed draw {latest_observed} is not verified TRUE "
+                f"(latest TRUE={latest_true}); Canonical admission is blocked."
             )
+        if contiguous < parser.TRAINING_WINDOW_DRAWS:
+            blockers.append(
+                f"{scope}: only {contiguous} consecutive TRUE IDs from latest observed "
+                f"Draw ID {latest_observed!r}; exactly {parser.TRAINING_WINDOW_DRAWS} required."
+            )
+        if stream.get("quorumWindowReady") is not True:
+            blockers.append(f"{scope}: quorumWindowReady is not true.")
     return blockers
 
 
@@ -378,39 +381,50 @@ def select_latest_canonical_window(
     audits: list[parser.DrawAudit],
     source_report: dict[str, Any],
 ) -> tuple[list[parser.DrawAudit], dict[str, dict[str, Any]]]:
-    """Retain up to 200 latest consecutive TRUE draws from each stream.
+    """Select exactly the latest 161 consecutive 2-of-4 TRUE draws per stream."""
+    blockers = source_window_blockers(source_report)
+    if blockers:
+        raise CanonicalBuildBlocked("; ".join(blockers[:20]))
 
-    A shorter contiguous suffix is valid. No minimum-depth threshold is used.
-    The training layer may select up to 161 rows from this retained pool.
-    """
     selected: list[parser.DrawAudit] = []
     windows: dict[str, dict[str, Any]] = {}
     streams = source_report.get("streams", {})
+    required_count = parser.TRAINING_WINDOW_DRAWS
     for scope, (product, slots) in parser.STREAMS.items():
-        stream = streams.get(scope, {})
-        latest_value = stream.get("latestObservedDrawId")
+        stream = streams[scope]
+        latest_value = str(stream["latestObservedDrawId"])
+        latest = int(latest_value)
         by_id = {
             audit.draw_id: audit for audit in audits
             if audit.product_id == product and audit.draw_slot in slots
         }
-        ordered: list[parser.DrawAudit] = []
-        if latest_value is not None and str(latest_value).isdigit():
-            cursor = int(latest_value)
-            while len(ordered) < parser.RAW_DRAW_WINDOW_SIZE and cursor > 0:
-                draw_id = str(cursor).zfill(5)
-                audit = by_id.get(draw_id)
-                if audit is None or audit.status != "TRUE":
-                    break
-                ordered.append(audit)
-                cursor -= 1
+        required_ids = [
+            str(value).zfill(5)
+            for value in range(latest, latest - required_count, -1)
+        ]
+        missing = [draw_id for draw_id in required_ids if draw_id not in by_id]
+        non_true = [
+            draw_id for draw_id in required_ids
+            if draw_id in by_id and by_id[draw_id].status != "TRUE"
+        ]
+        if missing or non_true:
+            raise CanonicalBuildBlocked(
+                f"{scope}: cannot form exactly {required_count} latest consecutive TRUE draws; "
+                f"missing={missing[:10]}, non_true={non_true[:10]}."
+            )
+        ordered = [by_id[draw_id] for draw_id in required_ids]
         selected.extend(ordered)
         windows[scope] = {
             "drawCount": len(ordered),
-            "latestDrawId": ordered[0].draw_id if ordered else None,
-            "oldestDrawId": ordered[-1].draw_id if ordered else None,
-            "trainingWindowPreferred": min(len(ordered), parser.TRAINING_WINDOW_DRAWS),
-            "status": "UP_TO_200_LATEST_CONSECUTIVE_TRUE",
+            "latestDrawId": ordered[0].draw_id,
+            "oldestDrawId": ordered[-1].draw_id,
+            "trainingWindowDraws": required_count,
+            "status": "EXACT_161_LATEST_CONSECUTIVE_TRUE",
         }
+    if len(selected) != required_count * len(parser.STREAMS):
+        raise CanonicalBuildBlocked(
+            f"Canonical window must contain exactly {required_count} rows per stream."
+        )
     return selected, windows
 
 
@@ -610,7 +624,7 @@ def build_from_raw_archive(
             and str(item.get("drawId")).zfill(5) in selected_draw_ids[item["product"]]
         ]
         readiness["canonicalWindowSelection"] = canonical_windows
-        readiness["canonicalWindowRowsMaximum"] = parser.RAW_DRAW_WINDOW_SIZE * len(parser.STREAMS)
+        readiness["canonicalWindowRowsExpected"] = parser.TRAINING_WINDOW_DRAWS * len(parser.STREAMS)
 
         admission_blockers = stored_evidence_admission_blockers(
             canonical_records, canonical_audits, manifest, bodies
@@ -626,7 +640,7 @@ def build_from_raw_archive(
         staged_evidence = preflight_dir / "app_files" / "master-raw-lake" / "verified-source-evidence"
         # The preflight report evaluates all observations in the 200-draw input
         # window. Rebuild the APK-facing evidence directory from only the active
-        # up to 200 TRUE rows per product so older rows slide out of the working Data Pool.
+        # exactly 161 latest consecutive TRUE rows per product so older rows slide out of the working Data Pool.
         shutil.rmtree(staged_evidence, ignore_errors=True)
         parser.add_raw_blobs(canonical_records, manifest, bodies, preflight_dir)
         final_evidence = output_dir / "app_files" / "master-raw-lake" / "verified-source-evidence"
@@ -640,7 +654,7 @@ def build_from_raw_archive(
             )
             # The production Data Pool validator is the final gate for SQLite v3,
             # payload schemas, evidence metadata/raw SHA, 2-source references,
-            # natural IDs, chronology, and a maximum of 200 records per stream.
+            # natural IDs, chronology, and exactly 161 consecutive records per stream.
             with tempfile.TemporaryDirectory(prefix="lotosi-canonical-validate-") as validation:
                 validation_archive = Path(validation) / "LOTOSI_DATA_POOL_VALIDATION.zip"
                 pool.build_archive(database_path, final_evidence, validation_archive)
@@ -669,7 +683,7 @@ def build_from_raw_archive(
         "canonicalDatabaseBytes": database_path.stat().st_size,
         "canonicalDatabaseSha256": pool.sha256_file(database_path),
         "dataPoolValidation": validation_manifest,
-        "canonicalAdmission": "2_OF_4_TRUE_UP_TO_200_NO_MINIMUM_DEPTH",
+        "canonicalAdmission": "2_OF_4_TRUE_EXACT_161_LATEST_CONSECUTIVE",
         "trainingEligible": False,
         "releasePublished": False,
         "notice": "Staging artifact only. The existing manual publish-data-pool workflow must validate source-run provenance before publishing data-pool-current.",

@@ -30,7 +30,8 @@ RAW_CAPTURE_PREFIX = "app_files/master-raw-lake/unparsed-captures/"
 DATABASE_VERSION = 3
 DATA_POOL_FORMAT_VERSION = 2
 MAX_DRAWS_PER_STREAM = 200
-TRAINING_WINDOW_DRAWS = 161
+CANONICAL_DRAWS_PER_STREAM = 161
+TRAINING_WINDOW_DRAWS = CANONICAL_DRAWS_PER_STREAM
 MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
 MAX_CONTENT_FILE_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_CONTENT_BYTES = 512 * 1024 * 1024
@@ -588,10 +589,18 @@ def validate_archive(archive: Path, max_draws: int = MAX_DRAWS_PER_STREAM) -> di
         )
 
         counts = {scope: len(by_scope.get(scope, [])) for scope in STREAMS}
-        for scope, scope_rows in by_scope.items():
+        for scope in STREAMS:
+            scope_rows = by_scope.get(scope, [])
             ordered_rows = sorted(scope_rows, key=lambda row: int(row[1]))
             require(len(ordered_rows) <= max_draws,
-                    f"Data pool exceeds the {max_draws}-draw retention limit in {scope}.")
+                    f"Raw input exceeds the {max_draws}-draw retention limit in {scope}.")
+            require(len(ordered_rows) == CANONICAL_DRAWS_PER_STREAM,
+                    f"Canonical Data Pool requires exactly {CANONICAL_DRAWS_PER_STREAM} consecutive TRUE draws in {scope}; observed {len(ordered_rows)}.")
+            canonical_ids = [int(row[1]) for row in ordered_rows]
+            require(
+                all(right == left + 1 for left, right in zip(canonical_ids, canonical_ids[1:])),
+                f"Canonical Data Pool Draw IDs are not exactly {CANONICAL_DRAWS_PER_STREAM} consecutive IDs in {scope}.",
+            )
             chronological_ids = [
                 int(row[1]) for row in sorted(scope_rows, key=lambda row: row[2])
             ]
@@ -612,8 +621,10 @@ def validate_archive(archive: Path, max_draws: int = MAX_DRAWS_PER_STREAM) -> di
         "status": "READY",
         "createdAtUtc": datetime.now(timezone.utc).isoformat(),
         "databaseSchemaVersion": DATABASE_VERSION,
-        "maximumDrawsPerStream": max_draws,
-        "trainingWindowPreferred": TRAINING_WINDOW_DRAWS,
+        "maximumRawDrawsPerStream": max_draws,
+        "maximumDrawsPerStream": CANONICAL_DRAWS_PER_STREAM,
+        "canonicalDrawsPerStream": CANONICAL_DRAWS_PER_STREAM,
+        "trainingWindowDraws": TRAINING_WINDOW_DRAWS,
         "totalCanonicalRecords": len(rows),
         "totalEvidenceReferences": len(evidence_rows),
         "evidenceMetadataRecordCount": metadata_record_count,
