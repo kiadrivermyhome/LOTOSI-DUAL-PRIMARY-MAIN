@@ -389,7 +389,7 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual(0, second_meta["htmlPagesParsed"])
         self.assertEqual(2, second_meta["htmlPagesReusedFromParsedCache"])
 
-    def test_true_two_of_three_receipt_is_immutable_and_reused_after_archive_restore(self):
+    def test_true_two_of_four_receipt_is_immutable_and_reused_after_archive_restore(self):
         manifest = raw_lake.empty_manifest()
         bodies = {}
         rows = []
@@ -418,8 +418,8 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual("TRUE", manifest["verificationReceipts"][receipt_key]["status"])
         self.assertTrue(manifest["verificationReceipts"][receipt_key]["immutable"])
 
-        # A third source appears later and disagrees. The earlier exact 2-source
-        # TRUE mark remains final; it must not invoke another 2-of-3 comparison.
+        # An additional source appears later and disagrees. The earlier exact 2-source
+        # TRUE mark remains final; it must not invoke another 2-of-4 comparison.
         dissent_result = {"mainNumbers": ["1", "5", "10", "14", "35"], "specialNumber": "8"}
         item, candidate, body = capture(
             "MINH_NGOC_NET_VN", "LOTTO_5_35", result=dissent_result
@@ -506,7 +506,7 @@ class ServerParserSchemaTests(unittest.TestCase):
             "MINH_NGOC_NET_VN": ["01597"],
         }, mismatch["sourceDrawIds"])
 
-        # Keep exact source IDs and the exact-identity 2-of-3 vote unchanged.
+        # Keep exact source IDs and the exact-identity 2-of-4 vote unchanged.
         audits = parser.verify_reconciliation(rows)
         by_id = {audit.draw_id: audit for audit in audits}
         self.assertEqual({"01597", "01598"}, set(by_id))

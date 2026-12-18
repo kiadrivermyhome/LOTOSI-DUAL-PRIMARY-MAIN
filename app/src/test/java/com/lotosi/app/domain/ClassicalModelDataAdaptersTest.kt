@@ -249,7 +249,7 @@ class ClassicalModelDataAdaptersTest {
     }
 
     @Test
-    fun bothClassicalTrainingAdaptersAccept160ContiguousDrawsWhenCatalogLookbackFits() {
+    fun bothClassicalTrainingAdaptersReject160ContiguousDraws() {
         val f = fixture("MEGA_6_45", "NUMBER_CHANNELS", drawCount = 160)
         val arima = ArimaTrainingSeriesBuilder.build(
             f.snapshot, BuildArimaSeriesRequest("AI_MEGA", f.target)
@@ -259,15 +259,10 @@ class ClassicalModelDataAdaptersTest {
             BuildTabularExampleRequest("AI_MEGA", f.target, f.dataset.schema.schemaId, f.catalog.catalogId)
         )
 
-        assertTrue(arima is ArimaSeriesResult.BUILT)
-        val series = (arima as ArimaSeriesResult.BUILT).series
-        assertEquals(45, series.size)
-        assertEquals(159, series.first().priorHistory.size)
-        assertEquals(f.target, series.first().target.identity)
-
-        assertTrue(tabular is TabularExampleResult.BUILT)
-        assertEquals(45, (tabular as TabularExampleResult.BUILT).example.rows.size)
-        assertEquals(f.target, tabular.example.targetIdentity)
+        assertTrue(arima is ArimaSeriesResult.REJECTED)
+        assertTrue((arima as ArimaSeriesResult.REJECTED).reason.contains("161"))
+        assertTrue(tabular is TabularExampleResult.REJECTED)
+        assertTrue((tabular as TabularExampleResult.REJECTED).reason.contains("161"))
     }
 
     @Test

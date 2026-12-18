@@ -144,7 +144,7 @@ class TrainingHistoryWindowPolicyTest {
         assertEquals(189, selected.availableNaturalDrawCount)
         assertFalse(selected.sequence?.isContiguous == true)
         assertEquals(1L, selected.sequence?.missingDrawIdCount)
-        assertEquals("10029", selected.selectedDraws.first().identity.drawId)
+        assertEquals("10028", selected.selectedDraws.first().identity.drawId)
         assertEquals("10189", selected.selectedDraws.last().identity.drawId)
     }
 

@@ -342,7 +342,7 @@ class DatasetSnapshotUseCaseTest {
     }
 
     @Test
-    fun missingOlderNaturalDrawIDKeepsNewestContiguousSuffixBeforePersistence() {
+    fun missingNaturalDrawIDBlocksSnapshotBeforePersistenceWhen161WindowIsNotComplete() {
         val rows = listOf(
             powerRow("01430", "2026-12-02T11:00:00Z"),
             powerRow("01432", "2026-12-03T11:00:00Z")
@@ -352,15 +352,10 @@ class DatasetSnapshotUseCaseTest {
             CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
         )
 
-        assertTrue("The latest contiguous TRUE suffix should be retained: $result",
-            result is DatasetSnapshotCreateResult.CREATED)
-        val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
-        assertEquals(listOf("01432"), snapshot.draws.map { it.identity.drawId })
-        val decision = TrainingHistoryWindowPolicy.evaluate(snapshot)
-        assertTrue(decision.reason, decision.eligible)
-        assertEquals(1, decision.observedDrawCount)
-        assertEquals(0L, decision.missingDrawIdCount)
-        assertEquals(1, store.allSnapshots().size)
+        assertTrue("Canonical snapshot must require exactly 161 consecutive TRUE IDs: $result",
+            result is DatasetSnapshotCreateResult.REJECTED)
+        assertTrue((result as DatasetSnapshotCreateResult.REJECTED).reason.contains("161"))
+        assertTrue(store.allSnapshots().isEmpty())
     }
 
     @Test
@@ -398,33 +393,12 @@ class DatasetSnapshotUseCaseTest {
             FakeReader(missingNight),
             missingNightStore
         ).execute(CreateDatasetSnapshotRequest("LOTTO_5_35", lottoCutoff))
-        assertTrue("The latest contiguous Lotto suffix should be retained: $missingNightResult",
-            missingNightResult is DatasetSnapshotCreateResult.CREATED)
-        val latestSuffix = (missingNightResult as DatasetSnapshotCreateResult.CREATED).snapshot
-        val suffixDecision = TrainingHistoryWindowPolicy.evaluate(latestSuffix)
-        assertTrue(suffixDecision.reason, suffixDecision.eligible)
-        val availableNaturalIds = missingNight.map { it.identity.drawId.toInt() }.toSet()
-        val latestNaturalId = availableNaturalIds.maxOrNull() ?: error("Missing Lotto fixture IDs.")
-        var firstLatestContiguousId = latestNaturalId
-        while (firstLatestContiguousId - 1 in availableNaturalIds) {
-            firstLatestContiguousId -= 1
-        }
-        val expectedLatestSuffixIds = mutableListOf<Int>()
-        for (drawId in firstLatestContiguousId..latestNaturalId) {
-            expectedLatestSuffixIds += drawId
-        }
-        while (expectedLatestSuffixIds.size > TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT) {
-            expectedLatestSuffixIds.removeAt(0)
-        }
-        val expectedLatestSuffix = expectedLatestSuffixIds.map { it.toString().padStart(5, '0') }
-        assertEquals(expectedLatestSuffix, latestSuffix.draws.map { it.identity.drawId })
-        assertEquals(expectedLatestSuffix.size, suffixDecision.observedDrawCount)
-        assertEquals(expectedLatestSuffix.first(), suffixDecision.firstDrawId)
-        assertEquals(expectedLatestSuffix.last(), suffixDecision.lastDrawId)
-        assertEquals(0L, suffixDecision.missingDrawIdCount)
-        assertEquals(setOf("DAY_13", "NIGHT_21"),
-            latestSuffix.draws.map { it.identity.drawSlot }.toSet())
-        assertEquals(1, missingNightStore.allSnapshots().size)
+        assertTrue("A missing session ID inside the latest 161-draw window must block Canonical snapshot: $missingNightResult",
+            missingNightResult is DatasetSnapshotCreateResult.REJECTED)
+        assertTrue(
+            (missingNightResult as DatasetSnapshotCreateResult.REJECTED).reason.contains("161")
+        )
+        assertTrue(missingNightStore.allSnapshots().isEmpty())
     }
 
     @Test

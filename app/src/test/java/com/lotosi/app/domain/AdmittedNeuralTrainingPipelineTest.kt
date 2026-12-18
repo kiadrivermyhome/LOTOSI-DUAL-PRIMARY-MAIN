@@ -378,7 +378,7 @@ class AdmittedNeuralTrainingPipelineTest {
         assertTrue(result is NeuralTrainingPipelineResult.Blocked)
         assertTrue(
             (result as NeuralTrainingPipelineResult.Blocked).admission.reason
-                .contains("missing", ignoreCase = true)
+                .contains("161")
         )
         assertEquals(0, executor.calls)
         assertNull(receipts.read("run-001"))

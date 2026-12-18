@@ -1369,7 +1369,7 @@ def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audi
         "canonicalRowsCreated": 0,
         "canonicalAdmission": "NOT_RUN",
         "trainingEligible": False,
-        "notice": "2-of-4 TRUE is source quorum only; there is no minimum depth gate. Up to 200 latest records are retained and up to 161 latest consecutive TRUE records are preferred for training.",
+        "notice": "RAW intake retains up to 200 latest draw IDs per stream. Canonical Data Pool admission requires exactly 161 latest consecutive TRUE draw IDs per stream with 2-of-4 source quorum. Training/OOS retains its independent 365-day coverage gate.",
         "audits": report_audits,
         "invalid": invalid,
     }
