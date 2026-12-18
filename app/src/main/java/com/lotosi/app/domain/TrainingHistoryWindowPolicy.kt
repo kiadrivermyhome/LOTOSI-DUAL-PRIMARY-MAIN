@@ -155,7 +155,7 @@ object TrainingHistoryWindowPolicy {
             return rejected(
                 snapshot,
                 "Training blocked: registered feature Catalog requires " + featureRequiredCount +
-                    " draws including target; the preferred input cap is 161.",
+                    " draws including target; this exceeds the fixed 161-draw input contract.",
                 required
             )
         }
