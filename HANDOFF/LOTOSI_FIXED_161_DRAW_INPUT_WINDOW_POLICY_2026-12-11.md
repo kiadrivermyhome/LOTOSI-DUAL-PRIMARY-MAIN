@@ -22,11 +22,25 @@ Selection is by provider-issued natural Draw ID, not elapsed days or calendar co
 
 For LOTTO 5/35, the 161 records form one product-wide stream. Each row retains its actual `DAY_13` or `NIGHT_21` identity. Do not build 161 records per session or 322 records total. The exact target session remains attached to its forecast and evaluation receipt.
 
+### 1B. Training coverage is draw-count based, not calendar-day based
+
+There is no independent 365-calendar-day minimum for Training or Feature readiness. A calendar-day gate misrepresents products with different draw frequencies: LOTTO 5/35 produces two natural draw IDs per day, while the other product streams produce fewer IDs per week. Requiring 365 days therefore over-collects LOTTO history while potentially leaving lower-frequency products short of the required draw count.
+
+The authoritative readiness measure is the number and continuity of verified natural Draw IDs:
+
+- Every one of the five model streams requires exactly the latest 161 consecutive Canonical TRUE natural Draw IDs for its immutable Training/Feature input snapshot.
+- LOTTO 5/35 counts DAY_13 and NIGHT_21 together in one `ALL_SESSIONS` sequence; 161 is the combined total, not 161 per session.
+- The elapsed calendar span is an outcome of each product's actual draw schedule. It is not a separate admission threshold and must not be compared with a fixed 365-day value.
+- A shorter history, a missing ID in the latest 161-ID window, an invalid ID or a duplicate natural ID blocks readiness. Do not pad, backfill by assumption, or report a shorter suffix as Training-ready.
+- Canonical storage may continue accepting each individually verified draw while Training/Feature readiness is pending. The 161-ID gate does not stop incremental ingestion.
+
+This rule replaces the former 365-calendar-day Training/Feature input coverage condition. OOS evaluation remains governed by its own frozen-forecast, matured-target and predeclared-range contracts; it must not inherit a calendar-day Training input threshold automatically. This change does not alter OOS scoring methodology, RAW retention (maximum 200), Canonical admission (2-of-4), source evidence validation, model formulas, architecture or weights.
+
 ## 1A. Canonical History retention is not capped at 161
 
 The canonical database and GitHub Data Pool retain the full verified history available for each product. The 161-draw value is not a storage cap and must never be used to trim older canonical rows or their immutable evidence.
 
-The canonical layer accepts only records that pass the existing exact-draw 2-of-3 verification and independent raw-evidence/provenance admission. Any two of the three approved active providers may form the matching quorum; the third provider is not mandatory and cannot veto an otherwise valid matching pair. A dissenting third response remains attached to the reconciliation audit/evidence layer.
+The canonical layer accepts only records that pass the exact-draw 2-of-4 verification and independent raw-evidence/provenance admission. Any two of the four approved active providers may form the matching quorum; the other providers are not mandatory. Dissenting or unusable responses remain attached to the reconciliation audit/evidence layer.
 
 Each training or prospective-forecast snapshot is a separate immutable view containing exactly the latest 161 consecutive natural provider Draw IDs at its cutoff. When a newly verified draw advances the upper boundary, the next snapshot slides forward by natural Draw ID. The oldest draw leaves that snapshot only; it remains in Canonical History, backups and subsequent full-history Data Pool exports.
 
@@ -56,7 +70,7 @@ A sequence tensor's requested `windowLength` is a model-input slice inside the v
 
 ## 4. Integrity and leakage controls
 
-- Canonical `TRUE` admission and the approved independent 2-of-3 evidence quorum remain mandatory; this policy does not lower or change either requirement.
+- Canonical `TRUE` admission and the approved independent 2-of-4 evidence quorum remain mandatory; this policy does not lower or change either requirement.
 - Snapshot product, pool, model stream, draw slot, payload, evidence references, cutoff, snapshot ID and history fingerprint must match.
 - No source evidence retrieved after the declared cutoff may be admitted.
 - Feature samples may use only strictly-prior draws; the target draw is a label, not a feature.

@@ -193,7 +193,7 @@ class BuildPersistFeatureDatasetUseCaseTest {
         )
 
         assertTrue(result is BuildPersistFeatureDatasetResult.REJECTED)
-        assertTrue((result as BuildPersistFeatureDatasetResult.REJECTED).reason.contains("missing"))
+        assertTrue((result as BuildPersistFeatureDatasetResult.REJECTED).reason.contains("161"))
         assertTrue(repository.listArtifactIds().isEmpty())
     }
 

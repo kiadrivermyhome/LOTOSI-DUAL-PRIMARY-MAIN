@@ -33,18 +33,18 @@ data class GitHubDataPoolManifest(
             "MAX_3D::EVENING",
             "LOTTO_5_35::ALL_SESSIONS"
         )
-        private val ACTIVE_SOURCES = setOf("XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN")
+        private val ACTIVE_SOURCES = setOf("XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN", "VIETVUDANH_GITHUB")
         private val SHA256 = Regex("[a-f0-9]{64}")
         private val COMMIT_SHA = Regex("[a-f0-9]{40}")
 
         fun parse(json: JSONObject): GitHubDataPoolManifest {
             require(json.optString("format") == "LOTOSI_DATA_POOL") { "Unsupported LOTOSI data-pool format." }
             val manifestVersion = json.optInt("formatVersion", -1)
-            require(manifestVersion in 1..2) { "Unsupported LOTOSI data-pool manifest version." }
+            require(manifestVersion in 1..3) { "Unsupported LOTOSI data-pool manifest version." }
             require(json.optString("status") == "READY") { "GitHub data pool is not marked READY." }
             require(json.optInt("databaseSchemaVersion", -1) == 3) { "Data-pool SQLite schema is incompatible." }
-            require(json.optInt("minimumDrawsPerStream", -1) == 161) { "Data pool does not declare the required 161 draws." }
-            require(json.optInt("requiredQuorum", -1) == 2) { "Data pool quorum policy must remain 2-of-3." }
+            require(json.optInt("maximumDrawsPerStream", 200) == 200) { "Data pool retention must be capped at 200 draws per stream." }
+            require(json.optInt("requiredQuorum", -1) == 2) { "Data pool quorum policy must be 2-of-4." }
 
             val sourceArray = json.getJSONArray("activeSources")
             val sources = (0 until sourceArray.length()).map { sourceArray.getString(it) }.toSet()
@@ -57,7 +57,7 @@ data class GitHubDataPoolManifest(
             require(keys == REQUIRED_STREAMS) { "Data-pool manifest must enumerate exactly five product streams." }
             val counts = REQUIRED_STREAMS.associateWith { scope ->
                 countsJson.getInt(scope).also { count ->
-                    require(count >= 161) { "Data pool has fewer than 161 draws for ${scope}: $count/161." }
+                    require(count in 0..200) { "Data pool stream count is outside the 0..200 retention range for ${scope}: $count." }
                 }
             }
 
@@ -88,8 +88,8 @@ data class GitHubDataPoolManifest(
                 (unparsedCaptures == 0 || unparsedBodies > 0)) {
                 "Data-pool UNPARSED Raw Lake inventory counts are invalid."
             }
-            require(totalRecords >= REQUIRED_STREAMS.size * 161 &&
-                counts.values.sum() == totalRecords) {
+            require(totalRecords >= 0 && counts.values.sum() == totalRecords &&
+                counts.values.all { it <= 200 }) {
                 "Data-pool canonical record totals do not match the five product-stream counts."
             }
             require(totalEvidence >= totalRecords * 2 &&
@@ -100,7 +100,7 @@ data class GitHubDataPoolManifest(
             return GitHubDataPoolManifest(
                 sourceCommitSha = sourceCommit,
                 databaseSchemaVersion = 3,
-                minimumDrawsPerStream = 161,
+                minimumDrawsPerStream = 0,
                 totalCanonicalRecords = totalRecords,
                 totalEvidenceReferences = totalEvidence,
                 evidenceMetadataRecordCount = metadataRecords,

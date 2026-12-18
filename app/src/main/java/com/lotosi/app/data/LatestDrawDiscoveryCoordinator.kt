@@ -30,7 +30,7 @@ data class LatestDrawDiscoveryRun(
     /** Union of natural IDs visible on the queried product index pages. */
     val observedDrawIds: List<String> = emptyList()
 ) {
-    /** A candidate can be refreshed only after exact 2-of-3 on the newest observed draw. */
+    /** A candidate can be refreshed only after the configured 2-of-4 quorum on the newest observed draw. */
     val refreshCandidate: DrawIdentity?
         get() = if (status == LatestDrawDiscoveryStatus.QUORUM_TRUE) {
             report?.candidateIdentities?.singleOrNull()
@@ -115,7 +115,7 @@ class LatestDrawDiscoveryCoordinator(
 
         // Multiple index captures may disagree on payload while agreeing on
         // the exact draw identity. In that case the one remaining provider can
-        // still establish or reject a 2-of-3 majority on the source-proven date.
+        // still establish or reject a 2-of-4 quorum on the source-proven date.
         // Different dates/slots for the same natural ID remain fail-closed.
         val seedIdentity = seedCaptures.first().observation.identity
         if (seedCaptures.any { it.observation.identity != seedIdentity }) return indexed
@@ -254,7 +254,7 @@ class LatestDrawDiscoveryCoordinator(
         ) {
             return noData(
                 query, null,
-                "Discovery requires at least two unique adapters from the three active primary sources.",
+                "Discovery requires at least two unique adapters from the four active primary sources.",
                 LatestDrawDiscoveryStatus.PENDING
             )
         }
@@ -380,7 +380,7 @@ class LatestDrawDiscoveryCoordinator(
                     }
                 )
             }
-            // Only three exact-source NOT_PUBLISHED responses permit looking back.
+            // Only NOT_PUBLISHED responses from all four active sources permit looking back.
             // A same-day negative is not a permanent no-draw decision; the caller
             // keeps it retryable until a later source ID is published.
         }

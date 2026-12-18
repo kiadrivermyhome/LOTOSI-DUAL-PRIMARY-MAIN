@@ -181,6 +181,7 @@ class RawWebsiteCaptureClient(
         PrimarySource.XSKT_COM_VN -> "xskt.com.vn"
         PrimarySource.MINH_CHINH -> "minhchinh.com"
         PrimarySource.MINH_NGOC_NET_VN -> "xosominhngoc.net.vn"
+        PrimarySource.VIETVUDANH_GITHUB -> "raw.githubusercontent.com"
         PrimarySource.XOSO_XYZ,
         PrimarySource.XOSO_XYZ_ARCHIVED -> null
     }
@@ -236,6 +237,7 @@ internal fun isApprovedRawCaptureUrl(value: String, source: PrimarySource): Bool
         PrimarySource.XSKT_COM_VN -> "xskt.com.vn"
         PrimarySource.MINH_CHINH -> "minhchinh.com"
         PrimarySource.MINH_NGOC_NET_VN -> "xosominhngoc.net.vn"
+        PrimarySource.VIETVUDANH_GITHUB -> "raw.githubusercontent.com"
         PrimarySource.XOSO_XYZ,
         PrimarySource.XOSO_XYZ_ARCHIVED -> return@runCatching false
     }

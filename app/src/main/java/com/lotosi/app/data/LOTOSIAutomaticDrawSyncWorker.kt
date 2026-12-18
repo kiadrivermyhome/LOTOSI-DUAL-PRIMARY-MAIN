@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit
  * Persistent background draw-sync and post-result evaluation.
  *
  * It never creates forecasts, trains a model or promotes a candidate. It
- * admits results through the existing 2-of-3 canonical pipeline, evaluates
+ * admits results through the existing 2-of-4 canonical pipeline, evaluates
  * frozen forecasts, dispatches complete G3 OOS banks and builds a read-only
  * feedback replay projection.
  */
@@ -46,25 +46,8 @@ class LOTOSIAutomaticDrawSyncWorker(
         }
 
         return try {
-            // Prefer a verified GitHub pool when available. If no pool is published
-            // or GitHub is unreachable, continue with the local checkpoint and the
-            // bounded website path; website intake must not depend on GitHub auth.
-            try {
-                withContext(Dispatchers.IO) {
-                    val mutex = LOTOSIGitHubDataSyncLock.mutex
-                    mutex.lock()
-                    try {
-                        val token = container.githubDeviceAuthRepository.getValidAccessToken()
-                        container.githubDataPoolBootstrapper.synchronizeLatestFromGitHub(token)
-                    } finally {
-                        mutex.unlock()
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // No GitHub pool/network must not block approved website acquisition.
-            }
+            // GitHub Data Pool pull/push is disabled. Run the local provider intake
+            // and admit only locally verified 2-of-4 records.
             when (container.updateAllGamesCoordinator.run()) {
                 is UpdateAllGamesRunResult.Completed -> {
                     withContext(Dispatchers.IO) {

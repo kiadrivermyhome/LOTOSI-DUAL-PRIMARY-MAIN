@@ -42,7 +42,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Exercises the complete dashboard update -> exact 2-of-3 admission -> SQLite
+ * Exercises the complete dashboard update -> exact 2-of-4 admission -> SQLite
  * persistence -> final archive refresh path with local adapters only.
  * No live provider HTTP, prediction, neural training or production database is used.
  */
@@ -77,7 +77,7 @@ class DashboardArchiveRefreshInstrumentationTest {
     }
 
     @Test
-    fun successfulTwoOfThreeUpdateIsVisibleInFinalArchiveRefresh() = runBlocking {
+    fun successfulTwoOfFourUpdateIsVisibleInFinalArchiveRefresh() = runBlocking {
         val admissionClock = AtomicReference(Instant.EPOCH)
         val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
             ArchiveFixtureAdapter(source, evidenceClock = admissionClock)
@@ -158,9 +158,17 @@ class DashboardArchiveRefreshInstrumentationTest {
             finalState.updateAll.summary.contains("LƯU MỚI 1")
         )
 
-        // All three sources were queried during discovery, but the exact two raw
-        // captures were reused by ManualRefreshCoordinator without a second fetch.
-        assertEquals(18, adapters.sumOf { it.discoveryCalls.get() })
+        // All four active providers are queried once for each of the five product scopes.
+        // VietVuDanh is a dedicated JSONL dataset source, not an HTML discovery index.
+        // The two exact raw captures are reused by ManualRefreshCoordinator without a second fetch.
+        assertEquals(
+            "Each active provider must be queried once per completed product scope.",
+            finalState.updateAll.completedSlots * PrimarySource.ACTIVE_PRIMARY_SOURCES.size,
+            adapters.sumOf { it.discoveryCalls.get() }
+        )
+        adapters.forEach { adapter ->
+            assertEquals(finalState.updateAll.completedSlots, adapter.discoveryCalls.get())
+        }
         assertEquals(0, adapters.sumOf { it.manualFetchCalls.get() })
         assertEquals(2, evidence.storageStats().recordCount)
         assertEquals(1, history.storageStats().recordCount)
@@ -176,7 +184,8 @@ class DashboardArchiveRefreshInstrumentationTest {
         override suspend fun discover(query: PrimarySourceDiscoveryQuery): SourceFetchResult {
             discoveryCalls.incrementAndGet()
             if (query.productId != "POWER_6_55" ||
-                source == PrimarySource.MINH_NGOC_NET_VN
+                source == PrimarySource.MINH_NGOC_NET_VN ||
+                source == PrimarySource.VIETVUDANH_GITHUB
             ) {
                 return SourceFetchResult.NotPublished
             }

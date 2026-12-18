@@ -1,127 +1,35 @@
 package com.lotosi.app.data
 
 import android.content.Context
-import androidx.work.BackoffPolicy
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.lotosi.app.LOTOSIApplication
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.sync.Mutex
-import java.util.concurrent.TimeUnit
-
-/** Shared in-process gate: pull/merge must finish before a device snapshot is exported. */
-object LOTOSIGitHubDataSyncLock {
-    val mutex = Mutex()
-}
 
 /**
- * Checks the current GitHub Data Pool on startup/after authorization.
- * This worker never contacts lottery-provider websites.
+ * Legacy compatibility shim.
+ *
+ * GitHub Data Pool bootstrap is intentionally disabled in the Android app.
+ * Local provider ingestion and local verified-pool storage are not affected.
  */
-class LOTOSIDataPoolBootstrapWorker(
-    appContext: Context,
-    params: WorkerParameters
-) : CoroutineWorker(appContext, params) {
-
-    override suspend fun doWork(): Result {
-        val application = applicationContext.applicationContext as? LOTOSIApplication
-            ?: return Result.failure()
-        val container = runCatching { application.container }.getOrNull()
-            ?: return Result.retry()
-
-        return try {
-            withContext(Dispatchers.IO) {
-                val mutex = LOTOSIGitHubDataSyncLock.mutex
-                mutex.lock()
-                try {
-                    val accessToken = container.githubDeviceAuthRepository.getValidAccessToken()
-                    when (val result = container.githubDataPoolBootstrapper.synchronizeLatestFromGitHub(accessToken)) {
-                        is GitHubDataPoolInstallResult.Installed -> {
-                            LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(applicationContext)
-                            Result.success(
-                                workDataOf(
-                                    "data_pool_status" to "INSTALLED",
-                                    "canonical_record_count" to result.recordCount,
-                                    "archive_sha256" to result.archiveSha256
-                                )
-                            )
-                        }
-                        is GitHubDataPoolInstallResult.Updated -> {
-                            LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(applicationContext)
-                            Result.success(
-                                workDataOf(
-                                    "data_pool_status" to "UPDATED",
-                                    "canonical_records_added" to result.canonicalRecordsAdded,
-                                    "evidence_references_added" to result.evidenceReferencesAdded,
-                                    "canonical_record_count" to result.recordCount,
-                                    "archive_sha256" to result.archiveSha256
-                                )
-                            )
-                        }
-                        GitHubDataPoolInstallResult.AlreadyCurrent -> {
-                            LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(applicationContext)
-                            Result.success(workDataOf("data_pool_status" to "ALREADY_CURRENT"))
-                        }
-                        GitHubDataPoolInstallResult.NoPublishedPool -> {
-                            Result.success(workDataOf("data_pool_status" to "NO_PUBLISHED_POOL"))
-                        }
-                        GitHubDataPoolInstallResult.AlreadyHasLocalData -> {
-                            Result.failure(workDataOf("data_pool_status" to "UNEXPECTED_LEGACY_RESULT"))
-                        }
-                    }
-                } finally {
-                    mutex.unlock()
-                }
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            Result.retry()
-        }
-    }
-}
-
-/** Schedules a network-constrained startup check; re-enqueued on the next app start. */
 object LOTOSIDataPoolBootstrapScheduler {
     const val UNIQUE_WORK_NAME = "lotosi-github-data-pool-first-install-v1"
     const val WORK_TAG = "lotosi-github-data-pool-bootstrap"
 
-    fun ensureScheduled(context: Context) {
-        enqueue(context, ExistingWorkPolicy.KEEP)
+    fun cancel(context: Context) {
+        androidx.work.WorkManager.getInstance(context.applicationContext)
+            .cancelUniqueWork(UNIQUE_WORK_NAME)
+        androidx.work.WorkManager.getInstance(context.applicationContext)
+            .cancelAllWorkByTag(WORK_TAG)
     }
 
-    /** Replaces an unauthenticated retry after the user completes GitHub Device Flow. */
-    fun retryAfterAuthorization(context: Context) {
-        enqueue(context, ExistingWorkPolicy.REPLACE)
-    }
+    fun ensureScheduled(context: Context) = cancel(context)
+    fun retryAfterAuthorization(context: Context) = cancel(context)
+}
 
-    private fun enqueue(context: Context, policy: ExistingWorkPolicy) {
-        val request = OneTimeWorkRequestBuilder<LOTOSIDataPoolBootstrapWorker>()
-            .setConstraints(
-                Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
-                    .build()
-            )
-            .setBackoffCriteria(
-                BackoffPolicy.EXPONENTIAL,
-                30L,
-                TimeUnit.MINUTES
-            )
-            .addTag(WORK_TAG)
-            .build()
-
-        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-            UNIQUE_WORK_NAME,
-            policy,
-            request
-        )
-    }
+class LOTOSIDataPoolBootstrapWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+    override suspend fun doWork(): Result =
+        Result.success(workDataOf("data_pool_status" to "DISABLED_BY_LOCAL_POOL_POLICY"))
 }

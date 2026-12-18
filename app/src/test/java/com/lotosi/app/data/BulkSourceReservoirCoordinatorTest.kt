@@ -93,7 +93,7 @@ class BulkSourceReservoirCoordinatorTest {
     }
 
     @Test
-    fun unionsAllThreeValidatedIndexesAndUsesExactXskTWhenOnlyMinhNgocSeeds() = runBlocking {
+    fun unionsThreeHtmlIndexesAndFetchesVietVuDanhJsonlForCorroboration() = runBlocking {
         val requests = mutableListOf<Pair<PrimarySource, String>>()
         val fetcher = object : PrimarySourceHttpFetcher {
             override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
@@ -173,10 +173,15 @@ class BulkSourceReservoirCoordinatorTest {
         val summary = (result as UpdateAllGamesRunResult.Completed).summary
 
         assertEquals(5, summary.completedTasks)
-        assertEquals(21, requests.size) // 5 index requests per provider + 6 exact XSKT corroborations
+        // Three providers expose HTML indexes; VietVuDanh is fetched separately as NDJSON.
+        // Six exact XSKT lookups corroborate the six candidates seeded by Minh Ngoc.
+        assertEquals(26, requests.size)
         assertEquals(11, requests.count { it.first == PrimarySource.XSKT_COM_VN })
         assertEquals(5, requests.count { it.first == PrimarySource.MINH_NGOC_NET_VN })
         assertEquals(5, requests.count { it.first == PrimarySource.MINH_CHINH })
+        assertEquals(5, requests.count { it.first == PrimarySource.VIETVUDANH_GITHUB })
+        assertTrue(requests.filter { it.first == PrimarySource.VIETVUDANH_GITHUB }
+            .all { (_, url) -> url.startsWith(VietVuDanhJsonlParser.SOURCE_URL_BASE) })
         assertTrue(requests.all { (_, url) -> url.startsWith("https://") })
         assertEquals(6, manual.calls.size) // four single-draw products plus two Lotto sessions
         assertTrue(manual.calls.all { it.captures.size == 2 })
@@ -479,7 +484,8 @@ class BulkSourceReservoirCoordinatorTest {
         assertEquals(5, summary.counts.saved)
         assertEquals(5, manual.calls.size)
         assertTrue(manual.calls.none { it.identity.productId == "MEGA_6_45" })
-        assertEquals(15, requests.size)
+        // Four active providers are queried once for each of the five product streams.
+        assertEquals(20, requests.size)
         assertEquals(
             PrimarySource.ACTIVE_PRIMARY_SOURCES.associateWith { 5 },
             PrimarySource.ACTIVE_PRIMARY_SOURCES.associateWith { source ->

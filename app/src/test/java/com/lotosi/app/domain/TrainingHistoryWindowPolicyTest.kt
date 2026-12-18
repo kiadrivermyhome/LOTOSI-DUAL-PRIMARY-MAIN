@@ -114,7 +114,7 @@ class TrainingHistoryWindowPolicyTest {
     }
 
     @Test
-    fun allFiveProductsReject160RowsAndDoNotSilentlyShortenTheInputWindow() {
+    fun allFiveProductsReject160RowsBecauseCanonicalRequiresExactly161() {
         LotteryProduct.entries.forEach { product ->
             val selected = TrainingHistoryWindowPolicy.selectInputWindow(
                 product.productId,
@@ -124,7 +124,8 @@ class TrainingHistoryWindowPolicyTest {
             assertFalse(product.productId + ": " + selected.reason, selected.ready)
             assertEquals(161, selected.requiredDrawCount)
             assertEquals(160, selected.availableNaturalDrawCount)
-            assertEquals(160, selected.selectedDraws.size)
+            assertEquals(0, selected.inputWindowDrawCount)
+            assertTrue(selected.selectedDraws.isEmpty())
         }
     }
 
@@ -137,10 +138,14 @@ class TrainingHistoryWindowPolicyTest {
         val selected = TrainingHistoryWindowPolicy.selectInputWindow(
             productId, rows, Instant.parse("2026-12-11T23:59:00Z")
         )
-        assertFalse(selected.ready)
+        assertFalse(selected.reason, selected.ready)
         assertEquals(161, selected.requiredDrawCount)
-        assertTrue(selected.sequence?.missingDrawIdCount == 1L)
-        assertTrue(selected.reason.contains("10100"))
+        assertEquals(161, selected.inputWindowDrawCount)
+        assertEquals(189, selected.availableNaturalDrawCount)
+        assertFalse(selected.sequence?.isContiguous == true)
+        assertEquals(1L, selected.sequence?.missingDrawIdCount)
+        assertEquals("10028", selected.selectedDraws.first().identity.drawId)
+        assertEquals("10189", selected.selectedDraws.last().identity.drawId)
     }
 
     @Test
@@ -161,7 +166,7 @@ class TrainingHistoryWindowPolicyTest {
     }
 
     @Test
-    fun trainingAdmissionRequiresExactly161DrawsForEveryProduct() {
+    fun trainingAdmissionRejectsAnyInputShorterThanExactly161Draws() {
         LotteryProduct.entries.forEach { product ->
             val enough = TrainingHistoryWindowPolicy.evaluate(
                 snapshot(product.productId, sequentialDraws(product.productId, 161))
@@ -177,6 +182,7 @@ class TrainingHistoryWindowPolicyTest {
             assertFalse(product.productId + ": " + oneShort.reason, oneShort.eligible)
             assertEquals(161, oneShort.requiredDrawCount)
             assertEquals(160, oneShort.observedDrawCount)
+            assertTrue(oneShort.sequenceComplete)
         }
     }
 

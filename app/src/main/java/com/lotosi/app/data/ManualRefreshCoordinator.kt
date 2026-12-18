@@ -40,8 +40,8 @@ data class ManualRefreshReport(
 
 /**
  * User-triggered refresh. It queries every configured approved primary source;
- * two matching sources are sufficient, a missing third is audited as unavailable.
- * It never bypasses 2-of-3 verification and never starts neural training.
+ * two matching sources are sufficient, missing active sources are audited as unavailable.
+ * It never bypasses 2-of-4 verification and never starts neural training.
  */
 class ManualRefreshCoordinator(
     adapters: List<PrimarySourceAdapter>,
@@ -80,7 +80,7 @@ class ManualRefreshCoordinator(
             configuredSources.toSet().size != configuredSources.size ||
             configuredSources.any { it !in expectedSources }
         ) {
-            val detail = "Manual refresh requires at least two unique adapters from the three active primary sources."
+            val detail = "Manual refresh requires at least two unique adapters from the four active primary sources."
             val auditId = persistAudit(identity, clock(), null, emptyMap(), emptyMap(), emptyList(), detail)
             return if (auditId != null) {
                 report(
@@ -250,7 +250,7 @@ class ManualRefreshCoordinator(
                         // Sync scheduling is best-effort and cannot roll back or alter the canonical write.
                         runCatching { onCanonicalRecordInserted() }
                         report(identity, ManualRefreshStatus.SAVED, verification, outcomes, evidenceIds,
-                            "Exact-draw 2-of-3 quorum, raw evidence, schema and chronology passed; canonical history updated.",
+                            "Exact-draw 2-of-4 quorum, raw evidence, schema and chronology passed; canonical history updated.",
                             auditId)
                     }
                     CanonicalDrawWriteResult.ALREADY_IDENTICAL ->

@@ -115,7 +115,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             self.assertEqual(1, counts["canonicalRows"])
             self.assertEqual(2, counts["canonicalEvidenceReferences"])
             self.assertEqual(3, counts["auditAttempts"])
-            self.assertEqual(9, counts["sourceAuditRows"])
+            self.assertEqual(12, counts["sourceAuditRows"])
 
             db = sqlite3.connect(database)
             try:
@@ -199,6 +199,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             "streams": {
                 name: {
                     "latestObservedDrawId": "00162" if name == "LOTTO_5_35::ALL_SESSIONS" else "00161",
+                    "latestTrueDrawId": "00161",
                     "latestContiguousTrueDrawCount": 0 if name == "LOTTO_5_35::ALL_SESSIONS" else 161,
                     "quorumWindowReady": name != "LOTTO_5_35::ALL_SESSIONS",
                 }
@@ -306,8 +307,14 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         self.assertEqual(1000, len(audits))
         self.assertTrue(all(row.status == "TRUE" for row in audits))
         source_report = {
+            "sourceQuorumWindowReady": True,
             "streams": {
-                scope: {"latestObservedDrawId": "00200"}
+                scope: {
+                    "latestObservedDrawId": "00200",
+                    "latestTrueDrawId": "00200",
+                    "latestContiguousTrueDrawCount": 200,
+                    "quorumWindowReady": True,
+                }
                 for scope in parser.STREAMS
             },
             "rawCaptureSummary": {
@@ -321,6 +328,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             with self.subTest(scope=scope):
                 rows = [row for row in selected if row.product_id == parser.STREAMS[scope][0]]
                 self.assertEqual(161, len(rows))
+                self.assertEqual(161, window["drawCount"])
                 self.assertEqual("00200", window["latestDrawId"])
                 self.assertEqual("00040", window["oldestDrawId"])
                 self.assertTrue(all(row.status == "TRUE" for row in rows))
@@ -375,11 +383,10 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                 selected, windows = builder.select_latest_canonical_window(audits, source_report)
                 self.assertEqual(805, len(selected))
                 self.assertEqual(5, len(windows))
-                expected_oldest = str(available_count - 160).zfill(5)
                 self.assertTrue(all(
                     window["drawCount"] == 161
                     and window["latestDrawId"] == str(available_count).zfill(5)
-                    and window["oldestDrawId"] == expected_oldest
+                    and window["oldestDrawId"] == str(available_count - 160).zfill(5)
                     for window in windows.values()
                 ))
 
@@ -408,6 +415,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             source_report = {
                 "streams": {
                     scope: {"latestObservedDrawId": "00200",
+                            "latestTrueDrawId": "00200",
                             "latestContiguousTrueDrawCount": 161,
                             "quorumWindowReady": True}
                     for scope in parser.STREAMS
@@ -480,7 +488,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             evidence_dir = staging / "app_files" / "master-raw-lake" / "verified-source-evidence"
             archive = root / "LOTOSI_DATA_POOL_VALIDATION.zip"
             pool.build_archive(database, evidence_dir, archive)
-            validation = pool.validate_archive(archive, min_draws=161)
+            validation = pool.validate_archive(archive)
             self.assertEqual("READY", validation["status"])
             self.assertEqual(805, validation["totalCanonicalRecords"])
             self.assertEqual(1610, validation["totalEvidenceReferences"])
