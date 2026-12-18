@@ -34,7 +34,7 @@ The authoritative readiness measure is the number and continuity of verified nat
 - A shorter history, a missing ID in the latest 161-ID window, an invalid ID or a duplicate natural ID blocks readiness. Do not pad, backfill by assumption, or report a shorter suffix as Training-ready.
 - Canonical storage may continue accepting each individually verified draw while Training/Feature readiness is pending. The 161-ID gate does not stop incremental ingestion.
 
-This rule replaces the former 365-calendar-day Training/OOS coverage condition. It does not change RAW retention (maximum 200), Canonical admission (2-of-4), source evidence validation, model formulas, architecture, weights or OOS scoring methodology.
+This rule replaces the former 365-calendar-day Training/Feature input coverage condition. OOS evaluation remains governed by its own frozen-forecast, matured-target and predeclared-range contracts; it must not inherit a calendar-day Training input threshold automatically. This change does not alter OOS scoring methodology, RAW retention (maximum 200), Canonical admission (2-of-4), source evidence validation, model formulas, architecture or weights.
 
 ## 1A. Canonical History retention is not capped at 161
 
