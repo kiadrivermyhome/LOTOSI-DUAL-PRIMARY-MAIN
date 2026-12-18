@@ -19,7 +19,7 @@ data class SyncDatePlan(
     val inspectedDate: java.time.LocalDate? = null,
     val sequenceAudit: DrawIdSequenceAudit? = null,
     val sourceIndexAudit: DrawIdSequenceAudit? = null,
-    /** Latest-first natural IDs that still need canonical 2-of-3 admission. */
+    /** Latest-first natural IDs that still need canonical 2-of-4 admission. */
     val missingDrawIds: List<String> = emptyList(),
     val requiredWindowDrawCount: Int = 161,
     val verifiedWindowDrawCount: Int = 0,
