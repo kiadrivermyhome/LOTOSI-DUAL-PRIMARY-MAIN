@@ -135,7 +135,8 @@ class UpdateAllGamesCoordinatorTest {
         assertEquals(0, powerOutcome.backfillTargetCount)
         assertEquals(0, powerOutcome.backfillProcessedCount)
         assertEquals(0, powerOutcome.remainingBackfillDraws)
-        assertTrue(powerOutcome.plan?.windowComplete == true)
+        assertFalse(powerOutcome.plan?.windowComplete == true)
+        assertEquals(161, powerOutcome.plan?.requiredWindowDrawCount)
         assertEquals(1, powerOutcome.plan?.verifiedWindowDrawCount)
         assertEquals("01432", powerOutcome.plan?.sequenceAudit?.lastDrawId)
         val powerEvent = summary.tasks.first { it.productId == "POWER_6_55" }
