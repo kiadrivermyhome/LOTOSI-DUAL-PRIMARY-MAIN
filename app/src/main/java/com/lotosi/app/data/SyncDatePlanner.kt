@@ -28,11 +28,13 @@ data class SyncDatePlan(
 
 class SyncDatePlanner {
     /**
-     * Selects the up-to-161-ID product window from a 2-of-3 quorum-confirmed
-     * latest ID, or the newest already-verified canonical ID. Unverified
-     * provider observations can be audited but cannot move the window anchor.
+     * Selects exactly the latest 161 natural Draw IDs from verified Canonical
+     * history. The upper boundary is the newest 2-of-4 TRUE draw; unverified
+     * provider observations cannot move that boundary.
      *
-     * The planner returns the newest contiguous verified suffix, capped at 161 IDs.
+     * Readiness is measured in natural draw IDs, never calendar days. A short
+     * suffix or a gap inside the latest 161-ID window remains pending; it must
+     * never be reported as a complete Training/Feature input window.
      */
     fun plan(
         query: LatestDrawDiscoveryQuery,
@@ -86,8 +88,9 @@ class SyncDatePlanner {
             )
         }
 
-        // Use the latest contiguous TRUE suffix, capped at 161 IDs. A shorter
-        // suffix is immediately usable; missing older history never blocks intake.
+        // A Canonical window is ready only when the latest 161 natural IDs
+        // exist as verified TRUE records with no gap. A shorter suffix remains
+        // useful for display/continued ingestion, but is not Training-ready.
         val newestDrawId = requireNotNull(latestKnownId)
         val recordsById = canonicalRecords
             .filter { DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) }
@@ -106,15 +109,16 @@ class SyncDatePlanner {
             }
         val windowAudit = DrawIdSequenceAuditor.audit(product.productId, windowRecords.map { it.identity.drawId })
         val availableCount = windowRecords.size
-        val windowComplete = availableCount > 0 && windowAudit.isContiguous
+        val requiredCount = TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT
+        val windowComplete = availableCount == requiredCount && windowAudit.isContiguous
         val status = if (windowComplete) "ID_SEQUENCE_READY" else "DISCOVER_LATEST_ID"
         val reason = when {
             availableCount == 0 ->
                 "No latest verified canonical TRUE draw is available yet; continue provider intake."
-            availableCount < TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT ->
-                "Using the latest $availableCount contiguous TRUE natural Draw IDs. 161 is the preferred maximum, not a minimum gate."
+            !windowComplete ->
+                "Training/Feature input is pending: exactly $requiredCount consecutive TRUE natural Draw IDs are required; the latest contiguous verified suffix has $availableCount. Calendar-day coverage is not used."
             else ->
-                "The latest 161 contiguous canonical natural Draw IDs are ready: " +
+                "The latest $requiredCount consecutive canonical TRUE natural Draw IDs are ready: " +
                     (windowAudit.firstDrawId ?: "—") + " → " + (windowAudit.lastDrawId ?: "—") + "."
         }
         val missingIdsLatestFirst = emptyList<String>()
