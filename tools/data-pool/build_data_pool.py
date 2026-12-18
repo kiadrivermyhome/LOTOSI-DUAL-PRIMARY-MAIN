@@ -447,6 +447,7 @@ def verify_raw_capture_files(
 
 
 def validate_archive(archive: Path, max_draws: int = MAX_DRAWS_PER_STREAM) -> dict:
+    """Require exactly 161 consecutive Canonical TRUE rows; raw intake is capped at 200."""
     require(archive.is_file() and archive.stat().st_size in range(1, MAX_ARCHIVE_BYTES + 1), "Data-pool archive is missing or exceeds the Android restore limit.")
     with zipfile.ZipFile(archive, "r") as zf:
         infos = zf.infolist()
