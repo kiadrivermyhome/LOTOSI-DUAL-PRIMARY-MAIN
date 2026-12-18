@@ -103,7 +103,22 @@ class SyncDatePlannerTest {
     }
 
     @Test
-    fun missingOlderNaturalIDUsesNewestContiguousTrueSuffixWithoutBackfill() {
+    fun oneHundredSixtyConsecutiveCanonicalDrawsAreNotTrainingReady() {
+        val plan = SyncDatePlanner().plan(
+            LatestDrawDiscoveryQuery("MEGA_6_45", "EVENING"),
+            sequentialRecords("MEGA_6_45", 15_000, 160),
+            now
+        )
+
+        assertEquals("DISCOVER_LATEST_ID", plan.status)
+        assertFalse(plan.windowComplete)
+        assertEquals(161, plan.requiredWindowDrawCount)
+        assertEquals(160, plan.verifiedWindowDrawCount)
+        assertTrue(plan.reason.contains("exactly 161 consecutive TRUE natural Draw IDs"))
+    }
+
+    @Test
+    fun missingNaturalIDInsideLatestInputWindowKeepsTrainingReadinessBlocked() {
         val query = LatestDrawDiscoveryQuery("POWER_6_55", "EVENING")
         // Range 01272..01432, with exactly 01431 absent.
         val rows = sequentialRecords(
@@ -119,12 +134,14 @@ class SyncDatePlannerTest {
             observedProviderDrawIds = listOf("01432")
         )
 
-        assertEquals("ID_SEQUENCE_READY", plan.status)
-        assertTrue(plan.windowComplete)
+        assertEquals("DISCOVER_LATEST_ID", plan.status)
+        assertFalse(plan.windowComplete)
+        assertEquals(161, plan.requiredWindowDrawCount)
         assertEquals(1, plan.verifiedWindowDrawCount)
         assertTrue(plan.missingDrawIds.isEmpty())
         assertTrue(plan.sequenceAudit?.isContiguous == true)
-        assertTrue(plan.reason.contains("1 contiguous TRUE"))
+        assertTrue(plan.reason.contains("exactly 161 consecutive TRUE natural Draw IDs"))
+        assertTrue(plan.reason.contains("suffix has 1"))
     }
 
     @Test
