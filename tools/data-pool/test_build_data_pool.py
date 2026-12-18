@@ -337,15 +337,15 @@ class DataPoolBuilderTest(unittest.TestCase):
 
     def test_rejects_pool_with_more_than_161_canonical_draws_even_when_under_200_raw_limit(self):
         self.make_database(per_stream=190)
-        pool.build_archive(self.database, self.evidence, self.archive)
         with self.assertRaisesRegex(pool.PoolValidationError, "requires exactly 161 consecutive TRUE draws"):
-            pool.validate_archive(self.archive)
+            pool.build_archive(self.database, self.evidence, self.archive)
+        self.assertFalse(self.archive.exists())
 
     def test_rejects_pool_when_any_stream_has_fewer_than_161_verified_draws(self):
         self.make_database(per_stream=160)
-        pool.build_archive(self.database, self.evidence, self.archive)
         with self.assertRaisesRegex(pool.PoolValidationError, "requires exactly 161 consecutive TRUE draws"):
-            pool.validate_archive(self.archive)
+            pool.build_archive(self.database, self.evidence, self.archive)
+        self.assertFalse(self.archive.exists())
 
     def test_refuses_pool_if_evidence_metadata_record_is_missing(self):
         self.make_database()
