@@ -80,7 +80,7 @@ class SyncDatePlannerTest {
     }
 
     @Test
-    fun aMissingNaturalIDCreatesAnIDTargetRatherThanADateTarget() {
+    fun aMissingNaturalIDInsideLatestInputWindowBlocksTrainingReadiness() {
         val plan = planner().plan(
             query,
             listOf(
@@ -90,12 +90,15 @@ class SyncDatePlannerTest {
             now
         )
 
-        assertEquals("ID_SEQUENCE_READY", plan.status)
+        assertEquals("DISCOVER_LATEST_ID", plan.status)
+        assertEquals(161, plan.requiredWindowDrawCount)
         assertEquals(1, plan.verifiedWindowDrawCount)
+        assertFalse(plan.windowComplete)
         assertTrue(plan.missingDrawIds.isEmpty())
         assertEquals(1, plan.sequenceAudit?.observedRecordCount)
         assertTrue(plan.sequenceAudit?.isContiguous == true)
-        // Older missing history does not block use of the newest contiguous TRUE suffix.
+        assertTrue(plan.reason.contains("exactly 161 consecutive TRUE natural Draw IDs"))
+        // A short contiguous suffix is not a complete Training/Feature input window.
         assertNull(plan.date)
         assertNull(plan.inspectedDate)
     }
