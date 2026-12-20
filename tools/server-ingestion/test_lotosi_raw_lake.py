@@ -55,14 +55,81 @@ class RawLakeTests(unittest.TestCase):
         )
         self.assertNotIn("lotto-5-35.html", target["url"])
 
-    def test_exactly_fifteen_approved_targets_cover_three_sources_and_five_products(self):
+    def test_fifteen_html_targets_and_five_vietvudanh_datasets_cover_four_sources(self):
         self.assertEqual(len(lake.TARGETS), 15)
         self.assertEqual({x["source"] for x in lake.TARGETS},
                          {"XSKT_COM_VN", "MINH_NGOC_NET_VN", "MINH_CHINH"})
-        self.assertEqual({x["product"] for x in lake.TARGETS},
-                         {"MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35"})
+        self.assertEqual(len(lake.VIETVUDANH_TARGETS), 5)
+        self.assertEqual(
+            {x["source"] for x in lake.VIETVUDANH_TARGETS},
+            {"VIETVUDANH_GITHUB"},
+        )
+        expected_products = {
+            "MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35"
+        }
+        self.assertEqual({x["product"] for x in lake.TARGETS}, expected_products)
+        self.assertEqual({x["product"] for x in lake.VIETVUDANH_TARGETS}, expected_products)
         for target in lake.TARGETS:
             lake.validate_target(target)
+        for target in lake.VIETVUDANH_TARGETS:
+            lake.validate_vietvudanh_target(target)
+        manifest = lake.empty_manifest()
+        self.assertEqual(
+            manifest["verificationPolicy"]["quorum"],
+            "2_OF_4_APPROVED_SOURCES",
+        )
+
+    def test_vietvudanh_jsonl_raw_dataset_is_appended_and_reused_on_304(self):
+        target = next(
+            item for item in lake.VIETVUDANH_TARGETS
+            if item["product"] == "MEGA_6_45"
+        )
+        manifest, bodies = lake.empty_manifest(), {}
+        now = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+        body = b'{"id":"01603","date":"2026-12-15","result":[1,5,10,14,35,40]}\\n'
+        first = FakeOpener(FakeResponse(
+            body=body,
+            headers={"Content-Type": "text/plain; charset=utf-8", "ETag": '"vvd-1"'},
+            url=target["url"],
+        ))
+        self.assertEqual(
+            "RAW_CAPTURE_APPENDED",
+            lake.collect_vietvudanh_target(
+                target, manifest, bodies, now=now, opener=first
+            ),
+        )
+        self.assertIsNotNone(first.request)
+        capture = manifest["captures"][0]
+        self.assertEqual("VIETVUDANH_GITHUB", capture["source"])
+        self.assertEqual("VIETVUDANH_JSONL_DATASET", capture["role"])
+        self.assertEqual(body, bodies[capture["bodyPath"]])
+
+        second = FakeOpener(FakeResponse(
+            status=304, body=b"",
+            headers={"ETag": '"vvd-1"'},
+            url=target["url"],
+        ))
+        self.assertEqual(
+            "NOT_MODIFIED_REUSED_RAW",
+            lake.collect_vietvudanh_target(
+                target, manifest, bodies,
+                now=now + lake.timedelta(days=1), opener=second,
+            ),
+        )
+        self.assertEqual('"vvd-1"', second.request.get_header("If-none-match"))
+        self.assertEqual(1, len(manifest["captures"]))
+        self.assertEqual(1, len(bodies))
+
+    def test_vietvudanh_target_rejects_unapproved_repo_and_host(self):
+        target = lake.VIETVUDANH_TARGETS[0]
+        altered = dict(target, url="https://raw.githubusercontent.com/other/repo/main/data/power645.jsonl")
+        with self.assertRaises(ValueError):
+            lake.validate_vietvudanh_target(altered)
+        with self.assertRaises(ValueError):
+            lake.validate_url(
+                "https://raw.githubusercontent.com.evil.example/vietvudanh/vietlott-data/main/data/power645.jsonl",
+                "VIETVUDANH_GITHUB",
+            )
 
     def test_rejects_http_unapproved_and_spoofed_hosts(self):
         urls = [
