@@ -86,7 +86,7 @@ class RawLakeTests(unittest.TestCase):
         )
         manifest, bodies = lake.empty_manifest(), {}
         now = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
-        body = b'{"id":"01603","date":"2026-12-15","result":[1,5,10,14,35,40]}\\n'
+        body = b'{"id":"01603","date":"2026-12-15","result":[1,5,10,14,35,40]}\n'
         first = FakeOpener(FakeResponse(
             body=body,
             headers={"Content-Type": "text/plain; charset=utf-8", "ETag": '"vvd-1"'},
