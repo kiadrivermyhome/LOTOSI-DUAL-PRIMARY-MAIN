@@ -1,96 +1,107 @@
 # LOTOSI GitHub Data Pool
 
-## Purpose
+## Purpose and source contract
 
-GitHub Releases is the dedicated, versioned distribution point for the LOTOSI canonical SQLite history and its immutable raw-source evidence. The app runtime must consume lottery history from this GitHub Data Pool only. The three approved provider websites are upstream evidence inputs; they are not runtime data endpoints for the distributed APK.
+GitHub Releases is LOTOSI's shared, versioned distribution and synchronization point for verified Canonical SQLite history and immutable source evidence. Each APK keeps its own local Canonical History; verified local additions are append-only and can be synchronized to GitHub through the authenticated device inbox.
 
-## Required five product streams (161 consecutive draws each)
+The four approved independent sources are:
 
-- POWER_6_55::EVENING
-- MAX_3D_PRO::EVENING
-- MEGA_6_45::EVENING
-- MAX_3D::EVENING
-- LOTTO_5_35::ALL_SESSIONS
+1. VietVuDanh GitHub JSONL — base dataset.
+2. XSKT.com.vn — HTML corroboration.
+3. Minh Chính — HTML corroboration.
+4. Xổ Số Minh Ngọc — HTML corroboration.
 
-Each product stream must contain at least 161 distinct canonical records with verification_status TRUE, and its latest 161 natural Draw IDs must be consecutive without gaps. Lotto 5/35 counts both daily sessions together; each row retains its actual DAY_13 or NIGHT_21 slot. Do not require 161 per Lotto session. Each canonical record must have at least two independent active-source evidence references and matching SHA-256-addressed raw blobs.
+A result becomes Canonical TRUE when **any two distinct approved sources** match the exact product, natural Draw ID, source-confirmed date, Lotto session where applicable, and normalized result payload. The fixed quorum is **2-of-4**. A third or fourth source may add audit evidence or show dissent, but it is not an additional mandatory vote. TRUE receipts are immutable and reused; they are not re-compared merely because another source later becomes available.
 
-## Long-term history retention vs. training window
+VietVuDanh's JSONL does not identify the Lotto 5/35 session. A JSONL Lotto observation can vote only after an independent HTML observation binds the exact same product, Draw ID and date to `DAY_13` or `NIGHT_21`. The parser must never infer a session from JSONL row order or calendar schedule.
 
-Canonical History is the long-term verified history store, not a 161-row cache. Keep every canonical TRUE record that passes the existing identity, schema, exact 2-of-3 evidence, raw SHA-256 and chronology checks. Do not delete or trim older verified records when a new draw arrives.
+## Required five product streams
 
-The 161-draw requirement is a minimum readiness threshold for publishing a stream and the exact size of each training snapshot; it is not a maximum size for Canonical History or the Data Pool bundle. The bundle must preserve all admitted canonical rows and their immutable evidence. Manifest streamCounts report the full retained history count, which may be greater than 161.
+- `POWER_6_55::EVENING`
+- `MAX_3D_PRO::EVENING`
+- `MEGA_6_45::EVENING`
+- `MAX_3D::EVENING`
+- `LOTTO_5_35::ALL_SESSIONS`
 
-For each training or prospective-forecast snapshot, select exactly the latest 161 consecutive natural provider Draw IDs at that snapshot's cutoff. When a new draw is verified and committed, a newly created snapshot slides forward: it includes the new draw and excludes only the oldest draw from that snapshot. The old draw remains in Canonical History and in future audit/backup bundles. LOTTO_5_35 continues to use one combined ALL_SESSIONS sequence, preserving each row's DAY_13 or NIGHT_21 slot.
+Each stream must have at least 161 distinct Canonical TRUE natural Draw IDs and its latest 161 IDs must be consecutive. LOTTO 5/35 is one combined `ALL_SESSIONS` stream; each row retains its actual `DAY_13` or `NIGHT_21` slot. Do not require 161 per session.
 
-Only verified TRUE canonical rows with the matching immutable evidence may enter a training snapshot. Pending, conflicting, malformed or evidence-incomplete source captures remain in the evidence/audit layer and do not count toward the 161-draw input. This policy does not automatically enable or start neural training; the existing feature, snapshot, training and approval gates remain in force.
+## RAW window, Canonical retention and Training window
+
+These are three different limits and must not be conflated:
+
+- **RAW intake:** latest 200 natural Draw IDs per product in the active processing window. Collect new observations incrementally; reuse persisted raw bodies, ETags/Last-Modified, parser caches and immutable TRUE receipts. Do not repeatedly fetch or re-verify an identity already marked TRUE.
+- **Canonical History:** full verified, append-only history. It is not capped at 161 or 200. Keep previously verified rows and their immutable evidence.
+- **Training/Feature input:** exactly the latest 161 consecutive TRUE natural Draw IDs per product stream. A missing ID, invalid ID, duplicate identity, or non-TRUE latest observed draw blocks readiness. Do not pad or synthesize rows.
+
+Only Canonical TRUE rows with matching immutable source evidence may enter a training snapshot. Pending, conflicting, malformed or evidence-incomplete captures remain in the evidence/audit layer. Passing the 161-draw gate does not itself approve Feature Catalogs or enable Neural Training.
 
 ## Package format
 
-The released ZIP deliberately reuses the existing LOTOSI_BACKUP v1 archive layout:
+The released ZIP reuses the existing LOTOSI_BACKUP v1 archive layout:
 
-- database/lotosi-canonical-history.db
-- app_files/immutable-source-evidence/<record/evidence/raw-blob files>
-- backup-manifest.json (per-entry size and SHA-256)
+- `database/lotosi-canonical-history.db`
+- `app_files/immutable-source-evidence/<record/evidence/raw-blob files>`
+- `backup-manifest.json` with per-entry size and SHA-256
 
-The external LOTOSI_DATA_POOL manifest contains the source commit, SQLite schema version, five product stream counts, evidence counts, bundle byte length, bundle SHA-256 and an allowlisted GitHub Release download URL.
+The external `LOTOSI_DATA_POOL` manifest records the source commit, SQLite schema version, five full-history stream counts, evidence counts, bundle byte length, bundle SHA-256 and an allowlisted GitHub Release download URL. The active source list must contain exactly the four approved source IDs and `requiredQuorum=2`.
 
-## Scheduled Lotto 5/35 raw-source polling
+## Server-side collection and publication
 
-The separate workflow `.github/workflows/lotto-session-raw-capture.yml` is configured for six Vietnam-time capture attempts each day: 13:10, 13:20, 13:30 and 21:10, 21:20, 21:30 (UTC+7). Its UTC schedules are 06:10/06:20/06:30 and 14:10/14:20/14:30. Each attempt captures the current Vietnam-date Lotto 5/35 session pages from the same three approved providers and stores the raw response bodies with a SHA-256 manifest. The 13:00 and 21:00 sessions remain separate through the `DAY_13` and `NIGHT_21` slot identities.
+1. The server workflow resumes the durable append-only RAW Evidence Lake and source-specific checkpoints.
+2. It collects only the approved HTML index/result evidence and the five fixed VietVuDanh JSONL datasets. Existing TRUE receipts and identical RAW bodies are reused. HTTP 304 reuses the prior body; a failed or challenged response is retained as unparsed evidence and is not a draw.
+3. The parser validates exact identity and product payload, binds Lotto sessions only from matching HTML evidence, and evaluates the 2-of-4 quorum.
+4. The Canonical builder admits only TRUE rows with at least two distinct evidence references and valid SHA-256/provenance/chronology. It checks the latest 161 consecutive TRUE IDs for all five streams before producing a Canonical SQLite staging artifact.
+5. Source-reconciliation artifacts and RAW Evidence Lake releases are evidence-stage outputs only. They are **not** Canonical Data Pool releases and are not valid APK bootstrap assets.
+6. The Data Pool publisher validates the staging report, SQLite schema/integrity, evidence references and all five stream windows. Only after those gates pass may it publish the versioned archive and advance the `data-pool-current` manifest pointer.
 
-**This is raw capture only.** HTTP 200 from two providers does not mean their draw results agree. The workflow does not parse or reconcile results, write Canonical History, create a canonical staging artifact, trigger training, or publish a Release. It is enabled by GitHub Actions only after this workflow is present on the repository's default branch; the Draft PR branch does not run scheduled events.
+Never fabricate a draw, Canonical record, evidence reference or 161-row window from index links, test fixtures or an unverified capture.
 
-## Package compression
+## APK bootstrap and synchronization
 
-The production Data Pool builder uses ZIP `DEFLATE` level 9 for the SQLite database and plain metadata. Evidence members already stored as `.gz` are re-encoded with gzip level 9 and a fixed timestamp, then stored directly inside ZIP rather than compressed a second time. The decompressed evidence payload bytes remain identical; the builder's backup manifest hashes each packaged member and the validator checks raw/evidence SHA-256 references after decompression. The scheduled raw-capture workflow also uses ZIP `DEFLATE` level 9 and disables a second compression pass when uploading the already-compressed ZIP artifact. Do not switch to LZMA/BZIP2 or alter canonical records; Android restore compatibility and evidence integrity take priority.
+The APK has a local SQLite Canonical History and uses GitHub as the shared pool:
 
-## First-install behavior
+- **First install:** WorkManager checks `data-pool-current`. A published manifest and ZIP must pass exact stream/source/quorum/schema/size/SHA-256 checks before import into an empty local Canonical store.
+- **Existing install:** `synchronizeLatestFromGitHub` checks the current manifest and, when the archive SHA changes, downloads and append-merges the verified pool into the existing local Canonical History. It does not replace local history. Matching existing rows are skipped; immutable identity/payload/evidence conflicts fail closed. An unchanged, fully applied archive returns `AlreadyCurrent`.
+- **Phone to GitHub:** after GitHub Device Flow authorization, WorkManager pulls the latest pool, exports the full local Canonical/evidence snapshot and uploads it to `phone-sync-inbox`. The server merges only new or identical immutable identities and rejects conflicts. The same snapshot is not uploaded repeatedly.
+- **Background refresh:** the automatic draw-sync worker checks GitHub first, then runs the APK's bounded intake through the same four approved source adapters and 2-of-4 admission gate. If GitHub is unavailable, the APK retains its last verified local history; no unverified data is admitted. Provider polling gates, raw evidence reuse and immutable TRUE receipts prevent unnecessary repeat requests.
+- **Manual Update:** the app's Update All action uses the approved four-source intake and its per-source/per-draw gates. It does not query the official Vietlott website or bypass canonical admission. Authorized device sync subsequently uploads the complete local snapshot to GitHub.
 
-1. LOTOSI schedules a network-constrained one-time WorkManager job.
-2. It queries the fixed GitHub REST endpoint for Release tag data-pool-current and resolves the uploaded manifest asset by exact name and asset ID.
-3. It downloads that asset through the Release asset API, parses the manifest and verifies the exact five product streams, at least 161 rows each, the latest 161 consecutive IDs, the active three-provider set, quorum 2 and SQLite schema version 3.
-4. It resolves the versioned ZIP asset by the filename in the validated manifest, downloads it through the Release asset API and verifies exact byte length and SHA-256.
-5. If the repository is Public, requests may be anonymous. For a Private repository, LOTOSI obtains a GitHub App user access token through Device Flow. It uses the token only on api.github.com and strips authorization before following allowlisted asset-CDN redirects.
-6. It reuses the existing encrypted-backup restore path by locally wrapping the downloaded Data Pool ZIP with a random one-use numeric password. That password is not sent or persisted.
-7. The restore path accepts only an empty canonical store and verifies the internal manifest, every file hash, SQLite integrity, schema and foreign keys.
-8. Existing local history/evidence causes the bootstrap to skip; it never overwrites or merges with local data.
+The repository and Release assets are currently Public. Never embed a PAT, GitHub App private key or client secret in the APK. Private-repository access requires Device Flow and the GitHub App Client ID to be configured and tested on a real device first.
 
-### Public-to-Private transition
+## Lotto 5/35 raw-session capture
 
-The repository is currently kept Public. The APK already supports the authenticated Release API route, but changing visibility must wait until the GitHub App is registered, Device Flow is enabled, the Client ID is injected into the APK build, and authenticated Release access has passed a real-device test. Never embed a PAT, App private key or client secret in the APK.
+The separate `.github/workflows/lotto-session-raw-capture.yml` captures the two daily session windows from the three approved HTML providers. This workflow is RAW capture only: HTTP 200 or index/link presence does not establish a result, quorum or Canonical TRUE. The JSONL base dataset does not provide the session identity. Keep `DAY_13` and `NIGHT_21` distinct in every Canonical row and combine them only in the shared `ALL_SESSIONS` stream.
 
-## APK runtime network boundary — mandatory
+## Package compression and integrity
 
-The distributed APK must use the GitHub Data Pool as its sole lottery-history source.
+The Data Pool builder uses ZIP DEFLATE level 9. Evidence members already stored as `.gz` are packaged without a second compression pass; decompressed payload bytes must remain identical. The internal backup manifest hashes every packaged member. The validator checks the archive SHA-256, byte length, SQLite integrity, schema, foreign keys and raw/evidence SHA-256 references. Do not change compression format or canonical records without a separate compatibility review.
 
-- Allowed runtime data host: the LOTOSI repository's GitHub Release manifest and the release-asset hosts reached through GitHub's verified redirects.
-- The APK must not request lottery result pages, indexes, APIs or HTML from XSKT.com.vn, Minh Chính or xosominhngoc.net.vn.
-- No fallback to a provider website is permitted when GitHub is unavailable, stale, incomplete or fails hash verification. The app must keep its last verified local history and report the GitHub sync failure.
-- Manual Refresh and scheduled sync must check the latest GitHub manifest and consume a verified GitHub Data Pool update. They must not use the three provider adapters from the APK.
-- Provider acquisition and 2-of-3 reconciliation belong upstream of the Release publication boundary, in a controlled ingestion pipeline. That pipeline must preserve raw responses, source identity, request/final URLs, HTTP status, retrieval time, parser version and SHA-256 evidence.
-- Updating the pool must be append-only with respect to admitted history: matching existing records remain unchanged, missing verified records may be appended, and any identity/payload/evidence conflict blocks the update. A new GitHub snapshot must never overwrite a non-empty local history through the first-install restore path.
-- Prediction algorithms, model weights, feature definitions and training controls are not changed by this data-distribution boundary.
+## P0 acceptance checklist
 
-**Implementation status:** NOT YET ENFORCED in PR #30. The current branch still wires the provider HTTP adapters into ManualRefreshCoordinator and LatestDrawDiscoveryCoordinator; the GitHub bootstrap is currently first-install-only and skips a non-empty local store. Both gaps must be closed and tested before PR #30 can be accepted as the APK's GitHub-only data-source implementation.
+P0 is complete only when all of the following are evidenced on the exact accepted source commit:
 
-## Building and publishing
+1. A current RAW Evidence Lake contains the latest bounded 200-ID processing window per product and preserves append-only bodies, parser caches, source checkpoints and immutable TRUE receipts.
+2. The parser and receipt verifier operate on the exact four-source roster with the fixed 2-of-4 rule.
+3. All five streams have 161 latest consecutive Canonical TRUE natural Draw IDs, with Lotto counted as one combined `ALL_SESSIONS` stream.
+4. A real Canonical SQLite staging artifact is built; ZIP CRC, manifest/asset SHA-256, SQLite integrity/schema/foreign keys, source evidence and append-only merge are independently verified.
+5. The `data-pool-current` Release is published from canonical `main` only after all checks pass. RAW and source-reconciliation releases are never substituted for it.
+6. On Android API 30+, a real-device test verifies first-install bootstrap, existing-install append update, idempotent no-change sync, conflict/hash failure behavior, offline retention and authorized phone-to-GitHub snapshot sync.
+7. No prediction algorithm, AI weights, training algorithm, model state or canonical history is changed to manufacture readiness.
 
-GitHub Actions workflow: .github/workflows/publish-data-pool.yml
+## Current verified status — 2026-12-20
 
-Manual input requires a successful workflow run containing an artifact named LOTOSI-Canonical-Data-Pool-Staging. The artifact must contain exactly one lotosi-canonical-history.db and one immutable-source-evidence/ directory. The builder validates the SQLite database, 2-of-3 evidence, payload schemas, raw blob hashes and latest 161 consecutive records per product before creating any Release asset.
-
-Publication is permitted only when the workflow is dispatched from canonical main. The versioned ZIP is uploaded first; the stable manifest pointer is uploaded last. The release tag is data-pool-current.
-
-## Current publication status — 2026-12-12
-
-**NOT PUBLISHED / BLOCKED.** The GitHub repository has no Release and no data-pool-current tag. A paginated check of all 617 existing Actions artifacts found no LOTOSI-Canonical-Data-Pool-Staging artifact (checked 2026-12-12 after PR #30 CI run 48988677715). The 2026-12-12 raw index capture is useful for lookup discovery only; index observations are not canonical results and do not meet the 2-of-3 evidence requirement for 805 canonical TRUE rows. No seed archive is fabricated or published from fixtures, test data, raw index captures or source-search snippets.
+- The repository has `raw-evidence-lake-current` and `source-reconciliation-current`; these are not `data-pool-current`.
+- No `data-pool-current` Release/tag is present.
+- The latest inspected main-branch ingestion run (run `50583417349`) reported `BLOCKED_SOURCE_QUORUM_WINDOW`: POWER 6/55 = 58 consecutive TRUE, MAX 3D PRO = 58, MEGA 6/45 = 55, and MAX 3D = 57; LOTTO 5/35 `ALL_SESSIONS` had 200 TRUE rows and passed its latest-161 consecutive gate. The four numeric streams remain blocked, so `canonicalRowsCreated=0` and no Canonical staging artifact was uploaded.
+- PR #41 adds the VietVuDanh JSONL fourth source and 2-of-4 server reconciliation. Its exact-head Android CI, Data Pool Validation, server-side offline validation, CodeQL and Clean Source Guard were PASS, but its live collection job was skipped by the pull-request boundary. A new live main run is still required after integration to prove real 161-draw readiness.
 
 ## Hard safety rules
 
-- No draw IDs, draw dates or result payloads are synthesized.
-- Raw captures and index observations do not count as canonical results.
-- The existing 2-of-3 quorum cannot be weakened.
-- Any incomplete/conflicting stream blocks publication.
-- Database/evidence are immutable after publication; a new release asset is a new data version.
-- The APK imports only on an empty local store and never overwrites user data.
-- AI algorithm, weights, training configuration and production pipeline are outside this data-distribution change.
+- Never synthesize Draw IDs, dates, results, source evidence or missing history.
+- Index observations and unparsed RAW captures do not count as Canonical results.
+- Keep the fixed four-source roster and 2-of-4 quorum; no extra source or hidden source priority.
+- Any incomplete or conflicting stream blocks Data Pool publication.
+- Canonical history and evidence are append-only; never truncate old verified records to fit the RAW or Training window.
+- Never overwrite a non-empty phone database with a cloud snapshot.
+- Keep Lotto `ALL_SESSIONS` combined for Training while preserving exact session identity per draw.
+- Do not change prediction algorithms, AI weights, training algorithms or production training gates in P0.

@@ -548,7 +548,17 @@ def stored_evidence_admission_blockers(
                 blockers.append(f"{key}/{source}: stored evidence did not originate from HTTP 200.")
                 continue
             content_type = str(capture.get("responseHeaders", {}).get("content-type", "")).lower()
-            if "text/html" not in content_type and "application/xhtml+xml" not in content_type:
+            if source == "VIETVUDANH_GITHUB":
+                if (
+                    capture.get("role") != "VIETVUDANH_JSONL_DATASET"
+                    or not any(
+                        value in content_type
+                        for value in ("text/plain", "application/x-ndjson", "application/json")
+                    )
+                ):
+                    blockers.append(f"{key}/{source}: stored evidence is not an approved VietVuDanh JSONL response.")
+                    continue
+            elif "text/html" not in content_type and "application/xhtml+xml" not in content_type:
                 blockers.append(f"{key}/{source}: stored evidence is not an HTML response.")
                 continue
             try:

@@ -66,6 +66,66 @@ def capture(source: str, product: str, *, draw_id="01069", draw_date="2026-12-15
     return item, candidate, body
 
 
+def vietvudanh_dataset_capture(product: str, rows: list[dict]):
+    files = {
+        "MEGA_6_45": "power645.jsonl",
+        "POWER_6_55": "power655.jsonl",
+        "LOTTO_5_35": "power535.jsonl",
+        "MAX_3D": "3d.jsonl",
+        "MAX_3D_PRO": "3d_pro.jsonl",
+    }
+    url = (
+        "https://raw.githubusercontent.com/vietvudanh/vietlott-data/main/data/"
+        + files[product]
+    )
+    body = ("\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n").encode("utf-8")
+    sha = parser.sha256(body)
+    path = f"raw/VIETVUDANH_GITHUB/{product}/{sha}.body"
+    retrieved = datetime(2026, 12, 15, 15, 0, tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
+    item = {
+        "captureId": f"VIETVUDANH_GITHUB:{product}:VIETVUDANH_JSONL_DATASET:{sha}",
+        "source": "VIETVUDANH_GITHUB",
+        "product": product,
+        "role": "VIETVUDANH_JSONL_DATASET",
+        "classification": "UNPARSED_VIETVUDANH_JSONL_DATASET",
+        "parserStatus": "NOT_APPLIED",
+        "quorumStatus": "NOT_EVALUATED",
+        "canonicalAdmission": False,
+        "requestedUrl": url,
+        "finalUrl": url,
+        "httpStatus": 200,
+        "retrievedAtUtc": retrieved,
+        "responseHeaders": {"content-type": "text/plain; charset=utf-8"},
+        "bodyBytes": len(body),
+        "sha256": sha,
+        "bodyPath": path,
+    }
+    return item, body, path
+
+
+def add_html_result_capture(manifest, bodies, source, product, *, draw_id, draw_date, slot, result):
+    item, candidate, body = capture(
+        source, product, draw_id=draw_id, draw_date=draw_date,
+        slot=slot, result=result,
+    )
+    item.update({
+        "role": "RESULT_SEARCH_PAGE",
+        "classification": "UNPARSED_RESULT_SEARCH_PAGE",
+        "parserStatus": "NOT_APPLIED",
+        "quorumStatus": "NOT_EVALUATED",
+        "canonicalAdmission": False,
+    })
+    body_path = f"raw/{source}/{product}/{parser.sha256(body)}.body"
+    item.update({
+        "bodyBytes": len(body),
+        "sha256": parser.sha256(body),
+        "bodyPath": body_path,
+    })
+    manifest["captures"].append(item)
+    bodies[body_path] = body
+    return candidate
+
+
 class ServerParserSchemaTests(unittest.TestCase):
     def test_vietnamese_and_english_http_200_challenge_markers_are_not_result_pages(self):
         for body in (
@@ -332,6 +392,123 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual("01069", audit.draw_id)
         self.assertEqual("DAY_13", audit.draw_slot)
 
+    def _assert_vietvudanh_pair_is_true(self, html_source):
+        product = "MEGA_6_45"
+        draw_id = "01603"
+        draw_date = "2026-12-15"
+        result = {
+            "mainNumbers": ["1", "5", "10", "14", "35", "40"],
+            "specialNumber": None,
+        }
+        manifest = raw_lake.empty_manifest()
+        bodies = {}
+        candidate = add_html_result_capture(
+            manifest, bodies, html_source, product,
+            draw_id=draw_id, draw_date=draw_date, slot="EVENING", result=result,
+        )
+        vvd_item, vvd_body, vvd_path = vietvudanh_dataset_capture(product, [{
+            "id": draw_id, "date": draw_date,
+            "result": [1, 5, 10, 14, 35, 40],
+        }])
+        manifest["captures"].append(vvd_item)
+        bodies[vvd_path] = vvd_body
+        with mock.patch.object(
+            parser, "parse_capture",
+            side_effect=lambda source, _product, _role, _body, _url, _rejected:
+                [candidate] if source == html_source else [],
+        ):
+            records, invalid, metadata = parser.parse_raw_manifest(manifest, bodies)
+        self.assertEqual([], invalid)
+        self.assertEqual(1, metadata["vietvudanhDatasetsParsed"])
+        self.assertEqual(1, metadata["vietvudanhRowsParsed"])
+        self.assertEqual({"VIETVUDANH_GITHUB", html_source}, {row.source for row in records})
+        audit = parser.verify_reconciliation(records)[0]
+        self.assertEqual("TRUE", audit.status)
+        self.assertEqual({"VIETVUDANH_GITHUB", html_source}, set(audit.agreeing_sources))
+        self.assertEqual(draw_id, audit.draw_id)
+
+    def test_vietvudanh_plus_xskt_reaches_two_of_four_true(self):
+        self._assert_vietvudanh_pair_is_true("XSKT_COM_VN")
+
+    def test_vietvudanh_plus_minh_chinh_reaches_two_of_four_true(self):
+        self._assert_vietvudanh_pair_is_true("MINH_CHINH")
+
+    def test_vietvudanh_plus_minh_ngoc_reaches_two_of_four_true(self):
+        self._assert_vietvudanh_pair_is_true("MINH_NGOC_NET_VN")
+
+    def test_two_html_sources_reach_true_when_vietvudanh_base_is_missing(self):
+        product = "MEGA_6_45"
+        draw_id = "01603"
+        draw_date = "2026-12-15"
+        result = {
+            "mainNumbers": ["1", "5", "10", "14", "35", "40"],
+            "specialNumber": None,
+        }
+        manifest = raw_lake.empty_manifest()
+        bodies = {}
+        candidates = {}
+        for source in ("XSKT_COM_VN", "MINH_CHINH"):
+            candidates[source] = add_html_result_capture(
+                manifest, bodies, source, product,
+                draw_id=draw_id, draw_date=draw_date,
+                slot="EVENING", result=result,
+            )
+        with mock.patch.object(
+            parser, "parse_capture",
+            side_effect=lambda source, _product, _role, _body, _url, _rejected:
+                [candidates[source]],
+        ):
+            records, invalid, metadata = parser.parse_raw_manifest(manifest, bodies)
+        self.assertEqual([], invalid)
+        self.assertEqual(0, metadata["vietvudanhDatasetsParsed"])
+        audit = parser.verify_reconciliation(records)[0]
+        self.assertEqual("TRUE", audit.status)
+        self.assertEqual({"XSKT_COM_VN", "MINH_CHINH"}, set(audit.agreeing_sources))
+        self.assertNotIn("VIETVUDANH_GITHUB", audit.observed_sources)
+
+    def test_vietvudanh_lotto_slot_requires_exact_independent_html_identity(self):
+        product = "LOTTO_5_35"
+        draw_id = "01069"
+        draw_date = "2026-12-15"
+        result = {
+            "mainNumbers": ["1", "5", "10", "14", "35"],
+            "specialNumber": "9",
+        }
+        vvd_item, vvd_body, vvd_path = vietvudanh_dataset_capture(product, [{
+            "id": draw_id, "date": draw_date, "result": [1, 5, 10, 14, 35, 9],
+        }])
+        manifest = raw_lake.empty_manifest()
+        manifest["captures"].append(vvd_item)
+        bodies = {vvd_path: vvd_body}
+        records, invalid, _ = parser.parse_raw_manifest(manifest, bodies)
+        self.assertEqual([], records)
+        self.assertTrue(any(
+            row.get("drawId") == draw_id and "session" in row.get("reason", "").lower()
+            for row in invalid
+        ))
+
+        # Once an HTML provider supplies the exact ID/date/session, JSONL can
+        # cast its independent result vote without inferring a 13:00/21:00 slot.
+        candidate = add_html_result_capture(
+            manifest, bodies, "XSKT_COM_VN", product,
+            draw_id=draw_id, draw_date=draw_date,
+            slot="NIGHT_21", result=result,
+        )
+        with mock.patch.object(
+            parser, "parse_capture",
+            side_effect=lambda source, _product, _role, _body, _url, _rejected:
+                [candidate] if source == "XSKT_COM_VN" else [],
+        ):
+            records, invalid, _ = parser.parse_raw_manifest(manifest, bodies)
+        self.assertFalse(any(row.source == "VIETVUDANH_GITHUB" for row in invalid))
+        audit = parser.verify_reconciliation(records)[0]
+        self.assertEqual("TRUE", audit.status)
+        self.assertEqual("NIGHT_21", audit.draw_slot)
+        self.assertEqual(
+            {"VIETVUDANH_GITHUB", "XSKT_COM_VN"},
+            set(audit.agreeing_sources),
+        )
+
     def test_parsed_capture_cache_survives_archive_round_trip_without_reparsing_html(self):
         manifest = raw_lake.empty_manifest()
         bodies = {}
@@ -388,6 +565,132 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual([], second_invalid)
         self.assertEqual(0, second_meta["htmlPagesParsed"])
         self.assertEqual(2, second_meta["htmlPagesReusedFromParsedCache"])
+
+    def test_updated_vietvudanh_snapshot_reuses_original_true_receipt_and_sha_bound_parse_cache(self):
+        product = "MEGA_6_45"
+        old_row = {
+            "id": "01603",
+            "date": "2026-12-15",
+            "result": [1, 5, 10, 14, 35, 40],
+        }
+        new_row = {
+            "id": "01604",
+            "date": "2026-12-16",
+            "result": [2, 6, 11, 15, 36, 41],
+        }
+        result = {
+            "mainNumbers": ["1", "5", "10", "14", "35", "40"],
+            "specialNumber": None,
+        }
+        manifest = raw_lake.empty_manifest()
+        bodies = {}
+
+        html_candidate = add_html_result_capture(
+            manifest, bodies, "XSKT_COM_VN", product,
+            draw_id="01603", draw_date="2026-12-15",
+            slot="EVENING", result=result,
+        )
+        old_capture, old_body, old_path = vietvudanh_dataset_capture(product, [old_row])
+        manifest["captures"].append(old_capture)
+        bodies[old_path] = old_body
+
+        with mock.patch.object(
+            parser,
+            "parse_capture",
+            side_effect=lambda source, _product, _role, _body, _url, _rejected:
+                [html_candidate] if source == "XSKT_COM_VN" else [],
+        ):
+            first_records, first_invalid, first_meta = parser.parse_raw_manifest(manifest, bodies)
+        self.assertEqual([], first_invalid)
+        self.assertEqual(1, first_meta["vietvudanhSnapshotsActuallyParsed"])
+        first_audits, first_stats = parser.verify_with_persisted_receipts(
+            first_records, manifest,
+            now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        )
+        self.assertEqual("TRUE", first_audits[0].status)
+        self.assertEqual(1, first_stats["newTrueReceiptsCreated"])
+        receipt_key = parser._audit_identity_key(first_audits[0])
+        original_receipt = manifest["verificationReceipts"][receipt_key]
+        original_receipt_sha = original_receipt["receiptSha256"]
+        original_vvd_evidence = original_receipt["evidenceFingerprint"]["VIETVUDANH_GITHUB"]
+
+        # A new complete JSONL snapshot changes the file SHA even though the old
+        # line is still present. The original TRUE receipt must keep its old RAW
+        # evidence ID; the new snapshot contributes only new identities to voting.
+        latest_capture, latest_body, latest_path = vietvudanh_dataset_capture(
+            product, [old_row, new_row]
+        )
+        latest_capture["retrievedAtUtc"] = "2026-12-17T15:00:00Z"
+        manifest["captures"].append(latest_capture)
+        bodies[latest_path] = latest_body
+
+        with mock.patch.object(
+            parser,
+            "parse_capture",
+            side_effect=AssertionError("cached HTML evidence must not be parsed again"),
+        ):
+            refreshed_records, refreshed_invalid, refreshed_meta = parser.parse_raw_manifest(
+                manifest, bodies
+            )
+        self.assertEqual([], refreshed_invalid)
+        self.assertEqual(1, refreshed_meta["vietvudanhDatasetsReusedFromParsedCache"])
+        self.assertEqual(1, refreshed_meta["vietvudanhSnapshotsActuallyParsed"])
+        refreshed_old_rows = [
+            row for row in refreshed_records
+            if row.product_id == product and row.draw_id == "01603"
+        ]
+        self.assertEqual(
+            set(original_vvd_evidence),
+            {
+                row.evidence_record_id
+                for row in refreshed_old_rows
+                if row.source == "VIETVUDANH_GITHUB"
+            },
+        )
+        self.assertEqual(
+            1,
+            len([
+                row for row in refreshed_records
+                if row.source == "VIETVUDANH_GITHUB" and row.draw_id == "01604"
+            ]),
+        )
+
+        # The new 01604 identity still needs its first quorum comparison;
+        # the prior 01603 TRUE identity is reused from its immutable receipt.
+        refreshed_audits, refreshed_stats = parser.verify_with_persisted_receipts(
+            refreshed_records, manifest
+        )
+        self.assertIn(
+            ("01603", "TRUE"),
+            {(audit.draw_id, audit.status) for audit in refreshed_audits},
+        )
+        self.assertEqual(1, refreshed_stats["trueReceiptReusedCount"])
+        self.assertEqual(1, refreshed_stats["identitiesComparedThisRun"])
+        self.assertEqual(original_receipt_sha, manifest["verificationReceipts"][receipt_key]["receiptSha256"])
+
+        # Once the updated snapshot has a cache, a further pass reuses both old
+        # and current JSONL parse caches without decoding/parsing either dataset.
+        with tempfile.TemporaryDirectory(prefix="lotosi-vietvudanh-cache-roundtrip-") as temp:
+            archive, _, _ = raw_lake.write_bundle(
+                manifest, bodies, Path(temp),
+                {"workflow": "vietvudanh-cache-roundtrip-test", "canonicalRowsCreated": 0},
+            )
+            restored_manifest, restored_bodies = raw_lake.load_archive(archive)
+            with mock.patch.object(
+                parser,
+                "_parse_vietvudanh_dataset",
+                side_effect=AssertionError("SHA-bound JSONL cache must be reused"),
+            ):
+                cached_records, cached_invalid, cached_meta = parser.parse_raw_manifest(
+                    restored_manifest, restored_bodies
+                )
+        self.assertEqual([], cached_invalid)
+        self.assertEqual(2, cached_meta["vietvudanhDatasetsReusedFromParsedCache"])
+        self.assertEqual(0, cached_meta["vietvudanhSnapshotsActuallyParsed"])
+        self.assertEqual(
+            {row.evidence_record_id for row in refreshed_records},
+            {row.evidence_record_id for row in cached_records},
+        )
 
     def test_true_two_of_four_receipt_is_immutable_and_reused_after_archive_restore(self):
         manifest = raw_lake.empty_manifest()
