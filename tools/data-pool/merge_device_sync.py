@@ -270,195 +270,6 @@ def stream_counts(database: Path) -> dict[str, int]:
 
 
 
-def retain_latest_canonical_window(database: Path, evidence_dir: Path) -> dict[str, dict[str, str | int]]:
-    """Publish exactly the latest 161 consecutive TRUE draws per stream.
-
-    Phone databases remain append-only and may contain older Canonical history.
-    The public GitHub Data Pool is a rolling snapshot, not the device's full
-    local history. This function trims only the temporary server-side merge
-    workspace used to build that published snapshot.
-    """
-    connection = sqlite3.connect(database)
-    connection.execute("PRAGMA foreign_keys=ON")
-    selected_by_scope: dict[str, list[tuple[str, str, int, str]]] = {
-        scope: [] for scope in pool.STREAMS
-    }
-    retention_report: dict[str, dict[str, str | int]] = {}
-    try:
-        rows = connection.execute(
-            """
-            SELECT product_id, draw_id, draw_at_epoch_ms, draw_slot
-            FROM canonical_draws
-            WHERE verification_status='TRUE'
-            """
-        ).fetchall()
-        grouped: dict[str, list[tuple[str, str, int, str]]] = {
-            scope: [] for scope in pool.STREAMS
-        }
-        seen_ids: dict[str, set[int]] = {scope: set() for scope in pool.STREAMS}
-        for product, draw_id, draw_at_ms, draw_slot in rows:
-            scope = pool._stream_scope(product, draw_slot)
-            pool.require(scope in grouped, f"Unexpected Canonical stream in merged phone pool: {scope}")
-            pool.require(isinstance(draw_id, str) and draw_id.isdigit() and int(draw_id) > 0,
-                         f"Non-natural Canonical Draw ID in {scope}: {draw_id!r}")
-            numeric_id = int(draw_id)
-            pool.require(numeric_id not in seen_ids[scope],
-                         f"Duplicate natural Draw ID in merged Canonical stream {scope}: {draw_id}")
-            seen_ids[scope].add(numeric_id)
-            grouped[scope].append((product, draw_id, int(draw_at_ms), draw_slot))
-
-        for scope, values in grouped.items():
-            ordered = sorted(values, key=lambda item: int(item[1]))
-            pool.require(
-                len(ordered) >= pool.CANONICAL_DRAWS_PER_STREAM,
-                f"{scope}: only {len(ordered)} verified TRUE draws; "
-                f"{pool.CANONICAL_DRAWS_PER_STREAM} are required.",
-            )
-            latest_window = ordered[-pool.CANONICAL_DRAWS_PER_STREAM:]
-            numeric_ids = [int(item[1]) for item in latest_window]
-            pool.require(
-                all(right == left + 1 for left, right in zip(numeric_ids, numeric_ids[1:])),
-                f"{scope}: latest 161 verified TRUE Draw IDs contain a gap; refusing to publish.",
-            )
-            selected_by_scope[scope] = latest_window
-            retention_report[scope] = {
-                "observedCanonicalRows": len(ordered),
-                "publishedCanonicalRows": len(latest_window),
-                "oldestDrawId": latest_window[0][1],
-                "latestDrawId": latest_window[-1][1],
-            }
-
-        selected = [row for rows_for_scope in selected_by_scope.values() for row in rows_for_scope]
-        connection.execute("BEGIN IMMEDIATE")
-        connection.execute(
-            """
-            CREATE TEMP TABLE retained_canonical_identity (
-                product_id TEXT NOT NULL,
-                draw_id TEXT NOT NULL,
-                draw_at_epoch_ms INTEGER NOT NULL,
-                draw_slot TEXT NOT NULL,
-                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
-            )
-            """
-        )
-        connection.executemany(
-            "INSERT INTO retained_canonical_identity VALUES (?, ?, ?, ?)",
-            selected,
-        )
-
-        # Remove child references before old canonical rows. This occurs only in
-        # the temporary GitHub publication workspace; APK history is untouched.
-        connection.execute(
-            """
-            DELETE FROM canonical_draw_evidence
-            WHERE NOT EXISTS (
-                SELECT 1 FROM retained_canonical_identity AS keep
-                WHERE keep.product_id = canonical_draw_evidence.product_id
-                  AND keep.draw_id = canonical_draw_evidence.draw_id
-                  AND keep.draw_at_epoch_ms = canonical_draw_evidence.draw_at_epoch_ms
-                  AND keep.draw_slot = canonical_draw_evidence.draw_slot
-            )
-            """
-        )
-        connection.execute(
-            """
-            DELETE FROM canonical_draws
-            WHERE NOT EXISTS (
-                SELECT 1 FROM retained_canonical_identity AS keep
-                WHERE keep.product_id = canonical_draws.product_id
-                  AND keep.draw_id = canonical_draws.draw_id
-                  AND keep.draw_at_epoch_ms = canonical_draws.draw_at_epoch_ms
-                  AND keep.draw_slot = canonical_draws.draw_slot
-            )
-            """
-        )
-        connection.execute(
-            """
-            CREATE TEMP TABLE retained_audit_attempts AS
-            SELECT audit.attempt_id
-            FROM source_reconciliation_audits AS audit
-            JOIN retained_canonical_identity AS keep
-              ON keep.product_id = audit.product_id
-             AND keep.draw_id = audit.draw_id
-             AND keep.draw_at_epoch_ms = audit.draw_at_epoch_ms
-             AND keep.draw_slot = audit.draw_slot
-            """
-        )
-        connection.execute(
-            """
-            DELETE FROM source_reconciliation_source_audits
-            WHERE NOT EXISTS (
-                SELECT 1 FROM retained_audit_attempts AS keep
-                WHERE keep.attempt_id = source_reconciliation_source_audits.attempt_id
-            )
-            """
-        )
-        connection.execute(
-            """
-            DELETE FROM source_reconciliation_audits
-            WHERE NOT EXISTS (
-                SELECT 1 FROM retained_audit_attempts AS keep
-                WHERE keep.attempt_id = source_reconciliation_audits.attempt_id
-            )
-            """
-        )
-        connection.execute("PRAGMA foreign_key_check")
-        pool.require(
-            connection.execute("PRAGMA foreign_key_check").fetchall() == [],
-            "Rolling Canonical retention produced SQLite foreign-key violations.",
-        )
-        connection.commit()
-
-        required_evidence_ids = {
-            row[0] for row in connection.execute(
-                """
-                SELECT evidence_sha256 FROM canonical_draw_evidence
-                UNION
-                SELECT evidence_record_id FROM source_reconciliation_source_audits
-                WHERE evidence_record_id IS NOT NULL
-                """
-            ).fetchall()
-        }
-    except Exception:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
-
-    # Retain only evidence metadata referenced by the rolling Canonical window,
-    # plus each referenced raw-body SHA. Immutable files are removed only from
-    # this temporary publication workspace, never from the APK's local store.
-    required_raw_hashes: set[str] = set()
-    for evidence_file in sorted(evidence_dir.iterdir()):
-        if not evidence_file.is_file():
-            continue
-        name = evidence_file.name
-        if name.endswith(".evidence.gz") or name.endswith(".evidence"):
-            record_id = name.removesuffix(".evidence.gz").removesuffix(".evidence")
-            if record_id not in required_evidence_ids:
-                evidence_file.unlink()
-                continue
-            encoded = (
-                __import__("gzip").decompress(evidence_file.read_bytes())
-                if name.endswith(".gz") else evidence_file.read_bytes()
-            )
-            parsed = pool._parse_evidence_metadata(encoded)
-            required_raw_hashes.add(parsed[5])
-        elif name.endswith(".raw.gz"):
-            raw_hash = name.removesuffix(".raw.gz")
-            if raw_hash not in required_raw_hashes:
-                # Raw body files are revisited after retained metadata has been read.
-                continue
-        else:
-            raise pool.PoolValidationError(f"Unexpected evidence file during rolling retention: {name}")
-
-    for evidence_file in sorted(evidence_dir.glob("*.raw.gz")):
-        raw_hash = evidence_file.name.removesuffix(".raw.gz")
-        if raw_hash not in required_raw_hashes:
-            evidence_file.unlink()
-
-    return retention_report
-
 def build_latest_pool(
     base_pool: Path | None,
     incoming_archives: list[Path],
@@ -507,8 +318,6 @@ def build_latest_pool(
                 "mergedSnapshots": merge_summary,
             }
 
-        canonical_windows = retain_latest_canonical_window(target_db, target_evidence)
-        counts = stream_counts(target_db)
         validate_sqlite(target_db)
         output_dir.mkdir(parents=True, exist_ok=True)
         archive = output_dir / "LOTOSI_DATA_POOL.zip"
@@ -527,8 +336,6 @@ def build_latest_pool(
         )
         manifest["integrity"] = "HTTPS download + SHA-256 bundle verification + LOTOSI backup manifest verification"
         manifest["mergedPhoneSnapshots"] = merge_summary
-        manifest["canonicalRetention"] = "LATEST_161_CONSECUTIVE_TRUE_PER_STREAM"
-        manifest["canonicalWindows"] = canonical_windows
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return {
             "status": "READY",
@@ -537,7 +344,6 @@ def build_latest_pool(
             "assetName": asset_name,
             "archiveSha256": digest,
             "streamCounts": counts,
-            "canonicalWindows": canonical_windows,
             "mergedSnapshots": merge_summary,
         }
 
