@@ -49,7 +49,7 @@ def validate_staging_report(
             "Canonical build report source commit does not match the trusted successful workflow run.")
     require(report.get("canonicalDatabaseReady") is True, "Canonical SQLite is not ready.")
     require(report.get("dataPoolReady") is True, "Production Data Pool validation is not ready.")
-    require(report.get("canonicalAdmission") == "161_TRUE_AND_PRODUCTION_DATA_POOL_VALIDATOR_PASS",
+    require(report.get("canonicalAdmission") == "2_OF_4_TRUE_FULL_HISTORY_LATEST_161_CONTIGUOUS",
             "Canonical admission reason does not match the production gate.")
     require(report.get("trainingEligible") is False, "A Data Pool staging artifact must not authorize AI training.")
     require(report.get("releasePublished") is False, "Staging report must not claim a Release was already published.")
