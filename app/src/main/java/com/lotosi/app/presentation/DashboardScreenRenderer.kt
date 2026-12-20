@@ -2518,11 +2518,11 @@ internal class DashboardScreenRenderer(
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(primaryTextColor)
             background = roundedGlossDrawable(
-            LOTOSIUiTheme.metricGradient,
-            cyanColor,
-            14
-        )
-        elevation = dp(2).toFloat()
+                LOTOSIUiTheme.metricGradient,
+                cyanColor,
+                14
+            )
+            elevation = dp(2).toFloat()
             minHeight = dp(48)
             setOnClickListener { onRefreshArchive() }
         }
