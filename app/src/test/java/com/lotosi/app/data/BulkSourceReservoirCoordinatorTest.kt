@@ -93,15 +93,12 @@ class BulkSourceReservoirCoordinatorTest {
     }
 
     @Test
-    fun unionsThreeHtmlIndexesAndFetchesVietVuDanhJsonlForCorroboration() = runBlocking {
+    fun fetchesDedicatedVietVuDanhJsonlEndpointDuringInitialIntake() = runBlocking {
         val requests = mutableListOf<Pair<PrimarySource, String>>()
         val fetcher = object : PrimarySourceHttpFetcher {
             override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
                 requests += source to requestedUrl
                 val responseBody = when {
-                    source == PrimarySource.VIETVUDANH_GITHUB &&
-                        requestedUrl.endsWith("power645.jsonl") ->
-                        """{"id":"1595","date":"2026-12-11","result":[1,2,3,4,5,6]}""".toByteArray()
                     source == PrimarySource.VIETVUDANH_GITHUB -> "\n".toByteArray()
                     else -> "<html><body>fixture</body></html>".toByteArray()
                 }
@@ -184,11 +181,11 @@ class BulkSourceReservoirCoordinatorTest {
         val summary = (result as UpdateAllGamesRunResult.Completed).summary
 
         assertEquals(5, summary.completedTasks)
-        // Three provider HTML indexes plus one read-only NDJSON file per product.
-        // Mega reaches the 2-of-4 quorum directly from Minh Ngoc + VietVuDanh;
-        // the other five identities use one exact XSKT lookup plus Minh Ngoc.
-        assertEquals(25, requests.size)
-        assertEquals(10, requests.count { it.first == PrimarySource.XSKT_COM_VN })
+        // Three HTML indexes plus one separate read-only VietVuDanh JSONL request per product.
+        // This JVM test checks endpoint acquisition; JSONL parsing/admission is covered
+        // end-to-end by Android instrumentation using the platform org.json runtime.
+        assertEquals(26, requests.size)
+        assertEquals(11, requests.count { it.first == PrimarySource.XSKT_COM_VN })
         assertEquals(5, requests.count { it.first == PrimarySource.MINH_NGOC_NET_VN })
         assertEquals(5, requests.count { it.first == PrimarySource.MINH_CHINH })
         assertEquals(5, requests.count { it.first == PrimarySource.VIETVUDANH_GITHUB })
@@ -197,12 +194,7 @@ class BulkSourceReservoirCoordinatorTest {
         assertTrue(requests.all { (_, url) -> url.startsWith("https://") })
         assertEquals(6, manual.calls.size) // four single-draw products plus two Lotto sessions
         assertTrue(manual.calls.all { it.captures.size == 2 })
-        val megaCall = manual.calls.single { it.identity.productId == "MEGA_6_45" }
-        assertEquals(
-            setOf(PrimarySource.MINH_NGOC_NET_VN, PrimarySource.VIETVUDANH_GITHUB),
-            megaCall.captures.map { it.observation.source }.toSet()
-        )
-        assertTrue(manual.calls.filter { it.identity.productId != "MEGA_6_45" }.all { call ->
+        assertTrue(manual.calls.all { call ->
             call.captures.map { it.observation.source }.toSet() ==
                 setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_NGOC_NET_VN)
         })
@@ -211,13 +203,10 @@ class BulkSourceReservoirCoordinatorTest {
                 VerificationStatus.TRUE
         })
         assertEquals(6, summary.counts.saved)
-        // Parsed HTML and JSONL observations enter Raw Evidence before the unchanged 2-of-4 gate.
-        assertEquals(7, evidenceStore.appendedRecords.size)
-        assertEquals(6, evidenceStore.appendedRecords.count {
+        // Only the parsed peer-provider index observations are admitted in this JVM fixture.
+        assertEquals(6, evidenceStore.appendedRecords.size)
+        assertTrue(evidenceStore.appendedRecords.all {
             it.observation.source == PrimarySource.MINH_NGOC_NET_VN
-        })
-        assertEquals(1, evidenceStore.appendedRecords.count {
-            it.observation.source == PrimarySource.VIETVUDANH_GITHUB
         })
         assertEquals(0, summary.counts.failed)
         assertEquals(1, manual.calls.count {
