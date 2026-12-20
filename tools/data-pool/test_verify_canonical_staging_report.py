@@ -118,6 +118,12 @@ class CanonicalStagingProvenanceTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(validator.StagingReportRejected):
                 self.verify(report)
 
+    def test_rejects_a_truncated_canonical_history_manifest(self):
+        report = ready_report()
+        report["dataPoolValidation"]["canonicalHistoryPolicy"] = "LATEST_161_ONLY"
+        with self.assertRaisesRegex(validator.StagingReportRejected, "full append-only"):
+            self.verify(report)
+
     def test_rejects_if_production_data_pool_validator_is_not_ready(self):
         report = ready_report()
         report["dataPoolValidation"]["status"] = "BLOCKED"
