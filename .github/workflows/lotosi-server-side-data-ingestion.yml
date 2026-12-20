@@ -351,7 +351,7 @@ jobs:
               echo '### Full Canonical history and latest-161 Training window by product'
               window_count="$(jq -r '(.canonicalWindowSelection // {}) | length' "$canonical_report")"
               if [[ "$window_count" -gt 0 ]]; then
-                jq -r '(.canonicalWindowSelection // {}) | to_entries[] | "- \(.key): \(.value.drawCount), latest=\(.value.latestDrawId), oldest=\(.value.oldestDrawId)"' "$canonical_report"
+                jq -r '(.canonicalWindowSelection // {}) | to_entries[] | "- \(.key): canonical_TRUE=\(.value.canonicalHistoryDrawCount), oldest=\(.value.oldestCanonicalDrawId), latest=\(.value.latestCanonicalDrawId), training_window=\(.value.trainingWindowDraws) (\(.value.trainingOldestDrawId)..\(.value.trainingLatestDrawId))"' "$canonical_report"
               else
                 echo '- Latest-161 Training window: unavailable; source quorum gate is blocked.'
                 jq -r '.blockingReasons[]? | "- Blocking: " + .' "$canonical_report"
@@ -602,7 +602,7 @@ jobs:
               echo '### Full Canonical history and latest-161 Training window by product'
               window_count="$(jq -r '(.canonicalWindowSelection // {}) | length' "$canonical_report")"
               if [[ "$window_count" -gt 0 ]]; then
-                jq -r '(.canonicalWindowSelection // {}) | to_entries[] | "- \(.key): \(.value.drawCount), latest=\(.value.latestDrawId), oldest=\(.value.oldestDrawId)"' "$canonical_report"
+                jq -r '(.canonicalWindowSelection // {}) | to_entries[] | "- \(.key): canonical_TRUE=\(.value.canonicalHistoryDrawCount), oldest=\(.value.oldestCanonicalDrawId), latest=\(.value.latestCanonicalDrawId), training_window=\(.value.trainingWindowDraws) (\(.value.trainingOldestDrawId)..\(.value.trainingLatestDrawId))"' "$canonical_report"
               else
                 echo '- Latest-161 Training window: unavailable; source quorum gate is blocked.'
                 jq -r '.blockingReasons[]? | "- Blocking: " + .' "$canonical_report"
