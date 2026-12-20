@@ -640,6 +640,7 @@ def validate_archive(archive: Path, max_draws: int = MAX_DRAWS_PER_STREAM) -> di
         "unparsedRawBodyCount": unparsed_body_count,
         "activeSources": sorted(ACTIVE_SOURCES),
         "requiredQuorum": 2,
+        "minimumDrawsPerStream": TRAINING_WINDOW_DRAWS,
         "streamCounts": counts,
         "streamDateRanges": date_ranges,
         "archiveName": archive.name,
