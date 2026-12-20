@@ -139,7 +139,7 @@ jobs:
           tag='raw-evidence-lake-current'
           dist="$RUNNER_TEMP/lotosi-result-search-dist"
           title='LOTOSI RAW Evidence Lake — unparsed source evidence only'
-          notes='Append-only raw evidence from direct dated result-page searches across the three approved providers. No HTML links are followed. This release is not Canonical Data Pool and is not an APK/AI input.'
+          notes='Append-only raw evidence from three approved HTML providers plus the VietVuDanh GitHub JSONL source. No HTML links are followed. This release is not Canonical Data Pool and is not an APK/AI input.'
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" "$dist/$ASSET" --repo "$GITHUB_REPOSITORY"
             gh release upload "$tag" "$dist/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json" \
@@ -165,7 +165,7 @@ jobs:
             [[ -z "$old_asset" || "$old_asset" == "$CURRENT_ASSET" ]] && continue
             gh release delete-asset "$tag" "$old_asset" --repo "$GITHUB_REPOSITORY" --yes
           done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -E '^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\.zip$' || true)
-          echo "Persisted parser caches and 2-of-3 receipts. TRUE receipts are reused on future runs."
+          echo "Persisted parser caches and 2-of-4 receipts. TRUE receipts are reused on future runs."
 
       - name: Parse RAW HTML and reconcile exact source identities on GitHub
         env:
@@ -183,7 +183,7 @@ jobs:
             --output-dir "$RUNNER_TEMP/lotosi-reconciliation-dist" \
             --checkpoint-output-dir "$RUNNER_TEMP/lotosi-raw-checkpoint-dist"
 
-      - name: Verify persisted parsed cache and 2-of-3 TRUE receipt archive
+      - name: Verify persisted parsed cache and 2-of-4 TRUE receipt archive
         id: checkpoint
         shell: bash
         run: |
@@ -263,7 +263,7 @@ jobs:
           tag='source-reconciliation-current'
           dist="$RUNNER_TEMP/lotosi-reconciliation-dist"
           title='LOTOSI Source Reconciliation — evidence staging only'
-          notes='Content-addressed V4 source evidence and 2-of-3 reconciliation report. This is not Canonical SQLite, not the LOTOSI Data Pool, and not an APK or AI-training input.'
+          notes='Content-addressed V4 source evidence and 2-of-4 reconciliation report. This is not Canonical SQLite, not the LOTOSI Data Pool, and not an APK or AI-training input.'
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" "$dist/$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
             gh release upload "$tag" "$dist/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json" --repo "$GITHUB_REPOSITORY" --clobber
@@ -285,14 +285,14 @@ jobs:
             gh release delete-asset "$tag" "$old_asset" --repo "$GITHUB_REPOSITORY" --yes
           done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -E '^LOTOSI_SOURCE_RECONCILIATION_STAGING_[a-f0-9]{16}\.zip$' || true)
 
-      - name: Build Canonical SQLite v3 behind five-stream 161 TRUE gate
+      - name: Build full Canonical History with latest-161 TRUE Training gate
         id: canonical
         env:
           GITHUB_SHA: ${{ github.sha }}
         shell: bash
         run: |
           set -euo pipefail
-          # Consume the just-persisted parsed cache and immutable 2-of-3 receipts.
+          # Consume the just-persisted parsed cache and immutable 2-of-4 receipts.
           raw_dir="$RUNNER_TEMP/lotosi-raw-checkpoint-dist"
           raw_manifest="$raw_dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
           raw_archive="$raw_dir/$(jq -er '.archiveName' "$raw_manifest")"
@@ -326,18 +326,18 @@ jobs:
           {
             echo '## LOTOSI Server-Side Ingestion'
             echo
-            echo '- Sources: XSKT, Minh Chính and Minh Ngọc; five product indexes each.'
+            echo '- Sources: XSKT, Minh Chính, Minh Ngọc (HTML) and VietVuDanh GitHub (JSONL); four approved sources across five product streams.'
             echo '- Rolling raw input: latest 200 draw identities per product across five products; only new dated results are appended.'
             echo '- Parser: provider DOM contracts on GitHub; malformed cards stay rejected and auditable.'
             echo '- Reconciliation identity: Product ID + natural Draw ID + date + slot + normalized result.'
-            echo '- Quorum: fixed at 2 of 3 active sources.'
+            echo '- Quorum: fixed at 2 of 4 active sources.'
             if [[ -s "$RUNNER_TEMP/lotosi-reconciliation-dist/LOTOSI_SOURCE_RECONCILIATION_REPORT.json" ]]; then
               report="$RUNNER_TEMP/lotosi-reconciliation-dist/LOTOSI_SOURCE_RECONCILIATION_REPORT.json"
               echo "- Parsed observations: $(jq -r '.sourceObservations' "$report")"
               echo "- Distinct draw identities: $(jq -r '.distinctDrawIdentities' "$report")"
               echo "- TRUE / PENDING / CONFLICT: $(jq -r '.trueIdentities' "$report") / $(jq -r '.pendingIdentities' "$report") / $(jq -r '.conflictIdentities' "$report")"
               echo "- Cross-source Draw ID mismatch groups: $(jq -r '.identityMismatchCount // 0' "$report")"
-              echo "- 161-TRUE-per-stream Canonical selection ready: $(jq -r '.sourceQuorumWindowReady' "$report")"
+              echo "- Latest-161-TRUE-per-stream Training window ready: $(jq -r '.sourceQuorumWindowReady' "$report")"
               echo '### Latest 200 raw inputs by product' 
               jq -r '.rawCaptureSummary.rawDrawWindow | to_entries[] | "- \(.key): \(.value.drawCount)/\(.value.windowLimit), latest=\(.value.latestDrawId), oldest=\(.value.oldestDrawId)"' "$report"
             else
@@ -348,12 +348,12 @@ jobs:
             if [[ -s "$canonical_report" ]]; then
               echo "- Canonical build: $(jq -r '.status' "$canonical_report")"
               echo "- Canonical TRUE rows created: $(jq -r '.canonicalRowsCreated' "$canonical_report")"
-              echo '### Active Canonical 161 window per product'
+              echo '### Full Canonical history and latest-161 Training window by product'
               window_count="$(jq -r '(.canonicalWindowSelection // {}) | length' "$canonical_report")"
               if [[ "$window_count" -gt 0 ]]; then
-                jq -r '(.canonicalWindowSelection // {}) | to_entries[] | "- \(.key): \(.value.drawCount), latest=\(.value.latestDrawId), oldest=\(.value.oldestDrawId)"' "$canonical_report"
+                jq -r '(.canonicalWindowSelection // {}) | to_entries[] | "- \(.key): canonical_TRUE=\(.value.canonicalHistoryDrawCount), oldest=\(.value.oldestCanonicalDrawId), latest=\(.value.latestCanonicalDrawId), training_window=\(.value.trainingWindowDraws) (\(.value.trainingOldestDrawId)..\(.value.trainingLatestDrawId))"' "$canonical_report"
               else
-                echo '- Active Canonical 161 window: unavailable; source quorum gate is blocked.'
+                echo '- Latest-161 Training window: unavailable; source quorum gate is blocked.'
                 jq -r '.blockingReasons[]? | "- Blocking: " + .' "$canonical_report"
               fi
               echo "- Canonical database ready: $(jq -r '.canonicalDatabaseReady' "$canonical_report")"
@@ -451,7 +451,7 @@ jobs:
             echo "- Source observations: $(jq -r '.sourceObservations' "$report")"
             echo "- Distinct draw identities: $(jq -r '.distinctDrawIdentities' "$report")"
             echo "- Immutable TRUE receipts reused: $(jq -r '.rawCaptureSummary.verificationReceiptStats.trueReceiptReusedCount // 0' "$report")"
-            echo "- Identities requiring 2-of-3 this run: $(jq -r '.rawCaptureSummary.verificationReceiptStats.identitiesComparedThisRun // 0' "$report")"
+            echo "- Identities requiring 2-of-4 this run: $(jq -r '.rawCaptureSummary.verificationReceiptStats.identitiesComparedThisRun // 0' "$report")"
             echo "- New TRUE receipts: $(jq -r '.rawCaptureSummary.verificationReceiptStats.newTrueReceiptsCreated // 0' "$report")"
             echo "- TRUE / PENDING / CONFLICT: $(jq -r '.trueIdentities' "$report") / $(jq -r '.pendingIdentities' "$report") / $(jq -r '.conflictIdentities' "$report")"
             echo "- Cross-source Draw ID mismatch groups: $(jq -r '.identityMismatchCount // 0' "$report")"
@@ -515,7 +515,7 @@ jobs:
           tag='source-reconciliation-current'
           dist="$RUNNER_TEMP/lotosi-reconciliation-dist"
           title='LOTOSI Source Reconciliation — evidence staging only'
-          notes='Content-addressed V4 source evidence and 2-of-3 reconciliation report. This is not Canonical SQLite, not the LOTOSI Data Pool, and not an APK or AI-training input.'
+          notes='Content-addressed V4 source evidence and 2-of-4 reconciliation report. This is not Canonical SQLite, not the LOTOSI Data Pool, and not an APK or AI-training input.'
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" "$dist/$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
             gh release upload "$tag" "$dist/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json" --repo "$GITHUB_REPOSITORY" --clobber
@@ -537,7 +537,7 @@ jobs:
             gh release delete-asset "$tag" "$old_asset" --repo "$GITHUB_REPOSITORY" --yes
           done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -E '^LOTOSI_SOURCE_RECONCILIATION_STAGING_[a-f0-9]{16}\.zip$' || true)
 
-      - name: Build Canonical SQLite v3 behind five-stream 161 TRUE gate
+      - name: Build full Canonical History with latest-161 TRUE Training gate
         id: canonical
         env:
           GITHUB_SHA: ${{ github.sha }}
@@ -577,18 +577,18 @@ jobs:
           {
             echo '## LOTOSI Server-Side Ingestion'
             echo
-            echo '- Sources: XSKT, Minh Chính and Minh Ngọc; five product indexes each.'
+            echo '- Sources: XSKT, Minh Chính, Minh Ngọc (HTML) and VietVuDanh GitHub (JSONL); four approved sources across five product streams.'
             echo '- Rolling raw input: latest 200 draw identities per product across five products; only new dated results are appended.'
             echo '- Parser: provider DOM contracts on GitHub; malformed cards stay rejected and auditable.'
             echo '- Reconciliation identity: Product ID + natural Draw ID + date + slot + normalized result.'
-            echo '- Quorum: fixed at 2 of 3 active sources.'
+            echo '- Quorum: fixed at 2 of 4 active sources.'
             if [[ -s "$RUNNER_TEMP/lotosi-reconciliation-dist/LOTOSI_SOURCE_RECONCILIATION_REPORT.json" ]]; then
               report="$RUNNER_TEMP/lotosi-reconciliation-dist/LOTOSI_SOURCE_RECONCILIATION_REPORT.json"
               echo "- Parsed observations: $(jq -r '.sourceObservations' "$report")"
               echo "- Distinct draw identities: $(jq -r '.distinctDrawIdentities' "$report")"
               echo "- TRUE / PENDING / CONFLICT: $(jq -r '.trueIdentities' "$report") / $(jq -r '.pendingIdentities' "$report") / $(jq -r '.conflictIdentities' "$report")"
               echo "- Cross-source Draw ID mismatch groups: $(jq -r '.identityMismatchCount // 0' "$report")"
-              echo "- 161-TRUE-per-stream Canonical selection ready: $(jq -r '.sourceQuorumWindowReady' "$report")"
+              echo "- Latest-161-TRUE-per-stream Training window ready: $(jq -r '.sourceQuorumWindowReady' "$report")"
               echo '### Latest 200 raw inputs by product' 
               jq -r '.rawCaptureSummary.rawDrawWindow | to_entries[] | "- \(.key): \(.value.drawCount)/\(.value.windowLimit), latest=\(.value.latestDrawId), oldest=\(.value.oldestDrawId)"' "$report"
             else
@@ -599,12 +599,12 @@ jobs:
             if [[ -s "$canonical_report" ]]; then
               echo "- Canonical build: $(jq -r '.status' "$canonical_report")"
               echo "- Canonical TRUE rows created: $(jq -r '.canonicalRowsCreated' "$canonical_report")"
-              echo '### Active Canonical 161 window per product'
+              echo '### Full Canonical history and latest-161 Training window by product'
               window_count="$(jq -r '(.canonicalWindowSelection // {}) | length' "$canonical_report")"
               if [[ "$window_count" -gt 0 ]]; then
-                jq -r '(.canonicalWindowSelection // {}) | to_entries[] | "- \(.key): \(.value.drawCount), latest=\(.value.latestDrawId), oldest=\(.value.oldestDrawId)"' "$canonical_report"
+                jq -r '(.canonicalWindowSelection // {}) | to_entries[] | "- \(.key): canonical_TRUE=\(.value.canonicalHistoryDrawCount), oldest=\(.value.oldestCanonicalDrawId), latest=\(.value.latestCanonicalDrawId), training_window=\(.value.trainingWindowDraws) (\(.value.trainingOldestDrawId)..\(.value.trainingLatestDrawId))"' "$canonical_report"
               else
-                echo '- Active Canonical 161 window: unavailable; source quorum gate is blocked.'
+                echo '- Latest-161 Training window: unavailable; source quorum gate is blocked.'
                 jq -r '.blockingReasons[]? | "- Blocking: " + .' "$canonical_report"
               fi
               echo "- Canonical database ready: $(jq -r '.canonicalDatabaseReady' "$canonical_report")"

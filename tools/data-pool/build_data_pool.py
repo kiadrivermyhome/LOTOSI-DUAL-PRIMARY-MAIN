@@ -28,13 +28,15 @@ EVIDENCE_PREFIX = "app_files/master-raw-lake/verified-source-evidence/"
 LEGACY_EVIDENCE_PREFIX = "app_files/immutable-source-evidence/"
 RAW_CAPTURE_PREFIX = "app_files/master-raw-lake/unparsed-captures/"
 DATABASE_VERSION = 3
-DATA_POOL_FORMAT_VERSION = 2
-MINIMUM_DRAWS_PER_STREAM = 161
+DATA_POOL_FORMAT_VERSION = 3
+MAX_DRAWS_PER_STREAM = 200
+CANONICAL_DRAWS_PER_STREAM = 161
+TRAINING_WINDOW_DRAWS = CANONICAL_DRAWS_PER_STREAM
 MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
 MAX_CONTENT_FILE_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_CONTENT_BYTES = 512 * 1024 * 1024
 MAX_CONTENT_FILES = 4096
-ACTIVE_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN"}
+ACTIVE_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN", "VIETVUDANH_GITHUB"}
 STREAMS = {
     "POWER_6_55::EVENING": ("POWER_6_55", "EVENING"),
     "MAX_3D_PRO::EVENING": ("MAX_3D_PRO", "EVENING"),
@@ -375,6 +377,7 @@ def _parse_raw_capture_metadata(data: bytes) -> tuple[str, int, str]:
         "XSKT_COM_VN": {"xskt.com.vn"},
         "MINH_CHINH": {"minhchinh.com"},
         "MINH_NGOC_NET_VN": {"xosominhngoc.net.vn"},
+        "VIETVUDANH_GITHUB": {"raw.githubusercontent.com"},
     }
     for value in (requested_url, final_url):
         parsed = urlsplit(value)
@@ -443,7 +446,14 @@ def verify_raw_capture_files(
     return len(metadata_files), len(body_files)
 
 
-def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -> dict:
+def validate_archive(archive: Path, max_draws: int = MAX_DRAWS_PER_STREAM) -> dict:
+    """Validate full append-only Canonical history and its latest 161-draw Training window.
+
+    The 200-draw limit applies only to one RAW intake window. Canonical history
+    grows through verified append-only device/GitHub merges and is not capped.
+    """
+    require(max_draws == MAX_DRAWS_PER_STREAM,
+            "RAW intake window must remain fixed at 200 draws per stream.")
     require(archive.is_file() and archive.stat().st_size in range(1, MAX_ARCHIVE_BYTES + 1), "Data-pool archive is missing or exceeds the Android restore limit.")
     with zipfile.ZipFile(archive, "r") as zf:
         infos = zf.infolist()
@@ -575,8 +585,8 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
             identity = (row[0], row[1], row[2], row[3])
             sources = evidence_by_identity.get(identity, set())
             require(len(sources) >= 2,
-                    f"Canonical record does not have 2-of-3 evidence: {row[0]}::{row[3]}/{row[1]}")
-            require(len(sources) <= 3, f"Too many source identities for {identity}")
+                    f"Canonical record does not have 2-of-4 evidence: {row[0]}::{row[3]}/{row[1]}")
+            require(len(sources) <= 4, f"Too many source identities for {identity}")
 
         metadata_record_count, raw_blob_count = _verify_evidence_files(
             zf, evidence_files, len(evidence_rows), canonical_evidence_references
@@ -586,20 +596,18 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
         )
 
         counts = {scope: len(by_scope.get(scope, [])) for scope in STREAMS}
-        shortfalls = {
-            scope: max(0, min_draws - count)
-            for scope, count in counts.items() if count < min_draws
-        }
-        require(not shortfalls, "Data pool is incomplete; draws still required per product stream: " +
-                ", ".join(f"{scope}={missing}" for scope, missing in shortfalls.items()))
-        for scope, scope_rows in by_scope.items():
+        for scope in STREAMS:
+            scope_rows = by_scope.get(scope, [])
             ordered_rows = sorted(scope_rows, key=lambda row: int(row[1]))
-            latest_window = ordered_rows[-min_draws:]
-            latest_ids = [int(row[1]) for row in latest_window]
-            require(len(latest_window) == min_draws,
-                    f"Data pool has fewer than {min_draws} rows in {scope}.")
-            require(all(right == left + 1 for left, right in zip(latest_ids, latest_ids[1:])),
-                    f"The latest {min_draws} natural draw IDs contain a gap in {scope}.")
+            require(len(ordered_rows) >= TRAINING_WINDOW_DRAWS,
+                    f"Canonical History requires at least {TRAINING_WINDOW_DRAWS} verified TRUE draws in {scope}; observed {len(ordered_rows)}.")
+            canonical_ids = [int(row[1]) for row in ordered_rows]
+            training_ids = canonical_ids[-TRAINING_WINDOW_DRAWS:]
+            require(
+                len(training_ids) == TRAINING_WINDOW_DRAWS and
+                all(right == left + 1 for left, right in zip(training_ids, training_ids[1:])),
+                f"The latest {TRAINING_WINDOW_DRAWS} Canonical TRUE Draw IDs are not consecutive in {scope}.",
+            )
             chronological_ids = [
                 int(row[1]) for row in sorted(scope_rows, key=lambda row: row[2])
             ]
@@ -620,7 +628,10 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
         "status": "READY",
         "createdAtUtc": datetime.now(timezone.utc).isoformat(),
         "databaseSchemaVersion": DATABASE_VERSION,
-        "minimumDrawsPerStream": min_draws,
+        "maximumRawDrawsPerStream": max_draws,
+        "minimumCanonicalDrawsPerStream": TRAINING_WINDOW_DRAWS,
+        "canonicalHistoryPolicy": "FULL_VERIFIED_APPEND_ONLY",
+        "trainingWindowDraws": TRAINING_WINDOW_DRAWS,
         "totalCanonicalRecords": len(rows),
         "totalEvidenceReferences": len(evidence_rows),
         "evidenceMetadataRecordCount": metadata_record_count,
@@ -629,6 +640,7 @@ def validate_archive(archive: Path, min_draws: int = MINIMUM_DRAWS_PER_STREAM) -
         "unparsedRawBodyCount": unparsed_body_count,
         "activeSources": sorted(ACTIVE_SOURCES),
         "requiredQuorum": 2,
+        "minimumDrawsPerStream": TRAINING_WINDOW_DRAWS,
         "streamCounts": counts,
         "streamDateRanges": date_ranges,
         "archiveName": archive.name,
@@ -719,15 +731,19 @@ def main() -> int:
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--source-commit", required=True)
-    parser.add_argument("--minimum-draws", type=int, default=MINIMUM_DRAWS_PER_STREAM)
+    parser.add_argument(
+        "--maximum-draws", "--minimum-draws", dest="maximum_draws", type=int,
+        default=MAX_DRAWS_PER_STREAM,
+        help="Fixed RAW intake window size (200); not a Canonical History retention cap.",
+    )
     args = parser.parse_args()
     require(re.fullmatch(r"[0-9a-f]{40}", args.source_commit) is not None,
             "source-commit must be a full 40-character Git SHA.")
-    require(args.minimum_draws == MINIMUM_DRAWS_PER_STREAM,
-            "Production Data Pool policy is fixed at 161 draws per stream.")
+    require(args.maximum_draws == MAX_DRAWS_PER_STREAM,
+            "RAW intake window is fixed at 200 draws per stream; Canonical History remains append-only.")
 
     build_archive(args.database, args.evidence_dir, args.archive, args.raw_capture_dir)
-    manifest = validate_archive(args.archive, args.minimum_draws)
+    manifest = validate_archive(args.archive, args.maximum_draws)
     manifest["sourceCommitSha"] = args.source_commit
     manifest["downloadUrl"] = (
         "https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/"

@@ -115,7 +115,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             self.assertEqual(1, counts["canonicalRows"])
             self.assertEqual(2, counts["canonicalEvidenceReferences"])
             self.assertEqual(3, counts["auditAttempts"])
-            self.assertEqual(9, counts["sourceAuditRows"])
+            self.assertEqual(12, counts["sourceAuditRows"])
 
             db = sqlite3.connect(database)
             try:
@@ -199,6 +199,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             "streams": {
                 name: {
                     "latestObservedDrawId": "00162" if name == "LOTTO_5_35::ALL_SESSIONS" else "00161",
+                    "latestTrueDrawId": "00161",
                     "latestContiguousTrueDrawCount": 0 if name == "LOTTO_5_35::ALL_SESSIONS" else 161,
                     "quorumWindowReady": name != "LOTTO_5_35::ALL_SESSIONS",
                 }
@@ -306,23 +307,36 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         self.assertEqual(1000, len(audits))
         self.assertTrue(all(row.status == "TRUE" for row in audits))
         source_report = {
+            "sourceQuorumWindowReady": True,
             "streams": {
-                scope: {"latestObservedDrawId": "00200"}
+                scope: {
+                    "latestObservedDrawId": "00200",
+                    "latestTrueDrawId": "00200",
+                    "latestContiguousTrueDrawCount": 200,
+                    "quorumWindowReady": True,
+                }
                 for scope in parser.STREAMS
             },
             "rawCaptureSummary": {
                 "rawDrawWindow": raw_metadata["rawDrawWindow"]
             },
         }
-        selected, windows = builder.select_latest_canonical_window(audits, source_report)
-        self.assertEqual(805, len(selected))
+        selected, windows = builder.select_canonical_history(audits, source_report)
+        self.assertEqual(1000, len(selected))
         self.assertEqual(5, len(windows))
         for scope, window in windows.items():
             with self.subTest(scope=scope):
-                rows = [row for row in selected if row.product_id == parser.STREAMS[scope][0]]
-                self.assertEqual(161, len(rows))
-                self.assertEqual("00200", window["latestDrawId"])
-                self.assertEqual("00040", window["oldestDrawId"])
+                rows = [
+                    row for row in selected
+                    if row.product_id == parser.STREAMS[scope][0]
+                    and (parser.STREAMS[scope][1] == "ALL_SESSIONS" or row.draw_slot in parser.STREAMS[scope][1])
+                ]
+                self.assertEqual(200, len(rows))
+                self.assertEqual(200, window["canonicalHistoryDrawCount"])
+                self.assertEqual(161, window["trainingWindowDraws"])
+                self.assertEqual("00200", window["latestCanonicalDrawId"])
+                self.assertEqual("00040", window["trainingOldestDrawId"])
+                self.assertEqual("00001", window["oldestCanonicalDrawId"])
                 self.assertTrue(all(row.status == "TRUE" for row in rows))
 
     def test_raw_199_and_198_draws_are_accepted_when_latest_161_are_true(self):
@@ -372,14 +386,14 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                 self.assertTrue(source_report["sourceQuorumWindowReady"])
                 self.assertEqual([], builder.source_window_blockers(source_report))
 
-                selected, windows = builder.select_latest_canonical_window(audits, source_report)
-                self.assertEqual(805, len(selected))
+                selected, windows = builder.select_canonical_history(audits, source_report)
+                self.assertEqual(available_count * 5, len(selected))
                 self.assertEqual(5, len(windows))
-                expected_oldest = str(available_count - 160).zfill(5)
                 self.assertTrue(all(
-                    window["drawCount"] == 161
-                    and window["latestDrawId"] == str(available_count).zfill(5)
-                    and window["oldestDrawId"] == expected_oldest
+                    window["canonicalHistoryDrawCount"] == available_count
+                    and window["trainingWindowDraws"] == 161
+                    and window["latestCanonicalDrawId"] == str(available_count).zfill(5)
+                    and window["trainingOldestDrawId"] == str(available_count - 160).zfill(5)
                     for window in windows.values()
                 ))
 
@@ -408,6 +422,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             source_report = {
                 "streams": {
                     scope: {"latestObservedDrawId": "00200",
+                            "latestTrueDrawId": "00200",
                             "latestContiguousTrueDrawCount": 161,
                             "quorumWindowReady": True}
                     for scope in parser.STREAMS
@@ -424,11 +439,15 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             }
             with self.subTest(raw_count=raw_count):
                 self.assertEqual([], builder.source_window_blockers(source_report))
-                selected, windows = builder.select_latest_canonical_window(audits, source_report)
+                selected, windows = builder.select_canonical_history(audits, source_report)
                 self.assertEqual(805, len(selected))
                 self.assertEqual(5, len(windows))
+                self.assertTrue(all(
+                    window["canonicalHistoryDrawCount"] == 161
+                    for window in windows.values()
+                ))
 
-    def test_production_pool_validator_accepts_builder_database_for_all_five_161_draw_streams(self):
+    def test_production_pool_validator_accepts_full_200_raw_window_with_latest161_training_gate(self):
         products = ["POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"]
         records = []
         bodies = {}
@@ -437,7 +456,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         start = datetime(2025, 1, 1)
         for product in products:
             observed[product] = []
-            for index in range(161):
+            for index in range(200):
                 draw_number = index + 1
                 if product == "LOTTO_5_35":
                     slot = "DAY_13" if index % 2 == 0 else "NIGHT_21"
@@ -458,7 +477,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                     captures.append(capture)
 
         audits = parser.verify_reconciliation(records)
-        self.assertEqual(805, len(audits))
+        self.assertEqual(1_000, len(audits))
         self.assertTrue(all(a.status == "TRUE" for a in audits))
         metadata = {"observedDrawIdsByProduct": observed}
 
@@ -475,16 +494,18 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             parser.add_raw_blobs(records, manifest, bodies, staging)
             database = staging / "database" / "lotosi-canonical-history.db"
             counts = builder.build_sqlite_database(records, audits, [], database)
-            self.assertEqual(805, counts["canonicalRows"])
-            self.assertEqual(1610, counts["canonicalEvidenceReferences"])
+            self.assertEqual(1_000, counts["canonicalRows"])
+            self.assertEqual(2_000, counts["canonicalEvidenceReferences"])
             evidence_dir = staging / "app_files" / "master-raw-lake" / "verified-source-evidence"
             archive = root / "LOTOSI_DATA_POOL_VALIDATION.zip"
             pool.build_archive(database, evidence_dir, archive)
-            validation = pool.validate_archive(archive, min_draws=161)
+            validation = pool.validate_archive(archive)
             self.assertEqual("READY", validation["status"])
-            self.assertEqual(805, validation["totalCanonicalRecords"])
-            self.assertEqual(1610, validation["totalEvidenceReferences"])
-            self.assertTrue(all(count == 161 for count in validation["streamCounts"].values()))
+            self.assertEqual(1_000, validation["totalCanonicalRecords"])
+            self.assertEqual(2_000, validation["totalEvidenceReferences"])
+            self.assertTrue(all(count == 200 for count in validation["streamCounts"].values()))
+            self.assertEqual(161, validation["trainingWindowDraws"])
+            self.assertEqual("FULL_VERIFIED_APPEND_ONLY", validation["canonicalHistoryPolicy"])
 
 
 if __name__ == "__main__":

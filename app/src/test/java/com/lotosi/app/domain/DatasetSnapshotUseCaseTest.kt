@@ -342,7 +342,7 @@ class DatasetSnapshotUseCaseTest {
     }
 
     @Test
-    fun missingNaturalDrawIDIsRejectedBeforeDatasetSnapshotPersistence() {
+    fun missingNaturalDrawIDBlocksSnapshotBeforePersistenceWhen161WindowIsNotComplete() {
         val rows = listOf(
             powerRow("01430", "2026-12-02T11:00:00Z"),
             powerRow("01432", "2026-12-03T11:00:00Z")
@@ -352,13 +352,14 @@ class DatasetSnapshotUseCaseTest {
             CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
         )
 
-        assertTrue(result is DatasetSnapshotCreateResult.REJECTED)
-        assertTrue((result as DatasetSnapshotCreateResult.REJECTED).reason.contains("01431"))
+        assertTrue("Canonical snapshot must require exactly 161 consecutive TRUE IDs: $result",
+            result is DatasetSnapshotCreateResult.REJECTED)
+        assertTrue((result as DatasetSnapshotCreateResult.REJECTED).reason.contains("161"))
         assertTrue(store.allSnapshots().isEmpty())
     }
 
     @Test
-    fun lottoSharedSnapshotRequiresOneContinuousIDChainAcrossBothSessions() {
+    fun lottoSharedSnapshotUsesLatestContiguousSuffixAcrossBothSessions() {
         val lottoCutoff = Instant.parse("2026-12-04T15:00:00Z")
         val cutoffDate = lottoCutoff.atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate()
         val bothSessions = completeLottoHistory(cutoffDate)
@@ -392,10 +393,10 @@ class DatasetSnapshotUseCaseTest {
             FakeReader(missingNight),
             missingNightStore
         ).execute(CreateDatasetSnapshotRequest("LOTTO_5_35", lottoCutoff))
-        assertTrue("A missing NIGHT_21 draw on one date must block the snapshot: $missingNightResult",
+        assertTrue("A missing session ID inside the latest 161-draw window must block Canonical snapshot: $missingNightResult",
             missingNightResult is DatasetSnapshotCreateResult.REJECTED)
         assertTrue(
-            (missingNightResult as DatasetSnapshotCreateResult.REJECTED).reason.contains("010")
+            (missingNightResult as DatasetSnapshotCreateResult.REJECTED).reason.contains("161")
         )
         assertTrue(missingNightStore.allSnapshots().isEmpty())
     }

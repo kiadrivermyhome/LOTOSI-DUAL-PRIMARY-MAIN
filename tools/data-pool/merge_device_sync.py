@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import shutil
@@ -212,8 +213,24 @@ def merge_evidence_files(target_dir: Path, incoming_dir: Path) -> int:
             raise pool.PoolValidationError(f"Unexpected phone evidence file: {source.name}")
         destination = target_dir / source.name
         if destination.exists():
-            pool.require(destination.read_bytes() == source.read_bytes(),
-                         f"Immutable evidence file collision: {source.name}")
+            existing_bytes = destination.read_bytes()
+            incoming_bytes = source.read_bytes()
+            try:
+                if source.name.endswith(".gz"):
+                    # Content-addressed identity is based on the uncompressed
+                    # evidence bytes. Gzip mtime/header may differ between
+                    # a phone export and the normalized GitHub archive.
+                    existing_payload = gzip.decompress(existing_bytes)
+                    incoming_payload = gzip.decompress(incoming_bytes)
+                else:
+                    existing_payload = existing_bytes
+                    incoming_payload = incoming_bytes
+            except (OSError, EOFError) as exc:
+                raise pool.PoolValidationError(
+                    f"Cannot verify immutable evidence collision {source.name}: {exc}"
+                ) from exc
+            pool.require(existing_payload == incoming_payload,
+                         f"Immutable evidence payload collision: {source.name}")
         else:
             shutil.copyfile(source, destination)
             copied += 1
@@ -267,6 +284,7 @@ def stream_counts(database: Path) -> dict[str, int]:
         pool.require(scope in counts, f"Unexpected canonical product stream in phone sync: {product}::{slot}")
         counts[scope] += count
     return counts
+
 
 
 def build_latest_pool(

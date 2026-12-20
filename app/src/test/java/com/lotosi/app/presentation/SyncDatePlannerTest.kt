@@ -7,6 +7,7 @@ import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LotteryDataPool
 import com.lotosi.app.domain.LotteryResultPayload
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,7 +56,7 @@ class SyncDatePlannerTest {
         }
         val plan = planner().plan(query, rows, now)
 
-        assertEquals("ID_SEQUENCE_COMPLETE", plan.status)
+        assertEquals("ID_SEQUENCE_READY", plan.status)
         assertTrue(plan.windowComplete)
         assertTrue(plan.sequenceAudit?.isContiguous == true)
         assertEquals(161, plan.verifiedWindowDrawCount)
@@ -80,7 +81,7 @@ class SyncDatePlannerTest {
     }
 
     @Test
-    fun aMissingNaturalIDCreatesAnIDTargetRatherThanADateTarget() {
+    fun aMissingNaturalIDInsideLatestInputWindowBlocksTrainingReadiness() {
         val plan = planner().plan(
             query,
             listOf(
@@ -90,12 +91,15 @@ class SyncDatePlannerTest {
             now
         )
 
-        assertEquals("ID_BACKFILL_REQUIRED", plan.status)
-        assertEquals(159, plan.missingDrawIds.size)
-        assertEquals("01595", plan.missingDrawIds.first())
-        assertEquals("01436", plan.missingDrawIds.last())
-        // The 161-ID window has 159 IDs still to fetch; the canonical sequence audit sees one internal gap between the two stored IDs.
-        assertEquals(1L, plan.sequenceAudit?.missingDrawIdCount)
+        assertEquals("DISCOVER_LATEST_ID", plan.status)
+        assertEquals(161, plan.requiredWindowDrawCount)
+        assertEquals(1, plan.verifiedWindowDrawCount)
+        assertFalse(plan.windowComplete)
+        assertTrue(plan.missingDrawIds.isEmpty())
+        assertEquals(1, plan.sequenceAudit?.observedRecordCount)
+        assertTrue(plan.sequenceAudit?.isContiguous == true)
+        assertTrue(plan.reason.contains("exactly 161 consecutive TRUE natural Draw IDs"))
+        // A short contiguous suffix is not a complete Training/Feature input window.
         assertNull(plan.date)
         assertNull(plan.inspectedDate)
     }

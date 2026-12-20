@@ -96,8 +96,14 @@ class ApprovedPrimarySourceHttpClient(
                         return PrimarySourceHttpResult.Unavailable("Provider returned HTTP $status.")
                     }
                     val contentType = response.header("Content-Type").orEmpty()
-                    if (!contentType.substringBefore(';').trim().equals("text/html", true)) {
-                        return PrimarySourceHttpResult.Invalid("Provider response is not text/html.")
+                    val mediaType = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
+                    val contentTypeAllowed = if (source == PrimarySource.VIETVUDANH_GITHUB) {
+                        mediaType in setOf("text/plain", "application/json", "application/x-ndjson", "application/octet-stream")
+                    } else {
+                        mediaType == "text/html" || mediaType == "application/xhtml+xml"
+                    }
+                    if (!contentTypeAllowed) {
+                        return PrimarySourceHttpResult.Invalid("Provider response content type is not allowed for $source.")
                     }
                     val responseBody = response.body
                         ?: return PrimarySourceHttpResult.Invalid("Provider returned an empty response body.")
@@ -192,7 +198,8 @@ class ApprovedPrimarySourceHttpClient(
         val ALLOWED_HOSTS = mapOf(
             PrimarySource.XSKT_COM_VN to setOf("xskt.com.vn"),
             PrimarySource.MINH_CHINH to setOf("minhchinh.com"),
-            PrimarySource.MINH_NGOC_NET_VN to setOf("xosominhngoc.net.vn")
+            PrimarySource.MINH_NGOC_NET_VN to setOf("xosominhngoc.net.vn"),
+            PrimarySource.VIETVUDANH_GITHUB to setOf("raw.githubusercontent.com")
         )
     }
 }

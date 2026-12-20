@@ -79,7 +79,7 @@ class UpdateAllGamesCoordinatorTest {
     }
 
     @Test
-    fun missingNaturalIDIsFetchedByExactIDAndNotByCalendarDate() = runBlocking {
+    fun missingOlderNaturalIDDoesNotTriggerHistoricalRefetch() = runBlocking {
         val history = MutableHistoryReader()
         history.add(record("POWER_6_55", "EVENING", "01430", "2026-11-27T11:00:00Z"))
         history.add(record("POWER_6_55", "EVENING", "01432", "2026-12-06T11:00:00Z"))
@@ -125,22 +125,20 @@ class UpdateAllGamesCoordinatorTest {
         val power = history.readSessionHistory("POWER_6_55", "EVENING")
         val requestedIds = exactIdRequests.map { it.second }
 
-        assertEquals(20, requestedIds.size) // exact-ID backfill batch is capped at 20
-        assertEquals("01431", requestedIds.first())
-        assertEquals("01411", requestedIds.last())
-        assertTrue(requestedIds.zipWithNext().all { (newer, older) ->
-            com.lotosi.app.domain.DrawIdSequenceAuditor.compareNaturalDrawIds(newer, older) > 0
-        })
-        assertEquals(listOf("01430", "01431", "01432"), power.map { it.identity.drawId }.sorted())
-        assertEquals(listOf("01431"), refresh.savedIds)
-        assertTrue(summary.remainingBackfillDraws > 0)
-        assertTrue(summary.counts.saved >= 1)
+        assertTrue("Existing canonical IDs must not be re-fetched.", requestedIds.isEmpty())
+        assertEquals(listOf("01430", "01432"), power.map { it.identity.drawId }.sorted())
+        assertTrue(refresh.savedIds.isEmpty())
+        assertEquals(0, summary.remainingBackfillDraws)
+        assertEquals(0, summary.counts.saved)
         assertEquals(1, completedSessions.size)
         val powerOutcome = completedSessions.single().outcome
-        assertEquals(20, powerOutcome.backfillTargetCount)
-        assertEquals(20, powerOutcome.backfillProcessedCount)
-        assertEquals(158, powerOutcome.remainingBackfillDraws)
+        assertEquals(0, powerOutcome.backfillTargetCount)
+        assertEquals(0, powerOutcome.backfillProcessedCount)
+        assertEquals(0, powerOutcome.remainingBackfillDraws)
         assertFalse(powerOutcome.plan?.windowComplete == true)
+        assertEquals(161, powerOutcome.plan?.requiredWindowDrawCount)
+        assertEquals(1, powerOutcome.plan?.verifiedWindowDrawCount)
+        assertEquals("01432", powerOutcome.plan?.sequenceAudit?.lastDrawId)
         val powerEvent = summary.tasks.first { it.productId == "POWER_6_55" }
         assertEquals("POWER_6_55::EVENING", powerEvent.rowId)
     }
@@ -173,7 +171,7 @@ class UpdateAllGamesCoordinatorTest {
     }
 
     @Test
-    fun pendingHistoricalTargetCaptureIsPersistedBeforeTheNextBatchRun() = runBlocking {
+    fun olderGapDoesNotTriggerPendingHistoricalTargetFetch() = runBlocking {
         val history = MutableHistoryReader()
         history.add(record("POWER_6_55", "EVENING", "01430", "2026-11-27T11:00:00Z"))
         history.add(record("POWER_6_55", "EVENING", "01432", "2026-12-06T11:00:00Z"))
@@ -209,11 +207,8 @@ class UpdateAllGamesCoordinatorTest {
 
         coordinator.run()
 
-        assertEquals(20, requestedIds.size)
-        assertEquals("01431", requestedIds.first())
-        assertEquals(1, refresh.calls.size)
-        assertEquals(target, refresh.calls.single().first)
-        assertEquals(listOf(PrimarySource.XSKT_COM_VN), refresh.calls.single().second)
+        assertTrue("Historical gap must not trigger repeated exact-ID fetches.", requestedIds.isEmpty())
+        assertTrue(refresh.calls.isEmpty())
         assertEquals(
             listOf("01430", "01432"),
             history.readSessionHistory("POWER_6_55", "EVENING").map { it.identity.drawId }.sorted()

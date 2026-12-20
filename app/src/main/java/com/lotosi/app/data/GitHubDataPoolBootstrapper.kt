@@ -33,18 +33,37 @@ data class GitHubDataPoolManifest(
             "MAX_3D::EVENING",
             "LOTTO_5_35::ALL_SESSIONS"
         )
-        private val ACTIVE_SOURCES = setOf("XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN")
+        private val ACTIVE_SOURCES = setOf("XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN", "VIETVUDANH_GITHUB")
         private val SHA256 = Regex("[a-f0-9]{64}")
         private val COMMIT_SHA = Regex("[a-f0-9]{40}")
 
         fun parse(json: JSONObject): GitHubDataPoolManifest {
             require(json.optString("format") == "LOTOSI_DATA_POOL") { "Unsupported LOTOSI data-pool format." }
             val manifestVersion = json.optInt("formatVersion", -1)
-            require(manifestVersion in 1..2) { "Unsupported LOTOSI data-pool manifest version." }
+            require(manifestVersion in 1..3) { "Unsupported LOTOSI data-pool manifest version." }
             require(json.optString("status") == "READY") { "GitHub data pool is not marked READY." }
             require(json.optInt("databaseSchemaVersion", -1) == 3) { "Data-pool SQLite schema is incompatible." }
-            require(json.optInt("minimumDrawsPerStream", -1) == 161) { "Data pool does not declare the required 161 draws." }
-            require(json.optInt("requiredQuorum", -1) == 2) { "Data pool quorum policy must remain 2-of-3." }
+            // RAW is a rolling intake window. Canonical History is append-only
+            // and may exceed 200 because it accumulates verified device/GitHub history.
+            require(json.optInt("maximumRawDrawsPerStream", -1) == 200) {
+                "Data pool RAW intake window must be capped at 200 draws per stream."
+            }
+            require(json.optInt("trainingWindowDraws", -1) == 161) {
+                "Data pool Training input window must be exactly 161 draws."
+            }
+            if (manifestVersion >= 3) {
+                require(json.optInt("minimumCanonicalDrawsPerStream", -1) == 161 &&
+                    json.optString("canonicalHistoryPolicy") == "FULL_VERIFIED_APPEND_ONLY") {
+                    "Data pool must declare full append-only Canonical History with a 161-draw minimum."
+                }
+            } else {
+                // Read existing v1/v2 releases without weakening their strict legacy contract.
+                require(json.optInt("maximumDrawsPerStream", -1) == 161 &&
+                    json.optInt("canonicalDrawsPerStream", -1) == 161) {
+                    "Legacy Data Pool must declare the exact 161-draw Canonical contract."
+                }
+            }
+            require(json.optInt("requiredQuorum", -1) == 2) { "Data pool quorum policy must be 2-of-4." }
 
             val sourceArray = json.getJSONArray("activeSources")
             val sources = (0 until sourceArray.length()).map { sourceArray.getString(it) }.toSet()
@@ -57,7 +76,10 @@ data class GitHubDataPoolManifest(
             require(keys == REQUIRED_STREAMS) { "Data-pool manifest must enumerate exactly five product streams." }
             val counts = REQUIRED_STREAMS.associateWith { scope ->
                 countsJson.getInt(scope).also { count ->
-                    require(count >= 161) { "Data pool has fewer than 161 draws for ${scope}: $count/161." }
+                    val countValid = if (manifestVersion >= 3) count >= 161 else count == 161
+                    require(countValid) {
+                        "Data pool must contain at least 161 Canonical TRUE draws in ${scope}; observed $count."
+                    }
                 }
             }
 
@@ -88,9 +110,13 @@ data class GitHubDataPoolManifest(
                 (unparsedCaptures == 0 || unparsedBodies > 0)) {
                 "Data-pool UNPARSED Raw Lake inventory counts are invalid."
             }
-            require(totalRecords >= REQUIRED_STREAMS.size * 161 &&
-                counts.values.sum() == totalRecords) {
-                "Data-pool canonical record totals do not match the five product-stream counts."
+            val totalCountValid = if (manifestVersion >= 3) {
+                totalRecords >= REQUIRED_STREAMS.size * 161
+            } else {
+                totalRecords == REQUIRED_STREAMS.size * 161
+            }
+            require(counts.values.sum() == totalRecords && totalCountValid) {
+                "Data-pool Canonical totals do not match its five per-stream counts/minimum."
             }
             require(totalEvidence >= totalRecords * 2 &&
                 metadataRecords >= totalEvidence && rawBlobs > 0) {

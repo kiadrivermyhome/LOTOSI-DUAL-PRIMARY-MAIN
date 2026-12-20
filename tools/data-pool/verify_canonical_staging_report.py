@@ -49,7 +49,7 @@ def validate_staging_report(
             "Canonical build report source commit does not match the trusted successful workflow run.")
     require(report.get("canonicalDatabaseReady") is True, "Canonical SQLite is not ready.")
     require(report.get("dataPoolReady") is True, "Production Data Pool validation is not ready.")
-    require(report.get("canonicalAdmission") == "161_TRUE_AND_PRODUCTION_DATA_POOL_VALIDATOR_PASS",
+    require(report.get("canonicalAdmission") == "2_OF_4_TRUE_FULL_HISTORY_LATEST_161_CONTIGUOUS",
             "Canonical admission reason does not match the production gate.")
     require(report.get("trainingEligible") is False, "A Data Pool staging artifact must not authorize AI training.")
     require(report.get("releasePublished") is False, "Staging report must not claim a Release was already published.")
@@ -99,6 +99,8 @@ def validate_staging_report(
     require(validation.get("status") == "READY", "Production Data Pool validator did not return READY.")
     require(validation.get("minimumDrawsPerStream") == MINIMUM_DRAWS,
             "Production Data Pool validator minimum is not 161.")
+    require(validation.get("canonicalHistoryPolicy") == "FULL_VERIFIED_APPEND_ONLY",
+            "Production Data Pool does not preserve full append-only Canonical History.")
     require(validation.get("totalCanonicalRecords") == canonical_rows,
             "Production Data Pool record count differs from the Canonical builder report.")
     require(validation.get("totalEvidenceReferences") == evidence_refs,
@@ -106,9 +108,13 @@ def validate_staging_report(
     validation_streams = validation.get("streamCounts")
     require(isinstance(validation_streams, dict) and set(validation_streams) == EXPECTED_STREAMS,
             "Production Data Pool validation does not contain exactly the five required streams.")
+    require(sum(validation_streams.values()) == canonical_rows,
+            "Production Data Pool per-stream counts do not sum to the Canonical row count.")
     for name, count in validation_streams.items():
         require(isinstance(count, int) and count >= MINIMUM_DRAWS,
                 f"Production Data Pool stream is below 161: {name}={count}")
+        require(count == streams[name]["statusCounts"]["TRUE"],
+                f"Production Data Pool stream count differs from reconciliation TRUE count: {name}")
 
     return {
         "status": "CANONICAL_STAGING_PROVENANCE_AND_READINESS_PASS",

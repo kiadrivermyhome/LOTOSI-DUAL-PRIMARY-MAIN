@@ -125,5 +125,6 @@ class DeviceSyncMergeTest(unittest.TestCase):
             )
         self.assertFalse((self.output / "must-not-publish.zip").exists())
 
+
 if __name__ == "__main__":
     unittest.main()

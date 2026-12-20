@@ -19,6 +19,12 @@ import java.time.LocalTime
 import java.time.ZoneId
 
 class LatestDrawDiscoveryCoordinatorTest {
+    // VietVuDanh is a dedicated JSONL corroborator, not an HTML index adapter.
+    private val discoverySources = listOf(
+        PrimarySource.XSKT_COM_VN,
+        PrimarySource.MINH_CHINH,
+        PrimarySource.MINH_NGOC_NET_VN
+    )
     private val query = LatestDrawDiscoveryQuery("MEGA_6_45", "EVENING")
     private val latestDate = LocalDate.of(2026, 12, 4)
     private val olderDate = LocalDate.of(2026, 12, 2)
@@ -45,7 +51,7 @@ class LatestDrawDiscoveryCoordinatorTest {
         val lowerId = identity("01596", "2026-12-04T23:00:00Z")
         val largestId = identity("01597", "2026-12-02T01:00:00Z")
         val calls = mutableListOf<Pair<PrimarySource, LocalDate?>>()
-        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+        val adapters = discoverySources.map { source ->
             FakeAdapter(source) { request ->
                 calls += source to request.localDate
                 when (source) {
@@ -71,7 +77,7 @@ class LatestDrawDiscoveryCoordinatorTest {
     @Test
     fun malformedAgeCaptureIsExcludedFromProductIndexQuorum() = runBlocking {
         val latest = identity("01597", "2026-12-04T11:00:00Z")
-        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+        val adapters = discoverySources.map { source ->
             FakeAdapter(source) { _ ->
                 when (source) {
                     PrimarySource.XSKT_COM_VN -> found(source, latest)
@@ -102,7 +108,7 @@ class LatestDrawDiscoveryCoordinatorTest {
     @Test
     fun twoValidMatchingSourcesRemainQuorumTrueWhenThirdIndexResponseIsMalformed() = runBlocking {
         val latest = identity("01597", "2026-12-04T11:00:00Z")
-        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+        val adapters = discoverySources.map { source ->
             FakeAdapter(source) { _ ->
                 when (source) {
                     PrimarySource.XSKT_COM_VN,
@@ -131,7 +137,7 @@ class LatestDrawDiscoveryCoordinatorTest {
     @Test
     fun exactTwoOfThreeFromProductIndexProducesExplicitRefreshCandidate() = runBlocking {
         val latest = identity("01597", "2026-12-04T11:00:00Z")
-        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+        val adapters = discoverySources.map { source ->
             FakeAdapter(source) { _ ->
                 when (source) {
                     PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH -> found(source, latest)
@@ -151,7 +157,7 @@ class LatestDrawDiscoveryCoordinatorTest {
     fun twoMatchingProvidersOutvoteOneUnavailableProviderWithoutDateFallback() = runBlocking {
         val latest = identity("01597", "2026-12-04T11:00:00Z")
         val calls = mutableListOf<LocalDate?>()
-        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+        val adapters = discoverySources.map { source ->
             FakeAdapter(source) { request ->
                 calls += request.localDate
                 when (source) {
@@ -174,7 +180,7 @@ class LatestDrawDiscoveryCoordinatorTest {
     @Test
     fun productIndexNoDataDoesNotCauseCalendarDayScanning() = runBlocking {
         val calls = mutableListOf<LocalDate?>()
-        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+        val adapters = discoverySources.map { source ->
             FakeAdapter(source) { request ->
                 calls += request.localDate
                 SourceFetchResult.NotPublished
@@ -186,7 +192,7 @@ class LatestDrawDiscoveryCoordinatorTest {
             clock = fixedClock(LocalDate.of(2026, 12, 6), LocalTime.of(7, 0))
         ).discover(LatestDrawDiscoveryQuery("LOTTO_5_35", "NIGHT_21"))
 
-        assertEquals(LatestDrawDiscoveryStatus.NO_DATA, result.status)
+        assertEquals(LatestDrawDiscoveryStatus.PENDING, result.status)
         assertEquals(3, calls.size)
         assertTrue(calls.all { it == null })
         assertNull(result.refreshCandidate)
@@ -195,7 +201,7 @@ class LatestDrawDiscoveryCoordinatorTest {
     @Test
     fun exactDrawIdArchiveLookupUsesDateOnlyAsProviderMetadataRoute() = runBlocking {
         val calls = mutableListOf<LocalDate?>()
-        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+        val adapters = discoverySources.map { source ->
             FakeAdapter(source) { request ->
                 calls += request.localDate
                 if (request.localDate == latestDate) {
@@ -232,7 +238,7 @@ class LatestDrawDiscoveryCoordinatorTest {
                 drawSlot = slot
             )
             val calls = mutableListOf<LocalDate?>()
-            val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+            val adapters = discoverySources.map { source ->
                 FakeAdapter(source) { request ->
                     calls += request.localDate
                     if (source != PrimarySource.MINH_NGOC_NET_VN) found(source, identity)
@@ -260,7 +266,7 @@ class LatestDrawDiscoveryCoordinatorTest {
             drawSlot = "EVENING"
         )
         val calls = mutableListOf<LocalDate?>()
-        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+        val adapters = discoverySources.map { source ->
             FakeAdapter(source) { request ->
                 calls += request.localDate
                 found(source, identity)
@@ -280,7 +286,7 @@ class LatestDrawDiscoveryCoordinatorTest {
     fun olderTargetUsesIndexDateThenQueriesOnlySourcesWithoutIndexCapture() = runBlocking {
         val target = identity("01431", "2026-12-02T11:00:00Z")
         val calls = mutableListOf<Triple<PrimarySource, LocalDate?, String?>>()
-        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+        val adapters = discoverySources.map { source ->
             FakeAdapter(source) { request ->
                 calls += Triple(source, request.localDate, request.targetDrawId)
                 when {
@@ -325,7 +331,7 @@ class LatestDrawDiscoveryCoordinatorTest {
     fun remainingProviderCanResolveSameIdentityIndexPayloadDissent() = runBlocking {
         val target = identity("01597", "2026-12-04T11:00:00Z")
         val calls = mutableListOf<Triple<PrimarySource, LocalDate?, String?>>()
-        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+        val adapters = discoverySources.map { source ->
             FakeAdapter(source) { request ->
                 calls += Triple(source, request.localDate, request.targetDrawId)
                 when {
@@ -363,7 +369,7 @@ class LatestDrawDiscoveryCoordinatorTest {
     fun alternateProviderCanSeedExactDateWhenXsktIndexHasTheTargetGap() = runBlocking {
         val target = identity("01597", "2026-12-04T11:00:00Z")
         val calls = mutableListOf<Triple<PrimarySource, LocalDate?, String?>>()
-        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+        val adapters = discoverySources.map { source ->
             FakeAdapter(source) { request ->
                 calls += Triple(source, request.localDate, request.targetDrawId)
                 when {
@@ -405,7 +411,7 @@ class LatestDrawDiscoveryCoordinatorTest {
             drawSlot = "DAY_13"
         )
         val calls = mutableListOf<Triple<PrimarySource, LocalDate?, String>>()
-        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+        val adapters = discoverySources.map { source ->
             FakeAdapter(source) { request ->
                 calls += Triple(source, request.localDate, request.drawSlot)
                 when {
@@ -444,7 +450,7 @@ class LatestDrawDiscoveryCoordinatorTest {
     @Test
     fun missingIndexCaptureDoesNotGuessDateForHistoricalFallback() = runBlocking {
         val calls = mutableListOf<LocalDate?>()
-        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
+        val adapters = discoverySources.map { source ->
             FakeAdapter(source) { request ->
                 calls += request.localDate
                 SourceFetchResult.Unavailable("No source-proven target date.")

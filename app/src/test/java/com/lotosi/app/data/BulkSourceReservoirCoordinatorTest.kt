@@ -93,18 +93,26 @@ class BulkSourceReservoirCoordinatorTest {
     }
 
     @Test
-    fun unionsAllThreeValidatedIndexesAndUsesExactXskTWhenOnlyMinhNgocSeeds() = runBlocking {
+    fun fetchesDedicatedVietVuDanhJsonlEndpointDuringInitialIntake() = runBlocking {
         val requests = mutableListOf<Pair<PrimarySource, String>>()
         val fetcher = object : PrimarySourceHttpFetcher {
             override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
                 requests += source to requestedUrl
+                val responseBody = when {
+                    source == PrimarySource.VIETVUDANH_GITHUB -> "\n".toByteArray()
+                    else -> "<html><body>fixture</body></html>".toByteArray()
+                }
                 return PrimarySourceHttpResult.Success(
                     PrimarySourceHttpResponse(
                         requestedUrl = requestedUrl,
                         finalUrl = requestedUrl,
                         statusCode = 200,
-                        contentType = "text/html",
-                        body = "<html><body>fixture</body></html>".toByteArray(),
+                        contentType = if (source == PrimarySource.VIETVUDANH_GITHUB) {
+                            "application/x-ndjson"
+                        } else {
+                            "text/html"
+                        },
+                        body = responseBody,
                         responseHeaders = mapOf("age" to "0")
                     )
                 )
@@ -173,10 +181,16 @@ class BulkSourceReservoirCoordinatorTest {
         val summary = (result as UpdateAllGamesRunResult.Completed).summary
 
         assertEquals(5, summary.completedTasks)
-        assertEquals(21, requests.size) // 5 index requests per provider + 6 exact XSKT corroborations
+        // Three HTML indexes plus one separate read-only VietVuDanh JSONL request per product.
+        // This JVM test checks endpoint acquisition; JSONL parsing/admission is covered
+        // end-to-end by Android instrumentation using the platform org.json runtime.
+        assertEquals(26, requests.size)
         assertEquals(11, requests.count { it.first == PrimarySource.XSKT_COM_VN })
         assertEquals(5, requests.count { it.first == PrimarySource.MINH_NGOC_NET_VN })
         assertEquals(5, requests.count { it.first == PrimarySource.MINH_CHINH })
+        assertEquals(5, requests.count { it.first == PrimarySource.VIETVUDANH_GITHUB })
+        assertTrue(requests.filter { it.first == PrimarySource.VIETVUDANH_GITHUB }
+            .all { (_, url) -> url.startsWith(VietVuDanhJsonlParser.SOURCE_URL_BASE) })
         assertTrue(requests.all { (_, url) -> url.startsWith("https://") })
         assertEquals(6, manual.calls.size) // four single-draw products plus two Lotto sessions
         assertTrue(manual.calls.all { it.captures.size == 2 })
@@ -189,7 +203,7 @@ class BulkSourceReservoirCoordinatorTest {
                 VerificationStatus.TRUE
         })
         assertEquals(6, summary.counts.saved)
-        // Parsed discovery records must enter Raw Evidence before the unchanged 2-of-3 gate.
+        // Only the parsed peer-provider index observations are admitted in this JVM fixture.
         assertEquals(6, evidenceStore.appendedRecords.size)
         assertTrue(evidenceStore.appendedRecords.all {
             it.observation.source == PrimarySource.MINH_NGOC_NET_VN
@@ -387,6 +401,45 @@ class BulkSourceReservoirCoordinatorTest {
         assertEquals(4, requests.count { it.first == PrimarySource.MINH_CHINH })
         assertTrue(requests.none { (_, url) -> url.contains("xsmega645/200-ngay") })
         assertTrue(requests.none { (_, url) -> url.contains("xspower/200-ngay") })
+
+        // The second scheduler wake may find another product/session due, but it
+        // must not repeat the already attempted Power draw or duplicate any
+        // identical source-evidence record from the first run.
+        val firstRunEvidenceKeys = evidenceStore.appendedRecords.map { record ->
+            listOf(
+                record.observation.source.name,
+                record.observation.identity.productId,
+                record.observation.identity.drawId,
+                record.observation.identity.drawSlot,
+                record.observation.sha256
+            ).joinToString("|")
+        }
+        assertEquals(
+            1,
+            manual.calls.count {
+                it.identity.productId == "POWER_6_55" && it.identity.drawId == "01432"
+            }
+        )
+        val repeatedRun = coordinator.run()
+        assertTrue(repeatedRun is UpdateAllGamesRunResult.Completed)
+        assertEquals(
+            "The same Power draw must not be admitted twice after its daily checkpoint.",
+            1,
+            manual.calls.count {
+                it.identity.productId == "POWER_6_55" && it.identity.drawId == "01432"
+            }
+        )
+        val allEvidenceKeys = evidenceStore.appendedRecords.map { record ->
+            listOf(
+                record.observation.source.name,
+                record.observation.identity.productId,
+                record.observation.identity.drawId,
+                record.observation.identity.drawSlot,
+                record.observation.sha256
+            ).joinToString("|")
+        }
+        assertEquals(allEvidenceKeys.size, allEvidenceKeys.toSet().size)
+        assertTrue(allEvidenceKeys.containsAll(firstRunEvidenceKeys))
     }
 
     @Test
@@ -479,7 +532,8 @@ class BulkSourceReservoirCoordinatorTest {
         assertEquals(5, summary.counts.saved)
         assertEquals(5, manual.calls.size)
         assertTrue(manual.calls.none { it.identity.productId == "MEGA_6_45" })
-        assertEquals(15, requests.size)
+        // Four active providers are queried once for each of the five product streams.
+        assertEquals(20, requests.size)
         assertEquals(
             PrimarySource.ACTIVE_PRIMARY_SOURCES.associateWith { 5 },
             PrimarySource.ACTIVE_PRIMARY_SOURCES.associateWith { source ->

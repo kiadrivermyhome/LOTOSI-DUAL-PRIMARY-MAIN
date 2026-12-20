@@ -71,7 +71,7 @@ class RawWebsiteCaptureInventoryTest {
         assertEquals(1, report.discoveryCaptureCount)
         assertEquals(0, report.datedResultCaptureCount)
         assertEquals(0, report.legacyOrMissingProvenanceCount)
-        assertEquals(15, report.rows.size)
+        assertEquals(20, report.rows.size)
         assertEquals(5, report.products.size)
         assertEquals(0, report.rawBodyBlobCount)
         assertEquals(1, report.rows.single {

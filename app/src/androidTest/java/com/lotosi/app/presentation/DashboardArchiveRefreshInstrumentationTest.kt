@@ -6,6 +6,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.lotosi.app.data.FileImmutableEvidenceRepository
 import com.lotosi.app.data.LatestDrawDiscoveryCoordinator
 import com.lotosi.app.data.ManualRefreshCoordinator
+import com.lotosi.app.data.ManualRefreshStatus
+import com.lotosi.app.data.VietVuDanhJsonlParser
 import com.lotosi.app.data.PrimarySource
 import com.lotosi.app.data.PrimarySourceAdapter
 import com.lotosi.app.data.PrimarySourceCapture
@@ -42,7 +44,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Exercises the complete dashboard update -> exact 2-of-3 admission -> SQLite
+ * Exercises the complete dashboard update -> exact 2-of-4 admission -> SQLite
  * persistence -> final archive refresh path with local adapters only.
  * No live provider HTTP, prediction, neural training or production database is used.
  */
@@ -77,7 +79,7 @@ class DashboardArchiveRefreshInstrumentationTest {
     }
 
     @Test
-    fun successfulTwoOfThreeUpdateIsVisibleInFinalArchiveRefresh() = runBlocking {
+    fun successfulTwoOfFourUpdateIsVisibleInFinalArchiveRefresh() = runBlocking {
         val admissionClock = AtomicReference(Instant.EPOCH)
         val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
             ArchiveFixtureAdapter(source, evidenceClock = admissionClock)
@@ -158,10 +160,123 @@ class DashboardArchiveRefreshInstrumentationTest {
             finalState.updateAll.summary.contains("LƯU MỚI 1")
         )
 
-        // All three sources were queried during discovery, but the exact two raw
-        // captures were reused by ManualRefreshCoordinator without a second fetch.
-        assertEquals(18, adapters.sumOf { it.discoveryCalls.get() })
+        // All four active providers are queried once for each of the five product scopes.
+        // VietVuDanh is a dedicated JSONL dataset source, not an HTML discovery index.
+        // The two exact raw captures are reused by ManualRefreshCoordinator without a second fetch.
+        assertEquals(
+            "Each active provider must be queried once per completed product scope.",
+            finalState.updateAll.completedSlots * PrimarySource.ACTIVE_PRIMARY_SOURCES.size,
+            adapters.sumOf { it.discoveryCalls.get() }
+        )
+        adapters.forEach { adapter ->
+            assertEquals(finalState.updateAll.completedSlots, adapter.discoveryCalls.get())
+        }
         assertEquals(0, adapters.sumOf { it.manualFetchCalls.get() })
+        assertEquals(2, evidence.storageStats().recordCount)
+        assertEquals(1, history.storageStats().recordCount)
+    }
+
+
+    @Test
+    fun validVietVuDanhJsonlAndOnePeerReachTwoOfFourAndPersistCanonicalSqlite() = runBlocking {
+        val drawAt = Instant.parse("2026-12-11T11:00:00Z")
+        val evaluatedAt = drawAt.plusSeconds(600)
+        val identity = DrawIdentity(
+            productId = "MEGA_6_45",
+            drawId = "01595",
+            drawAt = drawAt,
+            drawSlot = "EVENING"
+        )
+        val jsonlLine = """{"id":"1595","date":"2026-12-11","result":[1,2,3,4,5,6]}"""
+        val parsedRow = VietVuDanhJsonlParser.parse(
+            "MEGA_6_45",
+            jsonlLine.toByteArray(Charsets.UTF_8)
+        ).single()
+        val vietVuDanhCapture = VietVuDanhJsonlParser.toCapture(
+            record = parsedRow,
+            identity = identity,
+            retrievedAt = drawAt.plusSeconds(60)
+        )
+
+        val payload = LotteryResultPayload.NumberDraw(
+            productId = "MEGA_6_45",
+            mainNumbers = listOf("1", "2", "3", "4", "5", "6")
+        )
+        val normalized = "1,2,3,4,5,6"
+        val peerRaw = "MINH_NGOC|01595|2026-12-11|1,2,3,4,5,6"
+            .toByteArray(Charsets.UTF_8)
+        val peerUrl = "https://xosominhngoc.net.vn/fixture/01595"
+        val peerSha = MessageDigest.getInstance("SHA-256").digest(peerRaw)
+            .joinToString("") { "%02x".format(it) }
+        val peerCapture = PrimarySourceCapture(
+            observation = SourceObservation(
+                source = PrimarySource.MINH_NGOC_NET_VN,
+                identity = identity,
+                normalizedResult = normalized,
+                retrievedAt = drawAt.plusSeconds(90),
+                parserVersion = "instrumentation-minh-ngoc-fixture-v1",
+                sha256 = peerSha
+            ),
+            sourceUrl = peerUrl,
+            rawEvidence = peerRaw,
+            payload = payload,
+            requestedUrl = peerUrl,
+            httpStatusCode = 200,
+            responseHeaders = emptyMap()
+        )
+
+        val adapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { activeSource ->
+            object : PrimarySourceAdapter {
+                override val source = activeSource
+
+                override suspend fun fetch(requestedIdentity: DrawIdentity): SourceFetchResult {
+                    assertEquals(identity, requestedIdentity)
+                    return when (activeSource) {
+                        PrimarySource.VIETVUDANH_GITHUB -> SourceFetchResult.Found(vietVuDanhCapture)
+                        PrimarySource.MINH_NGOC_NET_VN -> SourceFetchResult.Found(peerCapture)
+                        PrimarySource.XSKT_COM_VN,
+                        PrimarySource.MINH_CHINH -> SourceFetchResult.NotPublished
+                        else -> SourceFetchResult.Unavailable("Inactive source in fixture.")
+                    }
+                }
+            }
+        }
+
+        val refresh = ManualRefreshCoordinator(
+            adapters = adapters,
+            evidenceStore = evidence,
+            createVerifiedPoolRecord = CreateVerifiedPoolRecordUseCase(
+                EvaluateStoredTrainingAdmissionUseCase(evidence)
+            ),
+            historyRepository = history,
+            reconciliationAuditStore = history,
+            clock = { evaluatedAt }
+        )
+
+        val report = refresh.refresh(identity)
+
+        assertEquals(ManualRefreshStatus.SAVED, report.status)
+        assertEquals("TRUE", report.verification?.status?.name)
+        assertEquals(
+            setOf(PrimarySource.VIETVUDANH_GITHUB, PrimarySource.MINH_NGOC_NET_VN),
+            report.verification?.agreeingSources
+        )
+        assertEquals(
+            "NOT_PUBLISHED",
+            report.sourceOutcomes[PrimarySource.XSKT_COM_VN]
+        )
+        assertEquals(
+            "NOT_PUBLISHED",
+            report.sourceOutcomes[PrimarySource.MINH_CHINH]
+        )
+
+        val persisted = history.readSessionHistory("MEGA_6_45", "EVENING").single()
+        assertEquals(identity, persisted.identity)
+        assertEquals(payload, persisted.payload)
+        assertEquals(
+            setOf(PrimarySource.VIETVUDANH_GITHUB.name, PrimarySource.MINH_NGOC_NET_VN.name),
+            persisted.evidenceSha256BySource.keys
+        )
         assertEquals(2, evidence.storageStats().recordCount)
         assertEquals(1, history.storageStats().recordCount)
     }
@@ -176,7 +291,8 @@ class DashboardArchiveRefreshInstrumentationTest {
         override suspend fun discover(query: PrimarySourceDiscoveryQuery): SourceFetchResult {
             discoveryCalls.incrementAndGet()
             if (query.productId != "POWER_6_55" ||
-                source == PrimarySource.MINH_NGOC_NET_VN
+                source == PrimarySource.MINH_NGOC_NET_VN ||
+                source == PrimarySource.VIETVUDANH_GITHUB
             ) {
                 return SourceFetchResult.NotPublished
             }

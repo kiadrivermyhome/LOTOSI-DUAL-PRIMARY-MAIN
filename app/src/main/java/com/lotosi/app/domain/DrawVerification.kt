@@ -55,7 +55,7 @@ data class VerificationDecision(
     val reason: String
 )
 
-class TwoOfThreeVerifier {
+class TwoOfThreeVerifier { // Compatibility name; this verifier implements the 2-of-4 quorum.
     fun verify(
         expectedIdentity: DrawIdentity,
         observations: List<SourceObservation>
@@ -116,8 +116,8 @@ class TwoOfThreeVerifier {
             dissentingSources = emptySet(),
             unusableSources = unusable,
             reason = when (status) {
-                VerificationStatus.CONFLICT -> "No matching pair among available active primary sources."
-                else -> "Fewer than two matching active primary sources are available."
+                VerificationStatus.CONFLICT -> "No matching pair among the four active primary sources."
+                else -> "Fewer than two matching sources among the four configured providers are available."
             }
         )
     }

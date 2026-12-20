@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Server-side LOTOSI provider parser and exact 2-of-3 reconciliation.
+"""Server-side LOTOSI provider parser and exact 2-of-4 reconciliation.
 
 Reads only immutable raw captures from the LOTOSI RAW Evidence Lake archive.
 It writes content-addressed V4 source-evidence records and a reconciliation
@@ -27,7 +27,9 @@ from bs4 import BeautifulSoup, Tag
 
 import lotosi_raw_lake as raw
 
-ACTIVE_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN"}
+ACTIVE_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN", "VIETVUDANH_GITHUB"}
+# VietVuDanh is a JSONL dataset provider, not an HTML discovery-index page.
+DISCOVERY_INDEX_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN"}
 PRODUCTS = {"MEGA_6_45", "POWER_6_55", "LOTTO_5_35", "MAX_3D", "MAX_3D_PRO"}
 STREAMS = {
     "POWER_6_55::EVENING": ("POWER_6_55", {"EVENING"}),
@@ -40,6 +42,7 @@ SOURCE_HOSTS = {
     "XSKT_COM_VN": {"xskt.com.vn"},
     "MINH_CHINH": {"minhchinh.com"},
     "MINH_NGOC_NET_VN": {"xosominhngoc.net.vn"},
+    "VIETVUDANH_GITHUB": {"raw.githubusercontent.com"},
 }
 MN_CLASSES = {
     "MEGA_6_45": "vkt-mega",
@@ -52,7 +55,7 @@ TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 PARSER_VERSION = "approved-html-dom-v2"
 MAGIC_EVIDENCE = 0x4C4F5445
 EVIDENCE_FORMAT_VERSION = 4
-MINIMUM_DRAWS_PER_STREAM = 161
+TRAINING_WINDOW_DRAWS = 161
 RAW_DRAW_WINDOW_SIZE = 200
 PARSED_CAPTURE_CACHE_SCHEMA = 1
 RECONCILIATION_RECEIPT_SCHEMA = 1
@@ -856,7 +859,7 @@ def verify_with_persisted_receipts(
             current_fingerprint = _evidence_fingerprint(rows)
             if audit.status == "TRUE":
                 # A TRUE receipt is final. Its original evidence IDs must still be present,
-                # but a later run never performs another 2-of-3 comparison for this draw.
+                # but a later run never performs another 2-of-4 comparison for this draw.
                 for source, evidence_ids in stored_fingerprint.items():
                     if not set(evidence_ids).issubset(set(current_fingerprint.get(source, []))):
                         raise ParseError(
@@ -896,7 +899,7 @@ def verify_with_persisted_receipts(
     }
 
 
-def latest_contiguous(ids: list[str], cap: int = MINIMUM_DRAWS_PER_STREAM) -> int:
+def latest_contiguous(ids: list[str], cap: int = TRAINING_WINDOW_DRAWS) -> int:
     values = {int(value) for value in ids if str(value).isdigit() and int(value) > 0}
     if not values:
         return 0
@@ -911,7 +914,7 @@ def latest_contiguous(ids: list[str], cap: int = MINIMUM_DRAWS_PER_STREAM) -> in
 def contiguous_true_from_latest_observed(
     latest_observed_draw_id: str | None,
     true_draw_ids: list[str] | set[str],
-    cap: int = MINIMUM_DRAWS_PER_STREAM,
+    cap: int = TRAINING_WINDOW_DRAWS,
 ) -> int:
     """Count TRUE natural IDs backwards from the newest provider-observed ID.
 
@@ -1192,7 +1195,7 @@ def parse_live_index_fixture_zip(path: Path) -> tuple[list[ParsedDraw], list[Dra
     import csv
     expected = {
         (source, product)
-        for source in ACTIVE_SOURCES
+        for source in DISCOVERY_INDEX_SOURCES
         for product in PRODUCTS
     }
     observations: list[ParsedDraw] = []
@@ -1267,7 +1270,7 @@ def cross_source_identity_mismatches(records: list[ParsedDraw]) -> list[dict[str
     """Report same product/date/session/payload carrying different source Draw IDs.
 
     This is diagnostic only: it never rewrites a source Draw ID or changes the
-    existing exact-identity 2-of-3 TRUE/PENDING/CONFLICT decision.
+    existing exact-identity 2-of-4 TRUE/PENDING/CONFLICT decision.
     """
     grouped: dict[tuple[str, str, str, str], dict[str, set[str]]] = defaultdict(
         lambda: defaultdict(set)
@@ -1336,8 +1339,9 @@ def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audi
             "latestObservedDrawId": latest_observed_id,
             "latestTrueDrawId": latest_true_id,
             "latestContiguousTrueDrawCount": contiguous_from_latest_observed,
-            "minimumRequired": MINIMUM_DRAWS_PER_STREAM,
-            "quorumWindowReady": contiguous_from_latest_observed >= MINIMUM_DRAWS_PER_STREAM,
+            "trainingWindowPreferred": TRAINING_WINDOW_DRAWS,
+            "minimumRequired": TRAINING_WINDOW_DRAWS,
+            "quorumWindowReady": contiguous_from_latest_observed > 0,
             "statusCounts": {
                 "TRUE": len(rows),
                 "PENDING": sum(a.product_id == product and a.draw_slot in slots and a.status == "PENDING" for a in audits),
@@ -1366,7 +1370,7 @@ def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audi
         "canonicalRowsCreated": 0,
         "canonicalAdmission": "NOT_RUN",
         "trainingEligible": False,
-        "notice": "2-of-3 TRUE is source quorum only. Canonical SQLite publication remains separately gated by full provenance/schema/raw-hash/161-consecutive checks.",
+        "notice": "RAW intake is limited to the latest 200 draw IDs per stream per acquisition window. Canonical History retains all 2-of-4 verified TRUE draws append-only; each stream must have at least the latest 161 consecutive TRUE natural Draw IDs. Training/Feature snapshots use exactly those 161 IDs. Lotto 5/35 uses one ALL_SESSIONS stream across DAY_13 and NIGHT_21. OOS is governed independently by frozen forecasts, matured exact targets and the predeclared holdout range, not a blanket 365-day Training gate.",
         "audits": report_audits,
         "invalid": invalid,
     }
@@ -1378,10 +1382,17 @@ def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audi
 
 def add_raw_blobs(records: list[ParsedDraw], manifest: dict[str, Any], bodies: dict[str, bytes], output_dir: Path) -> None:
     evidence_dir = output_dir / "app_files" / "master-raw-lake" / "verified-source-evidence"
+    evidence_dir.mkdir(parents=True, exist_ok=True)
     for row in records:
         body = next((bodies.get(c.get("bodyPath", "")) for c in manifest.get("captures", []) if c.get("captureId") == row.capture_id), None)
         if body is None or sha256(body) != row.raw_sha256:
             raise ParseError(f"Cannot resolve verified raw blob for evidence {row.evidence_record_id}.")
+        metadata = encode_evidence_v4(row)
+        if sha256(metadata) != row.evidence_record_id:
+            raise ParseError(f"Cannot rebuild verified evidence metadata {row.evidence_record_id}.")
+        metadata_path = evidence_dir / f"{row.evidence_record_id}.evidence.gz"
+        if not metadata_path.exists():
+            metadata_path.write_bytes(gzip.compress(metadata, compresslevel=9, mtime=0))
         raw_path = evidence_dir / f"{row.raw_sha256}.raw.gz"
         if not raw_path.exists():
             raw_path.write_bytes(gzip.compress(body, compresslevel=9, mtime=0))
@@ -1482,7 +1493,7 @@ def main(argv=None) -> int:
     summary["verificationReceiptStats"] = receipt_stats
     summary["verificationReceiptPolicy"] = (
         "TRUE receipts are immutable; later runs reuse the stored mark and evidence references "
-        "without re-running the 2-of-3 comparison."
+        "without re-running the 2-of-4 comparison."
     )
     summary["sourceCommitSha"] = raw.source_commit_sha()
     summary["rawLakeArchiveSha256"] = sha256(args.base_archive.read_bytes())
@@ -1490,7 +1501,7 @@ def main(argv=None) -> int:
     checkpoint_archive_meta = None
     if args.checkpoint_output_dir is not None:
         checkpoint_run = {
-            "workflow": "LOTOSI persisted parsed capture cache and 2-of-3 verification receipts",
+            "workflow": "LOTOSI persisted parsed capture cache and 2-of-4 verification receipts",
             "sourceCommit": raw.source_commit_sha(),
             "capturedAtUtc": raw.iso(),
             "captureCount": len(manifest.get("captures", [])),

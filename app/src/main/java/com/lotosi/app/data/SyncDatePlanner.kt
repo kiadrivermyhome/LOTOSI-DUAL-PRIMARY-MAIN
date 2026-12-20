@@ -4,12 +4,13 @@ import com.lotosi.app.domain.DrawIdSequenceAudit
 import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.TrainingHistoryWindowPolicy
 import java.math.BigInteger
 import java.time.Instant
 
 /**
  * Canonical and source-index sequence audits are deliberately separated.
- * Canonical completion is based only on 2-of-3 verified stored draws.
+ * Canonical completion is based only on 2-of-4 verified stored draws.
  */
 data class SyncDatePlan(
     val date: java.time.LocalDate? = null,
@@ -18,7 +19,7 @@ data class SyncDatePlan(
     val inspectedDate: java.time.LocalDate? = null,
     val sequenceAudit: DrawIdSequenceAudit? = null,
     val sourceIndexAudit: DrawIdSequenceAudit? = null,
-    /** Latest-first natural IDs that still need canonical 2-of-3 admission. */
+    /** Latest-first natural IDs that still need canonical 2-of-4 admission. */
     val missingDrawIds: List<String> = emptyList(),
     val requiredWindowDrawCount: Int = 161,
     val verifiedWindowDrawCount: Int = 0,
@@ -27,12 +28,13 @@ data class SyncDatePlan(
 
 class SyncDatePlanner {
     /**
-     * Selects the latest 161-ID product window from a 2-of-3 quorum-confirmed
-     * latest ID, or the newest already-verified canonical ID. Unverified
-     * provider observations can be audited but cannot move the window anchor.
+     * Selects exactly the latest 161 natural Draw IDs from verified Canonical
+     * history. The upper boundary is the newest 2-of-4 TRUE draw; unverified
+     * provider observations cannot move that boundary.
      *
-     * The resulting exact-ID targets are emitted newest-first. The coordinator
-     * processes at most 20 per run and recomputes from canonical storage next time.
+     * Readiness is measured in natural draw IDs, never calendar days. A short
+     * suffix or a gap inside the latest 161-ID window remains pending; it must
+     * never be reported as a complete Training/Feature input window.
      */
     fun plan(
         query: LatestDrawDiscoveryQuery,
@@ -80,80 +82,46 @@ class SyncDatePlanner {
         if (latestKnownId == null) {
             return SyncDatePlan(
                 status = "DISCOVER_LATEST_ID",
-                reason = "No 2-of-3 quorum-confirmed or canonical TRUE natural Draw ID is available. Product-index discovery observations alone cannot anchor the 161-draw window.",
+                reason = "No 2-of-4 quorum-confirmed or canonical TRUE natural Draw ID is available. Product-index discovery observations alone cannot anchor the 161-draw window.",
                 sequenceAudit = allCanonicalAudit,
                 sourceIndexAudit = sourceAudit
             )
         }
 
-        // Freeze the current 161-ID input boundary at the largest known
-        // provider/canonical ID. Backfill runs from this ID backwards.
-        val newestDrawId: BigInteger = requireNotNull(latestKnownId)
-        val required = com.lotosi.app.domain.TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT
-        val proposedOldestId = newestDrawId.subtract(BigInteger.valueOf((required - 1).toLong()))
-        val oldestRequiredId: BigInteger =
-            if (proposedOldestId < BigInteger.ONE) BigInteger.ONE else proposedOldestId
-        val expectedIdsLatestFirst = mutableListOf<BigInteger>()
-        var currentId: BigInteger = newestDrawId
-        while (currentId.compareTo(oldestRequiredId) >= 0) {
-            expectedIdsLatestFirst.add(currentId)
-            currentId = currentId.subtract(BigInteger.ONE)
+        // A Canonical window is ready only when the latest 161 natural IDs
+        // exist as verified TRUE records with no gap. A shorter suffix remains
+        // useful for display/continued ingestion, but is not Training-ready.
+        val newestDrawId = requireNotNull(latestKnownId)
+        val recordsById = canonicalRecords
+            .filter { DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) }
+            .groupBy { BigInteger(it.identity.drawId) }
+            .toSortedMap()
+        val selectedRecords = mutableListOf<CanonicalDrawHistoryEntry>()
+        var cursor = newestDrawId
+        while (selectedRecords.size < TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT) {
+            val rowsAtId = recordsById[cursor] ?: break
+            selectedRecords += rowsAtId
+            cursor = cursor.subtract(BigInteger.ONE)
         }
-        val expectedIdSet = expectedIdsLatestFirst.toSet()
-
-        val windowRecords = canonicalRecords.filter { record ->
-            DrawIdSequenceAuditor.isNaturalDrawId(record.identity.drawId) &&
-                BigInteger(record.identity.drawId) in expectedIdSet
-        }
-        val windowAudit = DrawIdSequenceAuditor.audit(
-            product.productId,
-            windowRecords.map { it.identity.drawId }
-        )
-        val canonicalWindowIds = windowRecords
-            .asSequence()
-            .map { BigInteger(it.identity.drawId) }
-            .toSet()
-        val missingIdsLatestFirst = expectedIdsLatestFirst
-            .filter { it !in canonicalWindowIds }
-            .map(::formatNaturalId)
-
-        val windowComplete = expectedIdsLatestFirst.size == required &&
-            windowRecords.size == required &&
-            missingIdsLatestFirst.isEmpty() &&
-            windowAudit.isContiguous
-        val status = when {
-            windowComplete -> "ID_SEQUENCE_COMPLETE"
-            expectedIdsLatestFirst.size < required && missingIdsLatestFirst.isEmpty() ->
-                "INSUFFICIENT_HISTORY"
-            else -> "ID_BACKFILL_REQUIRED"
-        }
-        val reason = when {
-            windowComplete ->
-                "The latest 161 consecutive canonical natural Draw IDs are complete: " +
-                    (expectedIdsLatestFirst.lastOrNull()?.let(::formatNaturalId) ?: "—") +
-                    " → " + (expectedIdsLatestFirst.firstOrNull()?.let(::formatNaturalId) ?: "—") + "."
-            expectedIdsLatestFirst.size < required && missingIdsLatestFirst.isEmpty() ->
-                "Only ${expectedIdsLatestFirst.size} natural Draw IDs exist from the product's first ID to the latest known ID; 161 verified draws are not yet available."
-            else -> buildString {
-                append("161-draw product window ends at ")
-                append(formatNaturalId(latestKnownId))
-                append("; ")
-                append(windowRecords.size)
-                append(" canonical row(s) are verified and ")
-                append(missingIdsLatestFirst.size)
-                append(" natural ID(s) remain. Fetch latest-first in batches of at most 20.")
-                if (windowAudit.duplicateDrawIds.isNotEmpty()) {
-                    append(" Duplicate IDs: ")
-                    append(windowAudit.duplicateDrawIds.joinToString(", "))
-                    append(".")
-                }
-                if (windowAudit.missingDrawIdPreview.isNotEmpty()) {
-                    append(" Internal gap(s): ")
-                    append(windowAudit.missingDrawIdPreview.joinToString(", "))
-                    append(".")
-                }
+        val windowRecords = selectedRecords
+            .sortedWith { first, second ->
+                DrawIdSequenceAuditor.compareNaturalDrawIds(first.identity.drawId, second.identity.drawId)
             }
+        val windowAudit = DrawIdSequenceAuditor.audit(product.productId, windowRecords.map { it.identity.drawId })
+        val availableCount = windowRecords.size
+        val requiredCount = TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT
+        val windowComplete = availableCount == requiredCount && windowAudit.isContiguous
+        val status = if (windowComplete) "ID_SEQUENCE_READY" else "DISCOVER_LATEST_ID"
+        val reason = when {
+            availableCount == 0 ->
+                "No latest verified canonical TRUE draw is available yet; continue provider intake."
+            !windowComplete ->
+                "Training/Feature input is pending: exactly $requiredCount consecutive TRUE natural Draw IDs are required; the latest contiguous verified suffix has $availableCount. Calendar-day coverage is not used."
+            else ->
+                "The latest $requiredCount consecutive canonical TRUE natural Draw IDs are ready: " +
+                    (windowAudit.firstDrawId ?: "—") + " → " + (windowAudit.lastDrawId ?: "—") + "."
         }
+        val missingIdsLatestFirst = emptyList<String>()
 
         return SyncDatePlan(
             status = status,
@@ -161,7 +129,7 @@ class SyncDatePlanner {
             sequenceAudit = windowAudit,
             sourceIndexAudit = sourceAudit,
             missingDrawIds = missingIdsLatestFirst,
-            requiredWindowDrawCount = required,
+            requiredWindowDrawCount = TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT,
             verifiedWindowDrawCount = windowRecords.size,
             windowComplete = windowComplete
         )
