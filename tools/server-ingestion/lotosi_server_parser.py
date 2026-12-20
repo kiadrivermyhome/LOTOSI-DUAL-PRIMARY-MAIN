@@ -14,6 +14,7 @@ import json
 import re
 import struct
 import sys
+import unicodedata
 import zipfile
 from collections import defaultdict
 from dataclasses import dataclass, asdict
@@ -1030,15 +1031,258 @@ def _store_capture_cache(
     capture["parserStatus"] = "PARSED_CACHE_V1"
 
 
+def _vietvudanh_result(product: str, value: Any) -> dict[str, Any]:
+    """Normalize a VietVuDanh JSONL payload through the same product schema as HTML."""
+    if product in {"MEGA_6_45", "POWER_6_55", "LOTTO_5_35"}:
+        if not isinstance(value, list):
+            raise ParseError(f"{product} VietVuDanh result must be a JSON array.")
+        expected = {
+            "MEGA_6_45": 6,
+            "POWER_6_55": 7,
+            "LOTTO_5_35": 6,
+        }[product]
+        if len(value) != expected:
+            raise ParseError(f"{product} VietVuDanh result requires {expected} values.")
+        if any(isinstance(item, bool) or not isinstance(item, (int, str)) for item in value):
+            raise ParseError(f"{product} VietVuDanh result contains a non-numeric value.")
+        values = [str(item) for item in value]
+        if product == "MEGA_6_45":
+            return number_result(product, values, None)
+        if product == "POWER_6_55":
+            return number_result(product, values[:6], values[6])
+        return number_result(product, values[:5], values[5])
+
+    if not isinstance(value, dict):
+        raise ParseError(f"{product} VietVuDanh result must be a prize-group object.")
+    aliases = {
+        "SPECIAL": ("dac biet", "db"),
+        "FIRST": ("giai nhat",),
+        "SECOND": ("giai nhi",),
+        "THIRD": ("giai ba",),
+    }
+    groups: dict[str, list[str]] = {}
+    for raw_name, values in value.items():
+        label = unicodedata.normalize(
+            "NFKD", str(raw_name).replace("Đ", "D").replace("đ", "d")
+        )
+        label = "".join(char for char in label if not unicodedata.combining(char))
+        label = " ".join(label.casefold().split())
+        group = next((
+            name for name, markers in aliases.items()
+            if any(marker in label for marker in markers)
+        ), None)
+        if group is None or group in groups:
+            raise ParseError(f"{product} VietVuDanh result has an unknown or duplicate prize group: {raw_name!r}.")
+        if not isinstance(values, list) or any(
+            not isinstance(item, str) or not re.fullmatch(r"\d{3}", item)
+            for item in values
+        ):
+            raise ParseError(f"{product} VietVuDanh prize group {raw_name!r} contains an invalid lot.")
+        groups[group] = values
+    return three_digit_result(product, groups)
+
+
+def _build_vietvudanh_observation(
+    capture: dict[str, Any],
+    product: str,
+    draw_id_value: str,
+    draw_date_value: str,
+    result_payload: Any,
+    draw_slot: str,
+    body: bytes,
+) -> ParsedDraw:
+    if capture.get("source") != "VIETVUDANH_GITHUB":
+        raise ParseError("VietVuDanh JSONL observation has an unexpected source identity.")
+    if product not in PRODUCTS or product != capture.get("product"):
+        raise ParseError("VietVuDanh JSONL product does not match its dataset endpoint.")
+    expected_file = {
+        "MEGA_6_45": "power645.jsonl",
+        "POWER_6_55": "power655.jsonl",
+        "LOTTO_5_35": "power535.jsonl",
+        "MAX_3D": "3d.jsonl",
+        "MAX_3D_PRO": "3d_pro.jsonl",
+    }[product]
+    expected_url = (
+        "https://raw.githubusercontent.com/vietvudanh/vietlott-data/main/data/"
+        + expected_file
+    )
+    requested_url = capture.get("requestedUrl") or ""
+    final_url = capture.get("finalUrl") or requested_url
+    if requested_url != expected_url or final_url != expected_url:
+        raise ParseError("VietVuDanh JSONL capture URL does not match the fixed approved dataset.")
+    approved_url("VIETVUDANH_GITHUB", final_url)
+    content_type = str(capture.get("responseHeaders", {}).get("content-type", "")).lower()
+    if not any(value in content_type for value in ("text/plain", "application/x-ndjson", "application/json")):
+        raise ParseError("VietVuDanh capture is not a recognized JSONL/text response.")
+    if capture.get("httpStatus") != 200:
+        raise ParseError("VietVuDanh JSONL capture did not originate from HTTP 200.")
+    if sha256(body) != capture.get("sha256") or len(body) != capture.get("bodyBytes"):
+        raise ParseError("VietVuDanh JSONL response SHA-256/size does not match its RAW capture.")
+    if draw_slot not in ({"DAY_13", "NIGHT_21"} if product == "LOTTO_5_35" else {"EVENING"}):
+        raise ParseError("VietVuDanh JSONL observation has an invalid or inferred draw slot.")
+
+    draw_id = normalize_draw_id(str(draw_id_value))
+    draw_day = date.fromisoformat(draw_date_value)
+    result = _vietvudanh_result(product, result_payload)
+    normalized = normalized_result(product, result)
+    retrieved = datetime.fromisoformat(
+        capture["retrievedAtUtc"].replace("Z", "+00:00")
+    ).astimezone(timezone.utc)
+    draw_at = slot_anchor_utc(draw_day.isoformat(), draw_slot)
+    if retrieved < draw_at:
+        raise ParseError("VietVuDanh JSONL response retrieval predates its configured draw-slot anchor.")
+
+    row = ParsedDraw(
+        source="VIETVUDANH_GITHUB",
+        product_id=product,
+        draw_id=draw_id,
+        draw_date=draw_day.isoformat(),
+        draw_slot=draw_slot,
+        result=result,
+        normalized_result=normalized,
+        draw_at_utc=draw_at.isoformat().replace("+00:00", "Z"),
+        retrieved_at_utc=retrieved.isoformat().replace("+00:00", "Z"),
+        raw_sha256=sha256(body),
+        raw_bytes=len(body),
+        requested_url=requested_url,
+        final_url=final_url,
+        http_status=200,
+        response_headers={
+            str(key).lower(): str(value)
+            for key, value in capture.get("responseHeaders", {}).items()
+            if str(key).lower() not in {
+                "set-cookie", "set-cookie2", "cookie", "authorization",
+                "proxy-authorization", "www-authenticate", "proxy-authenticate",
+            }
+        },
+        capture_id=capture["captureId"],
+        evidence_record_id="",
+    )
+    encoded = encode_evidence_v4(row)
+    return ParsedDraw(**{**asdict(row), "evidence_record_id": sha256(encoded)})
+
+
+def _parse_vietvudanh_dataset(
+    capture: dict[str, Any],
+    body: bytes,
+    lotto_slots_by_identity: dict[tuple[str, str, str], set[str]],
+) -> tuple[list[ParsedDraw], list[dict[str, Any]]]:
+    """Parse the latest JSONL dataset; Lotto session identity must come from HTML evidence."""
+    product = capture.get("product")
+    invalid: list[dict[str, Any]] = []
+    observations: list[ParsedDraw] = []
+    if product not in PRODUCTS:
+        return [], [{
+            "captureId": capture.get("captureId"),
+            "source": "VIETVUDANH_GITHUB",
+            "product": product,
+            "reason": "VietVuDanh dataset capture has an unsupported product.",
+        }]
+    if is_access_challenge(body):
+        return [], [{
+            "captureId": capture.get("captureId"),
+            "source": "VIETVUDANH_GITHUB",
+            "product": product,
+            "reason": "Access challenge retained as UNPARSED; not parsed.",
+        }]
+    try:
+        text = body.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        return [], [{
+            "captureId": capture.get("captureId"),
+            "source": "VIETVUDANH_GITHUB",
+            "product": product,
+            "reason": f"VietVuDanh JSONL is not UTF-8: {exc}",
+        }]
+
+    seen: set[tuple[str, str]] = set()
+    for line_number, raw_line in enumerate(text.splitlines(), start=1):
+        if not raw_line.strip():
+            continue
+        draw_id: str | None = None
+        try:
+            payload = json.loads(raw_line)
+            if not isinstance(payload, dict):
+                raise ParseError("VietVuDanh JSONL line must be a JSON object.")
+            draw_id = normalize_draw_id(str(payload.get("id", "")))
+            draw_day = date.fromisoformat(str(payload.get("date", ""))).isoformat()
+            identity = (draw_id, draw_day)
+            if identity in seen:
+                raise ParseError("VietVuDanh JSONL repeats the same Draw ID/date identity.")
+            seen.add(identity)
+            if product == "LOTTO_5_35":
+                slots = lotto_slots_by_identity.get((product, draw_id, draw_day), set())
+                if len(slots) != 1:
+                    reason = (
+                        "VietVuDanh JSONL does not publish a Lotto session; "
+                        "an exact DAY_13/NIGHT_21 slot from an independent HTML observation is required."
+                    )
+                    if len(slots) > 1:
+                        reason += " Multiple HTML slots were observed for this Draw ID/date."
+                    invalid.append({
+                        "captureId": capture.get("captureId"),
+                        "source": "VIETVUDANH_GITHUB",
+                        "product": product,
+                        "drawId": draw_id,
+                        "reason": reason,
+                    })
+                    continue
+                slot = next(iter(slots))
+            else:
+                slot = "EVENING"
+            row = _build_vietvudanh_observation(
+                capture, product, draw_id, draw_day, payload.get("result"), slot, body
+            )
+            observations.append(row)
+        except (KeyError, TypeError, ValueError, ParseError) as exc:
+            item = {
+                "captureId": capture.get("captureId"),
+                "source": "VIETVUDANH_GITHUB",
+                "product": product,
+                "reason": f"JSONL line {line_number}: {exc}",
+            }
+            if draw_id is not None:
+                item["drawId"] = draw_id
+            invalid.append(item)
+    return observations, invalid
+
+
 def parse_raw_manifest(
     manifest: dict[str, Any], bodies: dict[str, bytes]
 ) -> tuple[list[ParsedDraw], list[dict[str, Any]], dict[str, Any]]:
-    """Parse new captures once; reuse SHA-bound parsed observations on later runs."""
+    """Parse HTML and VietVuDanh JSONL, reusing immutable HTML caches and RAW bytes."""
     observations: list[ParsedDraw] = []
     invalid: list[dict[str, Any]] = []
     page_count = 0
     cached_page_count = 0
-    for capture in manifest.get("captures", []):
+    dataset_capture_count = 0
+    vietvudanh_rows_parsed = 0
+    vietvudanh_lotto_unbound = 0
+
+    captures = manifest.get("captures", [])
+    dataset_captures: dict[str, dict[str, Any]] = {}
+    for capture in captures:
+        if (
+            capture.get("source") == "VIETVUDANH_GITHUB"
+            and capture.get("role") == "VIETVUDANH_JSONL_DATASET"
+            and capture.get("httpStatus") == 200
+        ):
+            product = capture.get("product")
+            if product not in PRODUCTS:
+                invalid.append({
+                    "captureId": capture.get("captureId"),
+                    "source": "VIETVUDANH_GITHUB",
+                    "product": product,
+                    "reason": "VietVuDanh RAW capture has an unsupported product.",
+                })
+                continue
+            prior = dataset_captures.get(product)
+            if prior is None or str(capture.get("retrievedAtUtc", "")) > str(prior.get("retrievedAtUtc", "")):
+                dataset_captures[product] = capture
+
+    # Parse all HTML evidence first. Lotto JSONL carries ID/date but no session;
+    # one exact HTML identity is therefore required to bind DAY_13 or NIGHT_21.
+    for capture in captures:
         role = capture.get("role")
         if role not in {"DISCOVERY_INDEX", "OBSERVED_HISTORY_PAGE", "RESULT_SEARCH_PAGE"}:
             continue
@@ -1072,8 +1316,8 @@ def parse_raw_manifest(
             continue
         source = capture.get("source")
         product_scope = capture.get("product")
-        if source not in ACTIVE_SOURCES or product_scope not in PRODUCTS:
-            capture_invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": "Capture source/product not in active allowlist."})
+        if source not in DISCOVERY_INDEX_SOURCES or product_scope not in PRODUCTS:
+            capture_invalid.append({"captureId": capture.get("captureId"), "source": source, "product": product_scope, "reason": "HTML capture source/product is not in the approved three-provider HTML adapter set."})
             _store_capture_cache(capture, capture_rows, capture_invalid)
             invalid.extend(capture_invalid)
             continue
@@ -1106,6 +1350,41 @@ def parse_raw_manifest(
         observations.extend(capture_rows)
         invalid.extend(capture_invalid)
 
+    lotto_slots_by_identity: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+    for row in observations:
+        if row.source != "VIETVUDANH_GITHUB" and row.product_id == "LOTTO_5_35":
+            lotto_slots_by_identity[(row.product_id, row.draw_id, row.draw_date)].add(row.draw_slot)
+
+    # Only the latest successful snapshot per product is used for voting. Older
+    # JSONL snapshots remain in the append-only RAW Lake for provenance/audit.
+    for product, capture in sorted(dataset_captures.items()):
+        body_path = capture.get("bodyPath", "")
+        body = bodies.get(body_path)
+        if not body:
+            invalid.append({
+                "captureId": capture.get("captureId"),
+                "source": "VIETVUDANH_GITHUB",
+                "product": product,
+                "reason": "VietVuDanh JSONL RAW body is missing from the verified archive.",
+            })
+            continue
+        if sha256(body) != capture.get("sha256") or len(body) != capture.get("bodyBytes"):
+            raise ParseError(f"VietVuDanh JSONL RAW body integrity failed for {capture.get('captureId')}")
+        parsed_rows, dataset_invalid = _parse_vietvudanh_dataset(
+            capture, body, lotto_slots_by_identity
+        )
+        dataset_capture_count += 1
+        vietvudanh_rows_parsed += len(parsed_rows)
+        vietvudanh_lotto_unbound += sum(
+            row.get("source") == "VIETVUDANH_GITHUB"
+            and row.get("product") == "LOTTO_5_35"
+            and row.get("drawId") is not None
+            and "session" in row.get("reason", "").lower()
+            for row in dataset_invalid
+        )
+        observations.extend(parsed_rows)
+        invalid.extend(dataset_invalid)
+
     unique = {row.evidence_record_id: row for row in observations}
     observed_ids_by_product: dict[str, set[str]] = defaultdict(set)
     for row in unique.values():
@@ -1117,12 +1396,15 @@ def parse_raw_manifest(
             observed_ids_by_product[product].add(normalize_draw_id(str(value)))
 
     metadata = {
-        "rawCaptureCount": len(manifest.get("captures", [])),
+        "rawCaptureCount": len(captures),
         "htmlPagesParsed": page_count,
         "htmlPagesReusedFromParsedCache": cached_page_count,
+        "vietvudanhDatasetsParsed": dataset_capture_count,
+        "vietvudanhRowsParsed": vietvudanh_rows_parsed,
+        "vietvudanhLottoRowsAwaitingIndependentSessionBinding": vietvudanh_lotto_unbound,
         "parsedCacheCaptureCount": sum(
             bool(row.get("_parsedCaptureCache"))
-            for row in manifest.get("captures", [])
+            for row in captures
         ),
         "observedDrawIdsByProduct": {
             product: sorted(ids, key=int) for product, ids in observed_ids_by_product.items()
