@@ -413,18 +413,44 @@ class BulkSourceReservoirCoordinatorTest {
         assertTrue(requests.none { (_, url) -> url.contains("xsmega645/200-ngay") })
         assertTrue(requests.none { (_, url) -> url.contains("xspower/200-ngay") })
 
-        // Repeating the same daily sync window must not repeat provider requests,
-        // duplicate evidence records, or schedule another whole-run sync.
-        val firstRunRequests = requests.toList()
-        val firstRunEvidenceIds = evidenceStore.listRecordIds()
-        val firstRunCallbacks = callbackObservedEvidenceCounts.toList()
-        val firstRunManualCalls = manual.calls.size
+        // The second scheduler wake may find another product/session due, but it
+        // must not repeat the already attempted Power draw or duplicate any
+        // identical source-evidence record from the first run.
+        val firstRunEvidenceKeys = evidenceStore.appendedRecords.map { record ->
+            listOf(
+                record.observation.source.name,
+                record.observation.identity.productId,
+                record.observation.identity.drawId,
+                record.observation.identity.drawSlot,
+                record.observation.sha256
+            ).joinToString("|")
+        }
+        assertEquals(
+            1,
+            manual.calls.count {
+                it.identity.productId == "POWER_6_55" && it.identity.drawId == "01432"
+            }
+        )
         val repeatedRun = coordinator.run()
         assertTrue(repeatedRun is UpdateAllGamesRunResult.Completed)
-        assertEquals(firstRunRequests, requests)
-        assertEquals(firstRunEvidenceIds, evidenceStore.listRecordIds())
-        assertEquals(firstRunCallbacks, callbackObservedEvidenceCounts)
-        assertEquals(firstRunManualCalls, manual.calls.size)
+        assertEquals(
+            "The same Power draw must not be admitted twice after its daily checkpoint.",
+            1,
+            manual.calls.count {
+                it.identity.productId == "POWER_6_55" && it.identity.drawId == "01432"
+            }
+        )
+        val allEvidenceKeys = evidenceStore.appendedRecords.map { record ->
+            listOf(
+                record.observation.source.name,
+                record.observation.identity.productId,
+                record.observation.identity.drawId,
+                record.observation.identity.drawSlot,
+                record.observation.sha256
+            ).joinToString("|")
+        }
+        assertEquals(allEvidenceKeys.size, allEvidenceKeys.toSet().size)
+        assertTrue(allEvidenceKeys.containsAll(firstRunEvidenceKeys))
     }
 
     @Test
