@@ -507,6 +507,8 @@ def build_latest_pool(
                 "mergedSnapshots": merge_summary,
             }
 
+        canonical_windows = retain_latest_canonical_window(target_db, target_evidence)
+        counts = stream_counts(target_db)
         validate_sqlite(target_db)
         output_dir.mkdir(parents=True, exist_ok=True)
         archive = output_dir / "LOTOSI_DATA_POOL.zip"
@@ -525,6 +527,8 @@ def build_latest_pool(
         )
         manifest["integrity"] = "HTTPS download + SHA-256 bundle verification + LOTOSI backup manifest verification"
         manifest["mergedPhoneSnapshots"] = merge_summary
+        manifest["canonicalRetention"] = "LATEST_161_CONSECUTIVE_TRUE_PER_STREAM"
+        manifest["canonicalWindows"] = canonical_windows
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return {
             "status": "READY",
@@ -533,6 +537,7 @@ def build_latest_pool(
             "assetName": asset_name,
             "archiveSha256": digest,
             "streamCounts": counts,
+            "canonicalWindows": canonical_windows,
             "mergedSnapshots": merge_summary,
         }
 
