@@ -377,30 +377,48 @@ def source_window_blockers(source_report: dict[str, Any]) -> list[str]:
     return blockers
 
 
-def select_latest_canonical_window(
+
+def select_canonical_history(
     audits: list[parser.DrawAudit],
     source_report: dict[str, Any],
 ) -> tuple[list[parser.DrawAudit], dict[str, dict[str, Any]]]:
-    """Select exactly the latest 161 consecutive 2-of-4 TRUE draws per stream."""
+    """Keep all observations/TRUE draws in the latest 200-ID RAW window.
+
+    The latest 161 consecutive TRUE natural IDs are a readiness gate and
+    immutable Training/Feature snapshot, not a Canonical storage limit.
+    """
     blockers = source_window_blockers(source_report)
     if blockers:
         raise CanonicalBuildBlocked("; ".join(blockers[:20]))
 
-    selected: list[parser.DrawAudit] = []
+    selected_audits: list[parser.DrawAudit] = []
     windows: dict[str, dict[str, Any]] = {}
     streams = source_report.get("streams", {})
-    required_count = parser.TRAINING_WINDOW_DRAWS
+    raw_count = parser.RAW_DRAW_WINDOW_SIZE
+    training_count = parser.TRAINING_WINDOW_DRAWS
+
     for scope, (product, slots) in parser.STREAMS.items():
         stream = streams[scope]
         latest_value = str(stream["latestObservedDrawId"])
         latest = int(latest_value)
-        by_id = {
-            audit.draw_id: audit for audit in audits
-            if audit.product_id == product and audit.draw_slot in slots
-        }
+        raw_first = max(1, latest - raw_count + 1)
+        training_first = latest - training_count + 1
+
+        by_id: dict[str, parser.DrawAudit] = {}
+        for audit in audits:
+            if audit.product_id != product or audit.draw_slot not in slots:
+                continue
+            numeric_id = int(audit.draw_id)
+            if raw_first <= numeric_id <= latest:
+                if audit.draw_id in by_id:
+                    raise CanonicalBuildBlocked(
+                        f"{scope}: duplicate audit identity for natural Draw ID {audit.draw_id}."
+                    )
+                by_id[audit.draw_id] = audit
+
         required_ids = [
             str(value).zfill(5)
-            for value in range(latest, latest - required_count, -1)
+            for value in range(training_first, latest + 1)
         ]
         missing = [draw_id for draw_id in required_ids if draw_id not in by_id]
         non_true = [
@@ -409,23 +427,47 @@ def select_latest_canonical_window(
         ]
         if missing or non_true:
             raise CanonicalBuildBlocked(
-                f"{scope}: cannot form exactly {required_count} latest consecutive TRUE draws; "
+                f"{scope}: latest {training_count} Training Draw IDs are not all verified TRUE; "
                 f"missing={missing[:10]}, non_true={non_true[:10]}."
             )
-        ordered = [by_id[draw_id] for draw_id in required_ids]
-        selected.extend(ordered)
-        windows[scope] = {
-            "drawCount": len(ordered),
-            "latestDrawId": ordered[0].draw_id,
-            "oldestDrawId": ordered[-1].draw_id,
-            "trainingWindowDraws": required_count,
-            "status": "EXACT_161_LATEST_CONSECUTIVE_TRUE",
-        }
-    if len(selected) != required_count * len(parser.STREAMS):
-        raise CanonicalBuildBlocked(
-            f"Canonical window must contain exactly {required_count} rows per stream."
+
+        stream_audits = sorted(
+            by_id.values(),
+            key=lambda item: int(item.draw_id),
         )
-    return selected, windows
+        stream_true = [audit for audit in stream_audits if audit.status == "TRUE"]
+        if len(stream_true) < training_count:
+            raise CanonicalBuildBlocked(
+                f"{scope}: only {len(stream_true)} TRUE Canonical rows are available; "
+                f"{training_count} are required for readiness."
+            )
+
+        selected_audits.extend(stream_audits)
+        true_ids = [int(audit.draw_id) for audit in stream_true]
+        windows[scope] = {
+            "rawWindowMaximumDraws": raw_count,
+            "rawWindowFirstDrawId": str(raw_first).zfill(5),
+            "latestObservedDrawId": latest_value.zfill(5),
+            "canonicalHistoryDrawCount": len(stream_true),
+            "canonicalAuditIdentityCount": len(stream_audits),
+            "oldestCanonicalDrawId": stream_true[0].draw_id,
+            "latestCanonicalDrawId": stream_true[-1].draw_id,
+            "trainingWindowDraws": training_count,
+            "trainingOldestDrawId": str(training_first).zfill(5),
+            "trainingLatestDrawId": latest_value.zfill(5),
+            "trainingWindowStatus": "EXACT_161_LATEST_CONSECUTIVE_TRUE",
+            "canonicalRetention": "FULL_VERIFIED_HISTORY_APPEND_ONLY",
+        }
+
+    expected_minimum = training_count * len(parser.STREAMS)
+    observed_training = sum(
+        int(row["trainingWindowDraws"]) for row in windows.values()
+    )
+    if observed_training != expected_minimum:
+        raise CanonicalBuildBlocked(
+            f"Training snapshot inventory must contain at least {expected_minimum} latest-window rows."
+        )
+    return selected_audits, windows
 
 
 def stored_evidence_admission_blockers(
