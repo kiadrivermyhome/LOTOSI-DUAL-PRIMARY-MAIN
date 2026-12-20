@@ -447,7 +447,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                     for window in windows.values()
                 ))
 
-    def test_production_pool_validator_accepts_builder_database_for_all_five_161_draw_streams(self):
+    def test_production_pool_validator_accepts_full_200_raw_window_with_latest161_training_gate(self):
         products = ["POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"]
         records = []
         bodies = {}
@@ -456,7 +456,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         start = datetime(2025, 1, 1)
         for product in products:
             observed[product] = []
-            for index in range(161):
+            for index in range(200):
                 draw_number = index + 1
                 if product == "LOTTO_5_35":
                     slot = "DAY_13" if index % 2 == 0 else "NIGHT_21"
@@ -477,7 +477,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                     captures.append(capture)
 
         audits = parser.verify_reconciliation(records)
-        self.assertEqual(805, len(audits))
+        self.assertEqual(1_000, len(audits))
         self.assertTrue(all(a.status == "TRUE" for a in audits))
         metadata = {"observedDrawIdsByProduct": observed}
 
@@ -494,16 +494,18 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             parser.add_raw_blobs(records, manifest, bodies, staging)
             database = staging / "database" / "lotosi-canonical-history.db"
             counts = builder.build_sqlite_database(records, audits, [], database)
-            self.assertEqual(805, counts["canonicalRows"])
-            self.assertEqual(1610, counts["canonicalEvidenceReferences"])
+            self.assertEqual(1_000, counts["canonicalRows"])
+            self.assertEqual(2_000, counts["canonicalEvidenceReferences"])
             evidence_dir = staging / "app_files" / "master-raw-lake" / "verified-source-evidence"
             archive = root / "LOTOSI_DATA_POOL_VALIDATION.zip"
             pool.build_archive(database, evidence_dir, archive)
             validation = pool.validate_archive(archive)
             self.assertEqual("READY", validation["status"])
-            self.assertEqual(805, validation["totalCanonicalRecords"])
-            self.assertEqual(1610, validation["totalEvidenceReferences"])
-            self.assertTrue(all(count == 161 for count in validation["streamCounts"].values()))
+            self.assertEqual(1_000, validation["totalCanonicalRecords"])
+            self.assertEqual(2_000, validation["totalEvidenceReferences"])
+            self.assertTrue(all(count == 200 for count in validation["streamCounts"].values()))
+            self.assertEqual(161, validation["trainingWindowDraws"])
+            self.assertEqual("FULL_VERIFIED_APPEND_ONLY", validation["canonicalHistoryPolicy"])
 
 
 if __name__ == "__main__":
