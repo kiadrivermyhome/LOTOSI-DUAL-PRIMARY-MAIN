@@ -92,7 +92,7 @@ P0 is complete only when all of the following are evidenced on the exact accepte
 
 - The repository has `raw-evidence-lake-current` and `source-reconciliation-current`; these are not `data-pool-current`.
 - No `data-pool-current` Release/tag is present.
-- The latest inspected main-branch ingestion run (run `50583417349`) completed its workflow but reported `BLOCKED_SOURCE_QUORUM_WINDOW`; the per-stream latest consecutive TRUE counts were below 161 (55–58 on the four numeric streams shown in that report), so no Canonical staging artifact was uploaded.
+- The latest inspected main-branch ingestion run (run `50583417349`) reported `BLOCKED_SOURCE_QUORUM_WINDOW`: POWER 6/55 = 58 consecutive TRUE, MAX 3D PRO = 58, MEGA 6/45 = 55, and MAX 3D = 57; LOTTO 5/35 `ALL_SESSIONS` had 200 TRUE rows and passed its latest-161 consecutive gate. The four numeric streams remain blocked, so `canonicalRowsCreated=0` and no Canonical staging artifact was uploaded.
 - PR #41 adds the VietVuDanh JSONL fourth source and 2-of-4 server reconciliation. Its exact-head Android CI, Data Pool Validation, server-side offline validation, CodeQL and Clean Source Guard were PASS, but its live collection job was skipped by the pull-request boundary. A new live main run is still required after integration to prove real 161-draw readiness.
 
 ## Hard safety rules
