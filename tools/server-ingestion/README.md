@@ -3,8 +3,9 @@
 ## Current production method — direct result search (2026-12-16)
 
 The production workflow searches dated result pages directly for the five approved
-Vietlott products on the three fixed third-party providers. It does not follow
-HTML anchors, previous-draw navigation, Draw-ID links or pagination links.
+Vietlott products on the three HTML providers and retrieves five fixed VietVuDanh
+GitHub JSONL datasets. It does not follow HTML anchors, previous-draw navigation,
+Draw-ID links or pagination links.
 
 - XSKT: product/date result pages; Lotto 5/35 uses separate 13h and 21h result pages.
 - Minh Ngọc: product/date result pages; the parser reads the current result article and all visible `a.vlitem` history-result cards in the same response. It reads card text only and never requests the card `href`.
@@ -27,7 +28,7 @@ It is deliberately independent from Android, APK UI and WorkManager.
 
 LOTOSI stores draw results for the five Vietlott products in the canonical product
 scope. **Vietlott is the game/operator identity, not an ingestion provider.**
-The actual evidence providers remain XSKT.com.vn, Minh Chính and Xổ Số Minh Ngọc.
+The actual evidence providers are VietVuDanh GitHub JSONL, XSKT.com.vn, Minh Chính and Xổ Số Minh Ngọc.
 A third-party page may display the Vietlott name or logo; its evidence provenance
 must still identify the provider host that served the captured bytes. The
 collector's exact HTTPS host allowlist rejects direct official-operator URLs.
@@ -36,8 +37,9 @@ or the existing 2-of-4 verification rule.
 
 ## Approved source boundary
 
-Exactly 15 previously observed discovery-index URLs are configured: five
-products each from XSKT, Xổ Số Minh Ngọc and Minh Chính. The same three approved
+Exactly 15 previously observed HTML discovery-index URLs are configured: five
+products each from XSKT, Xổ Số Minh Ngọc and Minh Chính. Five additional fixed
+VietVuDanh JSONL dataset URLs provide the base product history. The three HTML
 hosts are used for direct dated result-page queries, using fixed provider/product
 route patterns observed in source pages and verified historical captures. HTTPS
 hosts and every redirect are allowlisted. No HTML href is followed or treated as
@@ -111,9 +113,9 @@ python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
 The ingestion workflow now persists the RAW Evidence Lake first, then runs
 `lotosi_server_parser.py` over the same SHA-256-verified archive. Parser logic
 is implemented independently in Python on GitHub, but it follows the existing
-Android provider DOM contracts and the existing `TwoOfThreeVerifier` rules:
+Android provider DOM contracts and the existing two-of-four verifier rules:
 
-- The three HTML adapters are XSKT, Minh Chính and Minh Ngọc; VietVuDanh is the fourth JSONL source.
+- The three HTML adapters are XSKT, Minh Chính and Minh Ngọc; VietVuDanh is the fourth JSONL source and base dataset.
 - Identity is Product ID + provider-issued natural Draw ID + Hanoi local draw
   date + exact session slot. Lotto 5/35 DAY_13 and NIGHT_21 are separate
   identities in the same combined product stream.
@@ -122,8 +124,10 @@ Android provider DOM contracts and the existing `TwoOfThreeVerifier` rules:
   special; Lotto 5/35 = five unique mains plus independent 1–12 special; Max
   3D/Max 3D Pro = exact 2/4/6/8 groups of three-digit strings. Three-digit
   leading zeroes and repeated prize lots are preserved.
-- A result becomes source-quorum TRUE only when at least two distinct active
-  providers agree on the full normalized result for the exact same identity.
+- A result becomes source-quorum TRUE when any two distinct active providers
+  agree on the full normalized result for the exact same identity. VietVuDanh
+  may pair with any one HTML source; when its row is absent, two HTML sources
+  may pair with each other.
   One dissenting source is retained. Conflicting duplicate observations from
   one source make that source unusable. No matching pair is CONFLICT; fewer
   than two usable agreeing providers is PENDING.
