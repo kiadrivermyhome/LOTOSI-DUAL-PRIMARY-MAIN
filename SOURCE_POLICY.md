@@ -6,7 +6,7 @@
 2. **FOUR ACTIVE APPROVED DATA SOURCES.** The fixed source set is VietVuDanh GitHub JSONL, XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc (`xosominhngoc.net.vn`).
 3. **LOCKED 2-OF-4 VERIFICATION — NON-NEGOTIABLE.** Exactly two matching independent sources out of the four approved providers are sufficient for verification `TRUE`. Any pair may establish quorum; three-of-four and four-of-four are never required. VietVuDanh is the GitHub JSONL base dataset, and each of the other three providers is an independent corroborating source. If VietVuDanh is unavailable for a draw, any matching pair among XSKT, Minh Chính and Minh Ngọc remains sufficient. The implementation constant is permanently fixed at `MINIMUM_PRIMARY_QUORUM = 2`; this value must not be raised, lowered, made configurable, or overridden by product, source, slot, UI, workflow, build variant or runtime settings. The CI Source Guard rejects any code change that alters this literal or bypasses its use in Verification and Training Admission. Changing this invariant is prohibited. `TRUE` means quorum verification only; AI Training Admission still separately requires valid schema, exact raw evidence/provenance, SHA-256 and chronology. A third- or fourth-source disagreement is retained as an audit discrepancy and does not veto an otherwise valid matching pair.
 4. **SOURCE ROLE.** VietVuDanh GitHub is the base result dataset; the other three approved providers are independent corroborating sources. All four count equally toward the fixed two-source quorum. No other source may be silently added or promoted.
-5. **NO DIRECT OFFICIAL-OPERATOR INGESTION.** The official Vietlott website, domain, API, feed or endpoint must not be used to acquire draw data. This restriction governs ingestion provenance only: it does not exclude Vietlott product results collected from the three approved third-party providers. No other excluded legacy provider or endpoint may enter runtime, Canonical History, Feature Store, backtest/OOS, forecasting or AI training.
+5. **NO DIRECT OFFICIAL-OPERATOR INGESTION.** The official Vietlott website, domain, API, feed or endpoint must not be used to acquire draw data. This restriction governs ingestion provenance only: it does not exclude Vietlott product results collected from the four approved sources, including the VietVuDanh GitHub dataset. No other excluded legacy provider or endpoint may enter runtime, Canonical History, Feature Store, backtest/OOS, forecasting or AI training.
 
 
 ## Four-source reconciliation contract — 2026-12-20
@@ -119,7 +119,7 @@ Do not use province, region, station, or regional draw identity as a LOTOSI prod
 
 ## Primary-source replacement — 2026-12-04
 
-The active third primary source is **Xổ Số Minh Ngọc**, canonical host `xosominhngoc.net.vn`, replacing XoSo.xyz. Confirmed product page paths:
+Historical provider-boundary change (2026-12-04): Xổ Số Minh Ngọc, canonical host `xosominhngoc.net.vn`, replaced XoSo.xyz as the third HTML provider. The current four-source quorum is defined above. Confirmed product page paths:
 - Lotto 5/35: https://xosominhngoc.net.vn/lotto535
 - Mega 6/45: https://xosominhngoc.net.vn/mega
 - Power 6/55: https://xosominhngoc.net.vn/power
@@ -150,7 +150,7 @@ The following public page routes and presentation shapes have been observed duri
 
 ### Remaining gate before production adapter implementation
 
-Search-indexed page text and rendered browser extracts are not raw HTTP response fixtures. They are insufficient to validate CSS selectors, embedded JSON/API payloads, pagination, anti-bot responses, or parser stability. Before enabling network adapters, capture representative raw HTTP responses from the three HTML providers for all five products plus the five VietVuDanh JSONL datasets, including both Lotto slots and leading-zero 3D cases. Commit sanitized, immutable fixtures and tests first. Until then, ingestion remains disabled and training admission remains governed by the existing 2-of-4 plus evidence checks.
+Historical pre-production gate note (2026-12-04): search-indexed page text and rendered browser extracts were not accepted as raw HTTP fixtures. The current production workflow now retains the three HTML providers' raw responses and five VietVuDanh JSONL datasets with SHA-256 provenance; this historical note does not disable ingestion. Continue adding immutable parser fixtures for changed DOM/JSONL contracts, both Lotto slots, leading-zero 3D cases and anti-bot responses. Training admission remains governed by the current 2-of-4 evidence, schema and chronology checks.
 
 ## Cross-provider page-shape validation — 2026-12-04
 
