@@ -642,7 +642,7 @@ def build_from_raw_archive(
             return readiness
 
         try:
-            canonical_audits, canonical_windows = select_latest_canonical_window(audits, source_report)
+            canonical_audits, canonical_windows = select_canonical_history(audits, source_report)
         except CanonicalBuildBlocked as error:
             readiness["status"] = "BLOCKED_CANONICAL_ROLLING_WINDOW_SELECTION"
             readiness["blockingReasons"].append(str(error))
@@ -666,7 +666,12 @@ def build_from_raw_archive(
             and str(item.get("drawId")).zfill(5) in selected_draw_ids[item["product"]]
         ]
         readiness["canonicalWindowSelection"] = canonical_windows
-        readiness["canonicalWindowRowsExpected"] = parser.TRAINING_WINDOW_DRAWS * len(parser.STREAMS)
+        readiness["minimumTrainingWindowRows"] = parser.TRAINING_WINDOW_DRAWS * len(parser.STREAMS)
+        readiness["canonicalHistoryRetention"] = "FULL_VERIFIED_APPEND_ONLY"
+        readiness["canonicalHistoryDrawCounts"] = {
+            scope: window["canonicalHistoryDrawCount"]
+            for scope, window in canonical_windows.items()
+        }
 
         admission_blockers = stored_evidence_admission_blockers(
             canonical_records, canonical_audits, manifest, bodies
@@ -680,9 +685,10 @@ def build_from_raw_archive(
             return readiness
 
         staged_evidence = preflight_dir / "app_files" / "master-raw-lake" / "verified-source-evidence"
-        # The preflight report evaluates all observations in the 200-draw input
-        # window. Rebuild the APK-facing evidence directory from only the active
-        # exactly 161 latest consecutive TRUE rows per product so older rows slide out of the working Data Pool.
+        # Preserve all source observations, verified Canonical rows and immutable
+        # evidence in this 200-ID RAW intake window. The 161 latest consecutive
+        # TRUE rows gate readiness and form the Training snapshot; they are not
+        # a Canonical History retention cap.
         shutil.rmtree(staged_evidence, ignore_errors=True)
         parser.add_raw_blobs(canonical_records, manifest, bodies, preflight_dir)
         final_evidence = output_dir / "app_files" / "master-raw-lake" / "verified-source-evidence"
@@ -696,7 +702,7 @@ def build_from_raw_archive(
             )
             # The production Data Pool validator is the final gate for SQLite v3,
             # payload schemas, evidence metadata/raw SHA, 2-source references,
-            # natural IDs, chronology, and exactly 161 consecutive records per stream.
+            # natural IDs, chronology, and at least 161 latest consecutive TRUE records per stream.
             with tempfile.TemporaryDirectory(prefix="lotosi-canonical-validate-") as validation:
                 validation_archive = Path(validation) / "LOTOSI_DATA_POOL_VALIDATION.zip"
                 pool.build_archive(database_path, final_evidence, validation_archive)
@@ -717,7 +723,9 @@ def build_from_raw_archive(
         "canonicalDatabaseReady": True,
         "dataPoolReady": True,
         "canonicalRowsCreated": counts["canonicalRows"],
-        "canonicalRowsExpected": len(canonical_audits),
+        "canonicalRowsExpected": sum(
+            1 for audit in canonical_audits if audit.status == "TRUE"
+        ),
         "canonicalWindowSelection": canonical_windows,
         "canonicalEvidenceReferences": counts["canonicalEvidenceReferences"],
         "auditAttempts": counts["auditAttempts"],
@@ -725,7 +733,7 @@ def build_from_raw_archive(
         "canonicalDatabaseBytes": database_path.stat().st_size,
         "canonicalDatabaseSha256": pool.sha256_file(database_path),
         "dataPoolValidation": validation_manifest,
-        "canonicalAdmission": "2_OF_4_TRUE_EXACT_161_LATEST_CONSECUTIVE",
+        "canonicalAdmission": "2_OF_4_TRUE_FULL_HISTORY_LATEST_161_CONTIGUOUS",
         "trainingEligible": False,
         "releasePublished": False,
         "notice": "Staging artifact only. The existing manual publish-data-pool workflow must validate source-run provenance before publishing data-pool-current.",
