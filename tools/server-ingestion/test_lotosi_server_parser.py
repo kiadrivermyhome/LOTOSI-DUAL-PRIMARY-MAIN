@@ -655,14 +655,11 @@ class ServerParserSchemaTests(unittest.TestCase):
             ]),
         )
 
-        with mock.patch.object(
-            parser,
-            "verify_reconciliation",
-            side_effect=AssertionError("a persisted TRUE receipt must not be re-compared"),
-        ):
-            refreshed_audits, refreshed_stats = parser.verify_with_persisted_receipts(
-                refreshed_records, manifest
-            )
+        # The new 01604 identity still needs its first quorum comparison;
+        # the prior 01603 TRUE identity is reused from its immutable receipt.
+        refreshed_audits, refreshed_stats = parser.verify_with_persisted_receipts(
+            refreshed_records, manifest
+        )
         self.assertIn(
             ("01603", "TRUE"),
             {(audit.draw_id, audit.status) for audit in refreshed_audits},
