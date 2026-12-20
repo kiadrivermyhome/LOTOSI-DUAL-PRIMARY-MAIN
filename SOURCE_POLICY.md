@@ -3,16 +3,28 @@
 ## Immutable project rules
 
 1. **ONE CANONICAL SOURCE TREE.** The only accepted application source tree is this repository's `main` branch and its accepted Master Baseline. Do not create parallel source trees, duplicate ZIP baselines, or unnecessary branches.
-2. **THREE PRIMARY DATA SOURCES.** The fixed primary sources are XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc (`xosominhngoc.net.vn`).
-3. **LOCKED 2-OF-3 VERIFICATION — NON-NEGOTIABLE.** Exactly two matching independent sources out of the fixed three approved primary sources are sufficient for verification `TRUE`. Three-of-three is never required. The implementation constant is permanently fixed at `MINIMUM_PRIMARY_QUORUM = 2`; this value must not be raised, lowered, made configurable, or overridden by product, source, slot, UI, workflow, build variant or runtime settings. The CI Source Guard rejects any code change that alters this literal or bypasses its use in Verification and Training Admission. Changing this invariant is prohibited. `TRUE` means quorum verification only; AI Training Admission still separately requires valid schema, exact raw evidence/provenance, SHA-256 and chronology. A third-source disagreement is retained as an audit discrepancy and does not veto an otherwise valid two-source matching quorum.
-4. **BACKUP SOURCES.** Any other source is backup/reference only for comparison. It cannot replace the 2-of-3 primary-source quorum or be silently promoted into the primary trio.
+2. **FOUR ACTIVE APPROVED DATA SOURCES.** The fixed source set is VietVuDanh GitHub JSONL, XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc (`xosominhngoc.net.vn`).
+3. **LOCKED 2-OF-4 VERIFICATION — NON-NEGOTIABLE.** Exactly two matching independent sources out of the four approved providers are sufficient for verification `TRUE`. Any pair may establish quorum; three-of-four and four-of-four are never required. VietVuDanh is the GitHub JSONL base dataset, and each of the other three providers is an independent corroborating source. If VietVuDanh is unavailable for a draw, any matching pair among XSKT, Minh Chính and Minh Ngọc remains sufficient. The implementation constant is permanently fixed at `MINIMUM_PRIMARY_QUORUM = 2`; this value must not be raised, lowered, made configurable, or overridden by product, source, slot, UI, workflow, build variant or runtime settings. The CI Source Guard rejects any code change that alters this literal or bypasses its use in Verification and Training Admission. Changing this invariant is prohibited. `TRUE` means quorum verification only; AI Training Admission still separately requires valid schema, exact raw evidence/provenance, SHA-256 and chronology. A third- or fourth-source disagreement is retained as an audit discrepancy and does not veto an otherwise valid matching pair.
+4. **SOURCE ROLE.** VietVuDanh GitHub is the base result dataset; the other three approved providers are independent corroborating sources. All four count equally toward the fixed two-source quorum. No other source may be silently added or promoted.
 5. **NO DIRECT OFFICIAL-OPERATOR INGESTION.** The official Vietlott website, domain, API, feed or endpoint must not be used to acquire draw data. This restriction governs ingestion provenance only: it does not exclude Vietlott product results collected from the three approved third-party providers. No other excluded legacy provider or endpoint may enter runtime, Canonical History, Feature Store, backtest/OOS, forecasting or AI training.
+
+
+## Four-source reconciliation contract — 2026-12-20
+
+- The active source set is fixed at four: VietVuDanh GitHub JSONL, XSKT.com.vn, Minh Chính and Xổ Số Minh Ngọc.
+- VietVuDanh is the base dataset. Its JSONL files provide product, natural Draw ID, date and result payload; the dataset is retrieved from the five fixed product paths in the approved `vietvudanh/vietlott-data` repository.
+- Each draw is marked `TRUE` when any two distinct approved sources match the exact product, natural Draw ID, source-confirmed date, Lotto session where applicable, and normalized result. A third or fourth source is optional and cannot veto a matching pair.
+- When VietVuDanh has no observation for a draw, two matching HTML providers among XSKT, Minh Chính and Minh Ngọc may establish `TRUE`. When VietVuDanh is present, one matching HTML provider is sufficient to form the pair.
+- VietVuDanh JSONL does not publish the Lotto 5/35 session. The parser must bind its Lotto row to `DAY_13` or `NIGHT_21` only when an independent HTML observation has the same product, Draw ID and date. No slot may be inferred from line order or assumed from a date.
+- A `TRUE` receipt is immutable and reused. Existing `TRUE` identities are not re-downloaded or re-compared merely because another provider later becomes available. A `PENDING` receipt may be revisited only when new source evidence arrives; no matching pair remains `PENDING` or `CONFLICT` as appropriate.
+- The RAW intake limit remains the latest 200 natural Draw IDs per product. Canonical History remains full verified append-only history, and the latest 161 consecutive `TRUE` IDs per stream remain the Training/Feature readiness gate.
 
 ## Source-provider boundary — clarification 2026-12-04
 
-LOTOSI's data scope is the draw results of the five Vietlott lottery products listed below. Vietlott identifies the game/operator scope; it is not an ingestion provider for this project. The fixed ingestion providers remain the three independent third-party websites named above: XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc. Keep these identities separate: (1) product/operator identity — which Vietlott game the draw belongs to; and (2) ingestion-provider identity — the third-party website from which the response bytes were actually retrieved. An approved provider page may display the Vietlott name or logo without changing its provider identity. Every source/provenance field must name the actual approved provider and exact requested/final URL. The Vietlott label may be used as product/operator metadata, but never as a substitute for source provenance.
+LOTOSI's data scope is the draw results of the five Vietlott lottery products listed below. Vietlott identifies the game/operator scope; it is not an ingestion provider for this project. The approved ingestion providers are the VietVuDanh GitHub JSONL repository, XSKT.com.vn, Minh Chính, and Xổ Số Minh Ngọc. Keep these identities separate: (1) product/operator identity — which Vietlott game the draw belongs to; and (2) ingestion-provider identity — the third-party website from which the response bytes were actually retrieved. An approved provider page may display the Vietlott name or logo without changing its provider identity. Every source/provenance field must name the actual approved provider and exact requested/final URL. The Vietlott label may be used as product/operator metadata, but never as a substitute for source provenance.
 
-LOTOSI must fetch and retain evidence from the approved third-party provider domains only:
+LOTOSI must fetch and retain evidence only from these four approved providers:
+- `raw.githubusercontent.com/vietvudanh/vietlott-data` (five product JSONL files)
 - `xskt.com.vn`
 - `minhchinh.com` (including its `www` host)
 - `xosominhngoc.net.vn`
@@ -21,7 +33,7 @@ Do not call, scrape, or use an API/feed hosted by the official Vietlott domain a
 
 ## Canonical product scope — Vietlott products (XỔ SỐ KIỂU MỸ)
 
-LOTOSI covers these five Vietlott draw products only. Their results may be acquired only from the approved third-party providers above; do not model them as provincial/station-based regional lottery draws:
+LOTOSI covers these five Vietlott draw products only. Their results may be acquired only from the four approved providers above; do not model them as provincial/station-based regional lottery draws:
 
 | Product ID | Display name | Source-history scan anchor | Canonical slot(s) | Time metadata |
 |---|---|---:|---|---|
@@ -39,7 +51,7 @@ Canonical draw identity must include:
 - source-confirmed local draw date and a timestamp/slot anchor for chronology where available;
 - explicit draw slot/session (especially LOTTO_5_35 DAY_13 versus NIGHT_21).
 
-Do not use province, region, station, or regional draw identity as a LOTOSI product key. Adapters must extract only these five approved products from the three primary sources and must reject unrelated lottery categories/pages. Do not infer a product result from a schedule entry alone.
+Do not use province, region, station, or regional draw identity as a LOTOSI product key. Adapters must extract only these five approved products from the four approved sources and must reject unrelated lottery categories/pages. For VietVuDanh Lotto 5/35 records, bind the actual session only from an independent HTML observation with the same product, Draw ID and date; never infer 13:00/21:00 from JSONL order. Do not infer a product result from a schedule entry alone.
 
 ## Draw-ID sequence is the sole history-completeness rule — 2026-12-11
 
@@ -50,9 +62,9 @@ Do not use province, region, station, or regional draw identity as a LOTOSI prod
 3. The first provider-confirmed ID is the starting boundary of the collected evidence window; do not invent IDs below it. The largest provider-confirmed ID is the latest frontier. To expand the window, move backward by natural ID, using provider evidence to resolve each requested ID.
 4. LOTTO_5_35 DAY_13 and NIGHT_21 remain distinct draw-slot identities and timestamps in canonical records, but their draw IDs form one continuous LOTTO_5_35 product-wide sequence. Do not restart the sequence at a session boundary.
 5. Dates and slots remain necessary identity/provenance fields and may be used to construct dated source-page URLs, validate the returned page date, preserve source-provided date/time as provenance only and distinguish the Lotto sessions. They are not a draw-expectation calendar and cannot be used to infer that a result should exist on a date.
-6. Source discovery and backfill may inspect calendar dates as provider-page locators. They must not skip weekends or holidays based on any weekday or holiday rule. A structurally valid exact-date page that confirms no result may be recorded as `NOT_PUBLISHED`; a timeout, parse failure, redirect ambiguity or malformed page remains `UNAVAILABLE`/`INVALID`, never a fabricated no-draw result. Only all three active primary sources explicitly returning `NOT_PUBLISHED` permit a negative-date checkpoint.
-6A. A confirmed no-result page checkpoint is a retry optimization only: it expires after 30 days and is then revalidated from all three sources. The current local date is never permanently checkpointed as no-draw because a result may appear later on the same day. This expiry policy does not classify a missing draw ID; only the product-wide numeric sequence does that.
-7. The exact-draw 2-of-3 rule remains unchanged. Provider captures must agree on product, numeric draw ID, source-confirmed date, Lotto slot where applicable and normalized payload. A source disagreement or unavailable provider remains subject to the existing fail-closed quorum rules.
+6. Source discovery and backfill may inspect calendar dates as provider-page locators. They must not skip weekends or holidays based on any weekday or holiday rule. A structurally valid exact-date page that confirms no result may be recorded as `NOT_PUBLISHED`; a timeout, parse failure, redirect ambiguity or malformed page remains `UNAVAILABLE`/`INVALID`, never a fabricated no-draw result. Only all three dated HTML providers explicitly returning `NOT_PUBLISHED` permit a negative-date checkpoint; the VietVuDanh JSONL dataset is not a negative-publication authority.
+6A. A confirmed no-result page checkpoint is a retry optimization only: it expires after 30 days and is then revalidated from all three dated HTML providers. The current local date is never permanently checkpointed as no-draw because a result may appear later on the same day. This expiry policy does not classify a missing draw ID; only the product-wide numeric sequence does that.
+7. The exact-draw 2-of-4 rule applies. Provider captures must agree on product, numeric draw ID, source-confirmed date, Lotto slot where applicable and normalized payload. A source disagreement or unavailable provider remains subject to the existing fail-closed quorum rules.
 8. The slot/time metadata above is reference and source-query information only. It must not be used by source discovery, sync planning, history coverage, sequence auditing or training history admission to generate expected draws.
 9. Do not synthesize draw IDs from dates, weekdays, counters generated locally or missing-number assumptions. Only IDs extracted from approved provider evidence can enter canonical history.
 
@@ -67,18 +79,18 @@ Do not use province, region, station, or regional draw identity as a LOTOSI prod
 - Minh Chính uses a separate dated result URL for each product, following the observed routes: `/xs-mega-645-ket-qua-mega-645-ngay-DD-MM-YYYY.html`, `/xs-power-655-ket-qua-power-655-ngay-DD-MM-YYYY.html`, `/xs-max-3d-ket-qua-max-3d-ngay-DD-MM-YYYY.html`, `/xs-max3d-pro-ket-qua-max3d-pro-ngay-DD-MM-YYYY.html`, and `/xs-lotto-535-ket-qua-lotto-535-ngay-DD-MM-YYYY.html`. A dated Minh Chính Lotto page may contain two result cards for 13:00 and 21:00; parse both from the same immutable raw response with distinct Draw IDs and slots.
 - Raw response bytes, requested/final URL, HTTP status, retrieval time, response headers and SHA-256 are appended before the parser result is used for depth calculations.
 - A source × product depth count includes only a positive natural Draw ID extracted from a complete result card that passes product schema, date/slot identity and retrieval chronology checks. Link text, anchor labels, DOM link counts, number of pages, and HTTP 200 counts never contribute.
-- Target depth is 199–200 consecutive parser-confirmed natural Draw IDs per source × product. This is source-specific parsed result depth, not Canonical TRUE depth. The separate locked 2-of-3 and 161-consecutive-TRUE gates remain unchanged.
+- Target depth is 199–200 consecutive parser-confirmed natural Draw IDs per source × product. This is source-specific parsed result depth, not Canonical TRUE depth. The separate locked 2-of-4 and 161-consecutive-TRUE gates remain unchanged.
 - The old link-following history crawler is not a production depth mechanism. Historical link-label metadata may be retained for audit but must not anchor source depth, source quorum readiness, Canonical readiness or AI Training.
 
 ## Reconciliation rules
 
-- **LOCKED INVARIANT:** `MINIMUM_PRIMARY_QUORUM = 2` is immutable. Any two distinct active sources matching the same canonical draw identity and normalized result produce `TRUE`. Manual Refresh may use two unique configured adapters; a third response is optional and cannot veto the matching pair.
+- **LOCKED INVARIANT:** `MINIMUM_PRIMARY_QUORUM = 2` is immutable. Any two distinct active sources out of the four matching the same canonical draw identity and normalized result produce `TRUE`. Manual Refresh may use two unique configured adapters; a third response is optional and cannot veto the matching pair.
 - A source with no configured adapter is recorded as `UNAVAILABLE: adapter not configured`, never `NOT_PUBLISHED`. It cannot be counted as a negative publication response or authorize fallback to an older draw.
 - Reconcile only records sharing the same product and canonical draw identity, including exact draw date/time and slot.
 - A source that is unavailable or has not published a draw is not, by itself, a conflict.
 - If at least two primary sources match, set verification `TRUE` and preserve all available source evidence. Training Admission remains a separate gate and is not implied by `TRUE` alone.
-- If fewer than two primary sources match, do not mark `TRUE`; keep the record pending/unverified and exclude it from training.
-- If a third source disagrees while two primary sources match, retain the disagreement as an audit discrepancy; do not silently delete the evidence. The 2-of-3 decision remains the admission rule.
+- If fewer than two approved sources match, do not mark `TRUE`; keep the record pending/unverified and exclude it from training.
+- If a third source disagrees while two primary sources match, retain the disagreement as an audit discrepancy; do not silently delete the evidence. The 2-of-4 decision remains the admission rule.
 - If there is no matching pair, mark pending/conflict as appropriate and exclude from training.
 - Every capture must retain source identity, canonical draw identity, retrieved-at time, parser version and SHA-256 evidence. Keep an auditable verification receipt.
 
@@ -99,8 +111,8 @@ Do not use province, region, station, or regional draw identity as a LOTOSI prod
 - Runtime, test, fixture, configuration, workflow and bundled-data scans must reject prohibited legacy operational identifiers/endpoints/provenance.
 - The clean-source scan must not scan its own rule text or historical handoff/report files as runtime code. It must scan every executable, test and data-admission path.
 - CI must never populate source from the confirmation ZIP.
-- Implement independent adapters for the three named primary sources only after validating real endpoint/page formats and parsing contracts.
-- Verify 2-of-3 reconciliation with positive, negative, missing-source and disagreement tests.
+- Implement adapters for the three named HTML providers and the VietVuDanh JSONL dataset only after validating their real response formats and parsing contracts.
+- Verify 2-of-4 reconciliation with VietVuDanh paired to each HTML provider, two-HTML fallback when VietVuDanh is absent, negative, missing-source and disagreement tests.
 - Trace verification/provenance through canonical history, receipts, Feature Store, training, forecasts and backtest/OOS.
 - Record actual CI run links, commit SHA, file counts, Kotlin source/test counts and archive SHA-256/CRC in each accepted handoff.
 
