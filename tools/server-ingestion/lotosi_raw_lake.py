@@ -20,11 +20,13 @@ ALLOWED_HOSTS = {
     "xskt.com.vn", "www.xskt.com.vn",
     "xosominhngoc.net.vn", "www.xosominhngoc.net.vn",
     "minhchinh.com", "www.minhchinh.com",
+    "raw.githubusercontent.com",
 }
 SOURCE_HOSTS = {
     "XSKT_COM_VN": {"xskt.com.vn", "www.xskt.com.vn"},
     "MINH_NGOC_NET_VN": {"xosominhngoc.net.vn", "www.xosominhngoc.net.vn"},
     "MINH_CHINH": {"minhchinh.com", "www.minhchinh.com"},
+    "VIETVUDANH_GITHUB": {"raw.githubusercontent.com"},
 }
 CAPTURED_HEADERS = {
     "content-type", "content-length", "content-encoding", "last-modified",
@@ -51,6 +53,26 @@ TARGETS = [
     ("MINH_CHINH", "LOTTO_5_35", "minhchinh_index_lotto535", "https://www.minhchinh.com/truc-tiep-xo-so-tu-chon-lotto-535.html"),
 ]
 TARGETS = [{"source": s, "product": p, "name": n, "url": u} for s, p, n, u in TARGETS]
+
+# VietVuDanh is the GitHub JSONL base dataset. Its product IDs and dates are
+# reconciled against the three independent HTML providers; it is one of the
+# four votes, never a mandatory source for a TRUE decision.
+VIETVUDANH_FILES = {
+    "MEGA_6_45": "power645.jsonl",
+    "POWER_6_55": "power655.jsonl",
+    "LOTTO_5_35": "power535.jsonl",
+    "MAX_3D": "3d.jsonl",
+    "MAX_3D_PRO": "3d_pro.jsonl",
+}
+VIETVUDANH_TARGETS = [
+    {
+        "source": "VIETVUDANH_GITHUB",
+        "product": product,
+        "name": "vietvudanh_" + product.lower(),
+        "url": "https://raw.githubusercontent.com/vietvudanh/vietlott-data/main/data/" + filename,
+    }
+    for product, filename in VIETVUDANH_FILES.items()
+]
 
 
 def now_utc() -> datetime:
@@ -95,6 +117,10 @@ def key(target: dict[str, str]) -> str:
     return f"{target['source']}::{target['product']}::DISCOVERY_INDEX"
 
 
+def vietvudanh_key(target: dict[str, str]) -> str:
+    return f"{target['source']}::{target['product']}::VIETVUDANH_JSONL_DATASET"
+
+
 def validate_url(url: str, expected_source: str | None = None) -> None:
     parsed = urllib.parse.urlsplit(url)
     host = (parsed.hostname or "").lower()
@@ -108,8 +134,21 @@ def validate_url(url: str, expected_source: str | None = None) -> None:
 def validate_target(target: dict[str, str]) -> None:
     expected = next((item for item in TARGETS if item["name"] == target.get("name")), None)
     if expected is None or any(target.get(field) != expected[field] for field in ("source", "product", "url")):
-        raise ValueError(f"Not one of the 15 approved discovery endpoints: {target!r}")
+        raise ValueError(f"Not one of the 15 approved HTML discovery endpoints: {target!r}")
     validate_url(target["url"], target["source"])
+
+
+def validate_vietvudanh_target(target: dict[str, str]) -> None:
+    expected = next(
+        (item for item in VIETVUDANH_TARGETS if item["name"] == target.get("name")),
+        None,
+    )
+    if expected is None or any(
+        target.get(field) != expected[field]
+        for field in ("source", "product", "url")
+    ):
+        raise ValueError(f"Not one of the five approved VietVuDanh JSONL datasets: {target!r}")
+    validate_url(target["url"], "VIETVUDANH_GITHUB")
 
 
 def empty_manifest() -> dict[str, Any]:
@@ -121,15 +160,25 @@ def empty_manifest() -> dict[str, Any]:
         "createdAtUtc": stamp,
         "updatedAtUtc": stamp,
         "policy": {
-            "approvedSources": ["XSKT_COM_VN", "MINH_NGOC_NET_VN", "MINH_CHINH"],
+            "approvedSources": [
+                "XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN",
+                "VIETVUDANH_GITHUB",
+            ],
             "products": ["MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35"],
             "targetCount": 15,
-            "captureRoles": ["DISCOVERY_INDEX", "RESULT_SEARCH_PAGE", "OBSERVED_HISTORY_PAGE"],
+            "vietvudanhDatasetCount": 5,
+            "totalAcquisitionTargetCount": 20,
+            "captureRoles": [
+                "DISCOVERY_INDEX", "RESULT_SEARCH_PAGE", "OBSERVED_HISTORY_PAGE",
+                "VIETVUDANH_JSONL_DATASET",
+            ],
             "rawOnly": True,
             "canonicalAdmissionEnabled": False,
-            "resultSearchMethod": "Direct dated provider result-page queries; no HTML anchor/link following.",
-            "rawDrawIdScope": "Only complete Draw IDs extracted from provider result cards count as draw records; link labels never count as records.",
+            "resultSearchMethod": "Direct dated HTML provider result-page queries; no HTML anchor/link following.",
+            "baseDataset": "VietVuDanh GitHub JSONL; each draw remains subject to the same exact-identity 2-of-4 quorum.",
+            "rawDrawIdScope": "Only complete Draw IDs extracted from approved source evidence count as draw records; link labels never count as records.",
             "lotto535Slots": ["DAY_13", "NIGHT_21"],
+            "lotto535VietVuDanhSlotPolicy": "Use the exact slot from an independent HTML observation with matching product, natural Draw ID and date; never infer a session from JSONL line order.",
             "noSyntheticDrawIdentity": True,
         },
         "sourceCheckpoints": {},
@@ -137,7 +186,8 @@ def empty_manifest() -> dict[str, Any]:
         "captures": [],
         "verificationReceipts": {},
         "verificationPolicy": {
-            "quorum": "2_OF_3_APPROVED_PRIMARY_SOURCES",
+            "quorum": "2_OF_4_APPROVED_SOURCES",
+            "minimumMatchingSources": 2,
             "trueReceiptImmutable": True,
             "reverifyTrueIdentity": False,
             "reverifyPendingOrConflictOnlyWhenEvidenceChanges": True,
@@ -335,6 +385,180 @@ def collect_target(target, manifest, bodies, *, now=None, opener=None):
         return "FETCH_FAILED_UNPARSED"
 
 
+
+def collect_vietvudanh_target(
+    target: dict[str, str],
+    manifest: dict[str, Any],
+    bodies: dict[str, bytes],
+    *,
+    now: datetime | None = None,
+    opener: Any = None,
+) -> str:
+    """Fetch one approved VietVuDanh JSONL dataset with ETag reuse and raw retention."""
+    validate_vietvudanh_target(target)
+    current = (now or now_utc()).astimezone(timezone.utc)
+    timestamp = iso(current)
+    checkpoint_key = vietvudanh_key(target)
+    checkpoints = manifest.setdefault("sourceCheckpoints", {})
+    checkpoint = checkpoints.get(checkpoint_key, {})
+
+    existing = next((
+        row for row in reversed(manifest.get("captures", []))
+        if row.get("source") == target["source"]
+        and row.get("product") == target["product"]
+        and row.get("role") == "VIETVUDANH_JSONL_DATASET"
+        and row.get("httpStatus") == 200
+        and row.get("bodyPath") in bodies
+        and len(bodies[row["bodyPath"]]) == row.get("bodyBytes")
+        and digest(bodies[row["bodyPath"]]) == row.get("sha256")
+    ), None)
+
+    cooldown = parse_time(checkpoint.get("cooldownUntilUtc"))
+    if cooldown and cooldown > current:
+        manifest.setdefault("latestAttempts", {})[checkpoint_key] = {
+            "source": target["source"], "product": target["product"],
+            "role": "VIETVUDANH_JSONL_DATASET", "requestedUrl": target["url"],
+            "checkedAtUtc": timestamp, "httpStatus": None,
+            "state": "SKIPPED_COOLDOWN",
+            "reusedRawSha256": checkpoint.get("lastCaptureSha256"),
+        }
+        return "SKIPPED_COOLDOWN"
+
+    headers = {
+        "User-Agent": PRODUCTION_USER_AGENT,
+        "Accept": "application/x-ndjson,text/plain;q=0.9,*/*;q=0.1",
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache",
+        "Accept-Encoding": "identity",
+    }
+    if checkpoint.get("etag"):
+        headers["If-None-Match"] = checkpoint["etag"]
+    if checkpoint.get("lastModified"):
+        headers["If-Modified-Since"] = checkpoint["lastModified"]
+    request = urllib.request.Request(target["url"], headers=headers, method="GET")
+    opener = opener or urllib.request.build_opener(SafeRedirect(target["source"]))
+
+    try:
+        status, body, response_headers, final_url = read_response(
+            request, opener, target["source"]
+        )
+        validate_url(final_url, target["source"])
+        meta = safe_headers(response_headers)
+        if status == 304:
+            checkpoint.update({"lastCheckedAtUtc": timestamp, "lastHttpStatus": 304})
+            checkpoint.pop("cooldownUntilUtc", None)
+            if meta.get("etag"):
+                checkpoint["etag"] = meta["etag"]
+            if meta.get("last-modified"):
+                checkpoint["lastModified"] = meta["last-modified"]
+            if existing is None:
+                checkpoint.pop("etag", None)
+                checkpoint.pop("lastModified", None)
+                checkpoints[checkpoint_key] = checkpoint
+                manifest.setdefault("latestAttempts", {})[checkpoint_key] = {
+                    "source": target["source"], "product": target["product"],
+                    "role": "VIETVUDANH_JSONL_DATASET", "requestedUrl": target["url"],
+                    "finalUrl": final_url, "checkedAtUtc": timestamp,
+                    "httpStatus": 304, "state": "NOT_MODIFIED_WITHOUT_CACHED_BODY",
+                }
+                return "NOT_MODIFIED_WITHOUT_CACHED_BODY"
+            checkpoints[checkpoint_key] = checkpoint
+            manifest.setdefault("latestAttempts", {})[checkpoint_key] = {
+                "source": target["source"], "product": target["product"],
+                "role": "VIETVUDANH_JSONL_DATASET", "requestedUrl": target["url"],
+                "finalUrl": final_url, "checkedAtUtc": timestamp,
+                "httpStatus": 304, "state": "NOT_MODIFIED_REUSED_RAW",
+                "reusedRawSha256": existing["sha256"],
+            }
+            return "NOT_MODIFIED_REUSED_RAW"
+
+        body_sha = digest(body)
+        body_path = f"raw/{target['source']}/{target['product']}/{body_sha}.body"
+        entry = {
+            "captureId": (
+                f"{target['source']}:{target['product']}:"
+                f"VIETVUDANH_JSONL_DATASET:{body_sha}"
+            ),
+            "source": target["source"],
+            "product": target["product"],
+            "role": "VIETVUDANH_JSONL_DATASET",
+            "classification": (
+                "UNPARSED_VIETVUDANH_JSONL_DATASET"
+                if status == 200 else "UNPARSED_HTTP_RESPONSE"
+            ),
+            "parserStatus": "NOT_APPLIED",
+            "quorumStatus": "NOT_EVALUATED",
+            "canonicalAdmission": False,
+            "requestedUrl": target["url"],
+            "finalUrl": final_url,
+            "httpStatus": status,
+            "retrievedAtUtc": timestamp,
+            "responseHeaders": meta,
+            "bodyBytes": len(body),
+            "sha256": body_sha,
+            "bodyPath": body_path,
+        }
+        capture_ids = {
+            row.get("captureId") for row in manifest.setdefault("captures", [])
+        }
+        if body and entry["captureId"] not in capture_ids:
+            bodies[body_path] = body
+            manifest["captures"].append(entry)
+            capture_state = "RAW_CAPTURE_APPENDED"
+        elif body:
+            capture_state = "RAW_CAPTURE_REUSED"
+        else:
+            capture_state = "EMPTY_HTTP_RESPONSE_UNPARSED"
+
+        access_challenge = status == 200 and is_access_challenge_body(body)
+        result_state = capture_state
+        checkpoint.update({"lastCheckedAtUtc": timestamp, "lastHttpStatus": status})
+        if access_challenge:
+            checkpoint["lastAccessChallengeAtUtc"] = timestamp
+            checkpoint["cooldownUntilUtc"] = iso(
+                current + timedelta(hours=BLOCK_COOLDOWN_HOURS)
+            )
+            result_state = "ACCESS_CHALLENGE_UNPARSED"
+        elif status == 200:
+            checkpoint["lastSuccessfulHttp200AtUtc"] = timestamp
+            checkpoint.pop("cooldownUntilUtc", None)
+            if meta.get("etag"):
+                checkpoint["etag"] = meta["etag"]
+            if meta.get("last-modified"):
+                checkpoint["lastModified"] = meta["last-modified"]
+            if body:
+                checkpoint["lastCaptureSha256"] = body_sha
+        elif status in (403, 429) or status >= 500:
+            checkpoint["cooldownUntilUtc"] = iso(
+                current + timedelta(hours=BLOCK_COOLDOWN_HOURS)
+            )
+        checkpoints[checkpoint_key] = checkpoint
+        manifest.setdefault("latestAttempts", {})[checkpoint_key] = {
+            "source": target["source"], "product": target["product"],
+            "role": "VIETVUDANH_JSONL_DATASET", "requestedUrl": target["url"],
+            "finalUrl": final_url, "checkedAtUtc": timestamp,
+            "httpStatus": status, "state": result_state,
+            "captureState": capture_state,
+            "reusedRawSha256": body_sha if body else checkpoint.get("lastCaptureSha256"),
+        }
+        return result_state
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
+        checkpoint.update({
+            "lastCheckedAtUtc": timestamp,
+            "lastHttpStatus": None,
+            "cooldownUntilUtc": iso(current + timedelta(minutes=TRANSIENT_COOLDOWN_MINUTES)),
+        })
+        checkpoints[checkpoint_key] = checkpoint
+        manifest.setdefault("latestAttempts", {})[checkpoint_key] = {
+            "source": target["source"], "product": target["product"],
+            "role": "VIETVUDANH_JSONL_DATASET", "requestedUrl": target["url"],
+            "checkedAtUtc": timestamp, "httpStatus": None,
+            "state": "FETCH_FAILED_UNPARSED",
+            "error": f"{type(error).__name__}: {error}"[:500],
+            "reusedRawSha256": checkpoint.get("lastCaptureSha256"),
+        }
+        return "FETCH_FAILED_UNPARSED"
+
 def load_archive(path: Path | None):
     if path is None:
         return empty_manifest(), {}
@@ -392,7 +616,7 @@ def write_bundle(manifest, bodies, output_dir: Path, run_metadata):
             if isinstance(row, dict)
         ),
         "lastRun": run_metadata, "canonicalAdmissionEnabled": False,
-        "notice": "Raw source bytes remain immutable UNPARSED evidence. SHA-bound parser caches and per-draw 2-of-3 receipts are downstream metadata; TRUE receipts are immutable and reused without another source comparison. Canonical admission and AI Training remain separate gated steps.",
+        "notice": "Raw source bytes remain immutable UNPARSED evidence. The four approved sources (three HTML providers and VietVuDanh GitHub JSONL) use exact-identity 2-of-4 verification; SHA-bound parser caches and per-draw TRUE receipts are downstream metadata. TRUE receipts are immutable and reused without another source comparison. Canonical admission and AI Training remain separate gated steps.",
     }
     external_path = output_dir / "LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
     external_path.write_text(json.dumps(external, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
@@ -412,20 +636,30 @@ def main(argv=None):
         state = collect_target(target, manifest, bodies)
         counts[state] = counts.get(state, 0) + 1
         print(f"{target['source']} {target['product']}: {state}")
+    for target in VIETVUDANH_TARGETS:
+        state = collect_vietvudanh_target(target, manifest, bodies)
+        counts[state] = counts.get(state, 0) + 1
+        print(f"{target['source']} {target['product']}: {state}")
     run_metadata = {
         "workflow": "LOTOSI Server-Side Data Ingestion",
         "runId": os.environ.get("GITHUB_RUN_ID"),
         "sourceCommit": source_commit_sha(),
-        "capturedAtUtc": iso(), "targetsAttempted": len(TARGETS),
+        "capturedAtUtc": iso(),
+        "targetsAttempted": len(TARGETS) + len(VIETVUDANH_TARGETS),
+        "htmlDiscoveryTargetsAttempted": len(TARGETS),
+        "vietvudanhJsonlTargetsAttempted": len(VIETVUDANH_TARGETS),
         "states": counts, "canonicalRowsCreated": 0,
-        "canonicalAdmission": "NOT_RUN", "quorum": "NOT_EVALUATED",
+        "canonicalAdmission": "NOT_RUN", "quorum": "2_OF_4",
     }
     archive, _, external = write_bundle(manifest, bodies, args.output_dir, run_metadata)
     print(json.dumps({
         "status": "RAW_LAKE_UPDATED", "archiveName": archive.name,
         "archiveBytes": external["archiveBytes"], "archiveSha256": external["archiveSha256"],
         "captureCount": external["captureCount"], "bodyCount": external["bodyCount"],
-        "attemptStates": counts, "canonicalRowsCreated": 0,
+        "attemptStates": counts,
+        "htmlDiscoveryTargetsAttempted": len(TARGETS),
+        "vietvudanhJsonlTargetsAttempted": len(VIETVUDANH_TARGETS),
+        "canonicalRowsCreated": 0,
     }, ensure_ascii=False, indent=2))
     return 0
 
