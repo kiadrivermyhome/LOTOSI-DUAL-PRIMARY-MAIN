@@ -211,24 +211,34 @@ class TrainingAdmissionPolicyTest {
     }
 
     @Test
-    fun everyPossiblePairAmongThreeApprovedSourcesPassesTrainingAdmissionWithItsOwnEvidence() {
+    fun everyPossiblePairAmongFourApprovedSourcesPassesTrainingAdmissionWithItsOwnEvidence() {
+        val sources = listOf(
+            PrimarySource.XSKT_COM_VN,
+            PrimarySource.MINH_CHINH,
+            PrimarySource.MINH_NGOC_NET_VN,
+            PrimarySource.VIETVUDANH_GITHUB
+        )
         val pairs = listOf(
-            listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
-            listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_NGOC_NET_VN),
-            listOf(PrimarySource.MINH_CHINH, PrimarySource.MINH_NGOC_NET_VN)
+            listOf(sources[0], sources[1]),
+            listOf(sources[0], sources[2]),
+            listOf(sources[0], sources[3]),
+            listOf(sources[1], sources[2]),
+            listOf(sources[1], sources[3]),
+            listOf(sources[2], sources[3])
+        )
+        val sourceUrls = mapOf(
+            PrimarySource.XSKT_COM_VN to "https://xskt.com.vn/result",
+            PrimarySource.MINH_CHINH to "https://www.minhchinh.com/result",
+            PrimarySource.MINH_NGOC_NET_VN to "https://xosominhngoc.net.vn/result",
+            PrimarySource.VIETVUDANH_GITHUB to
+                "https://raw.githubusercontent.com/vietvudanh/vietlott-data/main/data/power645.jsonl"
         )
 
         pairs.forEach { pair ->
             val observations = pair.map { source -> observation(source) }
             val verification = TwoOfThreeVerifier().verify(identity, observations)
             val proofs = pair.map { source ->
-                val url = when (source) {
-                    PrimarySource.XSKT_COM_VN -> "https://xskt.com.vn/result"
-                    PrimarySource.MINH_CHINH -> "https://www.minhchinh.com/result"
-                    PrimarySource.MINH_NGOC_NET_VN -> "https://xosominhngoc.net.vn/result"
-                    else -> error("Inactive source is not permitted in training evidence.")
-                }
-                evidence(source, url)
+                evidence(source, sourceUrls.getValue(source))
             }
 
             val decision = policy.evaluate(
