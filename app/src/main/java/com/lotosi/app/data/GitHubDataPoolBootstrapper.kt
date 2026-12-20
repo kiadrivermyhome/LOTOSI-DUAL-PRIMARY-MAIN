@@ -110,11 +110,12 @@ data class GitHubDataPoolManifest(
                 (unparsedCaptures == 0 || unparsedBodies > 0)) {
                 "Data-pool UNPARSED Raw Lake inventory counts are invalid."
             }
-            require(
-                counts.values.sum() == totalRecords &&
-                    if (manifestVersion >= 3) totalRecords >= REQUIRED_STREAMS.size * 161
-                    else totalRecords == REQUIRED_STREAMS.size * 161
-            ) {
+            val totalCountValid = if (manifestVersion >= 3) {
+                totalRecords >= REQUIRED_STREAMS.size * 161
+            } else {
+                totalRecords == REQUIRED_STREAMS.size * 161
+            }
+            require(counts.values.sum() == totalRecords && totalCountValid) {
                 "Data-pool Canonical totals do not match its five per-stream counts/minimum."
             }
             require(totalEvidence >= totalRecords * 2 &&
