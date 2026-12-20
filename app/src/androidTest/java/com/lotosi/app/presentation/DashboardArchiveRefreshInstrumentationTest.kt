@@ -6,6 +6,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.lotosi.app.data.FileImmutableEvidenceRepository
 import com.lotosi.app.data.LatestDrawDiscoveryCoordinator
 import com.lotosi.app.data.ManualRefreshCoordinator
+import com.lotosi.app.data.ManualRefreshStatus
+import com.lotosi.app.data.VietVuDanhJsonlParser
 import com.lotosi.app.data.PrimarySource
 import com.lotosi.app.data.PrimarySourceAdapter
 import com.lotosi.app.data.PrimarySourceCapture
