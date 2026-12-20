@@ -58,6 +58,9 @@ def build_full_history_pool(
         root = Path(temporary)
         if base_pool is not None:
             pool.require(base_pool.is_file(), f"Published base Data Pool is missing: {base_pool}")
+            # Validate canonical schema, evidence quorum and the latest-161
+            # readiness window before using the published archive as merge base.
+            pool.validate_archive(base_pool)
             base = merge.extract_backup_archive(base_pool, root / "base")
             target_db = base["database"]
             target_evidence = base["evidence_dir"]
