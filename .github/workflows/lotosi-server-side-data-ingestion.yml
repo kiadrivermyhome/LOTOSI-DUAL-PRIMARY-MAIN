@@ -39,7 +39,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install provider HTML parser dependency
+      - name: Install approved provider parser dependencies
         run: python -m pip install --disable-pip-version-check -r tools/source-audit/requirements.txt
 
       - name: Compile and test server-side RAW collector
@@ -82,7 +82,7 @@ jobs:
             exit 1
           fi
 
-      - name: Collect 15 approved source/product indexes and append RAW bytes
+      - name: Collect 15 HTML indexes and five VietVuDanh JSONL datasets, append RAW bytes
         env:
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_SHA: ${{ github.sha }}
@@ -328,7 +328,7 @@ jobs:
             echo
             echo '- Sources: XSKT, Minh Chính, Minh Ngọc (HTML) and VietVuDanh GitHub (JSONL); four approved sources across five product streams.'
             echo '- Rolling raw input: latest 200 draw identities per product across five products; only new dated results are appended.'
-            echo '- Parser: provider DOM contracts on GitHub; malformed cards stay rejected and auditable.'
+            echo '- Parsers: provider DOM contracts for the three HTML sources and strict JSONL schema for VietVuDanh; malformed records stay rejected and auditable.'
             echo '- Reconciliation identity: Product ID + natural Draw ID + date + slot + normalized result.'
             echo '- Quorum: fixed at 2 of 4 active sources.'
             if [[ -s "$RUNNER_TEMP/lotosi-reconciliation-dist/LOTOSI_SOURCE_RECONCILIATION_REPORT.json" ]]; then
@@ -404,7 +404,7 @@ jobs:
           python -m compileall -q tools/server-ingestion
           python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
 
-      - name: Capture 15 approved provider/product indexes into PR-only RAW archive
+      - name: Capture 15 HTML provider indexes and five VietVuDanh JSONL datasets into PR-only RAW archive
         env:
           GITHUB_RUN_ID: ${{ github.run_id }}
         run: |
