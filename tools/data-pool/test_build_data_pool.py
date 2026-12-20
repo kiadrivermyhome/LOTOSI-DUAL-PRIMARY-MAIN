@@ -329,21 +329,63 @@ class DataPoolBuilderTest(unittest.TestCase):
                     gzip.decompress(normalized_gzip),
                 )
 
-    def test_rejects_any_stream_exceeding_the_200_draw_retention_limit(self):
+    def test_accepts_accumulated_canonical_history_above_200_raw_intake_limit(self):
         self.make_database(per_stream=201)
-        with self.assertRaisesRegex(pool.PoolValidationError, "200-draw retention limit"):
-            pool.build_archive(self.database, self.evidence, self.archive)
-        self.assertFalse(self.archive.exists())
+        pool.build_archive(self.database, self.evidence, self.archive)
+        manifest = pool.validate_archive(self.archive)
+        self.assertEqual(1_005, manifest["totalCanonicalRecords"])
+        self.assertTrue(all(count == 201 for count in manifest["streamCounts"].values()))
+        self.assertEqual(200, manifest["maximumRawDrawsPerStream"])
+        self.assertEqual("FULL_VERIFIED_APPEND_ONLY", manifest["canonicalHistoryPolicy"])
+        self.assertEqual(161, manifest["minimumCanonicalDrawsPerStream"])
+        self.assertEqual(161, manifest["trainingWindowDraws"])
 
-    def test_rejects_pool_with_more_than_161_canonical_draws_even_when_under_200_raw_limit(self):
+    def test_allows_older_canonical_gap_outside_latest161_training_window(self):
         self.make_database(per_stream=190)
-        with self.assertRaisesRegex(pool.PoolValidationError, "requires exactly 161 consecutive TRUE draws"):
+        database = sqlite3.connect(self.database)
+        try:
+            metadata_ids = [
+                row[0] for row in database.execute(
+                    "SELECT evidence_sha256 FROM canonical_draw_evidence WHERE draw_id='00001'"
+                )
+            ]
+            database.execute("DELETE FROM canonical_draw_evidence WHERE draw_id='00001'")
+            database.execute("DELETE FROM canonical_draws WHERE draw_id='00001'")
+            database.commit()
+        finally:
+            database.close()
+        for metadata_id in metadata_ids:
+            (self.evidence / f"{metadata_id}.evidence.gz").unlink(missing_ok=True)
+
+        pool.build_archive(self.database, self.evidence, self.archive)
+        manifest = pool.validate_archive(self.archive)
+        self.assertEqual(945, manifest["totalCanonicalRecords"])
+        self.assertTrue(all(count == 189 for count in manifest["streamCounts"].values()))
+
+    def test_rejects_a_gap_inside_latest161_training_window(self):
+        self.make_database(per_stream=190)
+        database = sqlite3.connect(self.database)
+        try:
+            metadata_ids = [
+                row[0] for row in database.execute(
+                    "SELECT evidence_sha256 FROM canonical_draw_evidence WHERE draw_id='00100'"
+                )
+            ]
+            database.execute("DELETE FROM canonical_draw_evidence WHERE draw_id='00100'")
+            database.execute("DELETE FROM canonical_draws WHERE draw_id='00100'")
+            database.commit()
+        finally:
+            database.close()
+        for metadata_id in metadata_ids:
+            (self.evidence / f"{metadata_id}.evidence.gz").unlink(missing_ok=True)
+
+        with self.assertRaisesRegex(pool.PoolValidationError, "latest 161 Canonical TRUE Draw IDs are not consecutive"):
             pool.build_archive(self.database, self.evidence, self.archive)
         self.assertFalse(self.archive.exists())
 
     def test_rejects_pool_when_any_stream_has_fewer_than_161_verified_draws(self):
         self.make_database(per_stream=160)
-        with self.assertRaisesRegex(pool.PoolValidationError, "requires exactly 161 consecutive TRUE draws"):
+        with self.assertRaisesRegex(pool.PoolValidationError, "requires at least 161 verified TRUE draws"):
             pool.build_archive(self.database, self.evidence, self.archive)
         self.assertFalse(self.archive.exists())
 
