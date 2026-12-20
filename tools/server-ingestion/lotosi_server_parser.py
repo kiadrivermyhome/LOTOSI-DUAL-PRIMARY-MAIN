@@ -1340,6 +1340,7 @@ def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audi
             "latestTrueDrawId": latest_true_id,
             "latestContiguousTrueDrawCount": contiguous_from_latest_observed,
             "trainingWindowPreferred": TRAINING_WINDOW_DRAWS,
+            "minimumRequired": TRAINING_WINDOW_DRAWS,
             "quorumWindowReady": contiguous_from_latest_observed > 0,
             "statusCounts": {
                 "TRUE": len(rows),
@@ -1369,7 +1370,7 @@ def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audi
         "canonicalRowsCreated": 0,
         "canonicalAdmission": "NOT_RUN",
         "trainingEligible": False,
-        "notice": "RAW intake retains up to 200 latest draw IDs per stream. Canonical Data Pool admission requires exactly 161 latest consecutive TRUE draw IDs per stream with 2-of-4 source quorum. Training/OOS retains its independent 365-day coverage gate.",
+        "notice": "RAW intake is limited to the latest 200 draw IDs per stream per acquisition window. Canonical History retains all 2-of-4 verified TRUE draws append-only; each stream must have at least the latest 161 consecutive TRUE natural Draw IDs. Training/Feature snapshots use exactly those 161 IDs. Lotto 5/35 uses one ALL_SESSIONS stream across DAY_13 and NIGHT_21. OOS is governed independently by frozen forecasts, matured exact targets and the predeclared holdout range, not a blanket 365-day Training gate.",
         "audits": report_audits,
         "invalid": invalid,
     }
