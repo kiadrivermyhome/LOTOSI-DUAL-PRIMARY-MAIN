@@ -12,7 +12,7 @@ HTML anchors, previous-draw navigation, Draw-ID links or pagination links.
 - Calendar dates are page-query locators only. A date with no result card is not a missing draw and does not create an expected Draw ID.
 - Only complete parsed result cards contribute to per-source/product depth. Link text, link counts, page counts and HTTP 200 responses never contribute.
 - Search continues backwards until each source/product has at least 199 consecutive parser-confirmed natural Draw IDs or its documented scan anchor is reached.
-- The existing exact-identity 2-of-3 verifier and 161-consecutive-TRUE Canonical/Data Pool gate remain unchanged.
+- The existing exact-identity 2-of-4 verifier and 161-consecutive-TRUE Canonical/Data Pool gate remain unchanged.
 
 The former `lotosi_history_crawl.py` link-following experiment is superseded and
 is not part of the production ingestion workflow. Link-derived Draw ID labels
@@ -32,7 +32,7 @@ A third-party page may display the Vietlott name or logo; its evidence provenanc
 must still identify the provider host that served the captured bytes. The
 collector's exact HTTPS host allowlist rejects direct official-operator URLs.
 This distinction does not change product IDs, result payloads, the provider roster
-or the existing 2-of-3 verification rule.
+or the existing 2-of-4 verification rule.
 
 ## Approved source boundary
 
@@ -62,13 +62,13 @@ durable GitHub Release storage, not a short-lived Actions artifact.
 
 - No inference of Draw IDs or result payloads from dates, schedules, counters or links.
 - No HTML-link traversal or pagination crawling.
-- No Canonical TRUE decision in the RAW collector itself; 2-of-3 reconciliation remains downstream.
+- No Canonical TRUE decision in the RAW collector itself; 2-of-4 reconciliation remains downstream.
 - No Canonical SQLite rows, no `data-pool-current` release, no APK or AI changes.
 
 Every capture carries `parserStatus=NOT_APPLIED`,
 `quorumStatus=NOT_EVALUATED` and `canonicalAdmission=false`. The raw release
 must never be imported by APK or AI Training. The next phase must integrate the
-existing provider-specific parser and exact-identity 2-of-3 verifier before a
+existing provider-specific parser and exact-identity 2-of-4 verifier before a
 real Canonical database can be built. The existing Data Pool builder's
 161-consecutive-TRUE-per-stream gate remains unchanged.
 
@@ -92,7 +92,7 @@ Provider-specific behavior:
 
 The crawler validates HTTPS source identity and product-specific route shape, but does not manufacture date routes, query parameters, pagination cursors or IDs. Per source/product stream it fetches at most four detail URLs per scheduled run and persists the remaining exact URLs in `historyCrawl.pendingUrls`. Cooldown and retry state is stored per observed URL. HTTP 200 anti-bot/challenge pages are retained as `UNPARSED_HTTP_RESPONSE`, placed on cooldown and kept pending for a later attempt; they do not count as Draw IDs.
 
-Every extracted ID/date/session is explicitly labelled `UNVERIFIED_PROVIDER_LINK_LABELS`. These are link-label candidates, not parsed result records and not Canonical identities. Raw pages retain their own URL, HTTP status, timestamp, response headers, byte count and SHA-256. This phase creates zero Canonical rows, performs no 2-of-3 quorum decision, publishes no `data-pool-current` and cannot start AI training.
+Every extracted ID/date/session is explicitly labelled `UNVERIFIED_PROVIDER_LINK_LABELS`. These are link-label candidates, not parsed result records and not Canonical identities. Raw pages retain their own URL, HTTP status, timestamp, response headers, byte count and SHA-256. This phase creates zero Canonical rows, performs no 2-of-4 quorum decision, publishes no `data-pool-current` and cannot start AI training.
 
 The 199–200 contiguous-ID target is reported only as a *linked candidate depth* diagnostic. Passing it is not proof that 199–200 valid result pages or 161 verified Canonical draws exist. The existing Data Pool builder remains the sole publication gate: at least 161 consecutive TRUE canonical records per required stream, each with at least two independent active-source evidence references and matching immutable raw blobs.
 
@@ -106,14 +106,14 @@ python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
 ```
 
 
-## Phase 3 — GitHub-side DOM parsing and exact 2-of-3 reconciliation
+## Phase 3 — GitHub-side DOM parsing and exact 2-of-4 reconciliation
 
 The ingestion workflow now persists the RAW Evidence Lake first, then runs
 `lotosi_server_parser.py` over the same SHA-256-verified archive. Parser logic
 is implemented independently in Python on GitHub, but it follows the existing
 Android provider DOM contracts and the existing `TwoOfThreeVerifier` rules:
 
-- Source set is fixed to XSKT, Minh Chính and Minh Ngọc.
+- The three HTML adapters are XSKT, Minh Chính and Minh Ngọc; VietVuDanh is the fourth JSONL source.
 - Identity is Product ID + provider-issued natural Draw ID + Hanoi local draw
   date + exact session slot. Lotto 5/35 DAY_13 and NIGHT_21 are separate
   identities in the same combined product stream.
@@ -229,8 +229,15 @@ are the only record identity evidence.
 - Per-source/product depth is computed from parser-confirmed result-card Draw
   IDs, with chronology and product-payload validation. Link labels, page counts
   and HTTP 200 counts do not contribute.
-- The reconciliation report also lists same product/date/session/payload observations carrying different source Draw IDs. These are diagnostic only: source IDs are preserved, no automatic remapping occurs, and exact-identity 2-of-3 quorum remains unchanged.
+- The reconciliation report also lists same product/date/session/payload observations carrying different source Draw IDs. These are diagnostic only: source IDs are preserved, no automatic remapping occurs, and exact-identity 2-of-4 quorum remains unchanged.
 - The 199–200 source-depth target is separate from the 161 consecutive TRUE
   quorum gate. No Canonical SQLite rows or AI Training records are created by
   the result-search collector.
 
+
+
+## Current four-source ingestion contract
+
+The production RAW collector retains the 15 approved HTML index/result streams and five fixed VietVuDanh JSONL product datasets. JSONL snapshots use ETag/Last-Modified validators and are reused on HTTP 304; previous raw response bytes remain append-only. The parser reads the latest successful JSONL snapshot for each product and reconciles its observations with the three HTML providers using the exact 2-of-4 identity/payload rule.
+
+VietVuDanh JSONL contains no Lotto 5/35 session field. A Lotto JSONL row is not emitted as a vote until an independent HTML observation supplies the exact session for the same Draw ID and date. The source's line ordering is never used to infer 13:00 or 21:00.
