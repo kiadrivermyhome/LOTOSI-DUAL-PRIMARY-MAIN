@@ -731,12 +731,16 @@ def main() -> int:
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--source-commit", required=True)
-    parser.add_argument("--maximum-draws", "--minimum-draws", dest="maximum_draws", type=int, default=MAX_DRAWS_PER_STREAM)
+    parser.add_argument(
+        "--maximum-draws", "--minimum-draws", dest="maximum_draws", type=int,
+        default=MAX_DRAWS_PER_STREAM,
+        help="Fixed RAW intake window size (200); not a Canonical History retention cap.",
+    )
     args = parser.parse_args()
     require(re.fullmatch(r"[0-9a-f]{40}", args.source_commit) is not None,
             "source-commit must be a full 40-character Git SHA.")
     require(args.maximum_draws == MAX_DRAWS_PER_STREAM,
-            "Data Pool retention is fixed at a maximum of 200 draws per stream.")
+            "RAW intake window is fixed at 200 draws per stream; Canonical History remains append-only.")
 
     build_archive(args.database, args.evidence_dir, args.archive, args.raw_capture_dir)
     manifest = validate_archive(args.archive, args.maximum_draws)
