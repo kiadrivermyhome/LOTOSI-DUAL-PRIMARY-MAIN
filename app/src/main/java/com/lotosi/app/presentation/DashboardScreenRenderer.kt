@@ -307,7 +307,7 @@ internal class DashboardScreenRenderer(
             setPadding(dp(12), 0, 0, 0)
         }
         brandText.addView(styledText("LOTOSI v1.0.2", 25f, primaryTextColor, true))
-        brandText.addView(styledText("DỰ BÁO · THỐNG KÊ · PHÂN TÍCH AI", 11f, cyanColor, true))
+        brandText.addView(styledText("DỰ BÁO · PHÂN TÍCH AI", 11f, cyanColor, true))
         brandRow.addView(
             brandText,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
