@@ -687,17 +687,17 @@ def verify_reconciliation(records: list[ParsedDraw]) -> list[DrawAudit]:
             ))
             status = "TRUE"
             result = selected.result
-            detail = "Exact identity + normalized payload matched by at least two active primary sources; training remains separately gated."
+            detail = "Exact identity + normalized payload matched by at least two active approved sources; training remains separately gated."
         else:
             distinct_results = {r.normalized_result for r in usable.values()}
             if len(distinct_results) >= 2:
                 # Match the Kotlin TwoOfThreeVerifier: without a matching pair,
                 # no source is labelled dissenting because no majority exists.
                 status, agreeing_sources, dissenting_sources, result = "CONFLICT", set(), set(), None
-                detail = "No matching pair among available active primary sources."
+                detail = "No matching pair among available active approved sources."
             else:
                 status, agreeing_sources, dissenting_sources, result = "PENDING", set(), set(), None
-                detail = "Fewer than two matching active primary sources are available."
+                detail = "Fewer than two matching active approved sources are available."
         record_ids = {
             source: tuple(sorted({r.evidence_record_id for r in source_rows}))
             for source, source_rows in by_source.items()
