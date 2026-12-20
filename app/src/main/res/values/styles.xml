@@ -7,16 +7,11 @@
         <item name="android:colorControlHighlight">#3300D3FF</item>
         <item name="android:textColorPrimary">#F5F9FF</item>
         <item name="android:textColorSecondary">#BED2EA</item>
-        <item name="android:windowLightStatusBar">false</item>
     </style>
 
     <style name="LOTOSITheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#030B1D</item>
         <item name="android:colorBackground">#030B1D</item>
-        <item name="android:statusBarColor">#030B1D</item>
-        <item name="android:navigationBarColor">#030B1D</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:colorAccent">#00D3FF</item>
         <item name="android:colorControlNormal">#BED2EA</item>
         <item name="android:colorControlActivated">#00D3FF</item>
