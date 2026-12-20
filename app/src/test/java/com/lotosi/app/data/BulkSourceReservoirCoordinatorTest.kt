@@ -98,13 +98,24 @@ class BulkSourceReservoirCoordinatorTest {
         val fetcher = object : PrimarySourceHttpFetcher {
             override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
                 requests += source to requestedUrl
+                val responseBody = when {
+                    source == PrimarySource.VIETVUDANH_GITHUB &&
+                        requestedUrl.endsWith("power645.jsonl") ->
+                        """{"id":"1595","date":"2026-12-11","result":[1,2,3,4,5,6]}""".toByteArray()
+                    source == PrimarySource.VIETVUDANH_GITHUB -> "\n".toByteArray()
+                    else -> "<html><body>fixture</body></html>".toByteArray()
+                }
                 return PrimarySourceHttpResult.Success(
                     PrimarySourceHttpResponse(
                         requestedUrl = requestedUrl,
                         finalUrl = requestedUrl,
                         statusCode = 200,
-                        contentType = "text/html",
-                        body = "<html><body>fixture</body></html>".toByteArray(),
+                        contentType = if (source == PrimarySource.VIETVUDANH_GITHUB) {
+                            "application/x-ndjson"
+                        } else {
+                            "text/html"
+                        },
+                        body = responseBody,
                         responseHeaders = mapOf("age" to "0")
                     )
                 )
@@ -173,10 +184,11 @@ class BulkSourceReservoirCoordinatorTest {
         val summary = (result as UpdateAllGamesRunResult.Completed).summary
 
         assertEquals(5, summary.completedTasks)
-        // Three providers expose HTML indexes; VietVuDanh is fetched separately as NDJSON.
-        // Six exact XSKT lookups corroborate the six candidates seeded by Minh Ngoc.
-        assertEquals(26, requests.size)
-        assertEquals(11, requests.count { it.first == PrimarySource.XSKT_COM_VN })
+        // Three provider HTML indexes plus one read-only NDJSON file per product.
+        // Mega reaches the 2-of-4 quorum directly from Minh Ngoc + VietVuDanh;
+        // the other five identities use one exact XSKT lookup plus Minh Ngoc.
+        assertEquals(25, requests.size)
+        assertEquals(10, requests.count { it.first == PrimarySource.XSKT_COM_VN })
         assertEquals(5, requests.count { it.first == PrimarySource.MINH_NGOC_NET_VN })
         assertEquals(5, requests.count { it.first == PrimarySource.MINH_CHINH })
         assertEquals(5, requests.count { it.first == PrimarySource.VIETVUDANH_GITHUB })
@@ -185,7 +197,12 @@ class BulkSourceReservoirCoordinatorTest {
         assertTrue(requests.all { (_, url) -> url.startsWith("https://") })
         assertEquals(6, manual.calls.size) // four single-draw products plus two Lotto sessions
         assertTrue(manual.calls.all { it.captures.size == 2 })
-        assertTrue(manual.calls.all { call ->
+        val megaCall = manual.calls.single { it.identity.productId == "MEGA_6_45" }
+        assertEquals(
+            setOf(PrimarySource.MINH_NGOC_NET_VN, PrimarySource.VIETVUDANH_GITHUB),
+            megaCall.captures.map { it.observation.source }.toSet()
+        )
+        assertTrue(manual.calls.filter { it.identity.productId != "MEGA_6_45" }.all { call ->
             call.captures.map { it.observation.source }.toSet() ==
                 setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_NGOC_NET_VN)
         })
@@ -194,10 +211,13 @@ class BulkSourceReservoirCoordinatorTest {
                 VerificationStatus.TRUE
         })
         assertEquals(6, summary.counts.saved)
-        // Parsed discovery records must enter Raw Evidence before the unchanged 2-of-3 gate.
-        assertEquals(6, evidenceStore.appendedRecords.size)
-        assertTrue(evidenceStore.appendedRecords.all {
+        // Parsed HTML and JSONL observations enter Raw Evidence before the unchanged 2-of-4 gate.
+        assertEquals(7, evidenceStore.appendedRecords.size)
+        assertEquals(6, evidenceStore.appendedRecords.count {
             it.observation.source == PrimarySource.MINH_NGOC_NET_VN
+        })
+        assertEquals(1, evidenceStore.appendedRecords.count {
+            it.observation.source == PrimarySource.VIETVUDANH_GITHUB
         })
         assertEquals(0, summary.counts.failed)
         assertEquals(1, manual.calls.count {
@@ -392,6 +412,19 @@ class BulkSourceReservoirCoordinatorTest {
         assertEquals(4, requests.count { it.first == PrimarySource.MINH_CHINH })
         assertTrue(requests.none { (_, url) -> url.contains("xsmega645/200-ngay") })
         assertTrue(requests.none { (_, url) -> url.contains("xspower/200-ngay") })
+
+        // Repeating the same daily sync window must not repeat provider requests,
+        // duplicate evidence records, or schedule another whole-run sync.
+        val firstRunRequests = requests.toList()
+        val firstRunEvidenceIds = evidenceStore.listRecordIds()
+        val firstRunCallbacks = callbackObservedEvidenceCounts.toList()
+        val firstRunManualCalls = manual.calls.size
+        val repeatedRun = coordinator.run()
+        assertTrue(repeatedRun is UpdateAllGamesRunResult.Completed)
+        assertEquals(firstRunRequests, requests)
+        assertEquals(firstRunEvidenceIds, evidenceStore.listRecordIds())
+        assertEquals(firstRunCallbacks, callbackObservedEvidenceCounts)
+        assertEquals(firstRunManualCalls, manual.calls.size)
     }
 
     @Test
