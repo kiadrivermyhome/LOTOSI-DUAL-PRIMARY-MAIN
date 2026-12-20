@@ -154,7 +154,8 @@ class DeviceSyncMergeTest(unittest.TestCase):
             counts = dict(connection.execute(
                 "SELECT product_id || '::' || CASE WHEN product_id='LOTTO_5_35' "
                 "THEN 'ALL_SESSIONS' ELSE draw_slot END, COUNT(*) "
-                "FROM canonical_draws GROUP BY product_id, draw_slot"
+                "FROM canonical_draws GROUP BY product_id, CASE WHEN product_id='LOTTO_5_35' "
+                "THEN 'ALL_SESSIONS' ELSE draw_slot END"
             ).fetchall())
             self.assertTrue(all(value == 161 for value in counts.values()))
             ids = connection.execute(
@@ -165,6 +166,7 @@ class DeviceSyncMergeTest(unittest.TestCase):
         finally:
             connection.close()
 
+        self.output.mkdir(parents=True, exist_ok=True)
         pool.build_archive(
             self.fixture.database,
             self.fixture.evidence,
