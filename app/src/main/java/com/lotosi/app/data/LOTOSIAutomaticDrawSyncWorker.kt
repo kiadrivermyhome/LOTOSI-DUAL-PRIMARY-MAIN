@@ -46,8 +46,25 @@ class LOTOSIAutomaticDrawSyncWorker(
         }
 
         return try {
-            // GitHub Data Pool pull/push is disabled. Run the local provider intake
-            // and admit only locally verified 2-of-4 records.
+            // Prefer a verified GitHub pool when available. If no pool is published
+            // or GitHub is unreachable, continue with the local checkpoint and approved
+            // provider intake. GitHub sync must never block local source reconciliation.
+            try {
+                withContext(Dispatchers.IO) {
+                    val mutex = LOTOSIGitHubDataSyncLock.mutex
+                    mutex.lock()
+                    try {
+                        val token = container.githubDeviceAuthRepository.getValidAccessToken()
+                        container.githubDataPoolBootstrapper.synchronizeLatestFromGitHub(token)
+                    } finally {
+                        mutex.unlock()
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // GitHub network/auth problems must not block the approved 2-of-4 intake.
+            }
             when (container.updateAllGamesCoordinator.run()) {
                 is UpdateAllGamesRunResult.Completed -> {
                     withContext(Dispatchers.IO) {
