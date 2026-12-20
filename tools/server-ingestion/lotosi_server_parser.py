@@ -60,6 +60,8 @@ TRAINING_WINDOW_DRAWS = 161
 RAW_DRAW_WINDOW_SIZE = 200
 PARSED_CAPTURE_CACHE_SCHEMA = 1
 RECONCILIATION_RECEIPT_SCHEMA = 1
+VIETVUDANH_PARSED_CACHE_SCHEMA = 1
+VIETVUDANH_PARSER_VERSION = "vietvudanh-jsonl-v1"
 DRAW_ID_RE = re.compile(r"#\s*([0-9]+)")
 DATE_RE = re.compile(r"(?<!\d)(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?!\d)")
 TWO_DIGIT_RE = re.compile(r"(?<!\d)\d{1,2}(?!\d)")
@@ -1031,6 +1033,86 @@ def _store_capture_cache(
     capture["parserStatus"] = "PARSED_CACHE_V1"
 
 
+
+def _cached_vietvudanh_dataset(
+    capture: dict[str, Any],
+) -> tuple[list[ParsedDraw], list[dict[str, Any]], str | None] | None:
+    """Load a SHA-bound JSONL parse cache, including the session binding used for Lotto."""
+    cache = capture.get("_parsedVietVuDanhCache")
+    if not isinstance(cache, dict):
+        return None
+    if (
+        cache.get("schemaVersion") != VIETVUDANH_PARSED_CACHE_SCHEMA
+        or cache.get("parserVersion") != VIETVUDANH_PARSER_VERSION
+        or cache.get("captureSha256") != capture.get("sha256")
+    ):
+        return None
+    fields = (
+        "schemaVersion",
+        "parserVersion",
+        "captureSha256",
+        "lottoSessionBindingsSha256",
+        "observations",
+        "invalid",
+    )
+    core = {name: cache.get(name) for name in fields}
+    if cache.get("cacheSha256") != _json_sha256(core):
+        return None
+    try:
+        rows = [_parsed_draw_from_dict(item) for item in cache.get("observations", [])]
+        invalid = list(cache.get("invalid", []))
+        if any(
+            row.capture_id != capture.get("captureId")
+            or row.raw_sha256 != capture.get("sha256")
+            or row.source != "VIETVUDANH_GITHUB"
+            or row.product_id != capture.get("product")
+            for row in rows
+        ):
+            return None
+        if any(not isinstance(item, dict) for item in invalid):
+            return None
+        return rows, invalid, cache.get("lottoSessionBindingsSha256")
+    except (KeyError, TypeError, ValueError, ParseError):
+        return None
+
+
+def _store_vietvudanh_dataset_cache(
+    capture: dict[str, Any],
+    rows: list[ParsedDraw],
+    invalid: list[dict[str, Any]],
+    lotto_session_bindings_sha256: str | None,
+) -> None:
+    """Persist parsed JSONL observations without modifying the immutable RAW response."""
+    core = {
+        "schemaVersion": VIETVUDANH_PARSED_CACHE_SCHEMA,
+        "parserVersion": VIETVUDANH_PARSER_VERSION,
+        "captureSha256": capture.get("sha256"),
+        "lottoSessionBindingsSha256": lotto_session_bindings_sha256,
+        "observations": [asdict(row) for row in rows],
+        "invalid": invalid,
+    }
+    capture["_parsedVietVuDanhCache"] = {
+        **core,
+        "cacheSha256": _json_sha256(core),
+    }
+    capture["parserStatus"] = "VIETVUDANH_JSONL_PARSED_CACHE_V1"
+
+
+def _lotto_session_bindings_sha256(
+    slots_by_identity: dict[tuple[str, str, str], set[str]],
+) -> str:
+    value = [
+        {
+            "productId": identity[0],
+            "drawId": identity[1],
+            "drawDate": identity[2],
+            "slots": sorted(slots),
+        }
+        for identity, slots in sorted(slots_by_identity.items())
+    ]
+    return _json_sha256(value)
+
+
 def _vietvudanh_result(product: str, value: Any) -> dict[str, Any]:
     """Normalize a VietVuDanh JSONL payload through the same product schema as HTML."""
     if product in {"MEGA_6_45", "POWER_6_55", "LOTTO_5_35"}:
@@ -1301,6 +1383,7 @@ def parse_raw_manifest(
 
     captures = manifest.get("captures", [])
     dataset_captures: dict[str, dict[str, Any]] = {}
+    dataset_snapshots: list[dict[str, Any]] = []
     for capture in captures:
         if (
             capture.get("source") == "VIETVUDANH_GITHUB"
@@ -1317,6 +1400,7 @@ def parse_raw_manifest(
                     "reason": "VietVuDanh RAW capture has an unsupported product.",
                 })
                 continue
+            dataset_snapshots.append(capture)
             prior = dataset_captures.get(product)
             if prior is None or str(capture.get("retrievedAtUtc", "")) > str(prior.get("retrievedAtUtc", "")):
                 dataset_captures[product] = capture
@@ -1396,35 +1480,158 @@ def parse_raw_manifest(
         if row.source != "VIETVUDANH_GITHUB" and row.product_id == "LOTTO_5_35":
             lotto_slots_by_identity[(row.product_id, row.draw_id, row.draw_date)].add(row.draw_slot)
 
-    # Only the latest successful snapshot per product is used for voting. Older
-    # JSONL snapshots remain in the append-only RAW Lake for provenance/audit.
-    for product, capture in sorted(dataset_captures.items()):
+    # New identities vote only from the latest successful snapshot per product.
+    # Older snapshots remain immutable evidence and are parsed/cached only so persisted
+    # TRUE receipts can recover the exact original evidence IDs after a dataset update.
+    latest_capture_ids = {
+        product: capture.get("captureId")
+        for product, capture in dataset_captures.items()
+    }
+    binding_sha256 = _lotto_session_bindings_sha256(lotto_slots_by_identity)
+    all_vietvudanh_rows_by_evidence_id: dict[str, ParsedDraw] = {}
+    latest_vietvudanh_rows: list[ParsedDraw] = []
+    latest_vietvudanh_invalid: list[dict[str, Any]] = []
+    vietvudanh_cache_hits = 0
+    vietvudanh_snapshots_actually_parsed = 0
+    vietvudanh_historical_snapshots_reused = 0
+
+    for capture in sorted(
+        dataset_snapshots,
+        key=lambda item: (
+            str(item.get("retrievedAtUtc", "")),
+            str(item.get("captureId", "")),
+        ),
+    ):
+        product = capture["product"]
+        is_latest = capture.get("captureId") == latest_capture_ids.get(product)
         body_path = capture.get("bodyPath", "")
         body = bodies.get(body_path)
-        if not body:
-            invalid.append({
-                "captureId": capture.get("captureId"),
-                "source": "VIETVUDANH_GITHUB",
-                "product": product,
-                "reason": "VietVuDanh JSONL RAW body is missing from the verified archive.",
-            })
-            continue
+        if body is None:
+            raise ParseError(
+                f"VietVuDanh JSONL RAW body is missing from the verified archive: {capture.get('captureId')}"
+            )
         if sha256(body) != capture.get("sha256") or len(body) != capture.get("bodyBytes"):
-            raise ParseError(f"VietVuDanh JSONL RAW body integrity failed for {capture.get('captureId')}")
-        parsed_rows, dataset_invalid = _parse_vietvudanh_dataset(
-            capture, body, lotto_slots_by_identity
+            raise ParseError(
+                f"VietVuDanh JSONL RAW body integrity failed for {capture.get('captureId')}"
+            )
+
+        cached = _cached_vietvudanh_dataset(capture)
+        cached_rows: list[ParsedDraw] = []
+        cached_invalid: list[dict[str, Any]] = []
+        cached_binding_sha256: str | None = None
+        if cached is not None:
+            cached_rows, cached_invalid, cached_binding_sha256 = cached
+            all_vietvudanh_rows_by_evidence_id.update(
+                (row.evidence_record_id, row) for row in cached_rows
+            )
+
+        # Historical caches are authoritative for receipt recovery. For the latest
+        # Lotto snapshot, a changed HTML session map invalidates only the active vote
+        # cache so a newly observed DAY_13/NIGHT_21 row can become eligible.
+        cache_is_current_for_vote = (
+            cached is not None
+            and (
+                not is_latest
+                or product != "LOTTO_5_35"
+                or cached_binding_sha256 == binding_sha256
+            )
         )
-        dataset_capture_count += 1
-        vietvudanh_rows_parsed += len(parsed_rows)
-        vietvudanh_lotto_unbound += sum(
-            row.get("source") == "VIETVUDANH_GITHUB"
-            and row.get("product") == "LOTTO_5_35"
-            and row.get("drawId") is not None
-            and "session" in row.get("reason", "").lower()
-            for row in dataset_invalid
-        )
-        observations.extend(parsed_rows)
-        invalid.extend(dataset_invalid)
+        if cache_is_current_for_vote:
+            parsed_rows, dataset_invalid = cached_rows, cached_invalid
+            vietvudanh_cache_hits += 1
+            if not is_latest:
+                vietvudanh_historical_snapshots_reused += 1
+        else:
+            parsed_rows, dataset_invalid = _parse_vietvudanh_dataset(
+                capture, body, lotto_slots_by_identity
+            )
+            _store_vietvudanh_dataset_cache(
+                capture,
+                parsed_rows,
+                dataset_invalid,
+                binding_sha256 if product == "LOTTO_5_35" else None,
+            )
+            vietvudanh_snapshots_actually_parsed += 1
+            all_vietvudanh_rows_by_evidence_id.update(
+                (row.evidence_record_id, row) for row in parsed_rows
+            )
+
+        if is_latest:
+            dataset_capture_count += 1
+            vietvudanh_rows_parsed += len(parsed_rows)
+            vietvudanh_lotto_unbound += sum(
+                row.get("source") == "VIETVUDANH_GITHUB"
+                and row.get("product") == "LOTTO_5_35"
+                and row.get("drawId") is not None
+                and "session" in row.get("reason", "").lower()
+                for row in dataset_invalid
+            )
+            latest_vietvudanh_rows.extend(parsed_rows)
+            latest_vietvudanh_invalid.extend(dataset_invalid)
+
+    # A persisted TRUE receipt must retain the exact source-evidence records that
+    # originally established it. A refreshed whole-file JSONL snapshot has a new
+    # SHA-256 (and therefore new evidence IDs), even when historical lines are
+    # unchanged. Recover those original rows from the append-only RAW snapshots;
+    # never substitute a newer snapshot's evidence or re-run the quorum for TRUE.
+    true_receipts: dict[str, DrawAudit] = {}
+    for receipt_key, receipt in manifest.get("verificationReceipts", {}).items():
+        audit = _validate_reconciliation_receipt(receipt_key, receipt)
+        if audit.status == "TRUE":
+            true_receipts[receipt_key] = audit
+
+    all_evidence_rows_by_id = {
+        row.evidence_record_id: row
+        for row in observations
+    }
+    all_evidence_rows_by_id.update(all_vietvudanh_rows_by_evidence_id)
+
+    immutable_true_rows: list[ParsedDraw] = []
+    true_product_draw_ids = {
+        (audit.product_id, audit.draw_id)
+        for audit in true_receipts.values()
+    }
+    for receipt_key, audit in true_receipts.items():
+        receipt = manifest["verificationReceipts"][receipt_key]
+        fingerprint = receipt.get("evidenceFingerprint", {})
+        for source, evidence_ids in fingerprint.items():
+            for evidence_id in evidence_ids:
+                row = all_evidence_rows_by_id.get(evidence_id)
+                if row is None:
+                    raise ParseError(
+                        f"Persisted TRUE receipt {receipt_key} cannot recover original evidence {evidence_id}."
+                    )
+                if (
+                    row.source != source
+                    or row.product_id != audit.product_id
+                    or row.draw_id != audit.draw_id
+                    or row.draw_date != audit.draw_date
+                    or row.draw_slot != audit.draw_slot
+                ):
+                    raise ParseError(
+                        f"Persisted TRUE receipt {receipt_key} evidence identity/source is inconsistent."
+                    )
+                immutable_true_rows.append(row)
+
+    current_observations = observations + latest_vietvudanh_rows
+    observations = [
+        row for row in current_observations
+        if "|".join((row.product_id, row.draw_id, row.draw_date, row.draw_slot))
+            not in true_receipts
+    ] + immutable_true_rows
+
+    invalid.extend(latest_vietvudanh_invalid)
+    if true_product_draw_ids:
+        invalid = [
+            item for item in invalid
+            if not (
+                item.get("product") in PRODUCTS
+                and item.get("drawId") is not None
+                and str(item.get("drawId")).isdigit()
+                and (item.get("product"), normalize_draw_id(str(item.get("drawId"))))
+                    in true_product_draw_ids
+            )
+        ]
 
     unique = {row.evidence_record_id: row for row in observations}
     observed_ids_by_product: dict[str, set[str]] = defaultdict(set)
@@ -1443,8 +1650,11 @@ def parse_raw_manifest(
         "vietvudanhDatasetsParsed": dataset_capture_count,
         "vietvudanhRowsParsed": vietvudanh_rows_parsed,
         "vietvudanhLottoRowsAwaitingIndependentSessionBinding": vietvudanh_lotto_unbound,
+        "vietvudanhDatasetsReusedFromParsedCache": vietvudanh_cache_hits,
+        "vietvudanhSnapshotsActuallyParsed": vietvudanh_snapshots_actually_parsed,
+        "vietvudanhHistoricalSnapshotsReusedForReceiptRecovery": vietvudanh_historical_snapshots_reused,
         "parsedCacheCaptureCount": sum(
-            bool(row.get("_parsedCaptureCache"))
+            bool(row.get("_parsedCaptureCache")) or bool(row.get("_parsedVietVuDanhCache"))
             for row in captures
         ),
         "observedDrawIdsByProduct": {

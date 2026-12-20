@@ -242,6 +242,6 @@ are the only record identity evidence.
 
 ## Current four-source ingestion contract
 
-The production RAW collector retains the 15 approved HTML index/result streams and five fixed VietVuDanh JSONL product datasets. JSONL snapshots use ETag/Last-Modified validators and are reused on HTTP 304; previous raw response bytes remain append-only. The parser reads the latest successful JSONL snapshot for each product and reconciles its observations with the three HTML providers using the exact 2-of-4 identity/payload rule.
+The production RAW collector retains the 15 approved HTML index/result streams and five fixed VietVuDanh JSONL product datasets. JSONL snapshots use ETag/Last-Modified validators and are reused on HTTP 304; previous raw response bytes remain append-only. The parser reads the latest successful JSONL snapshot for each product and reconciles its observations with the three HTML providers using the exact 2-of-4 identity/payload rule. Each JSONL snapshot also has a cache bound to its raw SHA-256. Prior snapshots remain in the append-only RAW Lake so immutable TRUE receipts can recover their exact original evidence IDs; only the latest snapshot votes for new identities. Lotto's latest-snapshot cache is invalidated when the independently observed HTML session bindings change.
 
 VietVuDanh JSONL contains no Lotto 5/35 session field. A Lotto JSONL row is not emitted as a vote until an independent HTML observation supplies the exact session for the same Draw ID and date. The source's line ordering is never used to infer 13:00 or 21:00.
