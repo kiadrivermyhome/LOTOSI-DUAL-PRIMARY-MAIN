@@ -16,36 +16,47 @@ DATABASE_BYTES = b"synthetic canonical sqlite v3 bytes for publisher hash contra
 def ready_report():
     streams = {}
     stream_counts = {}
+    counts = {
+        "POWER_6_55::EVENING": 180,
+        "MAX_3D_PRO::EVENING": 161,
+        "MEGA_6_45::EVENING": 200,
+        "MAX_3D::EVENING": 190,
+        "LOTTO_5_35::ALL_SESSIONS": 200,
+    }
     for name in sorted(validator.EXPECTED_STREAMS):
         streams[name] = {
-            "trueDrawCount": 161,
-            "latestObservedDrawId": "00161",
-            "latestTrueDrawId": "00161",
+            "trueDrawCount": counts[name],
+            "latestObservedDrawId": "00200",
+            "latestTrueDrawId": "00200",
             "latestContiguousTrueDrawCount": 161,
             "minimumRequired": 161,
             "quorumWindowReady": True,
-            "statusCounts": {"TRUE": 161, "PENDING": 0, "CONFLICT": 0},
+            "statusCounts": {"TRUE": counts[name], "PENDING": 0, "CONFLICT": 0},
         }
-        stream_counts[name] = 161
+        stream_counts[name] = counts[name]
+    canonical_rows = sum(counts.values())
+    evidence_refs = canonical_rows * 2
     return {
         "schemaVersion": 1,
         "status": "CANONICAL_SQLITE_V3_READY_AWAITING_MANUAL_RELEASE",
         "sourceCommitSha": SOURCE_COMMIT,
         "canonicalDatabaseReady": True,
         "dataPoolReady": True,
-        "canonicalAdmission": "161_TRUE_AND_PRODUCTION_DATA_POOL_VALIDATOR_PASS",
+        "canonicalAdmission": "2_OF_4_TRUE_FULL_HISTORY_LATEST_161_CONTIGUOUS",
         "trainingEligible": False,
         "releasePublished": False,
-        "canonicalRowsCreated": 805,
-        "canonicalEvidenceReferences": 1610,
+        "canonicalRowsCreated": canonical_rows,
+        "canonicalEvidenceReferences": evidence_refs,
         "canonicalDatabaseBytes": len(DATABASE_BYTES),
         "canonicalDatabaseSha256": hashlib.sha256(DATABASE_BYTES).hexdigest(),
         "streams": streams,
         "dataPoolValidation": {
             "status": "READY",
             "minimumDrawsPerStream": 161,
-            "totalCanonicalRecords": 805,
-            "totalEvidenceReferences": 1610,
+            "minimumDrawsPerStream": 161,
+            "canonicalHistoryPolicy": "FULL_VERIFIED_APPEND_ONLY",
+            "totalCanonicalRecords": canonical_rows,
+            "totalEvidenceReferences": evidence_refs,
             "streamCounts": stream_counts,
         },
     }
@@ -72,7 +83,7 @@ class CanonicalStagingProvenanceTests(unittest.TestCase):
         result = self.verify()
         self.assertEqual("CANONICAL_STAGING_PROVENANCE_AND_READINESS_PASS", result["status"])
         self.assertEqual(5, result["fiveStreamsValidated"])
-        self.assertEqual(805, result["canonicalRows"])
+        self.assertEqual(931, result["canonicalRows"])
         self.assertFalse(result["trainingEligible"])
         self.assertFalse(result["releasePublished"])
 
