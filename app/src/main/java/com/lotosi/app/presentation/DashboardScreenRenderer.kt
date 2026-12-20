@@ -1579,7 +1579,7 @@ internal class DashboardScreenRenderer(
                 val top = (height - diameter) / 2f + dp(9)
                 val bounds = android.graphics.RectF(left, top, left + diameter - dp(18), top + diameter - dp(18))
                 val counts = listOf(product.aCount, product.bCount, product.cCount)
-                val colors = listOf(cyanColor, warningColor, groupCColor)
+                val colors = listOf(groupAColor, groupBColor, groupCColor)
                 if (total > 0) {
                     var start = -90f
                     counts.forEachIndexed { index, count ->
@@ -4402,7 +4402,7 @@ internal class DashboardScreenRenderer(
         ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
-            setStroke(dp(2), stroke)
+            setStroke(dp(LOTOSIUiTheme.CARD_BORDER_DP), stroke)
         }
 
     private fun roundedGradientDrawable(colors: IntArray, stroke: Int, radiusDp: Int): GradientDrawable =
