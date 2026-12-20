@@ -1171,12 +1171,52 @@ def _parse_vietvudanh_dataset(
     product = capture.get("product")
     invalid: list[dict[str, Any]] = []
     observations: list[ParsedDraw] = []
-    if product not in PRODUCTS:
+    if capture.get("source") != "VIETVUDANH_GITHUB" or product not in PRODUCTS:
+        return [], [{
+            "captureId": capture.get("captureId"),
+            "source": capture.get("source"),
+            "product": product,
+            "reason": "VietVuDanh dataset capture has an unsupported source or product.",
+        }]
+    expected_file = {
+        "MEGA_6_45": "power645.jsonl",
+        "POWER_6_55": "power655.jsonl",
+        "LOTTO_5_35": "power535.jsonl",
+        "MAX_3D": "3d.jsonl",
+        "MAX_3D_PRO": "3d_pro.jsonl",
+    }[product]
+    expected_url = (
+        "https://raw.githubusercontent.com/vietvudanh/vietlott-data/main/data/"
+        + expected_file
+    )
+    requested_url = capture.get("requestedUrl") or ""
+    final_url = capture.get("finalUrl") or requested_url
+    content_type = str(capture.get("responseHeaders", {}).get("content-type", "")).lower()
+    if (
+        requested_url != expected_url
+        or final_url != expected_url
+        or capture.get("httpStatus") != 200
+        or not any(
+            value in content_type
+            for value in ("text/plain", "application/x-ndjson", "application/json")
+        )
+        or sha256(body) != capture.get("sha256")
+        or len(body) != capture.get("bodyBytes")
+    ):
         return [], [{
             "captureId": capture.get("captureId"),
             "source": "VIETVUDANH_GITHUB",
             "product": product,
-            "reason": "VietVuDanh dataset capture has an unsupported product.",
+            "reason": "VietVuDanh dataset URL, status, content type or RAW integrity is invalid.",
+        }]
+    try:
+        approved_url("VIETVUDANH_GITHUB", final_url)
+    except ParseError as exc:
+        return [], [{
+            "captureId": capture.get("captureId"),
+            "source": "VIETVUDANH_GITHUB",
+            "product": product,
+            "reason": str(exc),
         }]
     if is_access_challenge(body):
         return [], [{
@@ -1265,6 +1305,7 @@ def parse_raw_manifest(
         if (
             capture.get("source") == "VIETVUDANH_GITHUB"
             and capture.get("role") == "VIETVUDANH_JSONL_DATASET"
+            and capture.get("classification") == "UNPARSED_VIETVUDANH_JSONL_DATASET"
             and capture.get("httpStatus") == 200
         ):
             product = capture.get("product")
