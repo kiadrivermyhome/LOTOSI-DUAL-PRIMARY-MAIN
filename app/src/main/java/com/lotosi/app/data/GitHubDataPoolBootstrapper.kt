@@ -43,7 +43,16 @@ data class GitHubDataPoolManifest(
             require(manifestVersion in 1..3) { "Unsupported LOTOSI data-pool manifest version." }
             require(json.optString("status") == "READY") { "GitHub data pool is not marked READY." }
             require(json.optInt("databaseSchemaVersion", -1) == 3) { "Data-pool SQLite schema is incompatible." }
-            require(json.optInt("maximumDrawsPerStream", 200) == 200) { "Data pool retention must be capped at 200 draws per stream." }
+            // The RAW reservoir is capped at 200, while the published Canonical
+            // Data Pool contains exactly the latest 161 consecutive TRUE draws.
+            require(json.optInt("maximumRawDrawsPerStream", -1) == 200) {
+                "Data pool RAW retention must be capped at 200 draws per stream."
+            }
+            require(json.optInt("maximumDrawsPerStream", -1) == 161 &&
+                json.optInt("canonicalDrawsPerStream", -1) == 161 &&
+                json.optInt("trainingWindowDraws", -1) == 161) {
+                "Data pool must declare the exact 161-draw Canonical/Training window."
+            }
             require(json.optInt("requiredQuorum", -1) == 2) { "Data pool quorum policy must be 2-of-4." }
 
             val sourceArray = json.getJSONArray("activeSources")
@@ -57,7 +66,9 @@ data class GitHubDataPoolManifest(
             require(keys == REQUIRED_STREAMS) { "Data-pool manifest must enumerate exactly five product streams." }
             val counts = REQUIRED_STREAMS.associateWith { scope ->
                 countsJson.getInt(scope).also { count ->
-                    require(count in 0..200) { "Data pool stream count is outside the 0..200 retention range for ${scope}: $count." }
+                    require(count == 161) {
+                        "Data pool must contain exactly 161 Canonical TRUE draws for ${scope}: $count/161."
+                    }
                 }
             }
 
@@ -88,9 +99,9 @@ data class GitHubDataPoolManifest(
                 (unparsedCaptures == 0 || unparsedBodies > 0)) {
                 "Data-pool UNPARSED Raw Lake inventory counts are invalid."
             }
-            require(totalRecords >= 0 && counts.values.sum() == totalRecords &&
-                counts.values.all { it <= 200 }) {
-                "Data-pool canonical record totals do not match the five product-stream counts."
+            require(totalRecords == REQUIRED_STREAMS.size * 161 &&
+                counts.values.sum() == totalRecords) {
+                "Data-pool Canonical totals must equal exactly five streams × 161 draws."
             }
             require(totalEvidence >= totalRecords * 2 &&
                 metadataRecords >= totalEvidence && rawBlobs > 0) {
@@ -100,7 +111,7 @@ data class GitHubDataPoolManifest(
             return GitHubDataPoolManifest(
                 sourceCommitSha = sourceCommit,
                 databaseSchemaVersion = 3,
-                minimumDrawsPerStream = 0,
+                minimumDrawsPerStream = 161,
                 totalCanonicalRecords = totalRecords,
                 totalEvidenceReferences = totalEvidence,
                 evidenceMetadataRecordCount = metadataRecords,
