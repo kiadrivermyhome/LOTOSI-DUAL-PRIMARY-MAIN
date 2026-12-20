@@ -584,7 +584,38 @@ def load_archive(path: Path | None):
     return manifest, bodies
 
 
+def apply_current_policy(manifest: dict[str, Any]) -> None:
+    """Upgrade legacy RAW manifest policy metadata without changing stored receipts or evidence."""
+    policy = manifest.setdefault("policy", {})
+    policy.update({
+        "approvedSources": [
+            "XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN",
+            "VIETVUDANH_GITHUB",
+        ],
+        "products": ["MEGA_6_45", "POWER_6_55", "MAX_3D", "MAX_3D_PRO", "LOTTO_5_35"],
+        "targetCount": 15,
+        "vietvudanhDatasetCount": 5,
+        "totalAcquisitionTargetCount": 20,
+        "captureRoles": [
+            "DISCOVERY_INDEX", "RESULT_SEARCH_PAGE", "OBSERVED_HISTORY_PAGE",
+            "VIETVUDANH_JSONL_DATASET",
+        ],
+        "baseDataset": "VietVuDanh GitHub JSONL; each draw remains subject to exact-identity 2-of-4 verification.",
+        "lotto535VietVuDanhSlotPolicy": "Bind the actual session from an independent HTML observation with the same product, natural Draw ID and date; never infer a session from JSONL order.",
+    })
+    verification = manifest.setdefault("verificationPolicy", {})
+    verification.update({
+        "quorum": "2_OF_4_APPROVED_SOURCES",
+        "minimumMatchingSources": 2,
+        "trueReceiptImmutable": True,
+        "reverifyTrueIdentity": False,
+        "reverifyPendingOrConflictOnlyWhenEvidenceChanges": True,
+        "parsedCaptureCacheBoundToRawSha256": True,
+    })
+
+
 def write_bundle(manifest, bodies, output_dir: Path, run_metadata):
+    apply_current_policy(manifest)
     output_dir.mkdir(parents=True, exist_ok=True)
     manifest["updatedAtUtc"] = iso()
     manifest["lastRun"] = run_metadata
