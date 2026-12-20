@@ -1372,7 +1372,7 @@ def _parse_vietvudanh_dataset(
 def parse_raw_manifest(
     manifest: dict[str, Any], bodies: dict[str, bytes]
 ) -> tuple[list[ParsedDraw], list[dict[str, Any]], dict[str, Any]]:
-    """Parse HTML and VietVuDanh JSONL, reusing immutable HTML caches and RAW bytes."""
+    """Reuse SHA-bound HTML/JSONL caches and recover original evidence for immutable TRUE receipts."""
     observations: list[ParsedDraw] = []
     invalid: list[dict[str, Any]] = []
     page_count = 0
