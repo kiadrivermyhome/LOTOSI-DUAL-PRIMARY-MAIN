@@ -264,4 +264,44 @@ class SyncDatePlannerTest {
         assertEquals(81, rows.count { it.identity.drawSlot == "DAY_13" })
         assertEquals(80, rows.count { it.identity.drawSlot == "NIGHT_21" })
     }
+
+    @Test
+    fun selectsExactlyTheLatest161FromA200DrawCanonicalInput() {
+        val rows = sequentialRecords("MEGA_6_45", 20_000, 200)
+        val plan = SyncDatePlanner().plan(
+            LatestDrawDiscoveryQuery("MEGA_6_45", "EVENING"),
+            rows,
+            now
+        )
+
+        assertEquals("ID_SEQUENCE_READY", plan.status)
+        assertTrue(plan.windowComplete)
+        assertEquals(200, rows.size)
+        assertEquals(161, plan.requiredWindowDrawCount)
+        assertEquals(161, plan.verifiedWindowDrawCount)
+        assertEquals("20039", plan.sequenceAudit?.firstDrawId)
+        assertEquals("20199", plan.sequenceAudit?.lastDrawId)
+    }
+
+    @Test
+    fun gapOutsideTheLatest161DoesNotBlockTheSelectedWindow() {
+        val rows = sequentialRecords(
+            productId = "POWER_6_55",
+            firstId = 21_000,
+            count = 200,
+            missingIndexes = setOf(0)
+        )
+        val plan = SyncDatePlanner().plan(
+            LatestDrawDiscoveryQuery("POWER_6_55", "EVENING"),
+            rows,
+            now
+        )
+
+        assertEquals(199, rows.size)
+        assertEquals("ID_SEQUENCE_READY", plan.status)
+        assertTrue(plan.windowComplete)
+        assertEquals(161, plan.verifiedWindowDrawCount)
+        assertEquals("21039", plan.sequenceAudit?.firstDrawId)
+        assertEquals("21199", plan.sequenceAudit?.lastDrawId)
+    }
 }
