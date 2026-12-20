@@ -28,7 +28,7 @@ EVIDENCE_PREFIX = "app_files/master-raw-lake/verified-source-evidence/"
 LEGACY_EVIDENCE_PREFIX = "app_files/immutable-source-evidence/"
 RAW_CAPTURE_PREFIX = "app_files/master-raw-lake/unparsed-captures/"
 DATABASE_VERSION = 3
-DATA_POOL_FORMAT_VERSION = 2
+DATA_POOL_FORMAT_VERSION = 3
 MAX_DRAWS_PER_STREAM = 200
 CANONICAL_DRAWS_PER_STREAM = 161
 TRAINING_WINDOW_DRAWS = CANONICAL_DRAWS_PER_STREAM
@@ -447,7 +447,13 @@ def verify_raw_capture_files(
 
 
 def validate_archive(archive: Path, max_draws: int = MAX_DRAWS_PER_STREAM) -> dict:
-    """Require exactly 161 consecutive Canonical TRUE rows; raw intake is capped at 200."""
+    """Validate full append-only Canonical history and its latest 161-draw Training window.
+
+    The 200-draw limit applies only to one RAW intake window. Canonical history
+    grows through verified append-only device/GitHub merges and is not capped.
+    """
+    require(max_draws == MAX_DRAWS_PER_STREAM,
+            "RAW intake window must remain fixed at 200 draws per stream.")
     require(archive.is_file() and archive.stat().st_size in range(1, MAX_ARCHIVE_BYTES + 1), "Data-pool archive is missing or exceeds the Android restore limit.")
     with zipfile.ZipFile(archive, "r") as zf:
         infos = zf.infolist()
@@ -593,14 +599,14 @@ def validate_archive(archive: Path, max_draws: int = MAX_DRAWS_PER_STREAM) -> di
         for scope in STREAMS:
             scope_rows = by_scope.get(scope, [])
             ordered_rows = sorted(scope_rows, key=lambda row: int(row[1]))
-            require(len(ordered_rows) <= max_draws,
-                    f"Raw input exceeds the {max_draws}-draw retention limit in {scope}.")
-            require(len(ordered_rows) == CANONICAL_DRAWS_PER_STREAM,
-                    f"Canonical Data Pool requires exactly {CANONICAL_DRAWS_PER_STREAM} consecutive TRUE draws in {scope}; observed {len(ordered_rows)}.")
+            require(len(ordered_rows) >= TRAINING_WINDOW_DRAWS,
+                    f"Canonical History requires at least {TRAINING_WINDOW_DRAWS} verified TRUE draws in {scope}; observed {len(ordered_rows)}.")
             canonical_ids = [int(row[1]) for row in ordered_rows]
+            training_ids = canonical_ids[-TRAINING_WINDOW_DRAWS:]
             require(
-                all(right == left + 1 for left, right in zip(canonical_ids, canonical_ids[1:])),
-                f"Canonical Data Pool Draw IDs are not exactly {CANONICAL_DRAWS_PER_STREAM} consecutive IDs in {scope}.",
+                len(training_ids) == TRAINING_WINDOW_DRAWS and
+                all(right == left + 1 for left, right in zip(training_ids, training_ids[1:])),
+                f"The latest {TRAINING_WINDOW_DRAWS} Canonical TRUE Draw IDs are not consecutive in {scope}.",
             )
             chronological_ids = [
                 int(row[1]) for row in sorted(scope_rows, key=lambda row: row[2])
@@ -623,8 +629,8 @@ def validate_archive(archive: Path, max_draws: int = MAX_DRAWS_PER_STREAM) -> di
         "createdAtUtc": datetime.now(timezone.utc).isoformat(),
         "databaseSchemaVersion": DATABASE_VERSION,
         "maximumRawDrawsPerStream": max_draws,
-        "maximumDrawsPerStream": CANONICAL_DRAWS_PER_STREAM,
-        "canonicalDrawsPerStream": CANONICAL_DRAWS_PER_STREAM,
+        "minimumCanonicalDrawsPerStream": TRAINING_WINDOW_DRAWS,
+        "canonicalHistoryPolicy": "FULL_VERIFIED_APPEND_ONLY",
         "trainingWindowDraws": TRAINING_WINDOW_DRAWS,
         "totalCanonicalRecords": len(rows),
         "totalEvidenceReferences": len(evidence_rows),
