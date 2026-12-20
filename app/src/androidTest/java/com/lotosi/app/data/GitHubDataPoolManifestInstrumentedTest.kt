@@ -14,10 +14,13 @@ class GitHubDataPoolManifestInstrumentedTest {
         """
         {
           "format":"LOTOSI_DATA_POOL",
-          "formatVersion":1,
+          "formatVersion":2,
           "status":"READY",
           "databaseSchemaVersion":3,
-          "maximumDrawsPerStream":200,
+          "maximumRawDrawsPerStream":200,
+          "maximumDrawsPerStream":161,
+          "canonicalDrawsPerStream":161,
+          "trainingWindowDraws":161,
           "requiredQuorum":2,
           "activeSources":["XSKT_COM_VN","MINH_CHINH","MINH_NGOC_NET_VN","VIETVUDANH_GITHUB"],
           "sourceCommitSha":"0123456789abcdef0123456789abcdef01234567",
@@ -40,33 +43,30 @@ class GitHubDataPoolManifestInstrumentedTest {
     )
 
     @Test
-    fun acceptsFiveStreamsWithoutAnyMinimumDepthGate() {
+    fun acceptsFiveStreamsWithTheExact161CanonicalAnd200RawContracts() {
         val parsed = GitHubDataPoolManifest.parse(manifest())
         assertEquals(805, parsed.totalCanonicalRecords)
         assertEquals(5, parsed.streamCounts.size)
-        assertTrue(parsed.streamCounts.values.all { it in 0..200 })
-        assertEquals(0, parsed.minimumDrawsPerStream)
+        assertTrue(parsed.streamCounts.values.all { it == 161 })
+        assertEquals(161, parsed.minimumDrawsPerStream)
     }
 
     @Test
-    fun acceptsRetainedHistoryUpToThe200DrawLimit() {
+    fun rejectsCanonicalStreamAbove161EvenWhenWithinTheRaw200Limit() {
         val json = manifest()
         json.getJSONObject("streamCounts").put("LOTTO_5_35::ALL_SESSIONS", 162)
         json.put("totalCanonicalRecords", 806)
         json.put("totalEvidenceReferences", 1612)
         json.put("evidenceMetadataRecordCount", 1612)
-        val parsed = GitHubDataPoolManifest.parse(json)
-        assertEquals(806, parsed.totalCanonicalRecords)
-        assertEquals(162, parsed.streamCounts["LOTTO_5_35::ALL_SESSIONS"])
+        assertTrue(runCatching { GitHubDataPoolManifest.parse(json) }.isFailure)
     }
 
     @Test
-    fun acceptsPoolWhenCombinedLottoStreamHasOnly160Draws() {
+    fun rejectsCanonicalStreamBelow161() {
         val json = manifest()
         json.getJSONObject("streamCounts").put("LOTTO_5_35::ALL_SESSIONS", 160)
         json.put("totalCanonicalRecords", 804)
-        val parsed = GitHubDataPoolManifest.parse(json)
-        assertEquals(160, parsed.streamCounts["LOTTO_5_35::ALL_SESSIONS"])
+        assertTrue(runCatching { GitHubDataPoolManifest.parse(json) }.isFailure)
     }
 
     @Test
