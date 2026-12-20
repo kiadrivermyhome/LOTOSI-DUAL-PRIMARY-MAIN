@@ -1038,7 +1038,7 @@ internal class DashboardScreenRenderer(
             textSize = 13f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(primaryTextColor)
-            background = roundedGradientDrawable(intArrayOf(Color.rgb(0, 165, 217), sapphireColor), cyanColor, 15)
+            background = roundedGradientDrawable(LOTOSIUiTheme.primaryActionGradient, cyanColor, 15)
             minHeight = dp(54)
             setOnClickListener { navigate(Destination.STATISTICS) }
         }
@@ -1867,7 +1867,7 @@ internal class DashboardScreenRenderer(
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(primaryTextColor)
             background = roundedGradientDrawable(
-                intArrayOf(Color.rgb(0, 165, 217), sapphireColor), cyanColor, 14
+                LOTOSIUiTheme.primaryActionGradient, cyanColor, 14
             )
             contentDescription = if (filtered.isEmpty()) {
                 "Xuất CSV tiêu đề; hiện chưa có dòng A/B/C đã xác minh"
@@ -2279,7 +2279,7 @@ internal class DashboardScreenRenderer(
             textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
-            background = roundedGradientDrawable(intArrayOf(Color.rgb(0, 177, 82), Color.rgb(0, 145, 229)), cyanColor, 15)
+            background = roundedGradientDrawable(LOTOSIUiTheme.primaryActionGradient, cyanColor, 15)
             minHeight = dp(62)
             setOnClickListener { onCreateBackup() }
         }
@@ -2308,7 +2308,7 @@ internal class DashboardScreenRenderer(
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(primaryTextColor)
             background = roundedGradientDrawable(
-                intArrayOf(Color.rgb(0, 165, 217), sapphireColor),
+                LOTOSIUiTheme.primaryActionGradient,
                 cyanColor,
                 13
             )
@@ -2345,7 +2345,7 @@ internal class DashboardScreenRenderer(
             isEnabled = githubSyncConfigured
             setTextColor(primaryTextColor)
             background = roundedGradientDrawable(
-                intArrayOf(Color.rgb(0, 137, 212), Color.rgb(0, 90, 190)),
+                LOTOSIUiTheme.primaryActionGradient,
                 cyanColor,
                 13
             )
