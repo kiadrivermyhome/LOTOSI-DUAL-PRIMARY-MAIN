@@ -125,5 +125,82 @@ class DeviceSyncMergeTest(unittest.TestCase):
             )
         self.assertFalse((self.output / "must-not-publish.zip").exists())
 
+
+    def test_device_history_above161_publishes_only_latest161_and_keeps_local_input_unchanged(self):
+        # The phone's local Canonical database is append-only. The GitHub
+        # publication workspace must roll that history to the latest 161 rows.
+        self.fixture.database.unlink()
+        for evidence_file in self.fixture.evidence.iterdir():
+            evidence_file.unlink()
+        self.fixture.make_database(per_stream=162)
+
+        retention = merge.retain_latest_canonical_window(
+            self.fixture.database,
+            self.fixture.evidence,
+        )
+
+        self.assertEqual(
+            set(pool.STREAMS),
+            set(retention),
+        )
+        for row in retention.values():
+            self.assertEqual(162, row["observedCanonicalRows"])
+            self.assertEqual(161, row["publishedCanonicalRows"])
+            self.assertEqual("00002", row["oldestDrawId"])
+            self.assertEqual("00162", row["latestDrawId"])
+
+        connection = sqlite3.connect(self.fixture.database)
+        try:
+            counts = dict(connection.execute(
+                "SELECT product_id || '::' || CASE WHEN product_id='LOTTO_5_35' "
+                "THEN 'ALL_SESSIONS' ELSE draw_slot END, COUNT(*) "
+                "FROM canonical_draws GROUP BY product_id, draw_slot"
+            ).fetchall())
+            self.assertTrue(all(value == 161 for value in counts.values()))
+            ids = connection.execute(
+                "SELECT MIN(CAST(draw_id AS INTEGER)), MAX(CAST(draw_id AS INTEGER)) "
+                "FROM canonical_draws WHERE product_id='MEGA_6_45'"
+            ).fetchone()
+            self.assertEqual((2, 162), ids)
+        finally:
+            connection.close()
+
+        pool.build_archive(
+            self.fixture.database,
+            self.fixture.evidence,
+            self.output / "rolling-161.zip",
+        )
+        manifest = pool.validate_archive(self.output / "rolling-161.zip")
+        self.assertEqual(805, manifest["totalCanonicalRecords"])
+        self.assertEqual(1_610, manifest["totalEvidenceReferences"])
+        self.assertTrue(all(value == 161 for value in manifest["streamCounts"].values()))
+
+    def test_device_history_with_a_gap_inside_latest161_is_blocked(self):
+        self.fixture.database.unlink()
+        for evidence_file in self.fixture.evidence.iterdir():
+            evidence_file.unlink()
+        self.fixture.make_database(per_stream=162)
+
+        connection = sqlite3.connect(self.fixture.database)
+        try:
+            connection.execute(
+                "DELETE FROM canonical_draw_evidence WHERE draw_id='00100'"
+            )
+            connection.execute(
+                "DELETE FROM canonical_draws WHERE draw_id='00100'"
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        with self.assertRaisesRegex(
+            pool.PoolValidationError,
+            "latest 161 verified TRUE Draw IDs contain a gap",
+        ):
+            merge.retain_latest_canonical_window(
+                self.fixture.database,
+                self.fixture.evidence,
+            )
+
 if __name__ == "__main__":
     unittest.main()
