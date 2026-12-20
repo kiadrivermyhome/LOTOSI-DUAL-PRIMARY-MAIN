@@ -53,7 +53,6 @@ def ready_report():
         "dataPoolValidation": {
             "status": "READY",
             "minimumDrawsPerStream": 161,
-            "minimumDrawsPerStream": 161,
             "canonicalHistoryPolicy": "FULL_VERIFIED_APPEND_ONLY",
             "totalCanonicalRecords": canonical_rows,
             "totalEvidenceReferences": evidence_refs,
