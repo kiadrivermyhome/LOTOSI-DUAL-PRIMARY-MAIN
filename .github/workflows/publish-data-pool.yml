@@ -153,8 +153,10 @@ jobs:
           {
             echo '## LOTOSI Data Pool publication'
             echo
-            echo '- Required history: at least 161 TRUE verified draws for each of the five product streams.'
-            echo '- Required quorum: 2 of 3 active approved providers.'
+            echo '- Canonical retention: FULL_VERIFIED_APPEND_ONLY; no history truncation.'
+            echo '- Training/Feature readiness: latest 161 consecutive TRUE natural Draw IDs per stream.'
+            echo '- RAW intake per acquisition: maximum 200 draw IDs per stream.'
+            echo '- Required quorum: 2 of 4 approved sources.'
             echo '- SQLite schema: version 3.'
             echo '- APK must verify manifest SHA-256 before importing into an empty local database.'
           } >> "$GITHUB_STEP_SUMMARY"
