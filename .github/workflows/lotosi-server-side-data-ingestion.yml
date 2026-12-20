@@ -366,6 +366,32 @@ jobs:
             echo '- APK runtime and AI Training: unchanged.'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  validate-server-ingestion-offline:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install offline parser/test dependencies
+        run: python -m pip install --disable-pip-version-check -r tools/source-audit/requirements.txt
+
+      - name: Compile and run all server-ingestion unit tests without provider requests
+        run: |
+          set -euo pipefail
+          python -m compileall -q tools/server-ingestion
+          python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
+
   validate-live-result-search-pr:
     # Live provider reads are opt-in only to protect approved sources from
     # repeated PR scans and anti-bot throttling. Add the label when explicitly needed.
