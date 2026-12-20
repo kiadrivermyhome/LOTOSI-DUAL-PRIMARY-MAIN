@@ -93,6 +93,79 @@ def payload_for(product: str, variant: int = 0):
     }
 
 
+def make_vietvudanh_parsed_row(product: str, draw_id: int, day: str, slot: str, result: dict):
+    draw_at = parser.slot_anchor_utc(day, slot)
+    retrieved = draw_at + timedelta(minutes=30)
+    files = {
+        "MEGA_6_45": "power645.jsonl",
+        "POWER_6_55": "power655.jsonl",
+        "LOTTO_5_35": "power535.jsonl",
+        "MAX_3D": "3d.jsonl",
+        "MAX_3D_PRO": "3d_pro.jsonl",
+    }
+    url = (
+        "https://raw.githubusercontent.com/vietvudanh/vietlott-data/main/data/"
+        + files[product]
+    )
+    body = (
+        json.dumps({
+            "id": str(draw_id).zfill(5),
+            "date": day,
+            "result": (
+                [int(value) for value in result["mainNumbers"]]
+                + ([int(result["specialNumber"])] if result.get("specialNumber") else [])
+            ) if product in {"MEGA_6_45", "POWER_6_55", "LOTTO_5_35"}
+            else {
+                "Giai dac biet": result["prizeGroups"]["SPECIAL"],
+                "Giai nhat": result["prizeGroups"]["FIRST"],
+                "Giai nhi": result["prizeGroups"]["SECOND"],
+                "Giai ba": result["prizeGroups"]["THIRD"],
+            },
+        }, ensure_ascii=False) + "\n"
+    ).encode("utf-8")
+    raw_sha = parser.sha256(body)
+    row = parser.ParsedDraw(
+        source="VIETVUDANH_GITHUB",
+        product_id=product,
+        draw_id=str(draw_id).zfill(5),
+        draw_date=day,
+        draw_slot=slot,
+        result=result,
+        normalized_result=parser.normalized_result(product, result),
+        draw_at_utc=draw_at.isoformat().replace("+00:00", "Z"),
+        retrieved_at_utc=retrieved.isoformat().replace("+00:00", "Z"),
+        raw_sha256=raw_sha,
+        raw_bytes=len(body),
+        requested_url=url,
+        final_url=url,
+        http_status=200,
+        response_headers={"content-type": "text/plain; charset=utf-8"},
+        capture_id=f"CAPTURE:VIETVUDANH_GITHUB:{product}:{draw_id}:{raw_sha}",
+        evidence_record_id="",
+    )
+    row = replace(row, evidence_record_id=parser.sha256(parser.encode_evidence_v4(row)))
+    body_path = f"raw/VIETVUDANH_GITHUB/{product}/{raw_sha}.body"
+    capture = {
+        "captureId": row.capture_id,
+        "source": "VIETVUDANH_GITHUB",
+        "product": product,
+        "role": "VIETVUDANH_JSONL_DATASET",
+        "classification": "UNPARSED_VIETVUDANH_JSONL_DATASET",
+        "parserStatus": "NOT_APPLIED",
+        "quorumStatus": "NOT_EVALUATED",
+        "canonicalAdmission": False,
+        "requestedUrl": url,
+        "finalUrl": url,
+        "httpStatus": 200,
+        "retrievedAtUtc": row.retrieved_at_utc,
+        "responseHeaders": row.response_headers,
+        "bodyBytes": len(body),
+        "sha256": raw_sha,
+        "bodyPath": body_path,
+    }
+    return row, body, capture
+
+
 class CanonicalSqliteBuilderTests(unittest.TestCase):
     def test_sqlite_v3_admits_only_true_pair_and_keeps_pending_conflict_and_dissent_in_audit(self):
         records = []
@@ -143,6 +216,60 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                 self.assertEqual([], db.execute("PRAGMA foreign_key_check").fetchall())
             finally:
                 db.close()
+
+
+    def test_vietvudanh_jsonl_pair_passes_stored_evidence_admission(self):
+        product = "MEGA_6_45"
+        draw_id = 1603
+        day = "2026-12-15"
+        slot = "EVENING"
+        result = payload_for(product)
+
+        html_row, html_body, html_capture = make_parsed_row(
+            "XSKT_COM_VN", product, draw_id, day, slot, result
+        )
+        vvd_row, vvd_body, vvd_capture = make_vietvudanh_parsed_row(
+            product, draw_id, day, slot, result
+        )
+        records = [html_row, vvd_row]
+        audits = parser.verify_reconciliation(records)
+        self.assertEqual(1, len(audits))
+        self.assertEqual("TRUE", audits[0].status)
+        self.assertEqual(
+            {"XSKT_COM_VN", "VIETVUDANH_GITHUB"},
+            set(audits[0].agreeing_sources),
+        )
+
+        manifest = {"captures": [html_capture, vvd_capture]}
+        bodies = {
+            html_capture["bodyPath"]: html_body,
+            vvd_capture["bodyPath"]: vvd_body,
+        }
+        blockers = builder.stored_evidence_admission_blockers(
+            records, audits, manifest, bodies
+        )
+        self.assertEqual([], blockers)
+
+        with tempfile.TemporaryDirectory(prefix="lotosi-vvd-canonical-") as temp:
+            database = Path(temp) / "database" / "lotosi-canonical-history.db"
+            counts = builder.build_sqlite_database(
+                records, audits, [], database
+            )
+            self.assertEqual(1, counts["canonicalRows"])
+            self.assertEqual(2, counts["canonicalEvidenceReferences"])
+            connection = sqlite3.connect(database)
+            try:
+                sources = {
+                    row[0] for row in connection.execute(
+                        "SELECT source_id FROM canonical_draw_evidence"
+                    )
+                }
+                self.assertEqual(
+                    {"XSKT_COM_VN", "VIETVUDANH_GITHUB"},
+                    sources,
+                )
+            finally:
+                connection.close()
 
     def test_real_build_entrypoint_stops_before_creating_sqlite_when_any_stream_is_short(self):
         manifest = raw_lake.empty_manifest()
