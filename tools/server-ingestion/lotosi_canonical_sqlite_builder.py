@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build LOTOSI SQLite v3 with exactly 161 latest consecutive verified TRUE draws per stream.
+"""Build LOTOSI SQLite v3 with full RAW-window Canonical history and latest-161 readiness.
 
 The resulting directory is staging input for the existing manual
 publish-data-pool workflow. This script never publishes a Release or changes APK data.
