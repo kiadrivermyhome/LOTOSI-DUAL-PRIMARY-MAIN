@@ -88,9 +88,9 @@ Do not use province, region, station, or regional draw identity as a LOTOSI prod
 - A source with no configured adapter is recorded as `UNAVAILABLE: adapter not configured`, never `NOT_PUBLISHED`. It cannot be counted as a negative publication response or authorize fallback to an older draw.
 - Reconcile only records sharing the same product and canonical draw identity, including exact draw date/time and slot.
 - A source that is unavailable or has not published a draw is not, by itself, a conflict.
-- If at least two primary sources match, set verification `TRUE` and preserve all available source evidence. Training Admission remains a separate gate and is not implied by `TRUE` alone.
+- If at least two approved sources match, set verification `TRUE` and preserve all available source evidence. Training Admission remains a separate gate and is not implied by `TRUE` alone.
 - If fewer than two approved sources match, do not mark `TRUE`; keep the record pending/unverified and exclude it from training.
-- If a third source disagrees while two primary sources match, retain the disagreement as an audit discrepancy; do not silently delete the evidence. The 2-of-4 decision remains the admission rule.
+- If a third or fourth source disagrees while two approved sources match, retain the disagreement as an audit discrepancy; do not silently delete the evidence. The 2-of-4 decision remains the admission rule.
 - If there is no matching pair, mark pending/conflict as appropriate and exclude from training.
 - Every capture must retain source identity, canonical draw identity, retrieved-at time, parser version and SHA-256 evidence. Keep an auditable verification receipt.
 
@@ -126,7 +126,7 @@ The active third primary source is **Xổ Số Minh Ngọc**, canonical host `xo
 - Max 3D: https://xosominhngoc.net.vn/max3d
 - Max 3D Pro: https://xosominhngoc.net.vn/max3dpro
 
-The old XoSo.xyz enum identity is retained only to decode historical immutable evidence; it is excluded from the active primary-source set and cannot contribute to 2-of-3 verification or training admission. Do not treat old XoSo.xyz evidence as Minh Ngoc evidence. The Minh Ngoc production adapter and live parser fixtures remain pending direct HTTP payload capture and validation.
+The old XoSo.xyz enum identity is retained only to decode historical immutable evidence; it is excluded from the active approved-source set and cannot contribute to 2-of-4 verification or training admission. Do not treat old XoSo.xyz evidence as Minh Ngoc evidence. The Minh Ngoc production adapter and live parser fixtures remain pending direct HTTP payload capture and validation.
 
 ## Adapter discovery notes — 2026-12-04
 
@@ -150,7 +150,7 @@ The following public page routes and presentation shapes have been observed duri
 
 ### Remaining gate before production adapter implementation
 
-Search-indexed page text and rendered browser extracts are not raw HTTP response fixtures. They are insufficient to validate CSS selectors, embedded JSON/API payloads, pagination, anti-bot responses, or parser stability. Before enabling network adapters, capture representative raw HTTP responses from all three approved providers for all five products, including both Lotto slots and leading-zero 3D cases. Commit sanitized, immutable fixtures and tests first. Until then, ingestion remains disabled and training admission remains governed by the existing 2-of-3 plus evidence checks.
+Search-indexed page text and rendered browser extracts are not raw HTTP response fixtures. They are insufficient to validate CSS selectors, embedded JSON/API payloads, pagination, anti-bot responses, or parser stability. Before enabling network adapters, capture representative raw HTTP responses from the three HTML providers for all five products plus the five VietVuDanh JSONL datasets, including both Lotto slots and leading-zero 3D cases. Commit sanitized, immutable fixtures and tests first. Until then, ingestion remains disabled and training admission remains governed by the existing 2-of-4 plus evidence checks.
 
 ## Cross-provider page-shape validation — 2026-12-04
 
@@ -167,17 +167,17 @@ These observations strengthen the normalization contract but do not prove stable
 
 - Treat an absent `Age` response header as **metadata missing**, never as `Age: 0` or proof of freshness.
 - A present `Age` value must be exactly one non-negative ASCII decimal delta-seconds value after trimming HTTP optional whitespace. Duplicate, comma-combined, signed, fractional, textual, non-ASCII digit or otherwise malformed values are invalid.
-- A malformed `Age` response is unusable for source reconciliation: it must not count toward the locked 2-of-3 quorum and must not be appended to immutable evidence. Reconciliation may continue only with other independently valid source captures; fewer than two matching valid sources remains pending and cannot write canonical history.
+- A malformed `Age` response is unusable for source reconciliation: it must not count toward the locked 2-of-4 quorum and must not be appended to immutable evidence. Reconciliation may continue only with other independently valid source captures; fewer than two matching valid sources remains pending and cannot write canonical history.
 - A syntactically valid `Age` value is preserved in raw response metadata and immutable evidence exactly as received (apart from the existing header capture normalization); parsing must not overflow or clamp a large numeric value.
 - **No maximum acceptable Age/freshness threshold is currently approved.** Do not invent a numeric cutoff or reject a syntactically valid Age solely because it is large. A separate project-owner policy decision must define any future maximum, its source, units, treatment of missing Age, and exception handling before code implements age-based rejection.
 - `Cache-Control: no-cache`, `Pragma: no-cache` and `useCaches=false` request revalidation but do not prove the origin generated new content. Capture the actual returned `Age`, `Date`, `ETag`, `Last-Modified` and retrieval time as separate facts where available. Retrieval time alone is not source-content freshness proof.
-- Training Admission and canonical history must remain blocked on malformed Age or a missing valid 2-of-3 pair. A quorum `TRUE` by itself is not Training Admission.
+- Training Admission and canonical history must remain blocked on malformed Age or a missing valid 2-of-4 pair. A quorum `TRUE` by itself is not Training Admission.
 
 ## G1 physical-device acceptance boundary — 2026-12-04
 
 - Android Emulator/API 35 tests establish deterministic fixture and SQLite integration only. They do not establish physical-device networking, provider TLS/redirect behavior, or a successful live Manual Refresh.
 - G1 live acceptance requires the Debug APK installed on an actual Android 11+ device; one observed run for all five products and six draw slots; the exact identity, date, slot, each source outcome, raw-body SHA-256, retrieval time and response `Age`/cache metadata; and before/after canonical-history counts.
-- Test positive cases (two valid matching independent primary sources; third source unavailable; third source dissent) and negative cases (no matching pair; malformed Age; identity/product/slot mismatch; chronology rejection; duplicate refresh; existing-row conflict; provider unavailable). Rejected cases may create an audit record, but must not create or overwrite canonical history.
+- Test positive cases (two valid matching independent approved sources; third source unavailable; third source dissent) and negative cases (no matching pair; malformed Age; identity/product/slot mismatch; chronology rejection; duplicate refresh; existing-row conflict; provider unavailable). Rejected cases may create an audit record, but must not create or overwrite canonical history.
 - Research capture manifests and fixture results are audit/research only. They are not canonical history and must not create a Training Receipt, start AI training, or promote a model.
 - The operator must retain screenshots/log export and device/API details for acceptance; no emulator result may be relabelled as physical-device evidence.
 
