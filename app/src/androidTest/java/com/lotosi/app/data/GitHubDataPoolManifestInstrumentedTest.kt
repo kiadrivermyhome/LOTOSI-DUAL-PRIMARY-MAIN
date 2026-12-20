@@ -14,51 +14,74 @@ class GitHubDataPoolManifestInstrumentedTest {
         """
         {
           "format":"LOTOSI_DATA_POOL",
-          "formatVersion":2,
+          "formatVersion":3,
           "status":"READY",
           "databaseSchemaVersion":3,
           "maximumRawDrawsPerStream":200,
-          "maximumDrawsPerStream":161,
-          "canonicalDrawsPerStream":161,
+          "minimumCanonicalDrawsPerStream":161,
+          "canonicalHistoryPolicy":"FULL_VERIFIED_APPEND_ONLY",
           "trainingWindowDraws":161,
           "requiredQuorum":2,
           "activeSources":["XSKT_COM_VN","MINH_CHINH","MINH_NGOC_NET_VN","VIETVUDANH_GITHUB"],
           "sourceCommitSha":"0123456789abcdef0123456789abcdef01234567",
-          "totalCanonicalRecords":805,
-          "totalEvidenceReferences":1610,
-          "evidenceMetadataRecordCount":1610,
-          "rawEvidenceBlobCount":1932,
+          "totalCanonicalRecords":931,
+          "totalEvidenceReferences":1862,
+          "evidenceMetadataRecordCount":1862,
+          "rawEvidenceBlobCount":2200,
           "archiveBytes":1024,
           "archiveSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "downloadUrl":"https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/releases/download/data-pool-current/LOTOSI_DATA_POOL_test.zip",
           "streamCounts":{
-            "POWER_6_55::EVENING":161,
+            "POWER_6_55::EVENING":180,
             "MAX_3D_PRO::EVENING":161,
-            "MEGA_6_45::EVENING":161,
-            "MAX_3D::EVENING":161,
-            "LOTTO_5_35::ALL_SESSIONS":161
+            "MEGA_6_45::EVENING":200,
+            "MAX_3D::EVENING":190,
+            "LOTTO_5_35::ALL_SESSIONS":200
           }
         }
         """.trimIndent()
     )
 
+    private fun legacyManifest(): JSONObject {
+        val json = manifest()
+        val counts = json.getJSONObject("streamCounts")
+        for (scope in listOf(
+            "POWER_6_55::EVENING",
+            "MAX_3D_PRO::EVENING",
+            "MEGA_6_45::EVENING",
+            "MAX_3D::EVENING",
+            "LOTTO_5_35::ALL_SESSIONS"
+        )) counts.put(scope, 161)
+        return json
+            .put("formatVersion", 2)
+            .put("maximumDrawsPerStream", 161)
+            .put("canonicalDrawsPerStream", 161)
+            .put("totalCanonicalRecords", 805)
+            .put("totalEvidenceReferences", 1610)
+            .put("evidenceMetadataRecordCount", 1610)
+            .also {
+                it.remove("minimumCanonicalDrawsPerStream")
+                it.remove("canonicalHistoryPolicy")
+            }
+    }
+
     @Test
-    fun acceptsFiveStreamsWithTheExact161CanonicalAnd200RawContracts() {
+    fun acceptsFullCanonicalHistoryAbove161WhileTrainingWindowRemains161() {
         val parsed = GitHubDataPoolManifest.parse(manifest())
-        assertEquals(805, parsed.totalCanonicalRecords)
+        assertEquals(931, parsed.totalCanonicalRecords)
         assertEquals(5, parsed.streamCounts.size)
-        assertTrue(parsed.streamCounts.values.all { it == 161 })
+        assertTrue(parsed.streamCounts.values.all { it >= 161 })
         assertEquals(161, parsed.minimumDrawsPerStream)
     }
 
     @Test
-    fun rejectsCanonicalStreamAbove161EvenWhenWithinTheRaw200Limit() {
+    fun acceptsCanonicalHistoryAboveThePerRunRawIntakeLimit() {
         val json = manifest()
-        json.getJSONObject("streamCounts").put("LOTTO_5_35::ALL_SESSIONS", 162)
-        json.put("totalCanonicalRecords", 806)
-        json.put("totalEvidenceReferences", 1612)
-        json.put("evidenceMetadataRecordCount", 1612)
-        assertTrue(runCatching { GitHubDataPoolManifest.parse(json) }.isFailure)
+            .put("totalCanonicalRecords", 1_131)
+            .put("totalEvidenceReferences", 2_262)
+            .put("evidenceMetadataRecordCount", 2_262)
+        json.getJSONObject("streamCounts").put("MEGA_6_45::EVENING", 400)
+        assertEquals(1_131, GitHubDataPoolManifest.parse(json).totalCanonicalRecords)
     }
 
     @Test
@@ -87,8 +110,7 @@ class GitHubDataPoolManifestInstrumentedTest {
 
     @Test
     fun acceptsVersionTwoManifestWithSeparateUnparsedRawLakeInventory() {
-        val json = manifest()
-            .put("formatVersion", 2)
+        val json = legacyManifest()
             .put("unparsedCaptureRecordCount", 321)
             .put("unparsedRawBodyCount", 288)
 
@@ -102,8 +124,7 @@ class GitHubDataPoolManifestInstrumentedTest {
 
     @Test
     fun rejectsUnparsedCaptureManifestWithNoBodyBlobs() {
-        val json = manifest()
-            .put("formatVersion", 2)
+        val json = legacyManifest()
             .put("unparsedCaptureRecordCount", 1)
             .put("unparsedRawBodyCount", 0)
 
@@ -112,8 +133,7 @@ class GitHubDataPoolManifestInstrumentedTest {
 
     @Test
     fun rejectsNegativeUnparsedRawLakeCounts() {
-        val json = manifest()
-            .put("formatVersion", 2)
+        val json = legacyManifest()
             .put("unparsedCaptureRecordCount", -1)
             .put("unparsedRawBodyCount", 1)
 
