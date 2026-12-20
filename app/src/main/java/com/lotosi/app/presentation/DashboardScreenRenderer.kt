@@ -141,21 +141,23 @@ internal class DashboardScreenRenderer(
     private val lotosiZone: ZoneId = LOTOSITime.zoneId
     private val pairwiseDateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
 
-    // LOTOSI reference palette: midnight navy, electric cyan, sapphire and vivid status accents.
-    private val backgroundColor = Color.rgb(3, 11, 29)
-    private val headerColor = Color.rgb(4, 22, 52)
-    private val surfaceColor = Color.rgb(5, 31, 66)
-    private val elevatedColor = Color.rgb(7, 48, 91)
-    private val sapphireColor = Color.rgb(0, 105, 244)
-    private val cyanColor = Color.rgb(0, 211, 255)
-    private val primaryTextColor = Color.rgb(245, 249, 255)
-    private val secondaryTextColor = Color.rgb(190, 210, 234)
-    private val mutedTextColor = Color.rgb(126, 153, 190)
-    private val borderColor = Color.rgb(0, 145, 216)
-    private val successColor = Color.rgb(0, 222, 112)
-    private val warningColor = Color.rgb(255, 194, 0)
-    private val errorColor = Color.rgb(255, 62, 91)
-    private val groupCColor = Color.rgb(190, 72, 255)
+    // All destinations share the approved LOTOSI v1.0.2 design tokens.
+    private val backgroundColor = LOTOSIUiTheme.background
+    private val headerColor = LOTOSIUiTheme.header
+    private val surfaceColor = LOTOSIUiTheme.surface
+    private val elevatedColor = LOTOSIUiTheme.elevated
+    private val sapphireColor = LOTOSIUiTheme.sapphire
+    private val cyanColor = LOTOSIUiTheme.cyan
+    private val primaryTextColor = LOTOSIUiTheme.textPrimary
+    private val secondaryTextColor = LOTOSIUiTheme.textSecondary
+    private val mutedTextColor = LOTOSIUiTheme.textMuted
+    private val borderColor = LOTOSIUiTheme.border
+    private val successColor = LOTOSIUiTheme.success
+    private val warningColor = LOTOSIUiTheme.warning
+    private val errorColor = LOTOSIUiTheme.error
+    private val groupAColor = LOTOSIUiTheme.groupA
+    private val groupBColor = LOTOSIUiTheme.groupB
+    private val groupCColor = LOTOSIUiTheme.groupC
 
     private var state = DashboardUiState()
     private var destination = Destination.HOME
@@ -173,7 +175,10 @@ internal class DashboardScreenRenderer(
     init {
         root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(backgroundColor)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                LOTOSIUiTheme.screenGradient
+            )
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -280,7 +285,7 @@ internal class DashboardScreenRenderer(
         setPadding(dp(22), dp(22), dp(22), dp(18))
         background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.rgb(11, 34, 78), headerColor)
+            LOTOSIUiTheme.headerGradient
         )
 
         val brandRow = LinearLayout(context).apply {
@@ -301,15 +306,15 @@ internal class DashboardScreenRenderer(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, 0, 0)
         }
-        brandText.addView(styledText("LOTOSI", 25f, primaryTextColor, true))
-        brandText.addView(styledText("XỔ SỐ KIỂU MỸ", 11f, cyanColor, true))
+        brandText.addView(styledText("LOTOSI v1.0.2", 25f, primaryTextColor, true))
+        brandText.addView(styledText("DỰ BÁO · THỐNG KÊ · PHÂN TÍCH AI", 11f, cyanColor, true))
         brandRow.addView(
             brandText,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         )
 
         val verificationPill = TextView(context).apply {
-            text = "QUORUM\n2 / 3"
+            text = "QUORUM\n2 / 4"
             textSize = 11f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             gravity = Gravity.CENTER
@@ -367,7 +372,7 @@ internal class DashboardScreenRenderer(
             weightedLayout().apply { marginStart = dp(6) }
         )
         facts.addView(
-            factPill("QUORUM 2/3"),
+            factPill("QUORUM 2/4"),
             weightedLayout().apply { marginStart = dp(6) }
         )
         summaryCard.addView(facts)
@@ -448,7 +453,11 @@ internal class DashboardScreenRenderer(
             background = if (update.isRunning) {
                 roundedDrawable(elevatedColor, borderColor, 16)
             } else {
-                roundedGradientDrawable(intArrayOf(Color.rgb(0, 178, 76), Color.rgb(0, 146, 231)), cyanColor, 16)
+                roundedGradientDrawable(
+                    LOTOSIUiTheme.primaryActionGradient,
+                    cyanColor,
+                    LOTOSIUiTheme.PRIMARY_BUTTON_RADIUS_DP
+                )
             }
             minHeight = dp(54)
             setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -463,7 +472,7 @@ internal class DashboardScreenRenderer(
         )
         summaryCard.addView(
             styledText(
-                "Kết quả chỉ được ghi vào lịch sử khi đúng danh tính kỳ quay và vượt qua đối chiếu 2/3. Kỳ chưa công bố, thiếu nguồn hoặc mâu thuẫn không được tự động ghi.",
+                "Kết quả chỉ được ghi vào lịch sử khi đúng danh tính kỳ quay và vượt qua đối chiếu 2/4. Kỳ chưa công bố, thiếu nguồn hoặc mâu thuẫn không được tự động ghi.",
                 11f,
                 secondaryTextColor
             ),
@@ -1000,7 +1009,7 @@ internal class DashboardScreenRenderer(
                     gravity = Gravity.CENTER
                     addView(styledText("✓ ĐÃ LƯU", 9f, successColor, true))
                     addView(
-                        styledText("${record.evidenceCount}/3", 8f, mutedTextColor),
+                        styledText("${record.evidenceCount}/4", 8f, mutedTextColor),
                         LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1596,8 +1605,8 @@ internal class DashboardScreenRenderer(
             orientation = LinearLayout.VERTICAL
         }
         listOf(
-            Triple("A – Trùng 3 số", product.aCount, cyanColor),
-            Triple("B – Trùng 4 số", product.bCount, warningColor),
+            Triple("A – Trùng 3 số", product.aCount, groupAColor),
+            Triple("B – Trùng 4 số", product.bCount, groupBColor),
             Triple("C – Trùng 5 số", product.cCount, groupCColor)
         ).forEach { item ->
             val percentage = if (total > 0) {
@@ -1642,17 +1651,17 @@ internal class DashboardScreenRenderer(
                     setTextColor(if (selectedPairCategory == option.first) primaryTextColor else secondaryTextColor)
                     setPadding(dp(7), dp(10), dp(7), dp(10))
                     val accent = when (option.first) {
-                        "A" -> sapphireColor
-                        "B" -> warningColor
+                        "A" -> groupAColor
+                        "B" -> groupBColor
                         "C" -> groupCColor
                         else -> cyanColor
                     }
                     background = if (selectedPairCategory == option.first) {
                         roundedGradientDrawable(
                             when (option.first) {
-                                "B" -> intArrayOf(Color.rgb(255, 188, 0), Color.rgb(190, 105, 0))
-                                "C" -> intArrayOf(Color.rgb(177, 55, 255), Color.rgb(90, 22, 173))
-                                else -> intArrayOf(Color.rgb(0, 196, 255), sapphireColor)
+                                "B" -> LOTOSIUiTheme.groupBGradient
+                                "C" -> LOTOSIUiTheme.groupCGradient
+                                else -> LOTOSIUiTheme.groupAGradient
                             },
                             accent,
                             14
@@ -2509,10 +2518,11 @@ internal class DashboardScreenRenderer(
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(primaryTextColor)
             background = roundedGlossDrawable(
-            intArrayOf(Color.rgb(0, 100, 152), Color.rgb(5, 37, 77)),
+            LOTOSIUiTheme.metricGradient,
             cyanColor,
             14
         )
+        elevation = dp(2).toFloat()
             minHeight = dp(48)
             setOnClickListener { onRefreshArchive() }
         }
@@ -4198,7 +4208,7 @@ internal class DashboardScreenRenderer(
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(7) }
         )
-        addView(styledText("BẰNG CHỨNG LIÊN KẾT: ${record.evidenceCount}/3", 10f, mutedTextColor))
+        addView(styledText("BẰNG CHỨNG LIÊN KẾT: ${record.evidenceCount}/4", 10f, mutedTextColor))
     }
 
     private fun addPageHeading(title: String, subtitle: String) {
@@ -4243,20 +4253,22 @@ internal class DashboardScreenRenderer(
         orientation = LinearLayout.VERTICAL
         setPadding(dp(17), dp(16), dp(17), dp(16))
         background = roundedGlossDrawable(
-            intArrayOf(Color.rgb(6, 48, 91), Color.rgb(4, 24, 55), Color.rgb(7, 35, 73)),
+            LOTOSIUiTheme.cardGradient,
             cyanColor,
-            20
+            LOTOSIUiTheme.CARD_RADIUS_DP
         )
+        elevation = dp(3).toFloat()
     }
 
     private fun metricCard(label: String, value: String): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(9), dp(11), dp(9), dp(11))
         background = roundedGlossDrawable(
-            intArrayOf(Color.rgb(0, 100, 152), Color.rgb(5, 37, 77)),
+            LOTOSIUiTheme.metricGradient,
             cyanColor,
             14
         )
+        elevation = dp(2).toFloat()
         addView(styledText(label, 9f, secondaryTextColor, true))
         addView(
             styledText(value, 20f, cyanColor, true),
@@ -4311,7 +4323,7 @@ internal class DashboardScreenRenderer(
         view.setTextColor(if (selected) primaryTextColor else secondaryTextColor)
         view.background = if (selected) {
             roundedGradientDrawable(
-                intArrayOf(Color.rgb(0, 176, 255), sapphireColor),
+                LOTOSIUiTheme.primaryActionGradient,
                 cyanColor,
                 13
             )
@@ -4390,7 +4402,7 @@ internal class DashboardScreenRenderer(
         ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
-            setStroke(dp(1), stroke)
+            setStroke(dp(2), stroke)
         }
 
     private fun roundedGradientDrawable(colors: IntArray, stroke: Int, radiusDp: Int): GradientDrawable =
@@ -4411,7 +4423,7 @@ internal class DashboardScreenRenderer(
         }
 
     private fun darkenGradientForContrast(color: Int): Int {
-        val factor = 0.58f
+        val factor = 0.70f
         return Color.rgb(
             (Color.red(color) * factor).toInt(),
             (Color.green(color) * factor).toInt(),
