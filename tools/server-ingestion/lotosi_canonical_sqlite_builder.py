@@ -69,18 +69,52 @@ def _payload_json(product: str, result: dict[str, Any]) -> tuple[str, str]:
 
 
 def _identity_collisions(audits: list[parser.DrawAudit]) -> list[str]:
-    seen: dict[tuple[str, int], tuple[str, str]] = {}
-    collisions: list[str] = []
+    """Reject only natural Draw IDs with more than one independently verified TRUE identity."""
+    verified: dict[tuple[str, int], set[tuple[str, str]]] = {}
+    for audit in audits:
+        if audit.status != "TRUE":
+            continue
+        key = (audit.product_id, int(audit.draw_id))
+        verified.setdefault(key, set()).add((audit.draw_date, audit.draw_slot))
+    collisions = []
+    for (product, draw_id), variants in sorted(verified.items()):
+        if len(variants) > 1:
+            descriptions = ", ".join(
+                f"{draw_date}::{slot}" for draw_date, slot in sorted(variants)
+            )
+            collisions.append(
+                f"{product}/{str(draw_id).zfill(5)}: multiple TRUE date/session identities [{descriptions}]"
+            )
+    return collisions
+
+
+def _non_true_identity_aliases(audits: list[parser.DrawAudit]) -> list[str]:
+    """Describe unverified date/session aliases retained for audit but excluded from Canonical."""
+    variants: dict[
+        tuple[str, int],
+        dict[tuple[str, str], set[str]],
+    ] = {}
     for audit in audits:
         key = (audit.product_id, int(audit.draw_id))
         metadata = (audit.draw_date, audit.draw_slot)
-        prior = seen.setdefault(key, metadata)
-        if prior != metadata:
-            collisions.append(
-                f"{audit.product_id}/{audit.draw_id}: {prior[0]}::{prior[1]} != "
-                f"{metadata[0]}::{metadata[1]}"
-            )
-    return sorted(set(collisions))
+        variants.setdefault(key, {}).setdefault(metadata, set()).add(audit.status)
+
+    aliases = []
+    for (product, draw_id), by_metadata in sorted(variants.items()):
+        if len(by_metadata) < 2:
+            continue
+        verified_variants = [
+            metadata for metadata, statuses in by_metadata.items()
+            if "TRUE" in statuses
+        ]
+        if len(verified_variants) > 1:
+            continue
+        descriptions = ", ".join(
+            f"{draw_date}::{slot} ({'/'.join(sorted(statuses))})"
+            for (draw_date, slot), statuses in sorted(by_metadata.items())
+        )
+        aliases.append(f"{product}/{str(draw_id).zfill(5)}: {descriptions}")
+    return aliases
 
 
 def _schema(db: sqlite3.Connection) -> None:
@@ -404,27 +438,34 @@ def select_canonical_history(
         raw_first = max(1, latest - raw_count + 1)
         training_first = latest - training_count + 1
 
-        by_id: dict[str, parser.DrawAudit] = {}
+        # Keep every RAW-window audit identity, including alternate-date PENDING
+        # observations. For a natural Draw ID, exactly one TRUE date/session variant
+        # is required for Canonical selection; a PENDING/CONFLICT alias cannot veto
+        # that verified pair, but two independently TRUE variants remain fatal.
+        by_id_variants: dict[str, list[parser.DrawAudit]] = {}
         for audit in audits:
             if audit.product_id != product or audit.draw_slot not in slots:
                 continue
             numeric_id = int(audit.draw_id)
             if raw_first <= numeric_id <= latest:
-                if audit.draw_id in by_id:
-                    raise CanonicalBuildBlocked(
-                        f"{scope}: duplicate audit identity for natural Draw ID {audit.draw_id}."
-                    )
-                by_id[audit.draw_id] = audit
+                by_id_variants.setdefault(audit.draw_id, []).append(audit)
+
+        verified_by_id: dict[str, parser.DrawAudit] = {}
+        for draw_id, variants in by_id_variants.items():
+            verified_variants = [item for item in variants if item.status == "TRUE"]
+            if len(verified_variants) > 1:
+                raise CanonicalBuildBlocked(
+                    f"{scope}: natural Draw ID {draw_id} has multiple TRUE date/session identities."
+                )
+            if len(verified_variants) == 1:
+                verified_by_id[draw_id] = verified_variants[0]
 
         required_ids = [
             str(value).zfill(5)
             for value in range(training_first, latest + 1)
         ]
-        missing = [draw_id for draw_id in required_ids if draw_id not in by_id]
-        non_true = [
-            draw_id for draw_id in required_ids
-            if draw_id in by_id and by_id[draw_id].status != "TRUE"
-        ]
+        missing = [draw_id for draw_id in required_ids if draw_id not in by_id_variants]
+        non_true = [draw_id for draw_id in required_ids if draw_id not in verified_by_id]
         if missing or non_true:
             raise CanonicalBuildBlocked(
                 f"{scope}: latest {training_count} Training Draw IDs are not all verified TRUE; "
@@ -432,10 +473,13 @@ def select_canonical_history(
             )
 
         stream_audits = sorted(
-            by_id.values(),
-            key=lambda item: int(item.draw_id),
+            (item for variants in by_id_variants.values() for item in variants),
+            key=lambda item: (int(item.draw_id), item.draw_date, item.draw_slot, item.status),
         )
-        stream_true = [audit for audit in stream_audits if audit.status == "TRUE"]
+        stream_true = [
+            verified_by_id[draw_id]
+            for draw_id in sorted(verified_by_id, key=int)
+        ]
         if len(stream_true) < training_count:
             raise CanonicalBuildBlocked(
                 f"{scope}: only {len(stream_true)} TRUE Canonical rows are available; "
@@ -641,11 +685,16 @@ def build_from_raw_archive(
         # admission is decided only by exact identity, 2-of-4 TRUE, provenance, schema and evidence integrity.
         readiness["rawInputWindow"] = source_report.get("rawCaptureSummary", {}).get("rawDrawWindow", {})
 
+        non_true_aliases = _non_true_identity_aliases(audits)
+        readiness["nonTrueNaturalDrawIdAliasCount"] = len(non_true_aliases)
+        readiness["nonTrueNaturalDrawIdAliases"] = non_true_aliases[:20]
+
         collisions = _identity_collisions(audits)
         if collisions:
             readiness["status"] = "BLOCKED_AMBIGUOUS_NATURAL_DRAW_ID"
             readiness["blockingReasons"].append(
-                "Natural Draw ID collisions across dates/sessions: " + "; ".join(collisions[:20])
+                "Natural Draw ID has multiple independently verified TRUE dates/sessions: "
+                + "; ".join(collisions[:20])
             )
             _write_report(output_dir, readiness)
             _set_github_output(False, readiness["status"])

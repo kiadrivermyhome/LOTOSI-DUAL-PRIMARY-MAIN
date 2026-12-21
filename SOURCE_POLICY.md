@@ -17,6 +17,7 @@
 - When VietVuDanh has no observation for a draw, two matching HTML providers among XSKT, Minh Chính and Minh Ngọc may establish `TRUE`. When VietVuDanh is present, one matching HTML provider is sufficient to form the pair.
 - VietVuDanh JSONL does not publish the Lotto 5/35 session. The parser must bind its Lotto row to `DAY_13` or `NIGHT_21` only when an independent HTML observation has the same product, Draw ID and date. No slot may be inferred from line order or assumed from a date.
 - A `TRUE` receipt is immutable and reused. Existing `TRUE` identities are not re-downloaded or re-compared merely because another provider later becomes available. A `PENDING` receipt may be revisited only when new source evidence arrives; no matching pair remains `PENDING` or `CONFLICT` as appropriate.
+- A `PENDING`/`CONFLICT` date-session alias for a natural Draw ID remains in the reconciliation audit layer and cannot veto a unique exact-identity `TRUE` established by two independent sources. Canonical admission selects that single TRUE variant and retains the unverified alias only as an audit attempt. If two different date/session variants for the same product and natural Draw ID independently reach `TRUE`, Canonical admission fails closed as genuinely ambiguous.
 - The RAW intake limit remains the latest 200 natural Draw IDs per product. Canonical History remains full verified append-only history, and the latest 161 consecutive `TRUE` IDs per stream remain the Training/Feature readiness gate.
 
 ## Source-provider boundary — clarification 2026-12-04

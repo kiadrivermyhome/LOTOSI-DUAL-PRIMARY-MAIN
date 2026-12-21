@@ -13,6 +13,8 @@ The four approved independent sources are:
 
 A result becomes Canonical TRUE when **any two distinct approved sources** match the exact product, natural Draw ID, source-confirmed date, Lotto session where applicable, and normalized result payload. The fixed quorum is **2-of-4**. A third or fourth source may add audit evidence or show dissent, but it is not an additional mandatory vote. TRUE receipts are immutable and reused; they are not re-compared merely because another source later becomes available.
 
+- A `PENDING`/`CONFLICT` date-session alias for a natural Draw ID remains in the reconciliation audit layer and cannot veto a unique exact-identity `TRUE` established by two independent sources. Canonical admission selects that single TRUE variant and retains the unverified alias only as an audit attempt. If two different date/session variants for the same product and natural Draw ID independently reach `TRUE`, Canonical admission fails closed as genuinely ambiguous.
+
 VietVuDanh's JSONL does not identify the Lotto 5/35 session. A JSONL Lotto observation can vote only after an independent HTML observation binds the exact same product, Draw ID and date to `DAY_13` or `NIGHT_21`. The parser must never infer a session from JSONL row order or calendar schedule.
 
 ## Required five product streams
