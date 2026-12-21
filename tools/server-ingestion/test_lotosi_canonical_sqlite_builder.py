@@ -377,7 +377,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         self.assertTrue(any("LOTTO_5_35::ALL_SESSIONS" in item for item in blockers))
         self.assertTrue(any("00162" in item for item in blockers))
 
-    def test_stored_admission_rejects_multiple_matching_captures_from_one_agreeing_source(self):
+    def test_stored_admission_accepts_matching_captures_without_double_voting(self):
         records = []
         captures = []
         bodies = {}
@@ -391,7 +391,9 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         duplicate, duplicate_body, duplicate_capture = make_parsed_row(
             "XSKT_COM_VN", "LOTTO_5_35", 1, "2026-12-15", "DAY_13", payload_for("LOTTO_5_35")
         )
-        # Make the second capture a distinct immutable response for the same source/draw.
+        # A second immutable capture from the same provider repeats the same
+        # identity and payload. It remains a separate evidence object but only
+        # one provider vote is counted.
         duplicate_body = duplicate_body + b"-second-capture"
         duplicate = replace(
             duplicate,
@@ -413,15 +415,61 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         records.append(duplicate)
         captures.append(duplicate_capture)
         bodies[duplicate_capture["bodyPath"]] = duplicate_body
+
         audits = parser.verify_reconciliation(records)
+        self.assertEqual(1, len(audits))
         self.assertEqual("TRUE", audits[0].status)
+        self.assertEqual(("MINH_CHINH", "XSKT_COM_VN"), audits[0].agreeing_sources)
+        self.assertEqual(
+            2,
+            len(audits[0].evidence_record_ids_by_source["XSKT_COM_VN"]),
+        )
+        selected_xskt = parser.representative_source_observation(
+            [row for row in records if row.source == "XSKT_COM_VN"]
+        )
 
         blockers = builder.stored_evidence_admission_blockers(
             records, audits,
             {"captures": captures},
             bodies,
         )
-        self.assertTrue(any("XSKT_COM_VN" in item and "exactly one matching observation" in item for item in blockers))
+        self.assertEqual([], blockers)
+
+        with tempfile.TemporaryDirectory(prefix="lotosi-duplicate-source-evidence-") as temp:
+            database = Path(temp) / "database" / "lotosi-canonical-history.db"
+            counts = builder.build_sqlite_database(records, audits, [], database)
+            self.assertEqual(1, counts["canonicalRows"])
+            self.assertEqual(2, counts["canonicalEvidenceReferences"])
+            connection = sqlite3.connect(database)
+            try:
+                evidence = dict(connection.execute(
+                    "SELECT source_id, evidence_sha256 FROM canonical_draw_evidence"
+                ).fetchall())
+                self.assertEqual(
+                    selected_xskt.evidence_record_id,
+                    evidence["XSKT_COM_VN"],
+                )
+                source_audit = connection.execute(
+                    "SELECT evidence_record_id FROM source_reconciliation_source_audits "
+                    "WHERE source_id='XSKT_COM_VN'"
+                ).fetchone()
+                self.assertEqual(selected_xskt.evidence_record_id, source_audit[0])
+            finally:
+                connection.close()
+
+        # Every repeated capture is still checked, rather than silently ignored.
+        corrupt_duplicate = replace(duplicate, raw_sha256="0" * 64)
+        corrupt_records = [records[0], records[1], corrupt_duplicate]
+        corrupt_audits = parser.verify_reconciliation(corrupt_records)
+        corrupt_blockers = builder.stored_evidence_admission_blockers(
+            corrupt_records, corrupt_audits,
+            {"captures": captures},
+            bodies,
+        )
+        self.assertTrue(any(
+            "XSKT_COM_VN" in item and "SHA-256 or byte count" in item
+            for item in corrupt_blockers
+        ))
 
     def test_pending_natural_draw_id_alias_does_not_veto_a_unique_true_identity(self):
         records = []
