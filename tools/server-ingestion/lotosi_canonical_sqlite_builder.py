@@ -243,7 +243,7 @@ def build_sqlite_database(
             key = (audit.product_id, audit.draw_id, audit.draw_date, audit.draw_slot)
             by_source = rows_by_identity.get(key, {})
             selected: dict[str, parser.ParsedDraw] = {
-                source: source_rows[0]
+                source: parser.representative_source_observation(source_rows)
                 for source, source_rows in by_source.items()
                 if source_rows
             }
@@ -588,58 +588,96 @@ def stored_evidence_admission_blockers(
 
         for source in sorted(audit.agreeing_sources):
             source_rows = by_source.get(source, [])
-            if len(source_rows) != 1:
+            if not source_rows:
+                blockers.append(f"{key}/{source}: no matching source observation is available.")
+                continue
+
+            # A provider contributes one vote regardless of how many immutable
+            # pages/captures repeat the same draw. The receipt must account for
+            # every parsed observation, and each capture must independently pass
+            # provenance, chronology, body-integrity and V4 metadata checks.
+            expected_evidence_ids = tuple(sorted(
+                audit.evidence_record_ids_by_source.get(source, ())
+            ))
+            actual_evidence_ids = tuple(sorted(
+                row.evidence_record_id for row in source_rows
+            ))
+            if actual_evidence_ids != expected_evidence_ids:
                 blockers.append(
-                    f"{key}/{source}: stored admission requires exactly one matching observation; got {len(source_rows)}."
+                    f"{key}/{source}: source-evidence inventory differs from its reconciliation receipt."
                 )
                 continue
-            row = source_rows[0]
-            capture = captures.get(row.capture_id)
-            if capture is None:
-                blockers.append(f"{key}/{source}: immutable RAW capture metadata is missing.")
+            if any(row.normalized_result != expected_normalized for row in source_rows):
+                blockers.append(
+                    f"{key}/{source}: repeated observations from one source disagree with the canonical payload."
+                )
                 continue
-            body = bodies.get(capture.get("bodyPath", ""))
-            if body is None or not body:
-                blockers.append(f"{key}/{source}: immutable RAW body is missing or empty.")
-                continue
-            if parser.sha256(body) != row.raw_sha256 or len(body) != row.raw_bytes:
-                blockers.append(f"{key}/{source}: immutable RAW SHA-256 or byte count does not match the observation.")
-                continue
-            if capture.get("httpStatus") != 200:
-                blockers.append(f"{key}/{source}: stored evidence did not originate from HTTP 200.")
-                continue
-            content_type = str(capture.get("responseHeaders", {}).get("content-type", "")).lower()
-            if source == "VIETVUDANH_GITHUB":
-                if (
-                    capture.get("role") != "VIETVUDANH_JSONL_DATASET"
-                    or not any(
-                        value in content_type
-                        for value in ("text/plain", "application/x-ndjson", "application/json")
+
+            for row in sorted(
+                source_rows,
+                key=lambda item: (
+                    item.retrieved_at_utc,
+                    item.evidence_record_id,
+                    item.capture_id,
+                ),
+            ):
+                capture = captures.get(row.capture_id)
+                if capture is None:
+                    blockers.append(
+                        f"{key}/{source}: immutable RAW capture metadata is missing for {row.evidence_record_id}."
                     )
-                ):
-                    blockers.append(f"{key}/{source}: stored evidence is not an approved VietVuDanh JSONL response.")
                     continue
-            elif "text/html" not in content_type and "application/xhtml+xml" not in content_type:
-                blockers.append(f"{key}/{source}: stored evidence is not an HTML response.")
-                continue
-            try:
-                parser.approved_url(source, row.final_url)
-            except parser.ParseError as error:
-                blockers.append(f"{key}/{source}: {error}")
-                continue
-            retrieved = datetime.fromisoformat(row.retrieved_at_utc.replace("Z", "+00:00")).astimezone(timezone.utc)
-            if retrieved < draw_at or retrieved > evaluated_at:
-                blockers.append(f"{key}/{source}: source retrieval chronology failed.")
-                continue
-            if not parser.PARSER_VERSION:
-                blockers.append(f"{key}/{source}: parser version is missing.")
-                continue
-            if row.normalized_result != expected_normalized:
-                blockers.append(f"{key}/{source}: observation does not match the canonical normalized result.")
-                continue
-            encoded = parser.encode_evidence_v4(row)
-            if parser.sha256(encoded) != row.evidence_record_id:
-                blockers.append(f"{key}/{source}: V4 immutable evidence metadata ID mismatch.")
+                body = bodies.get(capture.get("bodyPath", ""))
+                if body is None or not body:
+                    blockers.append(
+                        f"{key}/{source}: immutable RAW body is missing or empty for {row.evidence_record_id}."
+                    )
+                    continue
+                if parser.sha256(body) != row.raw_sha256 or len(body) != row.raw_bytes:
+                    blockers.append(
+                        f"{key}/{source}: immutable RAW SHA-256 or byte count does not match observation {row.evidence_record_id}."
+                    )
+                    continue
+                if capture.get("httpStatus") != 200:
+                    blockers.append(
+                        f"{key}/{source}: stored evidence did not originate from HTTP 200."
+                    )
+                    continue
+                content_type = str(capture.get("responseHeaders", {}).get("content-type", "")).lower()
+                if source == "VIETVUDANH_GITHUB":
+                    if (
+                        capture.get("role") != "VIETVUDANH_JSONL_DATASET"
+                        or not any(
+                            value in content_type
+                            for value in ("text/plain", "application/x-ndjson", "application/json")
+                        )
+                    ):
+                        blockers.append(
+                            f"{key}/{source}: stored evidence is not an approved VietVuDanh JSONL response."
+                        )
+                        continue
+                elif "text/html" not in content_type and "application/xhtml+xml" not in content_type:
+                    blockers.append(f"{key}/{source}: stored evidence is not an HTML response.")
+                    continue
+                try:
+                    parser.approved_url(source, row.final_url)
+                except parser.ParseError as error:
+                    blockers.append(f"{key}/{source}: {error}")
+                    continue
+                retrieved = datetime.fromisoformat(
+                    row.retrieved_at_utc.replace("Z", "+00:00")
+                ).astimezone(timezone.utc)
+                if retrieved < draw_at or retrieved > evaluated_at:
+                    blockers.append(f"{key}/{source}: source retrieval chronology failed.")
+                    continue
+                if not parser.PARSER_VERSION:
+                    blockers.append(f"{key}/{source}: parser version is missing.")
+                    continue
+                encoded = parser.encode_evidence_v4(row)
+                if parser.sha256(encoded) != row.evidence_record_id:
+                    blockers.append(
+                        f"{key}/{source}: V4 immutable evidence metadata ID mismatch."
+                    )
     return blockers
 
 
