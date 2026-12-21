@@ -1,6 +1,7 @@
 package com.lotosi.app.data
 
 import android.content.ContentUris
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.MediaStore
@@ -17,11 +18,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.FileInputStream
+import java.security.MessageDigest
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.LotteryDataPool
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceObservation
 import com.lotosi.app.domain.StoredSourceEvidence
@@ -260,6 +265,181 @@ class LOTOSIBackupRestoreCoordinatorTest {
         assertEquals(0, repository.storageStats().evidenceReferenceCount)
     }
 
+
+    @Test
+    fun appendsVerifiedFiveStreamDataPoolArchiveToDeviceAndIsIdempotent() {
+        val root = File(fixtureDirectory, "append-public-data-pool")
+        check(root.mkdirs())
+        val databaseSnapshot = File(root, "lotosi-canonical-history.db")
+        val sourceEvidence = FileImmutableEvidenceRepository(File(root, "source-evidence"))
+        val products = listOf(
+            LotteryProduct.POWER_6_55,
+            LotteryProduct.MAX_3D_PRO,
+            LotteryProduct.MEGA_6_45,
+            LotteryProduct.MAX_3D,
+            LotteryProduct.LOTTO_5_35
+        )
+        val evidenceSources = listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH)
+
+        SQLiteDatabase.openOrCreateDatabase(databaseSnapshot.absolutePath, null).use { database ->
+            database.setForeignKeyConstraintsEnabled(true)
+            createDataPoolSnapshotSchema(database)
+            products.forEach { product ->
+                repeat(161) { drawIndex ->
+                    val drawId = (10_001 + drawIndex).toString()
+                    val drawSlot = if (product == LotteryProduct.LOTTO_5_35) {
+                        if (drawIndex % 2 == 0) "DAY_13" else "NIGHT_21"
+                    } else {
+                        "EVENING"
+                    }
+                    val drawAt = fixtureDrawInstant(product, drawIndex)
+                    val identity = DrawIdentity(
+                        productId = product.productId,
+                        drawId = drawId,
+                        drawAt = drawAt,
+                        drawSlot = drawSlot
+                    )
+                    val payload = dataPoolFixturePayload(product, drawIndex)
+                    database.execSQL(
+                        """
+                        INSERT INTO canonical_draws (
+                            product_id, draw_id, draw_at_epoch_ms, draw_slot, pool_id,
+                            payload_kind, payload_data, verification_status, saved_at_epoch_ms
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """.trimIndent(),
+                        arrayOf(
+                            product.productId,
+                            drawId,
+                            drawAt.toEpochMilli(),
+                            drawSlot,
+                            requireNotNull(LotteryDataPool.forProduct(product.productId)).poolId,
+                            payload.kind,
+                            payload.json,
+                            "TRUE",
+                            drawAt.toEpochMilli()
+                        )
+                    )
+
+                    evidenceSources.forEach { source ->
+                        val rawEvidence = "LOTOSI-data-pool-fixture-${source.name}".toByteArray(Charsets.UTF_8)
+                        val rawSha256 = sha256Fixture(rawEvidence)
+                        val sourceUrl = when (source) {
+                            PrimarySource.XSKT_COM_VN -> "https://xskt.com.vn/results/${product.productId}/$drawId"
+                            PrimarySource.MINH_CHINH -> "https://minhchinh.com.vn/results/${product.productId}/$drawId"
+                            else -> error("Unexpected fixture provider.")
+                        }
+                        val storedEvidence = StoredSourceEvidence(
+                            observation = SourceObservation(
+                                source = source,
+                                identity = identity,
+                                normalizedResult = payload.normalized,
+                                retrievedAt = drawAt.plusSeconds(3_600),
+                                parserVersion = "data-pool-append-integration-v1",
+                                sha256 = rawSha256
+                            ),
+                            sourceUrl = sourceUrl,
+                            rawEvidence = rawEvidence,
+                            requestedUrl = sourceUrl,
+                            httpStatusCode = 200,
+                            responseHeaders = mapOf("content-type" to "text/html")
+                        )
+                        val evidenceRecordId = sourceEvidence.append(storedEvidence)
+                        database.execSQL(
+                            """
+                            INSERT INTO canonical_draw_evidence (
+                                product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id, evidence_sha256
+                            ) VALUES (?, ?, ?, ?, ?, ?)
+                            """.trimIndent(),
+                            arrayOf(
+                                product.productId,
+                                drawId,
+                                drawAt.toEpochMilli(),
+                                drawSlot,
+                                source.name,
+                                evidenceRecordId
+                            )
+                        )
+                    }
+                }
+            }
+            database.execSQL("PRAGMA user_version = 3")
+        }
+
+        val exportedEvidence = File(root, "exported-evidence")
+        assertEquals(1_610, sourceEvidence.exportVerifiedFilesTo(exportedEvidence))
+        val sourceFiles = mutableListOf(
+            LOTOSIBackupSourceFile("database/lotosi-canonical-history.db", databaseSnapshot)
+        )
+        exportedEvidence.listFiles().orEmpty().sortedBy { it.name }.forEach { file ->
+            sourceFiles += LOTOSIBackupSourceFile(
+                "app_files/master-raw-lake/verified-source-evidence/${file.name}",
+                file
+            )
+        }
+        val archive = File(root, "data-pool.zip")
+        val archiveSummary = LOTOSIBackupArchiveBuilder().build(
+            outputFile = archive,
+            metadata = LOTOSIBackupArchiveMetadata(
+                createdAtUtc = "2026-12-22T00:00:00Z",
+                appVersionName = "1.0.2",
+                appVersionCode = 3L
+            ),
+            sourceFiles = sourceFiles
+        )
+
+        val localEvidence = FileImmutableEvidenceRepository(File(root, "device-evidence"))
+        val localUnparsed = FileRawWebsiteCaptureRepository(File(root, "device-unparsed"))
+        val coordinator = LOTOSIBackupRestoreCoordinator(context, repository)
+
+        val first = coordinator.appendPublicDataPoolFrom(
+            source = FileInputStream(archive),
+            expectedArchiveSha256 = archiveSummary.archiveSha256,
+            expectedCanonicalRecordCount = 805,
+            expectedEvidenceReferenceCount = 1_610,
+            expectedEvidenceMetadataRecordCount = 1_610,
+            expectedRawEvidenceBlobCount = 2,
+            expectedUnparsedCaptureCount = 0,
+            expectedUnparsedBodyCount = 0,
+            evidenceRepository = localEvidence,
+            rawCaptureRepository = localUnparsed
+        )
+        assertEquals(805, first.canonicalRecordsAdded)
+        assertEquals(1_610, first.evidenceReferencesAdded)
+        assertEquals(0, first.auditAttemptsAdded)
+        assertEquals(805, repository.storageStats().recordCount)
+        assertEquals(1_610, repository.storageStats().evidenceReferenceCount)
+        assertEquals(1_610, localEvidence.storageStats().recordCount)
+        assertEquals(2, localEvidence.storageStats().rawBlobCount)
+        assertEquals(0, localUnparsed.listCaptureIds().size)
+        assertEquals(0, localUnparsed.bodyBlobCount())
+        products.forEach { product ->
+            assertEquals(161, repository.storageStats().recordsByProduct[product.productId])
+        }
+        val lottoRows = repository.readHistory(productId = LotteryProduct.LOTTO_5_35.productId)
+        assertEquals(161, lottoRows.size)
+        assertEquals(setOf("DAY_13", "NIGHT_21"), lottoRows.map { it.identity.drawSlot }.toSet())
+        assertEquals("10001", lottoRows.first().identity.drawId)
+        assertEquals("10161", lottoRows.last().identity.drawId)
+
+        val replay = coordinator.appendPublicDataPoolFrom(
+            source = FileInputStream(archive),
+            expectedArchiveSha256 = archiveSummary.archiveSha256,
+            expectedCanonicalRecordCount = 805,
+            expectedEvidenceReferenceCount = 1_610,
+            expectedEvidenceMetadataRecordCount = 1_610,
+            expectedRawEvidenceBlobCount = 2,
+            expectedUnparsedCaptureCount = 0,
+            expectedUnparsedBodyCount = 0,
+            evidenceRepository = localEvidence,
+            rawCaptureRepository = localUnparsed
+        )
+        assertEquals(0, replay.canonicalRecordsAdded)
+        assertEquals(0, replay.evidenceReferencesAdded)
+        assertEquals(805, repository.storageStats().recordCount)
+        assertEquals(1_610, repository.storageStats().evidenceReferenceCount)
+        assertEquals(1_610, localEvidence.storageStats().recordCount)
+    }
+
     @Test
     fun wrongPasswordIsRejectedBeforeAnyDatabaseOrPersistentFileIsRestored() {
         val archive = createEmptyStoreBackup()
@@ -319,6 +499,157 @@ class LOTOSIBackupRestoreCoordinatorTest {
      * checkpoint preferences exercised by this restore test, so cancel and await
      * that work before resetting the fixture or asserting an exact restored map.
      */
+
+    private data class DataPoolFixturePayload(
+        val kind: String,
+        val json: String,
+        val normalized: String
+    )
+
+    private fun createDataPoolSnapshotSchema(database: SQLiteDatabase) {
+        database.execSQL(
+            """
+            CREATE TABLE canonical_draws (
+                product_id TEXT NOT NULL,
+                draw_id TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL,
+                pool_id TEXT NOT NULL,
+                payload_kind TEXT NOT NULL,
+                payload_data TEXT NOT NULL,
+                verification_status TEXT NOT NULL CHECK (verification_status = 'TRUE'),
+                saved_at_epoch_ms INTEGER,
+                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+            )
+            """.trimIndent()
+        )
+        database.execSQL(
+            """
+            CREATE TABLE canonical_draw_evidence (
+                product_id TEXT NOT NULL,
+                draw_id TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                evidence_sha256 TEXT NOT NULL CHECK (length(evidence_sha256) = 64),
+                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id),
+                FOREIGN KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                    REFERENCES canonical_draws(product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                    ON DELETE RESTRICT
+            )
+            """.trimIndent()
+        )
+        database.execSQL(
+            """
+            CREATE TABLE source_reconciliation_audits (
+                attempt_id TEXT PRIMARY KEY NOT NULL,
+                product_id TEXT NOT NULL,
+                draw_id TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL,
+                evaluated_at_iso TEXT NOT NULL,
+                verification_status TEXT,
+                training_eligible INTEGER NOT NULL CHECK (training_eligible IN (0, 1)),
+                agreeing_sources TEXT NOT NULL,
+                dissenting_sources TEXT NOT NULL,
+                unusable_sources TEXT NOT NULL,
+                verification_reason TEXT NOT NULL,
+                detail TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        database.execSQL(
+            """
+            CREATE TABLE source_reconciliation_source_audits (
+                attempt_id TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                outcome TEXT NOT NULL,
+                evidence_record_id TEXT,
+                normalized_result TEXT,
+                retrieved_at_iso TEXT,
+                parser_version TEXT,
+                raw_sha256 TEXT,
+                PRIMARY KEY (attempt_id, source_id),
+                FOREIGN KEY (attempt_id)
+                    REFERENCES source_reconciliation_audits(attempt_id)
+                    ON DELETE RESTRICT,
+                CHECK (evidence_record_id IS NULL OR length(evidence_record_id) = 64)
+            )
+            """.trimIndent()
+        )
+    }
+
+    private fun dataPoolFixturePayload(
+        product: LotteryProduct,
+        drawIndex: Int
+    ): DataPoolFixturePayload = when (product) {
+        LotteryProduct.MEGA_6_45,
+        LotteryProduct.POWER_6_55,
+        LotteryProduct.LOTTO_5_35 -> {
+            val count = requireNotNull(product.mainNumberCount)
+            val maximum = requireNotNull(product.mainNumberMax)
+            val mainNumbers = (0 until count).map { position ->
+                ((drawIndex * 11 + position * 7) % maximum + 1).toString()
+            }
+            val specialNumber = when (product) {
+                LotteryProduct.MEGA_6_45 -> null
+                LotteryProduct.POWER_6_55 -> (1..maximum)
+                    .first { it.toString() !in mainNumbers }
+                    .toString()
+                LotteryProduct.LOTTO_5_35 -> (drawIndex % 12 + 1).toString()
+                else -> error("Unexpected number-draw product.")
+            }
+            val json = JSONObject()
+                .put("mainNumbers", JSONArray(mainNumbers))
+                .put("specialNumber", specialNumber ?: JSONObject.NULL)
+                .toString()
+            DataPoolFixturePayload(
+                kind = "NUMBER_DRAW",
+                json = json,
+                normalized = mainNumbers.joinToString(",") +
+                    if (specialNumber == null) "" else "|S:$specialNumber"
+            )
+        }
+        LotteryProduct.MAX_3D,
+        LotteryProduct.MAX_3D_PRO -> {
+            val counts = linkedMapOf("SPECIAL" to 2, "FIRST" to 4, "SECOND" to 6, "THIRD" to 8)
+            val groups = counts.mapValues { (group, count) ->
+                (0 until count).map { position ->
+                    ((drawIndex * 23 + group.length * 31 + position) % 1_000)
+                        .toString()
+                        .padStart(3, '0')
+                }
+            }
+            val json = JSONObject().apply {
+                groups.toSortedMap().forEach { (group, values) ->
+                    put(group, JSONArray(values))
+                }
+            }.toString()
+            DataPoolFixturePayload(
+                kind = "THREE_DIGIT_DRAW",
+                json = json,
+                normalized = groups.toSortedMap().entries.joinToString("|") { entry ->
+                    "${entry.key}:${entry.value.joinToString(",")}"
+                }
+            )
+        }
+    }
+
+    private fun fixtureDrawInstant(product: LotteryProduct, drawIndex: Int): Instant {
+        val base = Instant.parse("2026-12-01T00:00:00Z")
+        val elapsedHours = if (product == LotteryProduct.LOTTO_5_35) {
+            (drawIndex / 2 * 24 + if (drawIndex % 2 == 0) 6 else 14).toLong()
+        } else {
+            (drawIndex * 24L) + 18L
+        }
+        return base.plusSeconds(elapsedHours * 3_600L)
+    }
+
+    private fun sha256Fixture(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
     private fun stopAutomaticSyncForTest() {
         val manager = WorkManager.getInstance(context)
         val deadline = SystemClock.elapsedRealtime() +
