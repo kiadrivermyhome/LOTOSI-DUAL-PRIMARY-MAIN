@@ -384,15 +384,138 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         )
         self.assertTrue(any("XSKT_COM_VN" in item and "exactly one matching observation" in item for item in blockers))
 
-    def test_natural_draw_id_with_two_dates_or_slots_blocks_sqlite_build(self):
+    def test_pending_natural_draw_id_alias_does_not_veto_a_unique_true_identity(self):
         records = []
-        for day, slot in (("2026-12-15", "DAY_13"), ("2026-12-15", "NIGHT_21")):
-            row, _, _ = make_parsed_row("XSKT_COM_VN", "LOTTO_5_35", 1070, day, slot, payload_for("LOTTO_5_35"))
+        product = "MEGA_6_45"
+        draw_id = 1598
+        true_day = "2026-12-04"
+        alias_day = "2026-12-06"
+        for source in ("XSKT_COM_VN", "MINH_CHINH"):
+            row, _, _ = make_parsed_row(
+                source, product, draw_id, true_day, "EVENING", payload_for(product)
+            )
             records.append(row)
+        pending_row, _, _ = make_parsed_row(
+            "MINH_NGOC_NET_VN", product, draw_id, alias_day, "EVENING",
+            payload_for(product, variant=1),
+        )
+        records.append(pending_row)
+
         audits = parser.verify_reconciliation(records)
-        with tempfile.TemporaryDirectory(prefix="lotosi-ambiguous-id-") as temp:
-            with self.assertRaisesRegex(builder.CanonicalBuildBlocked, "more than one date/session"):
+        self.assertEqual(
+            {true_day: "TRUE", alias_day: "PENDING"},
+            {audit.draw_date: audit.status for audit in audits},
+        )
+        self.assertEqual([], builder._identity_collisions(audits))
+        self.assertEqual(1, len(builder._non_true_identity_aliases(audits)))
+
+        with tempfile.TemporaryDirectory(prefix="lotosi-pending-id-alias-") as temp:
+            database = Path(temp) / "lotosi.db"
+            counts = builder.build_sqlite_database(records, audits, [], database)
+            self.assertEqual(1, counts["canonicalRows"])
+            self.assertEqual(2, counts["auditAttempts"])
+            db = sqlite3.connect(database)
+            try:
+                self.assertEqual(
+                    1,
+                    db.execute(
+                        "SELECT COUNT(*) FROM canonical_draws WHERE product_id=? AND draw_id=?",
+                        (product, str(draw_id).zfill(5)),
+                    ).fetchone()[0],
+                )
+                statuses = {
+                    row[0]: row[1]
+                    for row in db.execute(
+                        "SELECT verification_status, COUNT(*) FROM source_reconciliation_audits "
+                        "GROUP BY verification_status"
+                    )
+                }
+                self.assertEqual({"TRUE": 1, "PENDING": 1}, statuses)
+            finally:
+                db.close()
+
+    def test_two_true_natural_draw_id_variants_still_block_sqlite_build(self):
+        records = []
+        product = "LOTTO_5_35"
+        draw_id = 1070
+        for slot in ("DAY_13", "NIGHT_21"):
+            for source in ("XSKT_COM_VN", "MINH_CHINH"):
+                row, _, _ = make_parsed_row(
+                    source, product, draw_id, "2026-12-15", slot,
+                    payload_for(product),
+                )
+                records.append(row)
+        audits = parser.verify_reconciliation(records)
+        self.assertEqual(2, sum(audit.status == "TRUE" for audit in audits))
+        self.assertEqual(1, len(builder._identity_collisions(audits)))
+        with tempfile.TemporaryDirectory(prefix="lotosi-ambiguous-true-id-") as temp:
+            with self.assertRaisesRegex(
+                builder.CanonicalBuildBlocked, "multiple TRUE date/session identities"
+            ):
                 builder.build_sqlite_database(records, audits, [], Path(temp) / "lotosi.db")
+
+    def test_canonical_window_preserves_pending_id_alias_beside_unique_true_draw(self):
+        records = []
+        start = datetime(2026, 1, 1)
+        products = [value[0] for value in parser.STREAMS.values()]
+        for product in products:
+            for draw_number in range(1, 162):
+                day = (start + timedelta(days=draw_number - 1)).date().isoformat()
+                slot = (
+                    "DAY_13" if draw_number % 2 else "NIGHT_21"
+                ) if product == "LOTTO_5_35" else "EVENING"
+                result = payload_for(product)
+                for source in ("XSKT_COM_VN", "MINH_CHINH"):
+                    row, _, _ = make_parsed_row(
+                        source, product, draw_number, day, slot, result
+                    )
+                    records.append(row)
+
+        alias_row, _, _ = make_parsed_row(
+            "MINH_NGOC_NET_VN",
+            "MEGA_6_45",
+            158,
+            (start + timedelta(days=159)).date().isoformat(),
+            "EVENING",
+            payload_for("MEGA_6_45", variant=1),
+        )
+        records.append(alias_row)
+        audits = parser.verify_reconciliation(records)
+        source_report = {
+            "sourceQuorumWindowReady": True,
+            "streams": {
+                scope: {
+                    "latestObservedDrawId": "00161",
+                    "latestTrueDrawId": "00161",
+                    "latestContiguousTrueDrawCount": 161,
+                    "minimumRequired": 161,
+                    "quorumWindowReady": True,
+                }
+                for scope in parser.STREAMS
+            },
+            "rawCaptureSummary": {
+                "rawDrawWindow": {
+                    product: {
+                        "windowLimit": 200,
+                        "drawCount": 161,
+                        "latestDrawId": "00161",
+                        "oldestDrawId": "00001",
+                    }
+                    for product in parser.PRODUCTS
+                }
+            },
+        }
+
+        selected, windows = builder.select_canonical_history(audits, source_report)
+        self.assertEqual(806, len(selected))
+        mega_aliases = [
+            audit for audit in selected
+            if audit.product_id == "MEGA_6_45" and audit.draw_id == "00158"
+        ]
+        self.assertEqual(["PENDING", "TRUE"], sorted(audit.status for audit in mega_aliases))
+        self.assertEqual(161, windows["MEGA_6_45::EVENING"]["canonicalHistoryDrawCount"])
+        self.assertEqual(162, windows["MEGA_6_45::EVENING"]["canonicalAuditIdentityCount"])
+        self.assertEqual(161, windows["MEGA_6_45::EVENING"]["trainingWindowDraws"])
 
     def test_latest_200_raw_and_latest_161_canonical_windows_are_independent_for_five_products(self):
         products = ["POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"]
