@@ -234,4 +234,33 @@ class TrainingHistoryWindowPolicyTest {
         }
     }
 
+    @Test
+    fun trainingReadinessUses161DrawIdsWithoutA365DayCalendarGate() {
+        LotteryProduct.entries.forEach { product ->
+            val draws = sequentialDraws(product.productId, 161)
+            val calendarSpanDays = java.time.Duration.between(
+                draws.minOf { it.identity.drawAt },
+                draws.maxOf { it.identity.drawAt }
+            ).toDays()
+
+            assertTrue(
+                product.productId + " fixture must be materially shorter than 365 days.",
+                calendarSpanDays < 90
+            )
+
+            val selection = TrainingHistoryWindowPolicy.selectInputWindow(
+                product.productId,
+                draws,
+                Instant.parse("2026-12-11T23:59:00Z")
+            )
+            assertTrue(product.productId + ": " + selection.reason, selection.ready)
+            assertEquals(161, selection.selectedDraws.size)
+
+            val decision = TrainingHistoryWindowPolicy.evaluate(snapshot(product.productId, draws))
+            assertTrue(product.productId + ": " + decision.reason, decision.eligible)
+            assertEquals(161, decision.requiredDrawCount)
+            assertEquals(161, decision.observedDrawCount)
+        }
+    }
+
 }
