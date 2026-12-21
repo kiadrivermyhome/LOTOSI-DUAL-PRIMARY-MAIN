@@ -333,6 +333,93 @@ class DirectResultSearchTests(unittest.TestCase):
         self.assertEqual([], rejected)
         self.assertIn("did not contain a recognized no-result marker", error)
 
+    def test_lotto_no_result_is_cached_same_day_then_retried_for_yesterday_next_day(self):
+        manifest = raw.empty_manifest()
+        bodies = {}
+        requests = []
+        no_result_body = (
+            "<html><body>Không có kết quả nào được tìm thấy!</body></html>"
+        ).encode("utf-8")
+
+        def dated_lotto_url(source, product, day):
+            if source != "XSKT_COM_VN" or product != "LOTTO_5_35":
+                return []
+            return [
+                "https://xskt.com.vn/xslotto-13h/ngay-"
+                + f"{day.day}-{day.month}-{day.year}"
+            ]
+
+        def capture_no_result(source, product, url, current_manifest, current_bodies, now, *_args, **_kwargs):
+            requests.append((source, product, url))
+            body_sha = raw.digest(no_result_body)
+            body_path = "raw/" + source + "/" + product + "/" + body_sha + ".body"
+            current_bodies[body_path] = no_result_body
+            current_manifest.setdefault("captures", []).append({
+                "captureId": "delayed-no-result:" + body_sha + ":" + str(len(requests)),
+                "source": source,
+                "product": product,
+                "role": "RESULT_SEARCH_PAGE",
+                "classification": "UNPARSED_HTTP_RESPONSE",
+                "requestedUrl": url,
+                "httpStatus": 404,
+                "retrievedAtUtc": raw.iso(now),
+                "bodyBytes": len(no_result_body),
+                "sha256": body_sha,
+                "bodyPath": body_path,
+            })
+            return "NO_RESULT_ON_SEARCHED_DATE", [], [], None
+
+        with patch(
+            "lotosi_result_search.result_search_urls",
+            side_effect=dated_lotto_url,
+        ), patch(
+            "lotosi_result_search._capture_result_page",
+            side_effect=capture_no_result,
+        ):
+            first_run = search_result_pages(
+                manifest,
+                bodies,
+                now=datetime(2026, 12, 21, 2, 0, tzinfo=timezone.utc),
+                max_dates_per_stream=1,
+                sleep_seconds=0,
+            )
+            self.assertEqual(2, first_run["pagesRequested"])
+            self.assertEqual(2, len(requests))
+
+            # A second execution on the same Vietnam calendar day must reuse
+            # both explicit no-result captures and must not hit either URL again.
+            same_day_run = search_result_pages(
+                manifest,
+                bodies,
+                now=datetime(2026, 12, 21, 10, 0, tzinfo=timezone.utc),
+                max_dates_per_stream=1,
+                sleep_seconds=0,
+            )
+            self.assertEqual(0, same_day_run["pagesRequested"])
+            self.assertEqual(2, len(requests))
+
+            # On the next Vietnam day, the former "yesterday" URL is queried
+            # again so a result published late on 21/12 is not stuck as PENDING.
+            next_day_run = search_result_pages(
+                manifest,
+                bodies,
+                now=datetime(2026, 12, 22, 2, 0, tzinfo=timezone.utc),
+                max_dates_per_stream=1,
+                sleep_seconds=0,
+            )
+
+        self.assertEqual(2, next_day_run["pagesRequested"])
+        self.assertEqual(4, len(requests))
+        requested_urls = [item[2] for item in requests]
+        self.assertEqual(
+            2,
+            requested_urls.count("https://xskt.com.vn/xslotto-13h/ngay-21-12-2026"),
+        )
+        self.assertIn(
+            "https://xskt.com.vn/xslotto-13h/ngay-22-12-2026",
+            requested_urls,
+        )
+
     def test_current_date_is_refreshed_on_every_run_separately_from_backfill(self):
         manifest = raw.empty_manifest()
         bodies = {}
