@@ -1009,10 +1009,12 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     "Append-only Data Pool contains a canonical draw without two independent source evidence references."
                 }
             }
+            val activeSourceIdsSql = PrimarySource.ACTIVE_PRIMARY_SOURCES
+                .joinToString(", ") { "'${it.name}'" }
             incoming.rawQuery(
                 """
                 SELECT COUNT(*) FROM canonical_draw_evidence
-                WHERE source_id NOT IN ('XSKT_COM_VN', 'MINH_CHINH', 'MINH_NGOC_NET_VN')
+                WHERE source_id NOT IN ($activeSourceIdsSql)
                 """.trimIndent(),
                 null
             ).use { cursor ->
