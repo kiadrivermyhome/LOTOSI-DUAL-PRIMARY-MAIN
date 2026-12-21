@@ -680,6 +680,26 @@ def build_observation(capture: dict[str, Any], candidate: dict[str, Any], body: 
     return ParsedDraw(**{**asdict(row), "evidence_record_id": sha256(metadata)})
 
 
+def representative_source_observation(rows: list[ParsedDraw]) -> ParsedDraw:
+    """Select one stable evidence reference for a provider's single quorum vote.
+
+    Multiple captures from the same provider are allowed only when their
+    normalized payloads agree. They remain separate immutable observations,
+    but must never become multiple provider votes or nondeterministic Canonical
+    evidence links.
+    """
+    if not rows:
+        raise ParseError("Cannot select a source observation from an empty group.")
+    return min(
+        rows,
+        key=lambda row: (
+            datetime.fromisoformat(row.retrieved_at_utc.replace("Z", "+00:00")).astimezone(timezone.utc),
+            row.evidence_record_id,
+            row.capture_id,
+        ),
+    )
+
+
 def verify_reconciliation(records: list[ParsedDraw]) -> list[DrawAudit]:
     by_key: dict[tuple[str, str, str, str], list[ParsedDraw]] = defaultdict(list)
     for row in records:
@@ -696,7 +716,11 @@ def verify_reconciliation(records: list[ParsedDraw]) -> list[DrawAudit]:
             source for source, source_rows in by_source.items()
             if len({r.normalized_result for r in source_rows}) > 1
         }
-        usable = {source: rows_for_source[0] for source, rows_for_source in by_source.items() if source not in unusable}
+        usable = {
+            source: representative_source_observation(rows_for_source)
+            for source, rows_for_source in by_source.items()
+            if source not in unusable
+        }
         result_groups: dict[str, list[str]] = defaultdict(list)
         for source, row in usable.items():
             result_groups[row.normalized_result].append(source)
