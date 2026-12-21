@@ -1933,6 +1933,7 @@ def write_staging(
                 except (ParseError, ValueError):
                     unclassified_ids.add(draw_id_value)
                 else:
+                    unclassified_ids.discard(draw_id_value)
                     (due_invalid_ids if available_at <= as_of_utc else future_invalid_ids).add(draw_id_value)
 
         due_ids = {audit.draw_id for audit in due_audits} | due_invalid_ids
