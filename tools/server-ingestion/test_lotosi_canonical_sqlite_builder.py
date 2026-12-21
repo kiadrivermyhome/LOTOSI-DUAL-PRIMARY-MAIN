@@ -320,6 +320,45 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             self.assertFalse((output_dir / "database" / "lotosi-canonical-history.db").exists())
             self.assertFalse((output_dir / "app_files").exists())
 
+
+    def test_future_latest_observed_draw_does_not_block_a_ready_due_draw_window(self):
+        source_report = {
+            "sourceQuorumWindowReady": True,
+            "streams": {
+                name: {
+                    "latestObservedDrawId": "00162",
+                    "latestDueDrawId": "00161",
+                    "latestTrueDrawId": "00161",
+                    "latestContiguousTrueDrawCount": 161,
+                    "quorumWindowReady": True,
+                    "futureObservedDrawIds": ["00162"],
+                    "unclassifiedLatestObservedDrawIds": [],
+                }
+                for name in parser.STREAMS
+            },
+        }
+        self.assertEqual([], builder.source_window_blockers(source_report))
+
+    def test_unclassified_newer_draw_id_remains_fail_closed(self):
+        source_report = {
+            "sourceQuorumWindowReady": False,
+            "streams": {
+                name: {
+                    "latestObservedDrawId": "00162",
+                    "latestDueDrawId": "00161",
+                    "latestTrueDrawId": "00161",
+                    "latestContiguousTrueDrawCount": 161,
+                    "quorumWindowReady": False,
+                    "unclassifiedLatestObservedDrawIds": (
+                        ["00162"] if name == "LOTTO_5_35::ALL_SESSIONS" else []
+                    ),
+                }
+                for name in parser.STREAMS
+            },
+        }
+        blockers = builder.source_window_blockers(source_report)
+        self.assertTrue(any("LOTTO_5_35::ALL_SESSIONS" in item and "no reliable date/session" in item for item in blockers))
+
     def test_latest_observed_anchor_blocks_stale_true_window(self):
         source_report = {
             "sourceQuorumWindowReady": False,

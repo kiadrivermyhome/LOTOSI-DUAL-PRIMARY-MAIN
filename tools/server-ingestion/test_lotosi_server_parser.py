@@ -973,6 +973,131 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual(0, parser.latest_contiguous([]))
         self.assertEqual(161, parser.latest_contiguous([str(x).zfill(5) for x in range(1000, 839, -1)]))
 
+
+    def test_future_evening_draw_id_does_not_block_until_1830_vietnam_time(self):
+        audits = []
+        for draw_id in range(1000, 839, -1):
+            audits.append(parser.DrawAudit(
+                product_id="MAX_3D",
+                draw_id=str(draw_id).zfill(5),
+                draw_date="2026-12-20",
+                draw_slot="EVENING",
+                status="TRUE",
+                agreeing_sources=("MINH_CHINH", "XSKT_COM_VN"),
+                dissenting_sources=(),
+                unusable_sources=(),
+                observed_sources=("MINH_CHINH", "XSKT_COM_VN"),
+                result=None,
+                evidence_record_ids_by_source={
+                    "MINH_CHINH": ("a" * 64,),
+                    "XSKT_COM_VN": ("b" * 64,),
+                },
+                detail="historical verified draw",
+            ))
+        audits.append(parser.DrawAudit(
+            product_id="MAX_3D",
+            draw_id="01001",
+            draw_date="2026-12-21",
+            draw_slot="EVENING",
+            status="PENDING",
+            agreeing_sources=(),
+            dissenting_sources=(),
+            unusable_sources=("XSKT_COM_VN",),
+            observed_sources=("XSKT_COM_VN",),
+            result=None,
+            evidence_record_ids_by_source={},
+            detail="today's draw is not publishable before 18:30 Vietnam time",
+        ))
+        metadata = {"observedDrawIdsByProduct": {"MAX_3D": ["00840", "01001"]}}
+        before_publication = datetime(2026, 12, 21, 11, 26, tzinfo=timezone.utc)
+
+        with tempfile.TemporaryDirectory(prefix="lotosi-max3d-future-draw-") as temp:
+            report = parser.write_staging(
+                records=[], invalid=[], audits=audits, metadata=metadata,
+                output_dir=Path(temp), now_utc=before_publication,
+            )
+        stream = report["streams"]["MAX_3D::EVENING"]
+        self.assertEqual("01001", stream["latestObservedDrawId"])
+        self.assertEqual("01000", stream["latestDueDrawId"])
+        self.assertEqual("01000", stream["latestTrueDrawId"])
+        self.assertEqual(161, stream["latestContiguousTrueDrawCount"])
+        self.assertEqual(["01001"], stream["futureObservedDrawIds"])
+        self.assertTrue(stream["quorumWindowReady"])
+
+        after_publication = datetime(2026, 12, 21, 11, 31, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory(prefix="lotosi-max3d-due-draw-") as temp:
+            due_report = parser.write_staging(
+                records=[], invalid=[], audits=audits, metadata=metadata,
+                output_dir=Path(temp), now_utc=after_publication,
+            )
+        due_stream = due_report["streams"]["MAX_3D::EVENING"]
+        self.assertEqual("01001", due_stream["latestDueDrawId"])
+        self.assertEqual("PENDING", due_stream["latestDueStatus"])
+        self.assertEqual(0, due_stream["latestContiguousTrueDrawCount"])
+        self.assertFalse(due_stream["quorumWindowReady"])
+        self.assertFalse(due_report["sourceQuorumWindowReady"])
+
+    def test_lotto_night_session_is_future_until_2110_vietnam_time(self):
+        audits = []
+        for draw_id in range(1000, 839, -1):
+            audits.append(parser.DrawAudit(
+                product_id="LOTTO_5_35",
+                draw_id=str(draw_id).zfill(5),
+                draw_date="2026-12-20",
+                draw_slot="DAY_13",
+                status="TRUE",
+                agreeing_sources=("MINH_CHINH", "XSKT_COM_VN"),
+                dissenting_sources=(),
+                unusable_sources=(),
+                observed_sources=("MINH_CHINH", "XSKT_COM_VN"),
+                result={"mainNumbers": ["1", "5", "10", "14", "35"], "specialNumber": "9"},
+                evidence_record_ids_by_source={
+                    "MINH_CHINH": ("c" * 64,),
+                    "XSKT_COM_VN": ("d" * 64,),
+                },
+                detail="historical verified Lotto session",
+            ))
+        audits.append(parser.DrawAudit(
+            product_id="LOTTO_5_35",
+            draw_id="01001",
+            draw_date="2026-12-21",
+            draw_slot="NIGHT_21",
+            status="PENDING",
+            agreeing_sources=(),
+            dissenting_sources=(),
+            unusable_sources=("XSKT_COM_VN",),
+            observed_sources=("XSKT_COM_VN",),
+            result=None,
+            evidence_record_ids_by_source={},
+            detail="night session has not reached its result publication time",
+        ))
+        metadata = {"observedDrawIdsByProduct": {"LOTTO_5_35": ["00840", "01001"]}}
+        before_publication = datetime(2026, 12, 21, 11, 26, tzinfo=timezone.utc)
+
+        with tempfile.TemporaryDirectory(prefix="lotosi-lotto-future-draw-") as temp:
+            report = parser.write_staging(
+                records=[], invalid=[], audits=audits, metadata=metadata,
+                output_dir=Path(temp), now_utc=before_publication,
+            )
+        stream = report["streams"]["LOTTO_5_35::ALL_SESSIONS"]
+        self.assertEqual("01001", stream["latestObservedDrawId"])
+        self.assertEqual("01000", stream["latestDueDrawId"])
+        self.assertEqual(161, stream["latestContiguousTrueDrawCount"])
+        self.assertEqual(["01001"], stream["futureObservedDrawIds"])
+        self.assertTrue(stream["quorumWindowReady"])
+
+        after_publication = datetime(2026, 12, 21, 14, 11, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory(prefix="lotosi-lotto-due-draw-") as temp:
+            due_report = parser.write_staging(
+                records=[], invalid=[], audits=audits, metadata=metadata,
+                output_dir=Path(temp), now_utc=after_publication,
+            )
+        due_stream = due_report["streams"]["LOTTO_5_35::ALL_SESSIONS"]
+        self.assertEqual("01001", due_stream["latestDueDrawId"])
+        self.assertEqual("PENDING", due_stream["latestDueStatus"])
+        self.assertEqual(0, due_stream["latestContiguousTrueDrawCount"])
+        self.assertFalse(due_stream["quorumWindowReady"])
+
     def test_real_15_page_fixture_reconciles_without_synthesizing_rejected_lotto_card(self):
         fixture = os.environ.get("LOTOSI_LIVE_INDEX_FIXTURE")
         if not fixture:
@@ -1059,8 +1184,10 @@ class ServerParserSchemaTests(unittest.TestCase):
         stream = report["streams"]["LOTTO_5_35::ALL_SESSIONS"]
         self.assertEqual(161, stream["trueDrawCount"])
         self.assertEqual("01001", stream["latestObservedDrawId"])
+        self.assertEqual("01000", stream["latestDueDrawId"])
         self.assertEqual("01000", stream["latestTrueDrawId"])
-        self.assertEqual(0, stream["latestContiguousTrueDrawCount"])
+        self.assertEqual(161, stream["latestContiguousTrueDrawCount"])
+        self.assertEqual(["01001"], stream["unclassifiedLatestObservedDrawIds"])
         self.assertFalse(stream["quorumWindowReady"])
         self.assertFalse(report["sourceQuorumWindowReady"])
         self.assertEqual(0, report["canonicalRowsCreated"])
@@ -1095,7 +1222,9 @@ class ServerParserSchemaTests(unittest.TestCase):
             )
         stream = report["streams"]["LOTTO_5_35::ALL_SESSIONS"]
         self.assertEqual("01001", stream["latestObservedDrawId"])
-        self.assertEqual(0, stream["latestContiguousTrueDrawCount"])
+        self.assertEqual("01000", stream["latestDueDrawId"])
+        self.assertEqual(161, stream["latestContiguousTrueDrawCount"])
+        self.assertEqual(["01001"], stream["unclassifiedLatestObservedDrawIds"])
         self.assertFalse(stream["quorumWindowReady"])
 
 

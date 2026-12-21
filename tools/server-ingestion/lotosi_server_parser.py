@@ -172,6 +172,26 @@ def slot_anchor_utc(draw_date_value: str, slot: str) -> datetime:
     return datetime.combine(date.fromisoformat(draw_date_value), local_time, TZ).astimezone(timezone.utc)
 
 
+def result_available_at_utc(draw_date_value: str, slot: str) -> datetime:
+    """Return the earliest time a draw is eligible for source-quorum evaluation.
+
+    These are result-publication gates, not prediction or draw-day schedules:
+    Lotto 5/35 has distinct 13:10/21:10 release times; evening products are
+    not due until the 18:30 draw window has ended.
+    """
+    available_at = {
+        "DAY_13": time(13, 10),
+        "NIGHT_21": time(21, 10),
+        "EVENING": time(18, 30),
+    }
+    local_time = available_at.get(slot)
+    if local_time is None:
+        raise ParseError(f"Unknown LOTOSI draw slot for readiness: {slot!r}")
+    return datetime.combine(
+        date.fromisoformat(draw_date_value), local_time, TZ
+    ).astimezone(timezone.utc)
+
+
 def approved_url(source: str, url: str) -> None:
     parsed = urlsplit(url)
     host = (parsed.hostname or "").lower()
@@ -1831,7 +1851,25 @@ def cross_source_identity_mismatches(records: list[ParsedDraw]) -> list[dict[str
     return mismatches
 
 
-def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audits: list[DrawAudit], metadata: dict[str, Any], output_dir: Path) -> dict[str, Any]:
+def write_staging(
+    records: list[ParsedDraw],
+    invalid: list[dict[str, Any]],
+    audits: list[DrawAudit],
+    metadata: dict[str, Any],
+    output_dir: Path,
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    """Write reconciliation diagnostics using only draws whose result time is due.
+
+    Provider pages can expose a future Draw ID before its scheduled result
+    publication time. It remains visible in latestObservedDrawId, but cannot
+    move the Training/Canonical readiness anchor until its draw slot is due.
+    """
+    as_of_utc = now_utc or datetime.now(timezone.utc)
+    if as_of_utc.tzinfo is None:
+        raise ParseError("Readiness evaluation time must include a timezone.")
+    as_of_utc = as_of_utc.astimezone(timezone.utc)
+    readiness_as_of = as_of_utc.isoformat().replace("+00:00", "Z")
     output_dir.mkdir(parents=True, exist_ok=True)
     evidence_dir = output_dir / "app_files" / "master-raw-lake" / "verified-source-evidence"
     evidence_dir.mkdir(parents=True, exist_ok=True)
@@ -1849,42 +1887,122 @@ def write_staging(records: list[ParsedDraw], invalid: list[dict[str, Any]], audi
     true_audits = [a for a in audits if a.status == "TRUE"]
     streams: dict[str, Any] = {}
     for scope, (product, slots) in STREAMS.items():
+        stream_audits = [
+            a for a in audits
+            if a.product_id == product and a.draw_slot in slots
+        ]
         rows = [a for a in true_audits if a.product_id == product and a.draw_slot in slots]
         true_ids = sorted({a.draw_id for a in rows}, key=int)
-        audited_ids = {
-            a.draw_id for a in audits if a.product_id == product and a.draw_slot in slots
-        }
-        invalid_ids = {
-            str(item["drawId"]).zfill(5)
-            for item in invalid
+        audited_ids = {a.draw_id for a in stream_audits}
+        invalid_items = [
+            item for item in invalid
             if item.get("product") == product
             and item.get("drawId") is not None
             and str(item["drawId"]).isdigit()
             and int(item["drawId"]) > 0
+        ]
+        invalid_ids = {str(item["drawId"]).zfill(5) for item in invalid_items}
+        parsed_result_ids = {
+            str(value).zfill(5)
+            for value in metadata.get("observedDrawIdsByProduct", {}).get(product, [])
+            if str(value).isdigit() and int(value) > 0
         }
-        parsed_result_ids = set(metadata.get("observedDrawIdsByProduct", {}).get(product, []))
         observed_ids = audited_ids | invalid_ids | parsed_result_ids
         latest_observed_id = max(observed_ids, key=int) if observed_ids else None
-        latest_true_id = max(true_ids, key=int) if true_ids else None
-        contiguous_from_latest_observed = contiguous_true_from_latest_observed(latest_observed_id, true_ids)
+
+        # A valid audit carries the provider-confirmed date and slot, allowing
+        # readiness to distinguish a future draw from a due-but-unverified draw.
+        due_audits: list[DrawAudit] = []
+        future_audits: list[DrawAudit] = []
+        for audit in stream_audits:
+            available_at = result_available_at_utc(audit.draw_date, audit.draw_slot)
+            (due_audits if available_at <= as_of_utc else future_audits).append(audit)
+
+        due_invalid_ids: set[str] = set()
+        future_invalid_ids: set[str] = set()
+        unclassified_ids = (invalid_ids | parsed_result_ids) - audited_ids
+        for item in invalid_items:
+            draw_id_value = str(item["drawId"]).zfill(5)
+            if draw_id_value in audited_ids:
+                continue
+            draw_date_value = item.get("drawDate")
+            draw_slot_value = item.get("drawSlot")
+            if isinstance(draw_date_value, str) and draw_slot_value in slots:
+                try:
+                    available_at = result_available_at_utc(draw_date_value, draw_slot_value)
+                except (ParseError, ValueError):
+                    unclassified_ids.add(draw_id_value)
+                else:
+                    unclassified_ids.discard(draw_id_value)
+                    (due_invalid_ids if available_at <= as_of_utc else future_invalid_ids).add(draw_id_value)
+
+        due_ids = {audit.draw_id for audit in due_audits} | due_invalid_ids
+        latest_due_id = max(due_ids, key=int) if due_ids else None
+        due_true_ids = {
+            audit.draw_id for audit in due_audits if audit.status == "TRUE"
+        }
+        latest_true_id = max(due_true_ids, key=int) if due_true_ids else None
+        contiguous_from_latest_due = contiguous_true_from_latest_observed(latest_due_id, true_ids)
+        unclassified_latest_ids = sorted(
+            (
+                draw_id for draw_id in unclassified_ids
+                if latest_due_id is None or int(draw_id) > int(latest_due_id)
+            ),
+            key=int,
+        )
+        latest_due_audits = [
+            audit for audit in due_audits
+            if audit.draw_id == latest_due_id
+        ] if latest_due_id is not None else []
+        latest_due_status = (
+            "CONFLICT" if any(a.status == "CONFLICT" for a in latest_due_audits)
+            else "TRUE" if any(a.status == "TRUE" for a in latest_due_audits)
+            else "PENDING" if latest_due_audits
+            else "INVALID" if latest_due_id in due_invalid_ids
+            else None
+        )
+        latest_due_date = latest_due_audits[0].draw_date if latest_due_audits else None
+        latest_due_slot = latest_due_audits[0].draw_slot if latest_due_audits else None
+        latest_due_available_at = (
+            result_available_at_utc(latest_due_date, latest_due_slot)
+            if latest_due_date and latest_due_slot else None
+        )
+
         streams[scope] = {
             "trueDrawCount": len(true_ids),
             "latestObservedDrawId": latest_observed_id,
+            "latestDueDrawId": latest_due_id,
+            "latestDueDrawDate": latest_due_date,
+            "latestDueDrawSlot": latest_due_slot,
+            "latestDueResultAvailableAtUtc": (
+                latest_due_available_at.isoformat().replace("+00:00", "Z")
+                if latest_due_available_at else None
+            ),
+            "latestDueStatus": latest_due_status,
             "latestTrueDrawId": latest_true_id,
-            "latestContiguousTrueDrawCount": contiguous_from_latest_observed,
+            "latestContiguousTrueDrawCount": contiguous_from_latest_due,
+            "futureObservedDrawIds": sorted(
+                {a.draw_id for a in future_audits} | future_invalid_ids, key=int
+            ),
+            "unclassifiedLatestObservedDrawIds": unclassified_latest_ids,
             "trainingWindowPreferred": TRAINING_WINDOW_DRAWS,
             "minimumRequired": TRAINING_WINDOW_DRAWS,
-            "quorumWindowReady": contiguous_from_latest_observed > 0,
+            "quorumWindowReady": (
+                latest_due_id is not None
+                and contiguous_from_latest_due > 0
+                and not unclassified_latest_ids
+            ),
             "statusCounts": {
                 "TRUE": len(rows),
-                "PENDING": sum(a.product_id == product and a.draw_slot in slots and a.status == "PENDING" for a in audits),
-                "CONFLICT": sum(a.product_id == product and a.draw_slot in slots and a.status == "CONFLICT" for a in audits),
+                "PENDING": sum(a.status == "PENDING" for a in stream_audits),
+                "CONFLICT": sum(a.status == "CONFLICT" for a in stream_audits),
             },
         }
     report = {
         "schemaVersion": 1,
         "parserVersion": PARSER_VERSION,
-        "createdAtUtc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "createdAtUtc": readiness_as_of,
+        "readinessAsOfUtc": readiness_as_of,
         "activeSources": sorted(ACTIVE_SOURCES),
         "requiredQuorum": 2,
         "sourceObservations": len(records),
