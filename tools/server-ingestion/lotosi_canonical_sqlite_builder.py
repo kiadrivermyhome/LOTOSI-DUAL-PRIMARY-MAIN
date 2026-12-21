@@ -379,7 +379,7 @@ def build_sqlite_database(
 
 
 def source_window_blockers(source_report: dict[str, Any]) -> list[str]:
-    """Require the latest observed anchor and its exact 161-ID TRUE suffix per stream."""
+    """Require the latest draw whose result-availability time has passed and its 161-ID TRUE suffix."""
     streams = source_report.get("streams")
     if not isinstance(streams, dict):
         return ["Source reconciliation report has no stream diagnostics."]
@@ -392,19 +392,34 @@ def source_window_blockers(source_report: dict[str, Any]) -> list[str]:
     for scope in sorted(expected):
         stream = streams[scope]
         latest_observed = stream.get("latestObservedDrawId")
+        # New reports separate future observations from due draws. Retain the
+        # legacy fallback for archived reports/tests that predate that field.
+        latest_due = (
+            stream.get("latestDueDrawId")
+            if "latestDueDrawId" in stream
+            else latest_observed
+        )
         latest_true = stream.get("latestTrueDrawId")
         contiguous = int(stream.get("latestContiguousTrueDrawCount", 0) or 0)
-        if latest_observed is None or not str(latest_observed).isdigit():
-            blockers.append(f"{scope}: latest observed natural Draw ID is missing or invalid.")
-        elif latest_true != latest_observed:
+        unclassified = stream.get("unclassifiedLatestObservedDrawIds", [])
+        if latest_due is None or not str(latest_due).isdigit():
             blockers.append(
-                f"{scope}: latest observed draw {latest_observed} is not verified TRUE "
-                f"(latest TRUE={latest_true}); Canonical admission is blocked."
+                f"{scope}: no valid draw with a known result-availability time has become due."
+            )
+        elif latest_true != latest_due:
+            blockers.append(
+                f"{scope}: latest due draw {latest_due} is not verified TRUE "
+                f"(latest due TRUE={latest_true}); Canonical admission is blocked."
+            )
+        if unclassified:
+            blockers.append(
+                f"{scope}: newer observed Draw ID(s) {unclassified} have no reliable date/session "
+                "to determine whether their result time is due; fail-closed."
             )
         if contiguous < parser.TRAINING_WINDOW_DRAWS:
             blockers.append(
-                f"{scope}: only {contiguous} consecutive TRUE IDs from latest observed "
-                f"Draw ID {latest_observed!r}; exactly {parser.TRAINING_WINDOW_DRAWS} required."
+                f"{scope}: only {contiguous} consecutive TRUE IDs from latest due "
+                f"Draw ID {latest_due!r}; exactly {parser.TRAINING_WINDOW_DRAWS} required."
             )
         if stream.get("quorumWindowReady") is not True:
             blockers.append(f"{scope}: quorumWindowReady is not true.")
@@ -433,7 +448,9 @@ def select_canonical_history(
 
     for scope, (product, slots) in parser.STREAMS.items():
         stream = streams[scope]
-        latest_value = str(stream["latestObservedDrawId"])
+        latest_value = str(
+            stream.get("latestDueDrawId") or stream["latestObservedDrawId"]
+        )
         latest = int(latest_value)
         raw_first = max(1, latest - raw_count + 1)
         training_first = latest - training_count + 1
