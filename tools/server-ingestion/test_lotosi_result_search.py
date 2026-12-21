@@ -387,7 +387,8 @@ class DirectResultSearchTests(unittest.TestCase):
             self.assertEqual(3, len(requests))
 
             # A second execution on the same Vietnam calendar day must reuse
-            # both explicit no-result captures and must not hit either URL again.
+            # the current/yesterday explicit no-result captures. The independent
+            # backfill cursor may still request exactly one older date.
             same_day_run = search_result_pages(
                 manifest,
                 bodies,
@@ -395,8 +396,17 @@ class DirectResultSearchTests(unittest.TestCase):
                 max_dates_per_stream=1,
                 sleep_seconds=0,
             )
-            self.assertEqual(0, same_day_run["pagesRequested"])
-            self.assertEqual(3, len(requests))
+            self.assertEqual(1, same_day_run["pagesRequested"])
+            self.assertEqual(4, len(requests))
+            same_day_urls = [item[2] for item in requests]
+            self.assertEqual(
+                1,
+                same_day_urls.count("https://xskt.com.vn/xslotto-13h/ngay-21-12-2026"),
+            )
+            self.assertEqual(
+                1,
+                same_day_urls.count("https://xskt.com.vn/xslotto-13h/ngay-20-12-2026"),
+            )
 
             # On the next Vietnam day, the former "yesterday" URL is queried
             # again so a result published late on 21/12 is not stuck as PENDING.
@@ -409,7 +419,7 @@ class DirectResultSearchTests(unittest.TestCase):
             )
 
         self.assertEqual(3, next_day_run["pagesRequested"])
-        self.assertEqual(6, len(requests))
+        self.assertEqual(7, len(requests))
         requested_urls = [item[2] for item in requests]
         self.assertEqual(
             2,
