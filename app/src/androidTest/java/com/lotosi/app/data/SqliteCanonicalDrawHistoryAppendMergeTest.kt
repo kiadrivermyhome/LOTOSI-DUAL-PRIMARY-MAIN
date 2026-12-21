@@ -108,6 +108,57 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
         assertEquals(listOf("01600"), repository.readHistory().map { it.identity.drawId })
     }
 
+    @Test
+    fun appendsVietVuDanhEvidenceFromTheFourthActiveSource() {
+        createSnapshot(listOf(draw("01602", 1_800_000_172_800L)))
+
+        SQLiteDatabase.openDatabase(
+            snapshot.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READWRITE
+        ).use { database ->
+            database.execSQL(
+                """
+                INSERT INTO canonical_draw_evidence (
+                    product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id, evidence_sha256
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """.trimIndent(),
+                arrayOf(
+                    "MEGA_6_45",
+                    "01602",
+                    1_800_000_172_800L,
+                    "EVENING",
+                    PrimarySource.VIETVUDANH_GITHUB.name,
+                    "c".repeat(64)
+                )
+            )
+        }
+
+        val merged = repository.appendOnlyMergeFromSnapshot(snapshot)
+
+        assertEquals(1, merged.canonicalRecordsAdded)
+        assertEquals(3, merged.evidenceReferencesAdded)
+        assertEquals(1, repository.storageStats().recordCount)
+        assertEquals(3, repository.storageStats().evidenceReferenceCount)
+
+        val sources = repository.writableDatabase.rawQuery(
+            """
+            SELECT source_id FROM canonical_draw_evidence
+            WHERE product_id = ? AND draw_id = ?
+            ORDER BY source_id
+            """.trimIndent(),
+            arrayOf("MEGA_6_45", "01602")
+        ).use { cursor ->
+            buildSet {
+                while (cursor.moveToNext()) add(cursor.getString(0))
+            }
+        }
+        assertEquals(
+            setOf("XSKT_COM_VN", "MINH_CHINH", "VIETVUDANH_GITHUB"),
+            sources
+        )
+    }
+
     private data class TestDraw(
         val id: String,
         val at: Long,
