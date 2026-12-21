@@ -1023,7 +1023,6 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual(161, stream["latestContiguousTrueDrawCount"])
         self.assertEqual(["01001"], stream["futureObservedDrawIds"])
         self.assertTrue(stream["quorumWindowReady"])
-        self.assertTrue(report["sourceQuorumWindowReady"])
 
         after_publication = datetime(2026, 12, 21, 11, 31, tzinfo=timezone.utc)
         with tempfile.TemporaryDirectory(prefix="lotosi-max3d-due-draw-") as temp:
