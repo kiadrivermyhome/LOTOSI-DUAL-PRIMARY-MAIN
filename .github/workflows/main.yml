@@ -30,17 +30,29 @@ jobs:
         run: |
           set -euo pipefail
           for workflow_path in source-raw-capture.yml main.yml; do
-            runs_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_path/runs?status=success&per_page=100")"
+            # A parent Android CI run can fail later (for example, on a stale
+            # parser assertion) even though its raw-capture job completed and
+            # uploaded a valid immutable artifact. Search all recent runs, then
+            # trust the artifact only when the capture-producing job itself passed.
+            runs_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_path/runs?per_page=100")"
             while IFS= read -r run_id; do
               [[ -n "$run_id" ]] || continue
               artifacts_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100")"
               artifact_id="$(jq -r '.artifacts[]? | select(.name == "LOTOSI-Live-Discovery-Index-Capture" and .expired == false) | .id' <<<"$artifacts_json" | head -n 1)"
-              if [[ -n "$artifact_id" ]]; then
+              [[ -n "$artifact_id" ]] || continue
+
+              jobs_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?per_page=100")"
+              if [[ "$workflow_path" == "source-raw-capture.yml" ]]; then
+                capture_ok="$(jq -r 'any(.jobs[]?; .name == "capture" and .conclusion == "success")' <<<"$jobs_json")"
+              else
+                capture_ok="$(jq -r 'any(.jobs[]?; (.name == "capture-live-provider-index / capture" or .name == "capture-live-provider-index") and .conclusion == "success")' <<<"$jobs_json")"
+              fi
+              if [[ "$capture_ok" == "true" ]]; then
                 echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-                echo "Reusing verified live provider capture artifact $artifact_id from run $run_id."
+                echo "Reusing SHA-256-verifiable live provider capture artifact $artifact_id from successful capture job in run $run_id (parent conclusion may differ)."
                 exit 0
               fi
-            done < <(jq -r --arg repository "$GITHUB_REPOSITORY" '.workflow_runs[] | select(.conclusion == "success" and .head_repository.full_name == $repository) | .id' <<<"$runs_json")
+            done < <(jq -r --arg repository "$GITHUB_REPOSITORY" '.workflow_runs[] | select(.head_repository.full_name == $repository) | .id' <<<"$runs_json")
           done
           echo "run_id=" >> "$GITHUB_OUTPUT"
           echo "No unexpired approved-provider capture artifact exists; a one-time capture is required."
