@@ -1,7 +1,10 @@
 package com.lotosi.app
 
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -184,6 +187,15 @@ class MainActivity : ComponentActivity() {
             }
     }
 
+    private fun hasValidatedInternetConnection(): Boolean {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
     private fun formatDataPoolSyncStatus(workInfos: List<WorkInfo>?): String {
         val info = workInfos
             ?.firstOrNull { it.state != WorkInfo.State.SUCCEEDED &&
@@ -197,16 +209,24 @@ class MainActivity : ComponentActivity() {
         val outputStatus = info.outputData.getString("data_pool_status")
         val outputMessage = info.outputData.getString("data_pool_message")
             ?: info.outputData.getString("data_pool_error")
+        val attempt = info.runAttemptCount
 
         return when (info.state) {
             WorkInfo.State.ENQUEUED -> {
                 if (progressStatus == "RETRY") {
-                    "CHỜ THỬ LẠI: ${progressError ?: "Lỗi tạm thời chưa rõ nguyên nhân."}"
+                    "CHỜ THỬ LẠI (lần thử $attempt): ${progressError ?: "Lỗi tạm thời chưa rõ nguyên nhân."}"
+                } else if (!hasValidatedInternetConnection()) {
+                    "CHỜ INTERNET: WorkManager chưa chạy vì Android chưa xác nhận kết nối Internet. Bật mạng trong BlueStacks rồi thử lại."
                 } else {
-                    "CHỜ MẠNG / ĐANG XẾP HÀNG TẢI DATA POOL."
+                    "ĐÃ CÓ INTERNET · WORKMANAGER ĐANG XẾP HÀNG/BACKOFF (lần thử $attempt). Chưa tải dữ liệu."
                 }
             }
-            WorkInfo.State.RUNNING -> "ĐANG TẢI, XÁC MINH SHA-256 VÀ APPEND DATA POOL..."
+            WorkInfo.State.RUNNING -> when (progressStatus) {
+                "STARTING" -> "ĐANG KHỞI TẠO WORKER DATA POOL..."
+                "FETCHING_RELEASE" -> "ĐANG KẾT NỐI GITHUB VÀ ĐỌC MANIFEST..."
+                "VERIFYING_AND_IMPORTING" -> "ĐANG XÁC MINH SHA-256 VÀ APPEND SQLITE..."
+                else -> "ĐANG TẢI, XÁC MINH SHA-256 VÀ APPEND DATA POOL..."
+            }
             WorkInfo.State.SUCCEEDED -> when (outputStatus) {
                 "INSTALLED" -> "ĐÃ NHẬP DATA POOL: ${info.outputData.getInt("canonical_record_count", 0)} bản ghi Canonical."
                 "UPDATED" -> "ĐÃ CẬP NHẬT: +${info.outputData.getInt("canonical_records_added", 0)} Canonical, " +
