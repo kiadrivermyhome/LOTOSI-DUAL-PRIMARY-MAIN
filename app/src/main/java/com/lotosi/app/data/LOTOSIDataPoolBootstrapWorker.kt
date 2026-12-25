@@ -32,10 +32,24 @@ class LOTOSIDataPoolBootstrapWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
+        setProgress(workDataOf("data_pool_status" to "STARTING"))
         val application = applicationContext.applicationContext as? LOTOSIApplication
-            ?: return Result.failure()
+            ?: return Result.failure(
+                workDataOf(
+                    "data_pool_status" to "FAILED",
+                    "data_pool_error" to "LOTOSI Application container is unavailable."
+                )
+            )
         val container = runCatching { application.container }.getOrNull()
-            ?: return Result.retry()
+            ?: run {
+                setProgress(
+                    workDataOf(
+                        "data_pool_status" to "RETRY",
+                        "data_pool_error" to "LOTOSI application container is not initialized yet."
+                    )
+                )
+                return Result.retry()
+            }
 
         return try {
             withContext(Dispatchers.IO) {
@@ -43,6 +57,12 @@ class LOTOSIDataPoolBootstrapWorker(
                 mutex.lock()
                 try {
                     val accessToken = container.githubDeviceAuthRepository.getValidAccessToken()
+                    setProgress(
+                        workDataOf(
+                            "data_pool_status" to "FETCHING_RELEASE",
+                            "data_pool_authenticated" to !accessToken.isNullOrBlank()
+                        )
+                    )
                     when (val result = container.githubDataPoolBootstrapper.synchronizeLatestFromGitHub(accessToken)) {
                         is GitHubDataPoolInstallResult.Installed -> {
                             LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(applicationContext)
