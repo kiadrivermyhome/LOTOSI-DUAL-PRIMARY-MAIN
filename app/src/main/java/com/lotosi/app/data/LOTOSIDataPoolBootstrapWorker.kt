@@ -103,6 +103,11 @@ object LOTOSIDataPoolBootstrapScheduler {
         enqueue(context, ExistingWorkPolicy.REPLACE)
     }
 
+    /** User-requested manual pull; replaces any stale queued retry and runs now. */
+    fun syncNow(context: Context) {
+        enqueue(context, ExistingWorkPolicy.REPLACE)
+    }
+
     private fun enqueue(context: Context, policy: ExistingWorkPolicy) {
         val request = OneTimeWorkRequestBuilder<LOTOSIDataPoolBootstrapWorker>()
             .setConstraints(
