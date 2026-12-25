@@ -215,10 +215,13 @@ class MainActivity : ComponentActivity() {
         }
 
         if (auth.isAuthorized()) {
-            com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.retryAfterAuthorization(this)
+            com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.syncNow(this)
             com.lotosi.app.data.LOTOSIDeviceSyncScheduler.ensurePeriodic(this)
-            com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(this)
-            Toast.makeText(this, "Đã xác thực GitHub. LOTOSI đang kiểm tra Data Pool và đồng bộ thiết bị.", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                "Đã đưa yêu cầu tải/đồng bộ Data Pool vào hàng đợi. LOTOSI sẽ xác minh SHA-256 và append dữ liệu, không ghi đè lịch sử.",
+                Toast.LENGTH_LONG
+            ).show()
             return
         }
 
