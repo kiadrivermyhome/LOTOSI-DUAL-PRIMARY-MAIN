@@ -250,8 +250,36 @@ internal class DashboardScreenRenderer(
     }
 
     fun render(newState: DashboardUiState) {
+        val shouldRedraw = when (destination) {
+            Destination.ARCHIVE ->
+                state.archive != newState.archive ||
+                    state.canonicalHistoryCoverage != newState.canonicalHistoryCoverage ||
+                    state.rawWebsiteCaptureInventory != newState.rawWebsiteCaptureInventory ||
+                    state.pairwiseOverlap != newState.pairwiseOverlap ||
+                    state.neuralAudit != newState.neuralAudit ||
+                    state.g3OosInventory != newState.g3OosInventory ||
+                    state.g3OosRun != newState.g3OosRun ||
+                    state.g3OosReports != newState.g3OosReports ||
+                    state.p6PairedReports != newState.p6PairedReports ||
+                    state.p6PairedTracks != newState.p6PairedTracks ||
+                    state.featureStoreInventory != newState.featureStoreInventory ||
+                    state.feedbackReplayDataset != newState.feedbackReplayDataset ||
+                    state.modelRegistryStreams != newState.modelRegistryStreams ||
+                    state.g3WorkflowMessage != newState.g3WorkflowMessage ||
+                    state.g3WorkflowRunning != newState.g3WorkflowRunning
+            Destination.STATISTICS ->
+                state.pairwiseOverlap != newState.pairwiseOverlap ||
+                    state.archive.recentRecords != newState.archive.recentRecords
+            Destination.SETTINGS -> state.archive != newState.archive
+            // Home and Reports currently combine several live projections. Keep
+            // their full-state invalidation until their render dependencies are
+            // separated into explicit, tested projections.
+            Destination.HOME, Destination.REPORTS -> state != newState
+        }
         state = newState
-        render(state, preserveScroll = true)
+        if (shouldRedraw) {
+            render(state, preserveScroll = true)
+        }
     }
 
     private fun navigate(next: Destination) {
