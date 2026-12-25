@@ -171,6 +171,14 @@ internal class DashboardScreenRenderer(
     private val reportsNavigation: TextView
     private val settingsNavigation: TextView
     private var selectedStatisticsProductId: String? = null
+    private var githubDataPoolSyncStatus: String = "Chưa có yêu cầu đồng bộ Data Pool."
+
+    /** Refreshes the visible GitHub Data Pool worker state without performing I/O. */
+    fun updateGitHubDataPoolSyncStatus(message: String) {
+        if (githubDataPoolSyncStatus == message) return
+        githubDataPoolSyncStatus = message
+        render(state, preserveScroll = true)
+    }
 
     init {
         root = LinearLayout(context).apply {
@@ -271,7 +279,7 @@ internal class DashboardScreenRenderer(
             )
             Destination.STATISTICS -> renderStatistics(current.pairwiseOverlap, current.archive.recentRecords)
             Destination.REPORTS -> renderReports(current)
-            Destination.SETTINGS -> renderSettings(current.archive)
+            Destination.SETTINGS -> renderSettings(current.archive, githubDataPoolSyncStatus)
         }
         updateNavigationAppearance()
         content.post {
@@ -2253,7 +2261,7 @@ internal class DashboardScreenRenderer(
         addCard(reportCard)
     }
 
-    private fun renderSettings(archive: ArchiveOverviewUiState) {
+    private fun renderSettings(archive: ArchiveOverviewUiState, dataPoolSyncStatus: String) {
         addPageHeading(
             "CÀI ĐẶT & SAO LƯU",
             "Quản lý bản sao lưu cục bộ và phục hồi dữ liệu LOTOSI."
@@ -2357,6 +2365,30 @@ internal class DashboardScreenRenderer(
         githubSyncCard.addView(
             githubSyncButton,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50))
+        )
+        val dataPoolStatusColor = when {
+            dataPoolSyncStatus.startsWith("LỖI") ||
+                dataPoolSyncStatus.startsWith("THẤT BẠI") -> errorColor
+            dataPoolSyncStatus.startsWith("ĐANG") ||
+                dataPoolSyncStatus.startsWith("CHỜ") -> warningColor
+            dataPoolSyncStatus.startsWith("ĐÃ") ||
+                dataPoolSyncStatus.startsWith("KHO ĐÃ") -> successColor
+            else -> secondaryTextColor
+        }
+        githubSyncCard.addView(
+            styledText(
+                "TRẠNG THÁI DATA POOL",
+                10f,
+                cyanColor,
+                true
+            ),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(10) }
+        )
+        githubSyncCard.addView(
+            styledText(dataPoolSyncStatus, 10f, dataPoolStatusColor, true),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(4) }
         )
         githubSyncCard.addView(
             styledText(
