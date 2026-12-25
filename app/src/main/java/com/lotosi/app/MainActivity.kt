@@ -231,16 +231,20 @@ class MainActivity : ComponentActivity() {
         val application = application as LOTOSIApplication
         val auth = application.container.githubDeviceAuthRepository
         if (!auth.isConfigured) {
+            // Public Release downloads do not require GitHub App Device Flow.
+            // Keep the button useful before the App Client ID is configured.
+            com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.syncNow(this)
+            Toast.makeText(
+                this,
+                "Đã gửi yêu cầu tải Data Pool công khai. Xem trạng thái và kết quả ngay bên dưới thẻ GitHub.",
+                Toast.LENGTH_LONG
+            ).show()
             val setup = AlertDialog.Builder(this)
-                .setTitle("CẤU HÌNH GITHUB APP")
+                .setTitle("TẢI DATA POOL CÔNG KHAI")
                 .setMessage(
-                    "APK hiện tại chưa được build kèm GitHub App Client ID. " +
-                        "Đây là Client ID công khai, không phải App private key hay client secret.\n\n" +
-                        "1. Tạo GitHub App và bật Device Flow.\n" +
-                        "2. Cài app vào repository LOTOSI với quyền Contents phù hợp.\n" +
-                        "3. Thêm Repository Variable LOTOSI_GITHUB_APP_CLIENT_ID.\n" +
-                        "4. Build lại APK để Client ID được nhúng vào BuildConfig.\n\n" +
-                        "Hướng dẫn đầy đủ: docs/GITHUB_DEVICE_SYNC_SETUP.md"
+                    "LOTOSI đã xếp hàng tải Release data-pool-current công khai. Không cần GitHub App Client ID cho chiều tải GitHub → điện thoại.\n\n" +
+                        "Muốn liên kết thiết bị và đồng bộ hai chiều, cần cấu hình GitHub App Client ID công khai (không phải private key hay client secret), bật Device Flow và build lại APK.\n\n" +
+                        "Hướng dẫn: docs/GITHUB_DEVICE_SYNC_SETUP.md"
                 )
                 .setPositiveButton("MỞ HƯỚNG DẪN") { _, _ ->
                     runCatching {
