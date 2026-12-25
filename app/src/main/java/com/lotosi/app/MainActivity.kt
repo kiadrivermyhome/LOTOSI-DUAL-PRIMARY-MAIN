@@ -184,11 +184,33 @@ class MainActivity : ComponentActivity() {
         val application = application as LOTOSIApplication
         val auth = application.container.githubDeviceAuthRepository
         if (!auth.isConfigured) {
-            Toast.makeText(
-                this,
-                "Chưa cấu hình LOTOSI_GITHUB_APP_CLIENT_ID trong bản build. Xem docs/GITHUB_DEVICE_SYNC_SETUP.md.",
-                Toast.LENGTH_LONG
-            ).show()
+            val setup = AlertDialog.Builder(this)
+                .setTitle("CẤU HÌNH GITHUB APP")
+                .setMessage(
+                    "APK hiện tại chưa được build kèm GitHub App Client ID. " +
+                        "Đây là Client ID công khai, không phải App private key hay client secret.\n\n" +
+                        "1. Tạo GitHub App và bật Device Flow.\n" +
+                        "2. Cài app vào repository LOTOSI với quyền Contents phù hợp.\n" +
+                        "3. Thêm Repository Variable LOTOSI_GITHUB_APP_CLIENT_ID.\n" +
+                        "4. Build lại APK để Client ID được nhúng vào BuildConfig.\n\n" +
+                        "Hướng dẫn đầy đủ: docs/GITHUB_DEVICE_SYNC_SETUP.md"
+                )
+                .setPositiveButton("MỞ HƯỚNG DẪN") { _, _ ->
+                    runCatching {
+                        startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/blob/main/docs/GITHUB_DEVICE_SYNC_SETUP.md")
+                            )
+                        )
+                    }.onFailure {
+                        Toast.makeText(this, "Không mở được trình duyệt.", Toast.LENGTH_LONG).show()
+                    }
+                }
+                .setNegativeButton("ĐÓNG", null)
+                .create()
+            setup.setOnShowListener { applyBackupDialogStyle(setup) }
+            setup.show()
             return
         }
 
