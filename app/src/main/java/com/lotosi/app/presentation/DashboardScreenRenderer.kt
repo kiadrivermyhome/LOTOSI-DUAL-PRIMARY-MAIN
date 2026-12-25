@@ -2337,12 +2337,15 @@ internal class DashboardScreenRenderer(
         )
         val githubSyncButton = Button(context).apply {
             text = when {
-                !githubSyncConfigured -> "CHỜ CẤU HÌNH GITHUB APP"
+                !githubSyncConfigured -> "XEM HƯỚNG DẪN CẤU HÌNH"
                 githubSyncAuthorized -> "ĐỒNG BỘ GITHUB NGAY"
                 else -> "LIÊN KẾT ĐIỆN THOẠI VỚI GITHUB"
             }
             isAllCaps = false
-            isEnabled = githubSyncConfigured
+            // This remains actionable even when the APK was built without an
+            // App Client ID. The click opens the exact one-time setup guidance
+            // instead of presenting an inert "wait" control.
+            isEnabled = true
             setTextColor(primaryTextColor)
             background = roundedGradientDrawable(
                 LOTOSIUiTheme.primaryActionGradient,
