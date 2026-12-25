@@ -20,6 +20,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.lotosi.app.data.LOTOSIBackupDocumentStore
 import com.lotosi.app.presentation.DashboardScreenRenderer
 import com.lotosi.app.presentation.PairwiseCsvDocumentWriter
@@ -172,6 +174,51 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             viewModel.uiState.collect(screen::render)
+        }
+        WorkManager.getInstance(this)
+            .getWorkInfosForUniqueWorkLiveData(
+                com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.UNIQUE_WORK_NAME
+            )
+            .observe(this) { workInfos ->
+                screen.updateGitHubDataPoolSyncStatus(formatDataPoolSyncStatus(workInfos))
+            }
+    }
+
+    private fun formatDataPoolSyncStatus(workInfos: List<WorkInfo>?): String {
+        val info = workInfos
+            ?.firstOrNull { it.state != WorkInfo.State.SUCCEEDED &&
+                it.state != WorkInfo.State.FAILED &&
+                it.state != WorkInfo.State.CANCELLED
+            } ?: workInfos?.firstOrNull()
+            ?: return "Chưa có yêu cầu đồng bộ Data Pool."
+
+        val progressStatus = info.progress.getString("data_pool_status")
+        val progressError = info.progress.getString("data_pool_error")
+        val outputStatus = info.outputData.getString("data_pool_status")
+        val outputMessage = info.outputData.getString("data_pool_message")
+            ?: info.outputData.getString("data_pool_error")
+
+        return when (info.state) {
+            WorkInfo.State.ENQUEUED -> {
+                if (progressStatus == "RETRY") {
+                    "CHỜ THỬ LẠI: ${progressError ?: "Lỗi tạm thời chưa rõ nguyên nhân."}"
+                } else {
+                    "CHỜ MẠNG / ĐANG XẾP HÀNG TẢI DATA POOL."
+                }
+            }
+            WorkInfo.State.RUNNING -> "ĐANG TẢI, XÁC MINH SHA-256 VÀ APPEND DATA POOL..."
+            WorkInfo.State.SUCCEEDED -> when (outputStatus) {
+                "INSTALLED" -> "ĐÃ NHẬP DATA POOL: ${info.outputData.getInt("canonical_record_count", 0)} bản ghi Canonical."
+                "UPDATED" -> "ĐÃ CẬP NHẬT: +${info.outputData.getInt("canonical_records_added", 0)} Canonical, " +
+                    "+${info.outputData.getInt("evidence_references_added", 0)} evidence; tổng " +
+                    "${info.outputData.getInt("canonical_record_count", 0)} bản ghi."
+                "ALREADY_CURRENT" -> "KHO ĐÃ Ở PHIÊN BẢN DATA POOL MỚI NHẤT."
+                "NO_PUBLISHED_POOL" -> outputMessage ?: "CHƯA CÓ DATA POOL ĐƯỢC CÔNG BỐ."
+                else -> "ĐÃ HOÀN TẤT TÁC VỤ DATA POOL."
+            }
+            WorkInfo.State.FAILED -> "THẤT BẠI: ${outputMessage ?: "Worker Data Pool kết thúc lỗi, cần xem log."}"
+            WorkInfo.State.CANCELLED -> "ĐÃ HỦY YÊU CẦU ĐỒNG BỘ DATA POOL."
+            WorkInfo.State.BLOCKED -> "ĐANG CHỜ TÁC VỤ PHỤ THUỘC."
         }
     }
 
