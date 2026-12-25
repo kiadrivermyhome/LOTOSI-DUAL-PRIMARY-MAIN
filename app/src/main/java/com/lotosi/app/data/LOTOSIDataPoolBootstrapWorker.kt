@@ -71,10 +71,20 @@ class LOTOSIDataPoolBootstrapWorker(
                             Result.success(workDataOf("data_pool_status" to "ALREADY_CURRENT"))
                         }
                         GitHubDataPoolInstallResult.NoPublishedPool -> {
-                            Result.success(workDataOf("data_pool_status" to "NO_PUBLISHED_POOL"))
+                            Result.success(
+                                workDataOf(
+                                    "data_pool_status" to "NO_PUBLISHED_POOL",
+                                    "data_pool_message" to "Chưa có Release data-pool-current được công bố."
+                                )
+                            )
                         }
                         GitHubDataPoolInstallResult.AlreadyHasLocalData -> {
-                            Result.failure(workDataOf("data_pool_status" to "UNEXPECTED_LEGACY_RESULT"))
+                            Result.failure(
+                                workDataOf(
+                                    "data_pool_status" to "UNEXPECTED_LEGACY_RESULT",
+                                    "data_pool_message" to "Từ chối nhập vì trạng thái kho cục bộ không phù hợp."
+                                )
+                            )
                         }
                     }
                 } finally {
@@ -83,8 +93,13 @@ class LOTOSIDataPoolBootstrapWorker(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            Result.retry()
+        } catch (error: Exception) {
+            Result.retry(
+                workDataOf(
+                    "data_pool_status" to "RETRY",
+                    "data_pool_error" to (error.message ?: error.javaClass.simpleName).take(500)
+                )
+            )
         }
     }
 }
