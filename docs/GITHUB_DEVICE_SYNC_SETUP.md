@@ -79,9 +79,17 @@ Do not mark P0 complete until a real `data-pool-current` exists and the exact AP
 6. **Device upload:** after Device Flow, pull-then-push writes a content-addressed snapshot to `phone-sync-inbox`; server-side append merge is verified.
 7. **Platform:** Android API 30+; test on a physical device as well as API 35 instrumentation.
 
-## Current limitation — 2026-12-20
+## Android settings status and public Data Pool pull
 
-- The repository has `raw-evidence-lake-current` and `source-reconciliation-current`; neither is the Canonical Data Pool.
-- No `data-pool-current` Release/tag is published yet, so first-install bootstrap has no verified production bundle to install.
-- The latest inspected main-branch Canonical build was blocked because the latest consecutive TRUE windows were below 161. No Canonical staging artifact was uploaded.
-- PR #41 integrates VietVuDanh JSONL and the server-side 2-of-4 verifier. Its exact-head offline and Android/Data Pool/CodeQL/Source Guard checks passed, but it has not yet had a live main-branch ingestion run with the new source path.
+- The Settings card observes the unique WorkManager Data Pool bootstrap job and displays queued/waiting, running, installed, updated (including appended Canonical/evidence counts), already-current, no-published-pool, retry and failure states.
+- WorkManager status changes must not rebuild the Archive, Statistics or Reports screen. The renderer only redraws Settings when Settings is visible; otherwise it caches the latest status for the next navigation.
+- When the APK has no GitHub App Client ID, the Settings action still requests an anonymous public Release pull. Device Flow pairing and phone-to-GitHub upload remain unavailable until the App Client ID is configured and the APK is rebuilt.
+- A status of `ALREADY_CURRENT` does not mean 1,000 rows were newly imported; it means the local archive already matches the published Release SHA. An `UPDATED` status must display the actual appended row/evidence counts.
+
+## Current limitation — 2026-12-25
+
+- A `data-pool-current` Release exists and currently points to the bundle published on 2026-12-21: `LOTOSI_DATA_POOL_41ca542c427444d6.zip` (SHA-256 `41ca542c427444d6bdbe697323af2f51938210374176a17dd3698f8765028c33`).
+- Server-side run `51735759690` on 2026-12-25 staged a newer verified Canonical Data Pool with 1,000 rows (200 per stream) and reported `dataPoolReady=true`, but `releasePublished=false`. It is not yet available to phones until the provenance-checked publisher promotes that exact staging artifact.
+- PR #51 improves the Settings action, public pull behavior, WorkManager status visibility and RAW source Draw ID diagnostics. CI on commit `4a31084701eb3bf53b3e62d23f52176a63774181` passed Android CI, API 35 SQLite instrumentation, CodeQL and Clean Source Guard. Later commits in this PR still require their own exact-head CI.
+- CI/API 35 success is not a physical-device acceptance. First-install import, existing-install append/idempotency, real GitHub Device Flow and ANR reproduction/trace collection remain required before P0 can be marked complete.
+- The app's `LOTOSI_GITHUB_APP_CLIENT_ID` was empty in the inspected Android CI environment. Public Release pull can still be anonymous; Device Flow pairing and phone-to-GitHub sync require the configured Repository Variable and a rebuilt APK.
