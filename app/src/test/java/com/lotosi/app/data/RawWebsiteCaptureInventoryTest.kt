@@ -232,6 +232,129 @@ class RawWebsiteCaptureInventoryTest {
     }
 
     @Test
+    fun productLatestWindowStartsAtNewestIdEvenWhenOneSourceHasAnOlder200IdRun() {
+        val stored = linkedMapOf<String, RawWebsiteCapture>()
+        val parsedByBody = linkedMapOf<String, List<PrimarySourceCapture>>()
+        val xsk = PrimarySource.XSKT_COM_VN
+        val minhNgoc = PrimarySource.MINH_NGOC_NET_VN
+        val base = Instant.parse("2026-01-01T00:00:00Z")
+
+        fun candidate(source: PrimarySource, drawId: Int): PrimarySourceCapture {
+            val token = "${source.name}-$drawId"
+            val digest = MessageDigest.getInstance("SHA-256").digest(token.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+            val drawIdText = drawId.toString().padStart(5, '0')
+            val slot = if (drawId % 2 == 0) "DAY_13" else "NIGHT_21"
+            val draw = DrawIdentity(
+                productId = "LOTTO_5_35",
+                drawId = drawIdText,
+                drawAt = base.plusSeconds(drawId.toLong() * 60L),
+                drawSlot = slot
+            )
+            return PrimarySourceCapture(
+                observation = com.lotosi.app.domain.SourceObservation(
+                    source = source,
+                    identity = draw,
+                    normalizedResult = "1,2,3,4,5|6",
+                    retrievedAt = base.plusSeconds(20_000L),
+                    parserVersion = "inventory-latest-window-v1",
+                    sha256 = digest
+                ),
+                sourceUrl = if (source == xsk) {
+                    "https://xskt.com.vn/lotto-5-35"
+                } else {
+                    "https://xosominhngoc.net.vn/lotto-5-35"
+                },
+                rawEvidence = token.toByteArray(),
+                payload = com.lotosi.app.domain.LotteryResultPayload.NumberDraw(
+                    productId = "LOTTO_5_35",
+                    mainNumbers = listOf("1", "2", "3", "4", "5"),
+                    specialNumber = "6"
+                ),
+                requestedUrl = if (source == xsk) {
+                    "https://xskt.com.vn/lotto-5-35"
+                } else {
+                    "https://xosominhngoc.net.vn/lotto-5-35"
+                },
+                httpStatusCode = 200,
+                responseHeaders = emptyMap()
+            )
+        }
+
+        fun addCapture(source: PrimarySource, candidates: List<PrimarySourceCapture>) {
+            val token = "batch-${source.name}"
+            val body = token.toByteArray()
+            val digest = MessageDigest.getInstance("SHA-256").digest(body)
+                .joinToString("") { "%02x".format(it) }
+            val url = if (source == xsk) {
+                "https://xskt.com.vn/lotto-5-35"
+            } else {
+                "https://xosominhngoc.net.vn/lotto-5-35"
+            }
+            val id = "capture-${stored.size}"
+            stored[id] = RawWebsiteCapture(
+                requestedUrl = url,
+                finalUrl = url,
+                retrievedAt = base.plusSeconds(30_000L),
+                httpStatus = 200,
+                contentType = "text/html",
+                responseHeaders = emptyMap(),
+                body = body,
+                sha256 = digest,
+                source = source,
+                productId = "LOTTO_5_35",
+                role = RawWebsiteCaptureRole.DISCOVERY_INDEX
+            )
+            parsedByBody[token] = candidates
+        }
+
+        // XSKT has 200 consecutive older IDs (00886..01085). A second
+        // provider has only the two newest IDs (01087..01088), with 01086
+        // missing from the union. RAW readiness is anchored at global latest.
+        addCapture(xsk, (886..1085).map { candidate(xsk, it) })
+        addCapture(minhNgoc, listOf(candidate(minhNgoc, 1087), candidate(minhNgoc, 1088)))
+
+        val store = object : RawWebsiteCaptureStore {
+            override fun append(capture: RawWebsiteCapture): String = error("read-only")
+            override fun read(captureId: String): RawWebsiteCapture? = stored[captureId]
+            override fun listCaptureIds(): List<String> = stored.keys.toList()
+        }
+        val parser = object : PrimarySourceBatchParser {
+            override fun parseDiscoveryBatch(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): List<PrimarySourceCapture> =
+                parsedByBody[rawEvidence.toString(Charsets.UTF_8)].orEmpty()
+
+            override fun parseDiscovery(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): SourceFetchResult = error("discovery inventory does not parse dated captures")
+        }
+
+        val report = RawWebsiteCaptureInventory(store, parser).inspect()
+        val xsktRow = report.rows.single { it.source == xsk && it.productId == "LOTTO_5_35" }
+        val product = report.products.single { it.productId == "LOTTO_5_35" }
+
+        assertEquals(200, xsktRow.contiguousLatestDrawCount)
+        assertEquals("01085", xsktRow.latestNaturalDrawId)
+        assertEquals(2, product.contiguousLatestDrawCount)
+        assertEquals("01088", product.latestNaturalDrawId)
+    }
+
+    @Test
     fun rawReservoirAccepts199ConsecutiveDrawIdsAndKeeps200AsTheMaximum() {
         val acceptedAt199 = RawWebsiteCaptureProductCoverage(
             productId = "MEGA_6_45",
