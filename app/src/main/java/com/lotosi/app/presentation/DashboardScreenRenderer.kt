@@ -2360,7 +2360,11 @@ internal class DashboardScreenRenderer(
         )
         githubSyncCard.addView(
             styledText(
-                "Chu kỳ tự đồng bộ: tối đa 15 phút khi có mạng. Gói gửi chỉ gồm SQLite canonical và bằng chứng nguồn; không gửi GitHub token hoặc AI weights.",
+                if (!githubSyncConfigured) {
+                    "Cấu hình đúng: GitHub App Client ID → Repository Variables → LOTOSI_GITHUB_APP_CLIENT_ID → build lại APK. Không nhập private key vào APK."
+                } else {
+                    "Đồng bộ thủ công theo yêu cầu hoặc tự động khi có mạng. Chỉ SQLite Canonical và immutable evidence; không gửi token hay AI weights."
+                },
                 10f,
                 mutedTextColor
             ),
