@@ -2630,7 +2630,9 @@ internal class DashboardScreenRenderer(
                             row.sourceLabel + " · " + row.productName +
                                 " · capture " + row.captureCount +
                                 " · parsed " + row.parsedCandidateCount +
-                                " · ID liên tục " + row.contiguousLatestDrawCount,
+                                " · ID duy nhất " + row.distinctNaturalDrawIdCount +
+                                " · liên tục " + row.contiguousLatestDrawCount +
+                                " · mới nhất #" + (row.latestNaturalDrawId ?: "—"),
                             9f,
                             primaryTextColor
                         )
