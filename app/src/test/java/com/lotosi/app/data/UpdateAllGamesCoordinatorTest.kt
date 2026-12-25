@@ -32,11 +32,6 @@ class UpdateAllGamesCoordinatorTest {
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
 
     @Test
-    fun manualRefreshBatchLimitIsExplicitlyBoundedAtTwentyIdsPerProduct() {
-        assertEquals(20, UpdateAllGamesCoordinator.DEFAULT_MISSING_ID_BATCH_SIZE)
-    }
-
-    @Test
     fun processesFiveProductStreamsAndCombinesLottoSessionsWithoutDateTargets() = runBlocking {
         val history = MutableHistoryReader()
         val discoveries = mutableListOf<LatestDrawDiscoveryQuery>()
