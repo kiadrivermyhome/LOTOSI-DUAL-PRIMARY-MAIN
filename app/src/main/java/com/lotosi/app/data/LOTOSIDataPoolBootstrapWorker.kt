@@ -94,12 +94,16 @@ class LOTOSIDataPoolBootstrapWorker(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            Result.retry(
+            // WorkManager Result.retry() does not accept output Data. Persist
+            // the diagnostic as progress before asking WorkManager to retry.
+            // This keeps retries enabled without silently discarding the cause.
+            setProgress(
                 workDataOf(
                     "data_pool_status" to "RETRY",
                     "data_pool_error" to (error.message ?: error.javaClass.simpleName).take(500)
                 )
             )
+            Result.retry()
         }
     }
 }
