@@ -177,7 +177,12 @@ internal class DashboardScreenRenderer(
     fun updateGitHubDataPoolSyncStatus(message: String) {
         if (githubDataPoolSyncStatus == message) return
         githubDataPoolSyncStatus = message
-        render(state, preserveScroll = true)
+        // A WorkManager transition must not rebuild the Archive/Statistics/
+        // Reports view. Those screens can contain large inventories; refresh
+        // only when Settings is actually visible to avoid unnecessary UI work.
+        if (destination == Destination.SETTINGS) {
+            render(state, preserveScroll = true)
+        }
     }
 
     init {
