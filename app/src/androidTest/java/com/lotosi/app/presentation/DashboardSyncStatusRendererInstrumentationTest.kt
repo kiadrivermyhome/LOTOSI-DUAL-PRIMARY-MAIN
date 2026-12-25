@@ -85,11 +85,11 @@ class DashboardSyncStatusRendererInstrumentationTest {
 
             renderer.render(
                 DashboardUiState(
-                    neuralAudit = NeuralAuditUiState(isLoading = true)
+                    updateAll = UpdateAllGamesUiState(isRunning = true, completedSlots = 1)
                 )
             )
             assertSame(
-                "A Neural audit update is unrelated to the Archive projection.",
+                "An Update All progress event is unrelated to the Archive projection.",
                 originalHeading,
                 pageContent.getChildAt(0)
             )
