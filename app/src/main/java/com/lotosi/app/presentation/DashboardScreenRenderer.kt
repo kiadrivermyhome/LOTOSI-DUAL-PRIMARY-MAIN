@@ -2350,8 +2350,8 @@ internal class DashboardScreenRenderer(
         )
         val githubSyncButton = Button(context).apply {
             text = when {
-                !githubSyncConfigured -> "XEM HƯỚNG DẪN CẤU HÌNH"
-                githubSyncAuthorized -> "ĐỒNG BỘ GITHUB NGAY"
+                !githubSyncConfigured -> "TẢI DATA POOL CÔNG KHAI NGAY"
+                githubSyncAuthorized -> "TẢI / ĐỒNG BỘ DATA POOL NGAY"
                 else -> "LIÊN KẾT ĐIỆN THOẠI VỚI GITHUB"
             }
             isAllCaps = false
@@ -2398,9 +2398,9 @@ internal class DashboardScreenRenderer(
         githubSyncCard.addView(
             styledText(
                 if (!githubSyncConfigured) {
-                    "Cấu hình đúng: GitHub App Client ID → Repository Variables → LOTOSI_GITHUB_APP_CLIENT_ID → build lại APK. Không nhập private key vào APK."
+                    "Data Pool công khai có thể tải ngay không cần Client ID. Muốn liên kết thiết bị và đồng bộ hai chiều: cấu hình GitHub App Client ID trong Repository Variables rồi build lại APK. Không nhập private key vào APK."
                 } else {
-                    "Đồng bộ thủ công theo yêu cầu hoặc tự động khi có mạng. Chỉ SQLite Canonical và immutable evidence; không gửi token hay AI weights."
+                    "Tải Data Pool theo yêu cầu hoặc đồng bộ thiết bị khi đã liên kết GitHub. Chỉ SQLite Canonical và immutable evidence; không gửi AI weights."
                 },
                 10f,
                 mutedTextColor
