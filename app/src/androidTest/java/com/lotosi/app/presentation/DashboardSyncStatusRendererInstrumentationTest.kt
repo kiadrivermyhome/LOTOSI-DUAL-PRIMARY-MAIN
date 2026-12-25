@@ -7,6 +7,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -56,6 +57,52 @@ class DashboardSyncStatusRendererInstrumentationTest {
             assertTrue(
                 "Settings must show the latest Data Pool worker result.",
                 containsText(renderer.root, "ĐÃ CẬP NHẬT: +200 Canonical, +400 evidence; tổng 1.000 bản ghi.")
+            )
+        }
+    }
+
+    @Test
+    fun archiveDoesNotRebuildForUnrelatedStateButRefreshesForArchiveProjectionChanges() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+
+        instrumentation.runOnMainSync {
+            val renderer = DashboardScreenRenderer(
+                context = context,
+                onUpdateAll = {},
+                onRefreshArchive = {},
+                onCreateBackup = {},
+                onRestoreBackup = {},
+                onAnalyzePairwiseOverlap = {},
+                onAuditNeuralTraining = {},
+                onRunStoredG3Oos = { _, _ -> }
+            )
+            val navigation = renderer.root.getChildAt(2) as LinearLayout
+            navigation.getChildAt(1).performClick()
+            val scrollView = renderer.root.getChildAt(1) as ScrollView
+            val pageContent = scrollView.getChildAt(0) as LinearLayout
+            val originalHeading = pageContent.getChildAt(0)
+
+            renderer.render(
+                DashboardUiState(
+                    neuralAudit = NeuralAuditUiState(isLoading = true)
+                )
+            )
+            assertSame(
+                "A Neural audit update is unrelated to the Archive projection.",
+                originalHeading,
+                pageContent.getChildAt(0)
+            )
+
+            renderer.render(
+                DashboardUiState(
+                    rawWebsiteCaptureInventory = RawWebsiteCaptureInventoryUiState(isLoading = true)
+                )
+            )
+            assertNotSame(
+                "A RAW inventory update must refresh the visible Archive projection.",
+                originalHeading,
+                pageContent.getChildAt(0)
             )
         }
     }
