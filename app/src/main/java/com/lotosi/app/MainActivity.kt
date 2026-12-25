@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
     private var dashboardViewModel: DashboardViewModel? = null
     private var pendingPairwiseCsvPath: String? = null
     private var backupRestoreBusy = false
+    private var dataPoolSyncActive = false
     private val pairwiseCsvFileStore by lazy { PendingPairwiseCsvFileStore(cacheDir) }
 
     private val savePairwiseCsvLauncher =
@@ -183,6 +184,11 @@ class MainActivity : ComponentActivity() {
                 com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.UNIQUE_WORK_NAME
             )
             .observe(this) { workInfos ->
+                dataPoolSyncActive = workInfos.orEmpty().any {
+                    it.state == WorkInfo.State.ENQUEUED ||
+                        it.state == WorkInfo.State.RUNNING ||
+                        it.state == WorkInfo.State.BLOCKED
+                }
                 screen.updateGitHubDataPoolSyncStatus(formatDataPoolSyncStatus(workInfos))
             }
     }
@@ -248,11 +254,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun connectGitHubSync() {
+        if (dataPoolSyncActive) {
+            Toast.makeText(
+                this,
+                "Data Pool đã có yêu cầu đang chờ hoặc đang chạy. Không nhấn lại để tránh hủy lượt hiện tại.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         val application = application as LOTOSIApplication
         val auth = application.container.githubDeviceAuthRepository
         if (!auth.isConfigured) {
             // Public Release downloads do not require GitHub App Device Flow.
             // Keep the button useful before the App Client ID is configured.
+            dataPoolSyncActive = true
             com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.syncNow(this)
             Toast.makeText(
                 this,
@@ -286,6 +301,7 @@ class MainActivity : ComponentActivity() {
         }
 
         if (auth.isAuthorized()) {
+            dataPoolSyncActive = true
             com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.syncNow(this)
             com.lotosi.app.data.LOTOSIDeviceSyncScheduler.ensurePeriodic(this)
             Toast.makeText(
@@ -370,6 +386,7 @@ class MainActivity : ComponentActivity() {
                         }
                         authorizationFinished = true
                         status.text = "GitHub đã xác nhận. Đang xác thực Data Pool và bật đồng bộ tự động…"
+                        dataPoolSyncActive = true
                         com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.retryAfterAuthorization(this@MainActivity)
                         com.lotosi.app.data.LOTOSIDeviceSyncScheduler.ensurePeriodic(this@MainActivity)
                         com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(this@MainActivity)
