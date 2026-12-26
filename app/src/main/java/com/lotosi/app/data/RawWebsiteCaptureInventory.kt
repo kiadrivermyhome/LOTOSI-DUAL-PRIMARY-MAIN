@@ -29,7 +29,7 @@ data class RawWebsiteCaptureInventoryRow(
 )
 
 object RawWebsiteCaptureInventoryPolicy {
-    const val MINIMUM_ACCEPTED_RAW_DRAW_COUNT = 200
+    const val MINIMUM_ACCEPTED_RAW_DRAW_COUNT = 199
     const val MAXIMUM_RAW_DRAW_COUNT = 200
 }
 
