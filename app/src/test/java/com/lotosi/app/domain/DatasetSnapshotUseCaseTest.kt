@@ -166,6 +166,7 @@ class DatasetSnapshotUseCaseTest {
                             PrimarySource.XSKT_COM_VN -> "https://xskt.com.vn/snapshot-test"
                             PrimarySource.MINH_CHINH -> "https://minhchinh.com/snapshot-test"
                             PrimarySource.MINH_NGOC_NET_VN -> "https://xosominhngoc.net.vn/snapshot-test"
+                            PrimarySource.VIETVUDANH_GITHUB -> "https://raw.githubusercontent.com/vietvudanh/vietlott-data/main/data/power655.jsonl"
                             else -> "https://invalid.example/snapshot-test"
                         },
                         rawEvidence = raw
@@ -242,6 +243,36 @@ class DatasetSnapshotUseCaseTest {
         assertEquals("01430", snapshot.draws.first().identity.drawId)
         assertEquals("01590", snapshot.draws.last().identity.drawId)
         assertTrue(snapshot.draws.first().identity.drawAt.isAfter(snapshot.draws.last().identity.drawAt))
+    }
+
+    @Test
+    fun snapshotCodecRoundTripsFourIndependentEvidenceSources() {
+        val sources = listOf(
+            PrimarySource.XSKT_COM_VN,
+            PrimarySource.MINH_CHINH,
+            PrimarySource.MINH_NGOC_NET_VN,
+            PrimarySource.VIETVUDANH_GITHUB
+        )
+        val rows = completePowerHistory().map { row ->
+            row.copy(
+                evidenceSha256BySource = sources.associate { source ->
+                    source.name to sha256("${source.name}:${row.identity.drawId}".toByteArray())
+                }
+            )
+        }
+        val evidenceStore = MemoryEvidenceStore(rows)
+        val snapshot = created(
+            useCase(rows, evidenceStore = evidenceStore).execute(
+                CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
+            )
+        )
+
+        val encoded = DatasetSnapshotCodec.encode(snapshot)
+        val decoded = DatasetSnapshotCodec.decode(encoded)
+
+        assertEquals(snapshot, decoded)
+        assertEquals(4, decoded.draws.first().evidenceRecordIdsBySource.size)
+        assertEquals(sources.map { it.name }.toSet(), decoded.draws.first().evidenceRecordIdsBySource.keys)
     }
 
     @Test
