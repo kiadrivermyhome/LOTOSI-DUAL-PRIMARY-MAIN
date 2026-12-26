@@ -187,7 +187,7 @@ class PrimarySourceHtmlParserTest {
     }
 
     @Test
-    fun bulkIndexFailsClosedWhenAProductCardHasNoNaturalDrawId() {
+    fun bulkIndexRetainsValidCardsAndReportsMatchingCardsWithoutNaturalDrawId() {
         val html = """
             <html><body>
               <div class="box-ketqua">
@@ -207,7 +207,7 @@ class PrimarySourceHtmlParserTest {
             </body></html>
         """.trimIndent()
 
-        val captures = parser.parseDiscoveryBatch(
+        val report = parser.parseDiscoveryBatchWithReport(
             source = PrimarySource.XSKT_COM_VN,
             query = PrimarySourceDiscoveryQuery(
                 productId = "MEGA_6_45",
@@ -219,10 +219,12 @@ class PrimarySourceHtmlParserTest {
             retrievedAt = Instant.parse("2026-11-28T00:00:00Z")
         )
 
-        // A valid card plus one malformed card must not be presented as a
-        // complete historical batch. Inventory will count this capture as
-        // a parse failure rather than silently understating its contents.
-        assertTrue(captures.isEmpty())
+        // A valid card is retained, while the malformed matching-product card
+        // remains visible as a rejected candidate instead of disappearing.
+        assertEquals(1, report.captures.size)
+        assertEquals("01594", report.captures.single().observation.identity.drawId)
+        assertEquals(1, report.rejectedCandidateCount)
+        assertTrue(report.rejectionMessages.single().contains("incomplete identity metadata"))
     }
 
     @Test
