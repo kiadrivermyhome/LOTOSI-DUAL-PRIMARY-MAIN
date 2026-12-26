@@ -689,8 +689,25 @@ class BulkSourceReservoirCoordinator(
             .map { it.drawId }
             .distinctBy { it.toBigInteger() }
         val capturesByIdentity = identities.associateWith { identity ->
-            indexCaptures.filter { it.observation.identity == identity }
-                .associateBy { it.observation.source }
+            indexCaptures
+                .filter { it.observation.identity == identity }
+                .groupBy { it.observation.source }
+                .mapNotNull { (source, sourceCaptures) ->
+                    // One provider receives one vote. If its persisted pages
+                    // disagree on the payload for this exact identity, exclude
+                    // that provider instead of letting associateBy() pick the
+                    // last page and hide the internal conflict.
+                    val providerResults = sourceCaptures
+                        .map { it.observation.normalizedResult }
+                        .distinct()
+                    if (providerResults.size != 1) {
+                        null
+                    } else {
+                        source to sourceCaptures.maxByOrNull { it.observation.retrievedAt }
+                    }
+                }
+                .mapNotNull { (source, capture) -> capture?.let { source to it } }
+                .toMap()
                 .toMutableMap()
         }
 
