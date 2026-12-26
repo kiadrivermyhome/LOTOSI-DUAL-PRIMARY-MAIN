@@ -217,7 +217,8 @@ class GitHubDataPoolBootstrapper(
             currentEvidence.recordCount >= manifest.evidenceMetadataRecordCount &&
             currentEvidence.rawBlobCount >= manifest.rawEvidenceBlobCount &&
             currentUnparsedCaptureCount >= manifest.unparsedCaptureRecordCount &&
-            currentUnparsedBodyCount >= manifest.unparsedRawBodyCount
+            currentUnparsedBodyCount >= manifest.unparsedRawBodyCount &&
+            hasCompleteCanonicalStreamCoverage(manifest)
         ) {
             return GitHubDataPoolInstallResult.AlreadyCurrent
         }
@@ -261,6 +262,9 @@ class GitHubDataPoolBootstrapper(
             require(mergedHistory.recordCount >= manifest.totalCanonicalRecords) {
                 "Local Canonical History does not contain the complete published GitHub Data Pool."
             }
+            require(hasCompleteCanonicalStreamCoverage(manifest)) {
+                "Local Canonical History is missing one or more published product/slot streams; the Data Pool import is incomplete."
+            }
             require(mergedHistory.evidenceReferenceCount >= manifest.totalEvidenceReferences) {
                 "Local evidence references do not contain the complete published GitHub Data Pool."
             }
@@ -303,6 +307,29 @@ class GitHubDataPoolBootstrapper(
         } finally {
             archive.delete()
             workspace.deleteRecursively()
+        }
+    }
+
+    /**
+     * Aggregate record totals can hide a partial import when one product/slot is
+     * short and another has extra rows. Validate each manifest stream separately.
+     * LOTTO_5_35::ALL_SESSIONS intentionally includes both daily draw slots.
+     * readHistory validates each returned TRUE row and its immutable evidence links.
+     */
+    private fun hasCompleteCanonicalStreamCoverage(
+        manifest: GitHubDataPoolManifest
+    ): Boolean = manifest.streamCounts.all { (streamKey, expectedCount) ->
+        val separator = streamKey.indexOf("::")
+        if (separator <= 0 || separator == streamKey.lastIndex - 1) {
+            false
+        } else {
+            val productId = streamKey.substring(0, separator)
+            val streamSlot = streamKey.substring(separator + 2)
+            val requestedSlot = streamSlot.takeUnless { it == "ALL_SESSIONS" }
+            historyRepository.readHistory(
+                productId = productId,
+                drawSlot = requestedSlot
+            ).size >= expectedCount
         }
     }
 
