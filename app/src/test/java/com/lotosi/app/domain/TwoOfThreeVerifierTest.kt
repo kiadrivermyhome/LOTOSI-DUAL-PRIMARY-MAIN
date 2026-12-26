@@ -86,6 +86,50 @@ class TwoOfThreeVerifierTest {
         assertEquals(2, decision.agreeingSources.size)
     }
 
+    @Test fun legacyPowerJackpot2ObservationMetadataDoesNotSplitTheMainNumberQuorum() {
+        val powerIdentity = identity.copy(productId = "POWER_6_55", drawSlot = "EVENING")
+        val mainNumbers = "4,27,37,39,42,49"
+        val decision = verifier.verify(powerIdentity, listOf(
+            observation(PrimarySource.XSKT_COM_VN, mainNumbers, powerIdentity),
+            observation(PrimarySource.VIETVUDANH_GITHUB, "$mainNumbers|S:23", powerIdentity)
+        ))
+
+        assertEquals(VerificationStatus.TRUE, decision.status)
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.VIETVUDANH_GITHUB),
+            decision.agreeingSources
+        )
+    }
+
+    @Test fun legacyLottoBonusObservationMetadataDoesNotSplitTheFiveMainNumberQuorum() {
+        val lottoIdentity = identity.copy(productId = "LOTTO_5_35", drawSlot = "DAY_13")
+        val mainNumbers = "3,12,18,28,33"
+        val decision = verifier.verify(lottoIdentity, listOf(
+            observation(PrimarySource.XSKT_COM_VN, mainNumbers, lottoIdentity),
+            observation(PrimarySource.MINH_CHINH, "$mainNumbers|S:7", lottoIdentity)
+        ))
+
+        assertEquals(VerificationStatus.TRUE, decision.status)
+        assertEquals(2, decision.agreeingSources.size)
+    }
+
+    @Test fun conflictingDuplicateStoredKeysFromOneSourceRemainUnusableAfterNormalization() {
+        val powerIdentity = identity.copy(productId = "POWER_6_55", drawSlot = "EVENING")
+        val decision = verifier.verify(powerIdentity, listOf(
+            observation(PrimarySource.XSKT_COM_VN, "4,27,37,39,42,49|S:23", powerIdentity),
+            observation(PrimarySource.XSKT_COM_VN, "4,27,37,39,42,50|S:23", powerIdentity),
+            observation(PrimarySource.MINH_CHINH, "4,27,37,39,42,49", powerIdentity),
+            observation(PrimarySource.VIETVUDANH_GITHUB, "4,27,37,39,42,49", powerIdentity)
+        ))
+
+        assertEquals(VerificationStatus.TRUE, decision.status)
+        assertEquals(setOf(PrimarySource.XSKT_COM_VN), decision.unusableSources)
+        assertEquals(
+            setOf(PrimarySource.MINH_CHINH, PrimarySource.VIETVUDANH_GITHUB),
+            decision.agreeingSources
+        )
+    }
+
     @Test fun wrongDrawIdentityCannotCreateQuorum() {
         val otherDraw = identity.copy(drawId = "01598")
         val decision = verifier.verify(identity, listOf(
