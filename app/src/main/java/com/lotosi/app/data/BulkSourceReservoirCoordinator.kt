@@ -579,29 +579,31 @@ class BulkSourceReservoirCoordinator(
         }
         if (rawEvidenceRecordsAppended > 0) onDataChanged()
 
-        // Candidate identities are the union of all three approved live indexes.
-        // A natural Draw ID that resolves to different dates or slots across
-        // providers is ambiguous and is excluded from this intake pass.
+        // Resolve each numeric provider Draw ID by a source-level identity quorum.
+        // One provider with a bad date/slot must not erase a draw corroborated by
+        // two independent providers. Each source gets one vote only if its own
+        // records for that numeric ID agree on exactly one DrawIdentity.
         val candidateIndexCaptures = indexCaptures.filter {
             it.observation.source in PrimarySource.ACTIVE_PRIMARY_SOURCES
         }
         val identitiesByNumericDrawId = candidateIndexCaptures
             .filter { DrawIdSequenceAuditor.isNaturalDrawId(it.observation.identity.drawId) }
             .groupBy { it.observation.identity.drawId.toBigInteger() }
-        val ambiguousNumericDrawIds = identitiesByNumericDrawId
-            .filterValues { captures ->
-                val identityConflict = captures.map { it.observation.identity }.distinct().size > 1
-                val sameProviderConflict = captures
-                    .groupBy { it.observation.source }
-                    .values
-                    .any { providerCaptures ->
-                        providerCaptures.map {
-                            it.observation.identity to it.observation.normalizedResult
-                        }.distinct().size > 1
-                    }
-                identityConflict || sameProviderConflict
+        val resolvedIdentityByNumericDrawId = identitiesByNumericDrawId.mapNotNull { (numericId, captures) ->
+            val sourceVotes = captures.groupBy { it.observation.source }.mapNotNull { (source, providerCaptures) ->
+                val providerIdentities = providerCaptures.map { it.observation.identity }.distinct()
+                if (providerIdentities.size == 1) source to providerIdentities.single() else null
             }
-            .keys
+            val ranked = sourceVotes.groupBy({ it.second }, { it.first })
+                .mapValues { (_, sources) -> sources.distinct().size }
+                .entries.sortedByDescending { it.value }
+            val winner = ranked.firstOrNull()
+            if (winner != null &&
+                winner.value >= PrimarySource.MINIMUM_PRIMARY_QUORUM &&
+                ranked.count { it.value == winner.value } == 1
+            ) numericId to winner.key else null
+        }.toMap()
+        val ambiguousNumericDrawIds = identitiesByNumericDrawId.keys - resolvedIdentityByNumericDrawId.keys
         // Numeric keys are for conflict grouping only. Keep provider-issued ID strings
         // unchanged in diagnostics so leading zeroes remain visible to operators.
         val ambiguousDrawIdLabels = identitiesByNumericDrawId
@@ -639,10 +641,8 @@ class BulkSourceReservoirCoordinator(
             )
         }
 
-        val identities = selectedNumericDrawIdsLatestFirst.flatMap { numericDrawId ->
-            identitiesByNumericDrawId.getValue(numericDrawId)
-                .map { it.observation.identity }
-                .distinct()
+        val identities = selectedNumericDrawIdsLatestFirst.mapNotNull { numericDrawId ->
+            resolvedIdentityByNumericDrawId[numericDrawId]
         }.distinct()
         // SyncDatePlanner consumes provider Draw ID strings, not numeric sort keys.
         // Keep the normalized source IDs here after numeric ordering/deduplication.
@@ -1035,8 +1035,8 @@ class BulkSourceReservoirCoordinator(
         }
 
     private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
-        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
-            (payload.specialNumber?.let { "|S:$it" } ?: "")
+        // Continuity and source quorum compare main numbers only.
+        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",")
         is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
             .entries.joinToString("|") { it.key + ":" + it.value.joinToString(",") }
     }
