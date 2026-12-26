@@ -87,7 +87,7 @@ class PrimarySourceLiveRawIndexCaptureTest {
                 matchingFixtures.map { it.source }.toSet()
             )
             matchingFixtures.forEach { fixture ->
-                val captures = parser.parseDiscoveryBatch(
+                val batchReport = parser.parseDiscoveryBatchWithReport(
                     source = fixture.source,
                     query = PrimarySourceDiscoveryQuery(
                         productId = productId,
@@ -101,11 +101,24 @@ class PrimarySourceLiveRawIndexCaptureTest {
                     httpStatusCode = fixture.httpStatus,
                     responseHeaders = mapOf("age" to "0")
                 )
+                val captures = batchReport.captures
 
                 assertTrue(
                     "$productId/${fixture.source}: live index parser returned no valid identities.",
                     captures.isNotEmpty()
                 )
+                if (productId == "LOTTO_5_35" && fixture.source == PrimarySource.XSKT_COM_VN) {
+                    assertEquals("XSKT Lotto fixture retains 199 valid draws.", 199, captures.size)
+                    assertEquals("XSKT Lotto fixture reports one rejected draw.", 1, batchReport.rejectedCandidateCount)
+                    assertEquals(listOf("00964"), batchReport.rejectedDrawIds)
+                    assertTrue(captures.none { it.observation.identity.drawId == "00964" })
+                } else {
+                    assertEquals(
+                        "$productId/${fixture.source}: no partial candidate rejection expected.",
+                        0,
+                        batchReport.rejectedCandidateCount
+                    )
+                }
                 assertTrue(captures.all { it.observation.source == fixture.source })
                 assertTrue(captures.all { it.observation.identity.productId == productId })
                 assertTrue(captures.all { it.observation.identity.drawSlot in
