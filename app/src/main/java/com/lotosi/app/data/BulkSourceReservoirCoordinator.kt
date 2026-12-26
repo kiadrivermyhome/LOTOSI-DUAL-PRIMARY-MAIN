@@ -272,143 +272,44 @@ class BulkSourceReservoirCoordinator(
                     // VietVuDanh is a raw NDJSON dataset, not an HTML history page.
                     continue
                 }
+                // Reuse all locally persisted captures before applying the source
+                // cooldown. A cooldown blocks network, never local evidence replay.
+                val replay = replayPersistedCaptures(source, product, query)
+                indexCaptures += replay.candidates
+                indexPagesParsed += replay.parsedCaptureCount
+
+                val latestThrottle = replay.throttleCaptures.maxByOrNull { it.retrievedAt }
+                val throttleActive = latestThrottle?.let {
+                    clock.instant().isBefore(it.retrievedAt.plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS))
+                } == true
+                if (throttleActive) {
+                    sourceIndexPollingGate.markSourceThrottled(source, requireNotNull(latestThrottle).retrievedAt.toEpochMilli())
+                }
+
+                if (replay.candidates.isNotEmpty()) {
+                    sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
+                    indexOutcomes[source] =
+                        "STORED_RAW_REUSED:${replay.storedCaptureCount}:PARSED:${replay.parsedCaptureCount}:" +
+                            "CANDIDATES:${replay.candidates.size}:FAILURES:${replay.parseFailureCount}:" +
+                            "THROTTLES:${replay.throttleCaptures.size}"
+                    continue
+                }
+                if (throttleActive) {
+                    indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_ONLY"
+                    continue
+                }
+                if (replay.storedCaptureCount > 0 && replay.throttleCaptures.isEmpty()) {
+                    // Keep malformed historical captures for audit, but do not
+                    // repeatedly request the same provider pages.
+                    sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
+                    indexOutcomes[source] =
+                        "STORED_RAW_PARSE_EMPTY:${replay.storedCaptureCount}:FAILURES:${replay.parseFailureCount}"
+                    continue
+                }
                 if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
                     indexOutcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
                     continue
                 }
-                // Reuse every persisted capture for this source/product before
-                // considering network. The inventory may contain multiple historical
-                // index pages and exact dated-result pages; reading only the newest
-                // index silently strands the older evidence in UNPARSED.
-                val storedCaptures = rawCaptureClient
-                    ?.readPersistedCaptures(source, product.productId)
-                    .orEmpty()
-                if (storedCaptures.isNotEmpty()) {
-                    val persistedCandidates = mutableListOf<PrimarySourceCapture>()
-                    var parsedStoredCaptureCount = 0
-                    var storedParseFailures = 0
-                    val throttleCaptures = mutableListOf<RawWebsiteCapture>()
-
-                    storedCaptures.forEach { stored ->
-                        if (isProviderAccessThrottlePage(stored.body)) {
-                            throttleCaptures += stored
-                            return@forEach
-                        }
-                        if (HttpAgeHeaderValidator.inspect(stored.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
-                            storedParseFailures++
-                            return@forEach
-                        }
-                        when (stored.role) {
-                            RawWebsiteCaptureRole.DISCOVERY_INDEX -> {
-                                val batch = runCatching {
-                                    parseDiscoveryIndexCapture(
-                                        source = source,
-                                        query = query,
-                                        requestedUrl = stored.requestedUrl,
-                                        finalUrl = stored.finalUrl,
-                                        retrievedAt = stored.retrievedAt,
-                                        statusCode = stored.httpStatus,
-                                        responseHeaders = stored.responseHeaders,
-                                        body = stored.body
-                                    )
-                                }.getOrElse {
-                                    storedParseFailures++
-                                    emptyList()
-                                }
-                                if (batch.isEmpty()) {
-                                    storedParseFailures++
-                                } else {
-                                    parsedStoredCaptureCount++
-                                    persistedCandidates += batch
-                                }
-                            }
-                            RawWebsiteCaptureRole.DATED_RESULT -> {
-                                val identity = stored.identity
-                                if (identity == null) {
-                                    storedParseFailures++
-                                    return@forEach
-                                }
-                                val localDate = identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate()
-                                val parsed = runCatching {
-                                    parser.parseDiscovery(
-                                        source = source,
-                                        query = PrimarySourceDiscoveryQuery(
-                                            productId = product.productId,
-                                            localDate = localDate,
-                                            drawSlot = identity.drawSlot,
-                                            targetDrawId = identity.drawId
-                                        ),
-                                        sourceUrl = stored.finalUrl,
-                                        rawEvidence = stored.body,
-                                        retrievedAt = stored.retrievedAt,
-                                        requestedUrl = stored.requestedUrl,
-                                        httpStatusCode = stored.httpStatus,
-                                        responseHeaders = stored.responseHeaders
-                                    )
-                                }.getOrNull()
-                                when (parsed) {
-                                    is SourceFetchResult.Found -> {
-                                        if (parsed.capture.observation.identity == identity &&
-                                            parsed.capture.observation.source == source
-                                        ) {
-                                            parsedStoredCaptureCount++
-                                            persistedCandidates += parsed.capture
-                                        } else {
-                                            storedParseFailures++
-                                        }
-                                    }
-                                    else -> storedParseFailures++
-                                }
-                            }
-                            null -> storedParseFailures++
-                        }
-                    }
-
-                    val latestThrottle = throttleCaptures.maxByOrNull { it.retrievedAt }
-                    if (latestThrottle != null) {
-                        val retryNotBefore = latestThrottle.retrievedAt
-                            .plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS)
-                        if (clock.instant().isBefore(retryNotBefore)) {
-                            sourceIndexPollingGate.markSourceThrottled(
-                                source,
-                                latestThrottle.retrievedAt.toEpochMilli()
-                            )
-                        }
-                    }
-
-                    if (persistedCandidates.isNotEmpty()) {
-                        sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
-                        indexPagesParsed += parsedStoredCaptureCount
-                        indexCaptures += persistedCandidates
-                        indexOutcomes[source] =
-                            "STORED_RAW_REUSED:${storedCaptures.size}:PARSED:${parsedStoredCaptureCount}:" +
-                                "CANDIDATES:${persistedCandidates.size}:FAILURES:${storedParseFailures}:" +
-                                "THROTTLES:${throttleCaptures.size}"
-                        continue
-                    }
-
-                    // A stored challenge response is never treated as an index.
-                    // Respect its cooldown; after the cooldown expires one new
-                    // approved request may be attempted if no usable capture exists.
-                    if (latestThrottle != null &&
-                        clock.instant().isBefore(
-                            latestThrottle.retrievedAt.plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS)
-                        )
-                    ) {
-                        indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_ONLY"
-                        continue
-                    }
-
-                    // Reuse was attempted and no persisted capture was parseable.
-                    // Do not repeatedly refetch malformed historical bodies.
-                    if (throttleCaptures.isEmpty()) {
-                        sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
-                        indexOutcomes[source] =
-                            "STORED_RAW_PARSE_EMPTY:${storedCaptures.size}:FAILURES:${storedParseFailures}"
-                        continue
-                    }
-                }
-
                 // If the completion marker survived but the raw body did not,
                 // invalidate only that source/product checkpoint and reacquire
                 // after the persistent cooldown. Never infer data from Canonical.
