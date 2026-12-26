@@ -587,7 +587,7 @@ class BulkSourceReservoirCoordinator(
         }
 
         // Persist every successfully parsed discovery capture into the existing Raw Evidence
-        // store BEFORE 2-of-3 admission. This keeps source-proven but unverified draws
+        // store BEFORE the 2-of-4 canonical admission gate. This keeps source-proven but unverified draws
         // available for later corroboration without allowing them into Canonical History.
         var rawEvidenceRecordsAppended = 0
         indexCaptures.forEach { capture ->
@@ -595,7 +595,13 @@ class BulkSourceReservoirCoordinator(
                 observation.source == capture.observation.source &&
                     observation.identity == capture.observation.identity &&
                     observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
-                    observation.normalizedResult == capture.observation.normalizedResult
+                    LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                        capture.observation.identity.productId,
+                        observation.normalizedResult
+                    ) == LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                        capture.observation.identity.productId,
+                        capture.observation.normalizedResult
+                    )
             }.isNotEmpty()
             if (!alreadyStored) {
                 evidenceStore.append(
@@ -625,8 +631,12 @@ class BulkSourceReservoirCoordinator(
             .groupBy { it.observation.identity.drawId.toBigInteger() }
         val resolvedIdentityByNumericDrawId = identitiesByNumericDrawId.mapNotNull { (numericId, captures) ->
             val sourceVotes = captures.groupBy { it.observation.source }.mapNotNull { (source, providerCaptures) ->
-                val providerRecords = providerCaptures.map {
-                    it.observation.identity to it.observation.normalizedResult
+                val providerRecords = providerCaptures.mapNotNull { capture ->
+                    val canonicalKey = LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                        product.productId,
+                        capture.observation.normalizedResult
+                    ) ?: return@mapNotNull null
+                    capture.observation.identity to canonicalKey
                 }.distinct()
                 if (providerRecords.size == 1) source to providerRecords.single().first else null
             }
@@ -883,7 +893,12 @@ class BulkSourceReservoirCoordinator(
             val canonicalPayloadAgrees = existingCanonical != null &&
                 verification.status == VerificationStatus.TRUE &&
                 captures.values.filter { it.observation.source in verification.agreeingSources }
-                    .all { it.observation.normalizedResult == canonicalResult(existingCanonical.payload) }
+                    .all {
+                        LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                            identity.productId,
+                            it.observation.normalizedResult
+                        ) == canonicalResult(existingCanonical.payload)
+                    }
 
             if (canonicalPayloadAgrees) {
                 // Existing Canonical rows stay immutable. Add a new evidence version
@@ -896,7 +911,13 @@ class BulkSourceReservoirCoordinator(
                         observation.source == capture.observation.source &&
                             observation.identity == capture.observation.identity &&
                             observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
-                            observation.normalizedResult == capture.observation.normalizedResult
+                            LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                                capture.observation.identity.productId,
+                                observation.normalizedResult
+                            ) == LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                                capture.observation.identity.productId,
+                                capture.observation.normalizedResult
+                            )
                     }.isNotEmpty()
                     if (!alreadyStored) {
                         evidenceStore.append(
@@ -1158,7 +1179,13 @@ class BulkSourceReservoirCoordinator(
             observation.source == capture.observation.source &&
                 observation.identity == capture.observation.identity &&
                 observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
-                observation.normalizedResult == capture.observation.normalizedResult
+                LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                    capture.observation.identity.productId,
+                    observation.normalizedResult
+                ) == LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                    capture.observation.identity.productId,
+                    capture.observation.normalizedResult
+                )
         }.maxByOrNull { it.observation.retrievedAt } ?: return capture
         return capture.copy(
             observation = existing.observation,
