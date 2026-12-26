@@ -67,6 +67,25 @@ class TwoOfThreeVerifierTest {
         assertFalse(decision.trainingEligible)
     }
 
+    @Test fun optionalLottoBonusDoesNotPreventTwoOfFourMainNumberQuorum() {
+        val main = listOf("3", "12", "18", "28", "33")
+        val withoutBonus = LotteryResultPayloadCanonicalizer.normalizedResult(
+            LotteryResultPayload.NumberDraw("LOTTO_5_35", main)
+        )
+        val withBonus = LotteryResultPayloadCanonicalizer.normalizedResult(
+            LotteryResultPayload.NumberDraw("LOTTO_5_35", main, "7")
+        )
+        assertEquals(withoutBonus, withBonus)
+
+        val lottoIdentity = identity.copy(productId = "LOTTO_5_35", drawSlot = "DAY_13")
+        val decision = verifier.verify(lottoIdentity, listOf(
+            observation(PrimarySource.XSKT_COM_VN, withoutBonus, lottoIdentity),
+            observation(PrimarySource.VIETVUDANH_GITHUB, withBonus, lottoIdentity)
+        ))
+        assertEquals(VerificationStatus.TRUE, decision.status)
+        assertEquals(2, decision.agreeingSources.size)
+    }
+
     @Test fun wrongDrawIdentityCannotCreateQuorum() {
         val otherDraw = identity.copy(drawId = "01598")
         val decision = verifier.verify(identity, listOf(
@@ -78,12 +97,11 @@ class TwoOfThreeVerifierTest {
     }
 
 
-    @Test fun everyPossiblePairAmongTheThreePrimarySourcesCanReachTrue() {
-        val pairs = listOf(
-            PrimarySource.XSKT_COM_VN to PrimarySource.MINH_CHINH,
-            PrimarySource.XSKT_COM_VN to PrimarySource.MINH_NGOC_NET_VN,
-            PrimarySource.MINH_CHINH to PrimarySource.MINH_NGOC_NET_VN
-        )
+    @Test fun everyPossiblePairAmongTheFourPrimarySourcesCanReachTrue() {
+        val sources = PrimarySource.ACTIVE_PRIMARY_SOURCES.toList()
+        val pairs = sources.flatMapIndexed { index, first ->
+            sources.drop(index + 1).map { second -> first to second }
+        }
         pairs.forEach { (first, second) ->
             val decision = verifier.verify(identity, listOf(
                 observation(first, "01,02,03"),
