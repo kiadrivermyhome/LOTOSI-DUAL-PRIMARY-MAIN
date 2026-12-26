@@ -2,11 +2,10 @@ package com.lotosi.app.data
 
 import android.content.Context
 import androidx.work.BackoffPolicy
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -32,10 +31,24 @@ class LOTOSIDataPoolBootstrapWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
+        setProgress(workDataOf("data_pool_status" to "STARTING"))
         val application = applicationContext.applicationContext as? LOTOSIApplication
-            ?: return Result.failure()
+            ?: return Result.failure(
+                workDataOf(
+                    "data_pool_status" to "FAILED",
+                    "data_pool_error" to "LOTOSI Application container is unavailable."
+                )
+            )
         val container = runCatching { application.container }.getOrNull()
-            ?: return Result.retry()
+            ?: run {
+                setProgress(
+                    workDataOf(
+                        "data_pool_status" to "RETRY",
+                        "data_pool_error" to "LOTOSI application container is not initialized yet."
+                    )
+                )
+                return Result.retry()
+            }
 
         return try {
             withContext(Dispatchers.IO) {
@@ -43,6 +56,12 @@ class LOTOSIDataPoolBootstrapWorker(
                 mutex.lock()
                 try {
                     val accessToken = container.githubDeviceAuthRepository.getValidAccessToken()
+                    setProgress(
+                        workDataOf(
+                            "data_pool_status" to "FETCHING_RELEASE",
+                            "data_pool_authenticated" to !accessToken.isNullOrBlank()
+                        )
+                    )
                     when (val result = container.githubDataPoolBootstrapper.synchronizeLatestFromGitHub(accessToken)) {
                         is GitHubDataPoolInstallResult.Installed -> {
                             LOTOSIAutomaticDrawSyncScheduler.ensureScheduled(applicationContext)
@@ -71,10 +90,20 @@ class LOTOSIDataPoolBootstrapWorker(
                             Result.success(workDataOf("data_pool_status" to "ALREADY_CURRENT"))
                         }
                         GitHubDataPoolInstallResult.NoPublishedPool -> {
-                            Result.success(workDataOf("data_pool_status" to "NO_PUBLISHED_POOL"))
+                            Result.success(
+                                workDataOf(
+                                    "data_pool_status" to "NO_PUBLISHED_POOL",
+                                    "data_pool_message" to "Chưa có Release data-pool-current được công bố."
+                                )
+                            )
                         }
                         GitHubDataPoolInstallResult.AlreadyHasLocalData -> {
-                            Result.failure(workDataOf("data_pool_status" to "UNEXPECTED_LEGACY_RESULT"))
+                            Result.failure(
+                                workDataOf(
+                                    "data_pool_status" to "UNEXPECTED_LEGACY_RESULT",
+                                    "data_pool_message" to "Từ chối nhập vì trạng thái kho cục bộ không phù hợp."
+                                )
+                            )
                         }
                     }
                 } finally {
@@ -83,13 +112,22 @@ class LOTOSIDataPoolBootstrapWorker(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            // WorkManager Result.retry() does not accept output Data. Persist
+            // the diagnostic as progress before asking WorkManager to retry.
+            // This keeps retries enabled without silently discarding the cause.
+            setProgress(
+                workDataOf(
+                    "data_pool_status" to "RETRY",
+                    "data_pool_error" to (error.message ?: error.javaClass.simpleName).take(500)
+                )
+            )
             Result.retry()
         }
     }
 }
 
-/** Schedules a network-constrained startup check; re-enqueued on the next app start. */
+/** Schedules a startup check; the worker performs the HTTPS probe itself. */
 object LOTOSIDataPoolBootstrapScheduler {
     const val UNIQUE_WORK_NAME = "lotosi-github-data-pool-first-install-v1"
     const val WORK_TAG = "lotosi-github-data-pool-bootstrap"
@@ -103,17 +141,28 @@ object LOTOSIDataPoolBootstrapScheduler {
         enqueue(context, ExistingWorkPolicy.REPLACE)
     }
 
+    /** User-requested manual pull; replaces any stale queued retry and runs now. */
+    fun syncNow(context: Context) {
+        enqueue(context, ExistingWorkPolicy.REPLACE)
+    }
+
     private fun enqueue(context: Context, policy: ExistingWorkPolicy) {
+        // Avoid relying on WorkManager's connectivity callback: some Android
+        // emulators can browse GitHub while reporting network constraints as
+        // unsatisfied. The worker makes bounded HTTPS requests and reports the
+        // actual error; WorkManager retries with exponential backoff.
         val request = OneTimeWorkRequestBuilder<LOTOSIDataPoolBootstrapWorker>()
-            .setConstraints(
-                Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
-                    .build()
+            // Prefer immediate execution for a user-triggered 30 MB Data Pool
+            // pull. If Android's expedited quota is exhausted, fall back to a
+            // normal request instead of dropping or failing the synchronization.
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .setInputData(
+                workDataOf("data_pool_requested_at_epoch_ms" to System.currentTimeMillis())
             )
             .setBackoffCriteria(
                 BackoffPolicy.EXPONENTIAL,
                 30L,
-                TimeUnit.MINUTES
+                TimeUnit.SECONDS
             )
             .addTag(WORK_TAG)
             .build()

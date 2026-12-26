@@ -393,7 +393,10 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
     private data class DiscoveredIndexIdentity(
         val identity: DrawIdentity,
         val visibleDrawIds: List<String>,
-        val visibleIdentities: List<DrawIdentity>
+        val visibleIdentities: List<DrawIdentity>,
+        val rejectedCandidateCount: Int = 0,
+        val rejectedDrawIds: List<String> = emptyList(),
+        val rejectionMessages: List<String> = emptyList()
     )
 
     private fun discoverIdentity(
@@ -401,7 +404,8 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
         query: PrimarySourceDiscoveryQuery,
         document: Document,
         excludeAmbiguousDrawIds: Boolean = false,
-        allowAmbiguousMaximumForBatch: Boolean = false
+        allowAmbiguousMaximumForBatch: Boolean = false,
+        strictBatch: Boolean = false
     ): DiscoveredIndexIdentity {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: reject("Unknown LOTOSI product.")
@@ -410,6 +414,9 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
         val requestedSlot = if (lottoAllSessions) null else product.drawSlots.singleOrNull {
             it.slotId == query.drawSlot
         } ?: reject("Draw slot is not configured for this product.")
+        var rejectedCandidateCount = 0
+        val rejectedDrawIds = mutableListOf<String>()
+        val rejectionMessages = mutableListOf<String>()
 
         data class Candidate(
             val header: String,
@@ -424,14 +431,23 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
             linkedDate: LocalDate? = null
         ): Candidate? {
             if (requiredProductId != product.productId) return null
-            val parsed = runCatching {
+            val parsed = try {
                 val id = drawId(header)
                 // XSKT index cards show dd/MM without a year. Their .kmt issue
                 // link carries the provider-issued full date and is authoritative.
                 val date = linkedDate ?: drawDate(header)
                 val actualSlot = if (product.productId == "LOTTO_5_35") lottoSlot(header) else "EVENING"
                 Candidate(header, id, date, actualSlot)
-            }.getOrNull() ?: return null
+            } catch (error: Exception) {
+                if (strictBatch) {
+                    rejectedCandidateCount++
+                    runCatching { drawId(header) }.getOrNull()?.let(rejectedDrawIds::add)
+                    rejectionMessages +=
+                        "A matching ${product.productId} result card has incomplete identity metadata: " +
+                            (error.message ?: error.javaClass.simpleName)
+                }
+                return null
+            }
             if (!lottoAllSessions && parsed.drawSlot != requestedSlot?.slotId) return null
             if (query.localDate != null && parsed.drawDate != query.localDate) return null
             if (query.targetDrawId != null && parsed.drawId != normalizeDrawId(query.targetDrawId)) return null
@@ -557,7 +573,10 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
         return DiscoveredIndexIdentity(
             identity = identityFor(selected),
             visibleDrawIds = visibleDrawIds,
-            visibleIdentities = visibleCandidates.map(::identityFor)
+            visibleIdentities = visibleCandidates.map(::identityFor),
+            rejectedCandidateCount = rejectedCandidateCount,
+            rejectedDrawIds = rejectedDrawIds.distinct(),
+            rejectionMessages = rejectionMessages
         )
     }
 
@@ -576,22 +595,47 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
         requestedUrl: String,
         httpStatusCode: Int,
         responseHeaders: Map<String, String>
-    ): List<PrimarySourceCapture> {
-        if (rawEvidence.isEmpty() || source !in PrimarySource.ACTIVE_PRIMARY_SOURCES) return emptyList()
-        return runCatching {
+    ): List<PrimarySourceCapture> = parseDiscoveryBatchWithReport(
+        source, query, sourceUrl, rawEvidence, retrievedAt,
+        requestedUrl, httpStatusCode, responseHeaders
+    ).captures
+
+    override fun parseDiscoveryBatchWithReport(
+        source: PrimarySource,
+        query: PrimarySourceDiscoveryQuery,
+        sourceUrl: String,
+        rawEvidence: ByteArray,
+        retrievedAt: Instant,
+        requestedUrl: String,
+        httpStatusCode: Int,
+        responseHeaders: Map<String, String>
+    ): PrimarySourceBatchParseReport {
+        if (rawEvidence.isEmpty() || source !in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+            return PrimarySourceBatchParseReport(
+                captures = emptyList(),
+                rejectedCandidateCount = 1,
+                rejectionMessages = listOf("Raw index body is empty or source is inactive.")
+            )
+        }
+        return try {
             requireAllowedSourceUrl(source, sourceUrl)
             val document = Jsoup.parse(String(rawEvidence, StandardCharsets.UTF_8), sourceUrl)
             val discovered = discoverIdentity(
                 source,
                 query.copy(localDate = null, targetDrawId = null),
                 document,
-                // Preserve ambiguous provider observations for the caller's
-                // audit. Batch mode may use the first maximum candidate only as
-                // an unused anchor; every candidate is parsed and returned below.
+                // Preserve ambiguous provider observations for the caller's audit.
+                // The index-page maximum is only an unused structural anchor here.
                 excludeAmbiguousDrawIds = false,
-                allowAmbiguousMaximumForBatch = true
+                allowAmbiguousMaximumForBatch = true,
+                strictBatch = true
             )
-            discovered.visibleIdentities.mapNotNull { identity ->
+            val captures = mutableListOf<PrimarySourceCapture>()
+            val rejectedDrawIds = discovered.rejectedDrawIds.toMutableList()
+            val rejectionMessages = discovered.rejectionMessages.toMutableList()
+            var rejectedCount = discovered.rejectedCandidateCount
+
+            discovered.visibleIdentities.forEach { identity ->
                 when (val parsed = parse(
                     source = source,
                     identity = identity,
@@ -603,13 +647,40 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                     responseHeaders = responseHeaders,
                     copyRawEvidence = false
                 )) {
-                    is SourceFetchResult.Found -> parsed.capture
-                    SourceFetchResult.NotPublished,
-                    is SourceFetchResult.Unavailable,
-                    is SourceFetchResult.Invalid -> null
+                    is SourceFetchResult.Found -> captures += parsed.capture
+                    SourceFetchResult.NotPublished -> {
+                        rejectedCount++
+                        rejectedDrawIds += identity.drawId
+                        rejectionMessages +=
+                            "Visible ${identity.productId}/${identity.drawId} index card was not published as a result."
+                    }
+                    is SourceFetchResult.Unavailable -> {
+                        rejectedCount++
+                        rejectedDrawIds += identity.drawId
+                        rejectionMessages +=
+                            "Visible ${identity.productId}/${identity.drawId} index card is unavailable: ${parsed.reason}"
+                    }
+                    is SourceFetchResult.Invalid -> {
+                        rejectedCount++
+                        rejectedDrawIds += identity.drawId
+                        rejectionMessages +=
+                            "Visible ${identity.productId}/${identity.drawId} index card is invalid: ${parsed.reason}"
+                    }
                 }
             }
-        }.getOrDefault(emptyList())
+            PrimarySourceBatchParseReport(
+                captures = captures,
+                rejectedCandidateCount = rejectedCount,
+                rejectedDrawIds = rejectedDrawIds.distinct(),
+                rejectionMessages = rejectionMessages
+            )
+        } catch (error: Exception) {
+            PrimarySourceBatchParseReport(
+                captures = emptyList(),
+                rejectedCandidateCount = 1,
+                rejectionMessages = listOf(error.message ?: error.javaClass.simpleName)
+            )
+        }
     }
 
     fun parse(

@@ -1,7 +1,10 @@
 package com.lotosi.app
 
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -20,6 +23,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.lotosi.app.data.LOTOSIBackupDocumentStore
 import com.lotosi.app.presentation.DashboardScreenRenderer
 import com.lotosi.app.presentation.PairwiseCsvDocumentWriter
@@ -34,6 +39,8 @@ class MainActivity : ComponentActivity() {
     private var dashboardViewModel: DashboardViewModel? = null
     private var pendingPairwiseCsvPath: String? = null
     private var backupRestoreBusy = false
+    private var dataPoolSyncActive = false
+    private var dataPoolSyncRetryable = false
     private val pairwiseCsvFileStore by lazy { PendingPairwiseCsvFileStore(cacheDir) }
 
     private val savePairwiseCsvLauncher =
@@ -173,6 +180,98 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             viewModel.uiState.collect(screen::render)
         }
+        WorkManager.getInstance(this)
+            .getWorkInfosForUniqueWorkLiveData(
+                com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.UNIQUE_WORK_NAME
+            )
+            .observe(this) { workInfos ->
+                val currentWork = workInfos.orEmpty()
+                val hasRunningWork = currentWork.any {
+                    it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.BLOCKED
+                }
+                val queuedWork = currentWork.firstOrNull { it.state == WorkInfo.State.ENQUEUED }
+                val retryableQueue = queuedWork?.progress?.getString("data_pool_status") == "RETRY"
+                val allTerminal = currentWork.isNotEmpty() && currentWork.all {
+                    it.state == WorkInfo.State.SUCCEEDED ||
+                        it.state == WorkInfo.State.FAILED ||
+                        it.state == WorkInfo.State.CANCELLED
+                }
+
+                when {
+                    hasRunningWork -> {
+                        dataPoolSyncActive = true
+                        dataPoolSyncRetryable = false
+                    }
+                    retryableQueue -> {
+                        dataPoolSyncActive = false
+                        dataPoolSyncRetryable = true
+                    }
+                    queuedWork != null -> {
+                        // A queued request left by an earlier app process may be
+                        // stale. Offer one explicit replacement. Once this
+                        // Activity submits it, keep the button locked until the
+                        // worker runs or reports a retry/final state.
+                        dataPoolSyncRetryable = !dataPoolSyncActive
+                    }
+                    allTerminal -> {
+                        dataPoolSyncActive = false
+                        dataPoolSyncRetryable = currentWork.any {
+                            it.state == WorkInfo.State.FAILED
+                        }
+                    }
+                    else -> {
+                        dataPoolSyncActive = false
+                        dataPoolSyncRetryable = false
+                    }
+                }
+                screen.updateGitHubDataPoolSyncStatus(formatDataPoolSyncStatus(workInfos))
+            }
+    }
+
+    private fun formatDataPoolSyncStatus(workInfos: List<WorkInfo>?): String {
+        val info = workInfos
+            ?.firstOrNull { it.state != WorkInfo.State.SUCCEEDED &&
+                it.state != WorkInfo.State.FAILED &&
+                it.state != WorkInfo.State.CANCELLED
+            } ?: workInfos?.firstOrNull()
+            ?: return "Chưa có yêu cầu đồng bộ Data Pool."
+
+        val progressStatus = info.progress.getString("data_pool_status")
+        val progressError = info.progress.getString("data_pool_error")
+        val outputStatus = info.outputData.getString("data_pool_status")
+        val outputMessage = info.outputData.getString("data_pool_message")
+            ?: info.outputData.getString("data_pool_error")
+        val attempt = info.runAttemptCount
+
+        return when (info.state) {
+            WorkInfo.State.ENQUEUED -> {
+                if (progressStatus == "RETRY") {
+                    "CHỜ THỬ LẠI (lần thử $attempt): ${progressError ?: "Lỗi tạm thời chưa rõ nguyên nhân."}"
+                } else if (dataPoolSyncRetryable) {
+                    "YÊU CẦU CŨ ĐANG BỊ TREO Ở HÀNG ĐỢI. Nhấn nút tải một lần để thay thế và chạy lại."
+                } else {
+                    "ĐÃ XẾP HÀNG TẢI DATA POOL ƯU TIÊN. Worker đang được hệ thống khởi chạy."
+                }
+            }
+            WorkInfo.State.RUNNING -> when (progressStatus) {
+                "STARTING" -> "ĐANG KHỞI TẠO WORKER DATA POOL..."
+                "FETCHING_RELEASE" -> "ĐANG KẾT NỐI GITHUB VÀ ĐỌC MANIFEST..."
+                "VERIFYING_AND_IMPORTING" -> "ĐANG XÁC MINH SHA-256 VÀ APPEND SQLITE..."
+                else -> "ĐANG TẢI, XÁC MINH SHA-256 VÀ APPEND DATA POOL..."
+            }
+            WorkInfo.State.SUCCEEDED -> when (outputStatus) {
+                "INSTALLED" -> "ĐÃ NHẬP DATA POOL: ${info.outputData.getInt("canonical_record_count", 0)} bản ghi Canonical."
+                "UPDATED" -> "ĐÃ CẬP NHẬT: +${info.outputData.getInt("canonical_records_added", 0)} Canonical, " +
+                    "+${info.outputData.getInt("evidence_references_added", 0)} evidence; tổng " +
+                    "${info.outputData.getInt("canonical_record_count", 0)} bản ghi."
+                "ALREADY_CURRENT" -> "KHO ĐÃ Ở PHIÊN BẢN DATA POOL MỚI NHẤT."
+                "NO_PUBLISHED_POOL" -> outputMessage ?: "CHƯA CÓ DATA POOL ĐƯỢC CÔNG BỐ."
+                else -> "ĐÃ HOÀN TẤT TÁC VỤ DATA POOL."
+            }
+            WorkInfo.State.FAILED -> "THẤT BẠI: ${outputMessage ?: "Worker Data Pool kết thúc lỗi, cần xem log."}"
+            WorkInfo.State.CANCELLED -> "ĐÃ HỦY YÊU CẦU ĐỒNG BỘ DATA POOL."
+            WorkInfo.State.BLOCKED -> "ĐANG CHỜ TÁC VỤ PHỤ THUỘC."
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -181,22 +280,72 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun connectGitHubSync() {
-        val application = application as LOTOSIApplication
-        val auth = application.container.githubDeviceAuthRepository
-        if (!auth.isConfigured) {
+        if (dataPoolSyncActive) {
             Toast.makeText(
                 this,
-                "Chưa cấu hình LOTOSI_GITHUB_APP_CLIENT_ID trong bản build. Xem docs/GITHUB_DEVICE_SYNC_SETUP.md.",
+                "Data Pool đang được tải hoặc nhập. Không nhấn lại để tránh hủy lượt hiện tại.",
                 Toast.LENGTH_LONG
             ).show()
             return
         }
+        if (dataPoolSyncRetryable) {
+            dataPoolSyncRetryable = false
+            dataPoolSyncActive = true
+            com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.syncNow(this)
+            Toast.makeText(
+                this,
+                "Đã yêu cầu thử lại Data Pool ngay. Xem trạng thái và thông báo lỗi thực tế trong Cài đặt.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val application = application as LOTOSIApplication
+        val auth = application.container.githubDeviceAuthRepository
+        if (!auth.isConfigured) {
+            // Public Release downloads do not require GitHub App Device Flow.
+            // Keep the button useful before the App Client ID is configured.
+            dataPoolSyncActive = true
+            com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.syncNow(this)
+            Toast.makeText(
+                this,
+                "Đã gửi yêu cầu tải Data Pool công khai. Xem trạng thái và kết quả ngay bên dưới thẻ GitHub.",
+                Toast.LENGTH_LONG
+            ).show()
+            val setup = AlertDialog.Builder(this)
+                .setTitle("TẢI DATA POOL CÔNG KHAI")
+                .setMessage(
+                    "LOTOSI đã xếp hàng tải Release data-pool-current công khai. Không cần GitHub App Client ID cho chiều tải GitHub → điện thoại.\n\n" +
+                        "Muốn liên kết thiết bị và đồng bộ hai chiều, cần cấu hình GitHub App Client ID công khai (không phải private key hay client secret), bật Device Flow và build lại APK.\n\n" +
+                        "Hướng dẫn: docs/GITHUB_DEVICE_SYNC_SETUP.md"
+                )
+                .setPositiveButton("MỞ HƯỚNG DẪN") { _, _ ->
+                    runCatching {
+                        startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/blob/main/docs/GITHUB_DEVICE_SYNC_SETUP.md")
+                            )
+                        )
+                    }.onFailure {
+                        Toast.makeText(this, "Không mở được trình duyệt.", Toast.LENGTH_LONG).show()
+                    }
+                }
+                .setNegativeButton("ĐÓNG", null)
+                .create()
+            setup.setOnShowListener { applyBackupDialogStyle(setup) }
+            setup.show()
+            return
+        }
 
         if (auth.isAuthorized()) {
-            com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.retryAfterAuthorization(this)
+            dataPoolSyncActive = true
+            com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.syncNow(this)
             com.lotosi.app.data.LOTOSIDeviceSyncScheduler.ensurePeriodic(this)
-            com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(this)
-            Toast.makeText(this, "Đã xác thực GitHub. LOTOSI đang kiểm tra Data Pool và đồng bộ thiết bị.", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                "Đã đưa yêu cầu tải/đồng bộ Data Pool vào hàng đợi. LOTOSI sẽ xác minh SHA-256 và append dữ liệu, không ghi đè lịch sử.",
+                Toast.LENGTH_LONG
+            ).show()
             return
         }
 
@@ -274,6 +423,7 @@ class MainActivity : ComponentActivity() {
                         }
                         authorizationFinished = true
                         status.text = "GitHub đã xác nhận. Đang xác thực Data Pool và bật đồng bộ tự động…"
+                        dataPoolSyncActive = true
                         com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.retryAfterAuthorization(this@MainActivity)
                         com.lotosi.app.data.LOTOSIDeviceSyncScheduler.ensurePeriodic(this@MainActivity)
                         com.lotosi.app.data.LOTOSIDeviceSyncScheduler.syncNow(this@MainActivity)

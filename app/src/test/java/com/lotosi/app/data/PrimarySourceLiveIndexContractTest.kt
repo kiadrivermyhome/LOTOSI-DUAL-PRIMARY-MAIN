@@ -1,5 +1,6 @@
 package com.lotosi.app.data
 
+import com.lotosi.app.domain.DatasetSnapshotScope
 import com.lotosi.app.domain.LotteryResultPayload
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -205,6 +206,68 @@ class PrimarySourceLiveIndexContractTest {
             assertEquals(Instant.parse(drawAt), capture.observation.identity.drawAt)
             assertEquals(slot, capture.observation.identity.drawSlot)
         }
+    }
+
+    @Test
+    fun lottoAllSessionsSelectsHighestNaturalDrawIdAndRetainsBothSlots() {
+        val html = """
+            <html><body><section id="center-content">
+              <div class="box-kq-toanquoc"><h1>Xổ số Lotto 5/35 200 ngày</h1></div>
+              <div class="box-ketqua">
+                <h2>1. Xổ số Lotto 5/35 ngày 12/12 (Thứ Bảy)</h2>
+                <table class="result">
+                  <tr><td class="kmt"><span>Kỳ mở thưởng:</span><a href="/xslotto-13h/ngay-12-12-2026"><b>#01063 (13h)</b></a></td></tr>
+                  <tr><td class="megaresult"><em>07 17 20 27 34 <span>03</span></em></td></tr>
+                </table>
+              </div>
+              <div class="box-ketqua">
+                <h2>2. Xổ số Lotto Vietlott ngày 11/12 (Thứ Sáu)</h2>
+                <table class="result">
+                  <tr><td class="kmt"><span>Kỳ mở thưởng:</span><a href="/xslotto-21h/ngay-11-12-2026"><b>#01062 (21h)</b></a></td></tr>
+                  <tr><td class="megaresult"><em>02 03 06 16 26 <span>11</span></em></td></tr>
+                </table>
+              </div>
+            </section></body></html>
+        """.trimIndent()
+        val bytes = html.toByteArray(Charsets.UTF_8)
+        val sourceUrl = "https://xskt.com.vn/xslotto-5-35/200-ngay"
+
+        val latest = parser.parseDiscovery(
+            source = PrimarySource.XSKT_COM_VN,
+            query = PrimarySourceDiscoveryQuery(
+                productId = "LOTTO_5_35",
+                localDate = null,
+                drawSlot = DatasetSnapshotScope.ALL_SESSIONS
+            ),
+            sourceUrl = sourceUrl,
+            rawEvidence = bytes,
+            retrievedAt = retrievedAt
+        )
+        assertTrue(latest is SourceFetchResult.Found)
+        val selected = (latest as SourceFetchResult.Found).capture
+        assertEquals("01063", selected.observation.identity.drawId)
+        assertEquals("DAY_13", selected.observation.identity.drawSlot)
+        assertEquals("7,17,20,27,34|S:3", selected.observation.normalizedResult)
+
+        val batch = parser.parseDiscoveryBatchWithReport(
+            source = PrimarySource.XSKT_COM_VN,
+            query = PrimarySourceDiscoveryQuery(
+                productId = "LOTTO_5_35",
+                localDate = null,
+                drawSlot = DatasetSnapshotScope.ALL_SESSIONS
+            ),
+            sourceUrl = sourceUrl,
+            rawEvidence = bytes,
+            retrievedAt = retrievedAt
+        )
+        assertEquals(2, batch.captures.size)
+        assertEquals(0, batch.rejectedCandidateCount)
+        assertEquals(
+            setOf("01063" to "DAY_13", "01062" to "NIGHT_21"),
+            batch.captures.map {
+                it.observation.identity.drawId to it.observation.identity.drawSlot
+            }.toSet()
+        )
     }
 
     @Test

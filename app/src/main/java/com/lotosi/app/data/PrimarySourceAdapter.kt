@@ -56,7 +56,41 @@ interface PrimarySourceAdapter {
  * provider history/index response. Implementations must not write Canonical
  * History or promote unverified records.
  */
+data class PrimarySourceBatchParseReport(
+    val captures: List<PrimarySourceCapture>,
+    val rejectedCandidateCount: Int,
+    val rejectedDrawIds: List<String> = emptyList(),
+    val rejectionMessages: List<String> = emptyList()
+) {
+    init {
+        require(rejectedCandidateCount >= 0)
+        require(rejectedDrawIds.distinct().size == rejectedDrawIds.size)
+    }
+}
+
+/**
+ * Parses provider index pages without concealing malformed records. A batch may
+ * retain valid captures while reporting every candidate that failed identity or
+ * payload validation; rejected candidates are never admitted to Canonical.
+ */
 interface PrimarySourceBatchParser {
+    fun parseDiscoveryBatchWithReport(
+        source: PrimarySource,
+        query: PrimarySourceDiscoveryQuery,
+        sourceUrl: String,
+        rawEvidence: ByteArray,
+        retrievedAt: Instant,
+        requestedUrl: String = sourceUrl,
+        httpStatusCode: Int = 200,
+        responseHeaders: Map<String, String> = emptyMap()
+    ): PrimarySourceBatchParseReport {
+        val captures = parseDiscoveryBatch(
+            source, query, sourceUrl, rawEvidence, retrievedAt,
+            requestedUrl, httpStatusCode, responseHeaders
+        )
+        return PrimarySourceBatchParseReport(captures, 0)
+    }
+
     fun parseDiscoveryBatch(
         source: PrimarySource,
         query: PrimarySourceDiscoveryQuery,

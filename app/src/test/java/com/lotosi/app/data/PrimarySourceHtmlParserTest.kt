@@ -187,6 +187,47 @@ class PrimarySourceHtmlParserTest {
     }
 
     @Test
+    fun bulkIndexRetainsValidCardsAndReportsMatchingCardsWithoutNaturalDrawId() {
+        val html = """
+            <html><body>
+              <div class="box-ketqua">
+                XS Mega 6/45 ngày 27-11-2026 Kỳ mở thưởng: #01594
+                <table class="result">
+                  <tr><td class="kmt"><a href="/xsmega645/ngay-27-11-2026">Kỳ mở thưởng: #01594</a></td></tr>
+                  <tr><td class="megaresult">05 23 27 35 38 45</td></tr>
+                </table>
+              </div>
+              <div class="box-ketqua">
+                XS Mega 6/45 ngày 26-11-2026 Kỳ mở thưởng
+                <table class="result">
+                  <tr><td class="kmt"><a href="/xsmega645/ngay-26-11-2026">Kỳ mở thưởng</a></td></tr>
+                  <tr><td class="megaresult">01 02 03 04 05 06</td></tr>
+                </table>
+              </div>
+            </body></html>
+        """.trimIndent()
+
+        val report = parser.parseDiscoveryBatchWithReport(
+            source = PrimarySource.XSKT_COM_VN,
+            query = PrimarySourceDiscoveryQuery(
+                productId = "MEGA_6_45",
+                localDate = null,
+                drawSlot = "EVENING"
+            ),
+            sourceUrl = "https://xskt.com.vn/xsmega645/200-ngay",
+            rawEvidence = html.toByteArray(Charsets.UTF_8),
+            retrievedAt = Instant.parse("2026-11-28T00:00:00Z")
+        )
+
+        // A valid card is retained, while the malformed matching-product card
+        // remains visible as a rejected candidate instead of disappearing.
+        assertEquals(1, report.captures.size)
+        assertEquals("01594", report.captures.single().observation.identity.drawId)
+        assertEquals(1, report.rejectedCandidateCount)
+        assertTrue(report.rejectionMessages.single().contains("incomplete identity metadata"))
+    }
+
+    @Test
     fun batchParserPreservesDuplicateNaturalDrawIdsForCoordinatorAudit() {
         val duplicateMegaIndex = """
             <html><body>

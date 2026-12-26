@@ -25,11 +25,13 @@ data class RawWebsiteCaptureInventoryRow(
     val ambiguousNaturalDrawIds: List<String>,
     val conflictingPayloadDrawIds: List<String>,
     val parseFailureCount: Int,
-    val accessThrottleCaptureCount: Int
+    val accessThrottleCaptureCount: Int,
+    /** Missing IDs immediately below the newest observed ID, in descending order. */
+    val latestGapDrawIdPreview: List<String> = emptyList()
 )
 
 object RawWebsiteCaptureInventoryPolicy {
-    const val MINIMUM_ACCEPTED_RAW_DRAW_COUNT = 199
+    const val MINIMUM_ACCEPTED_RAW_DRAW_COUNT = 200
     const val MAXIMUM_RAW_DRAW_COUNT = 200
 }
 
@@ -42,6 +44,8 @@ data class RawWebsiteCaptureProductCoverage(
     val contiguousLatestDrawCount: Int,
     val ambiguousNaturalDrawIds: List<String>,
     val conflictingPayloadDrawIds: List<String>,
+    /** Missing IDs immediately below the newest observed ID, in descending order. */
+    val latestGapDrawIdPreview: List<String> = emptyList(),
     /** Minimum continuous RAW window accepted for this stage. */
     val minimumAcceptedDrawCount: Int = RawWebsiteCaptureInventoryPolicy.MINIMUM_ACCEPTED_RAW_DRAW_COUNT,
     /** Hard ceiling; collecting more history is outside this intake scope. */
@@ -108,7 +112,7 @@ class RawWebsiteCaptureInventory(
                         throttles++
                     } else {
                         val result = runCatching {
-                            parser.parseDiscoveryBatch(
+                            parser.parseDiscoveryBatchWithReport(
                                 source = source,
                                 query = PrimarySourceDiscoveryQuery(
                                     productId = product.productId,
@@ -128,9 +132,14 @@ class RawWebsiteCaptureInventory(
                             )
                         }
                         if (result.isSuccess) {
-                            val pageCandidates = result.getOrDefault(emptyList())
-                            if (pageCandidates.isEmpty()) failures++
-                            parsed += pageCandidates
+                            val batch = result.getOrThrow()
+                            if (batch.captures.isEmpty() && batch.rejectedCandidateCount == 0) {
+                                failures++
+                            }
+                            // Partial batches keep every individually valid candidate,
+                            // but every rejected card remains visible in the audit.
+                            failures += batch.rejectedCandidateCount
+                            parsed += batch.captures
                         } else {
                             failures++
                         }
@@ -211,7 +220,8 @@ class RawWebsiteCaptureInventory(
             ambiguousNaturalDrawIds = labelsForIds(byNumericId, ambiguous),
             conflictingPayloadDrawIds = conflictingPayloadIds(candidates),
             parseFailureCount = parseFailureCount,
-            accessThrottleCaptureCount = accessThrottleCaptureCount
+            accessThrottleCaptureCount = accessThrottleCaptureCount,
+            latestGapDrawIdPreview = latestGapPreview(byNumericId.keys)
         )
     }
 
@@ -235,7 +245,8 @@ class RawWebsiteCaptureInventory(
             // independent blockers for the later Canonical verification gate.
             contiguousLatestDrawCount = contiguousLatestCount(byNumericId.keys),
             ambiguousNaturalDrawIds = labelsForIds(byNumericId, ambiguous),
-            conflictingPayloadDrawIds = conflictingPayloadIds(candidates)
+            conflictingPayloadDrawIds = conflictingPayloadIds(candidates),
+            latestGapDrawIdPreview = latestGapPreview(byNumericId.keys)
         )
     }
 
@@ -287,6 +298,25 @@ class RawWebsiteCaptureInventory(
             expected -= BigInteger.ONE
         }
         return count
+    }
+
+    private fun latestGapPreview(ids: Set<BigInteger>, limit: Int = 8): List<String> {
+        val newest = ids.maxOrNull() ?: return emptyList()
+        val width = maxOf(5, newest.toString().length)
+        val preview = mutableListOf<String>()
+        var candidate = newest.subtract(BigInteger.ONE)
+        var inspected = 0
+        while (candidate.signum() > 0 &&
+            inspected < RawWebsiteCaptureInventoryPolicy.MAXIMUM_RAW_DRAW_COUNT &&
+            preview.size < limit
+        ) {
+            if (candidate !in ids) {
+                preview += candidate.toString().padStart(width, '0')
+            }
+            candidate = candidate.subtract(BigInteger.ONE)
+            inspected++
+        }
+        return preview
     }
 
 }

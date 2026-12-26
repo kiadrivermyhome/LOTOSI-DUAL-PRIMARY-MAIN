@@ -171,6 +171,19 @@ internal class DashboardScreenRenderer(
     private val reportsNavigation: TextView
     private val settingsNavigation: TextView
     private var selectedStatisticsProductId: String? = null
+    private var githubDataPoolSyncStatus: String = "Chưa có yêu cầu đồng bộ Data Pool."
+
+    /** Refreshes the visible GitHub Data Pool worker state without performing I/O. */
+    fun updateGitHubDataPoolSyncStatus(message: String) {
+        if (githubDataPoolSyncStatus == message) return
+        githubDataPoolSyncStatus = message
+        // A WorkManager transition must not rebuild the Archive/Statistics/
+        // Reports view. Those screens can contain large inventories; refresh
+        // only when Settings is actually visible to avoid unnecessary UI work.
+        if (destination == Destination.SETTINGS) {
+            render(state, preserveScroll = true)
+        }
+    }
 
     init {
         root = LinearLayout(context).apply {
@@ -237,8 +250,36 @@ internal class DashboardScreenRenderer(
     }
 
     fun render(newState: DashboardUiState) {
+        val shouldRedraw = when (destination) {
+            Destination.ARCHIVE ->
+                state.archive != newState.archive ||
+                    state.canonicalHistoryCoverage != newState.canonicalHistoryCoverage ||
+                    state.rawWebsiteCaptureInventory != newState.rawWebsiteCaptureInventory ||
+                    state.pairwiseOverlap != newState.pairwiseOverlap ||
+                    state.neuralAudit != newState.neuralAudit ||
+                    state.g3OosInventory != newState.g3OosInventory ||
+                    state.g3OosRun != newState.g3OosRun ||
+                    state.g3OosReports != newState.g3OosReports ||
+                    state.p6PairedReports != newState.p6PairedReports ||
+                    state.p6PairedTracks != newState.p6PairedTracks ||
+                    state.featureStoreInventory != newState.featureStoreInventory ||
+                    state.feedbackReplayDataset != newState.feedbackReplayDataset ||
+                    state.modelRegistryStreams != newState.modelRegistryStreams ||
+                    state.g3WorkflowMessage != newState.g3WorkflowMessage ||
+                    state.g3WorkflowRunning != newState.g3WorkflowRunning
+            Destination.STATISTICS ->
+                state.pairwiseOverlap != newState.pairwiseOverlap ||
+                    state.archive.recentRecords != newState.archive.recentRecords
+            Destination.SETTINGS -> state.archive != newState.archive
+            // Home and Reports currently combine several live projections. Keep
+            // their full-state invalidation until their render dependencies are
+            // separated into explicit, tested projections.
+            Destination.HOME, Destination.REPORTS -> state != newState
+        }
         state = newState
-        render(state, preserveScroll = true)
+        if (shouldRedraw) {
+            render(state, preserveScroll = true)
+        }
     }
 
     private fun navigate(next: Destination) {
@@ -271,7 +312,7 @@ internal class DashboardScreenRenderer(
             )
             Destination.STATISTICS -> renderStatistics(current.pairwiseOverlap, current.archive.recentRecords)
             Destination.REPORTS -> renderReports(current)
-            Destination.SETTINGS -> renderSettings(current.archive)
+            Destination.SETTINGS -> renderSettings(current.archive, githubDataPoolSyncStatus)
         }
         updateNavigationAppearance()
         content.post {
@@ -2253,7 +2294,7 @@ internal class DashboardScreenRenderer(
         addCard(reportCard)
     }
 
-    private fun renderSettings(archive: ArchiveOverviewUiState) {
+    private fun renderSettings(archive: ArchiveOverviewUiState, dataPoolSyncStatus: String) {
         addPageHeading(
             "CÀI ĐẶT & SAO LƯU",
             "Quản lý bản sao lưu cục bộ và phục hồi dữ liệu LOTOSI."
@@ -2337,12 +2378,15 @@ internal class DashboardScreenRenderer(
         )
         val githubSyncButton = Button(context).apply {
             text = when {
-                !githubSyncConfigured -> "CHỜ CẤU HÌNH GITHUB APP"
-                githubSyncAuthorized -> "ĐỒNG BỘ GITHUB NGAY"
+                !githubSyncConfigured -> "TẢI DATA POOL CÔNG KHAI NGAY"
+                githubSyncAuthorized -> "TẢI / ĐỒNG BỘ DATA POOL NGAY"
                 else -> "LIÊN KẾT ĐIỆN THOẠI VỚI GITHUB"
             }
             isAllCaps = false
-            isEnabled = githubSyncConfigured
+            // This remains actionable even when the APK was built without an
+            // App Client ID. The click opens the exact one-time setup guidance
+            // instead of presenting an inert "wait" control.
+            isEnabled = true
             setTextColor(primaryTextColor)
             background = roundedGradientDrawable(
                 LOTOSIUiTheme.primaryActionGradient,
@@ -2355,9 +2399,37 @@ internal class DashboardScreenRenderer(
             githubSyncButton,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50))
         )
+        val dataPoolStatusColor = when {
+            dataPoolSyncStatus.startsWith("LỖI") ||
+                dataPoolSyncStatus.startsWith("THẤT BẠI") -> errorColor
+            dataPoolSyncStatus.startsWith("ĐANG") ||
+                dataPoolSyncStatus.startsWith("CHỜ") -> warningColor
+            dataPoolSyncStatus.startsWith("ĐÃ") ||
+                dataPoolSyncStatus.startsWith("KHO ĐÃ") -> successColor
+            else -> secondaryTextColor
+        }
         githubSyncCard.addView(
             styledText(
-                "Chu kỳ tự đồng bộ: tối đa 15 phút khi có mạng. Gói gửi chỉ gồm SQLite canonical và bằng chứng nguồn; không gửi GitHub token hoặc AI weights.",
+                "TRẠNG THÁI DATA POOL",
+                10f,
+                cyanColor,
+                true
+            ),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(10) }
+        )
+        githubSyncCard.addView(
+            styledText(dataPoolSyncStatus, 10f, dataPoolStatusColor, true),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(4) }
+        )
+        githubSyncCard.addView(
+            styledText(
+                if (!githubSyncConfigured) {
+                    "Data Pool công khai có thể tải ngay không cần Client ID. Muốn liên kết thiết bị và đồng bộ hai chiều: cấu hình GitHub App Client ID trong Repository Variables rồi build lại APK. Không nhập private key vào APK."
+                } else {
+                    "Tải Data Pool theo yêu cầu hoặc đồng bộ thiết bị khi đã liên kết GitHub. Chỉ SQLite Canonical và immutable evidence; không gửi AI weights."
+                },
                 10f,
                 mutedTextColor
             ),
@@ -2581,7 +2653,7 @@ internal class DashboardScreenRenderer(
                 )
                 rawInventoryCard.addView(
                     styledText(
-                        "MỤC TIÊU RAW: TỐI THIỂU 199 ID TỰ NHIÊN LIÊN TỤC · TỐI ĐA 200. CANONICAL CẦN 161 ID TRUE RIÊNG.",
+                        "MỤC TIÊU RAW: ĐỦ 200 ID TỰ NHIÊN GẦN NHẤT, LIÊN TỤC. CANONICAL CẦN 161 ID TRUE RIÊNG.",
                         10f,
                         cyanColor,
                         true
@@ -2606,6 +2678,16 @@ internal class DashboardScreenRenderer(
                             secondaryTextColor
                         )
                     )
+                    if (product.latestGapDrawIdPreview.isNotEmpty()) {
+                        rawInventoryCard.addView(
+                            styledText(
+                                "Mã kỳ thiếu gần nhất: " +
+                                    product.latestGapDrawIdPreview.joinToString(", ") { "#$it" },
+                                9f,
+                                warningColor
+                            )
+                        )
+                    }
                     if (product.ambiguousDrawIdCount > 0 || product.conflictingPayloadDrawIdCount > 0) {
                         rawInventoryCard.addView(
                             styledText(
@@ -2623,11 +2705,23 @@ internal class DashboardScreenRenderer(
                             row.sourceLabel + " · " + row.productName +
                                 " · capture " + row.captureCount +
                                 " · parsed " + row.parsedCandidateCount +
-                                " · ID liên tục " + row.contiguousLatestDrawCount,
+                                " · ID duy nhất " + row.distinctNaturalDrawIdCount +
+                                " · liên tục " + row.contiguousLatestDrawCount +
+                                " · mới nhất #" + (row.latestNaturalDrawId ?: "—"),
                             9f,
                             primaryTextColor
                         )
                     )
+                    if (row.latestGapDrawIdPreview.isNotEmpty()) {
+                        rawInventoryCard.addView(
+                            styledText(
+                                "  Thiếu gần nhất: " +
+                                    row.latestGapDrawIdPreview.take(5).joinToString(", ") { "#$it" },
+                                8f,
+                                warningColor
+                            )
+                        )
+                    }
                     if (row.accessThrottleCaptureCount > 0 || row.parseFailureCount > 0 ||
                         row.ambiguousDrawIdCount > 0 || row.conflictingPayloadDrawIdCount > 0
                     ) {
