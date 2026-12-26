@@ -300,7 +300,7 @@ class UpdateAllGamesCoordinator(
         val candidate = discovery.refreshCandidate
         // Persist any unambiguous source captures even before quorum is reached.
         // ManualRefreshCoordinator writes immutable evidence/audit records but
-        // never writes Canonical History unless its own exact 2-of-3 gate passes.
+        // never writes Canonical History unless its own exact 2-of-4 gate passes.
         val evidenceCandidate = candidate
             ?: discovery.report?.candidateIdentities?.singleOrNull()
         if (evidenceCandidate != null && discovery.captures.isNotEmpty()) {
@@ -398,7 +398,7 @@ class UpdateAllGamesCoordinator(
                 .distinctBy { it.toBigInteger() }
                 .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
             // A single unambiguous exact identity is sufficient to persist
-            // successful raw captures/audit while the 2-of-3 result is pending.
+            // successful raw captures/audit while the 2-of-4 result is pending.
             val exact = targeted.refreshCandidate
                 ?: targeted.report?.candidateIdentities?.singleOrNull()
             val disposition = when {
@@ -459,7 +459,7 @@ class UpdateAllGamesCoordinator(
         }
 
         // The sequence is re-audited after every exact-ID attempt. A provider
-        // observation is not canonical until exact 2-of-3 admission persists it.
+        // observation is not canonical until exact 2-of-4 admission persists it.
         if (sequencePlan.missingDrawIds.isNotEmpty() &&
             aggregate.pending == 0 && aggregate.conflicts == 0 && aggregate.failed == 0
         ) {
