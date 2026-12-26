@@ -87,7 +87,10 @@ class TrainingAdmissionPolicy {
         val matching = request.observations.filter {
             it.identity == request.expectedIdentity &&
                 it.source in agreeing &&
-                it.normalizedResult == request.expectedNormalizedResult
+                LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                    request.expectedIdentity.productId,
+                    it.normalizedResult
+                ) == request.expectedNormalizedResult
         }.groupBy { it.source }
 
         val rejected = linkedSetOf<PrimarySource>()
