@@ -443,7 +443,7 @@ class BulkSourceReservoirCoordinatorTest {
     }
 
     @Test
-    fun excludesAndReportsNaturalDrawIdWhenApprovedIndexesDisagreeOnExactDate() = runBlocking {
+    fun resolvesNaturalDrawIdWhenThreeOfFourApprovedIndexesAgreeOnExactDate() = runBlocking {
         val requests = mutableListOf<Pair<PrimarySource, String>>()
         val fetcher = object : PrimarySourceHttpFetcher {
             override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
@@ -526,12 +526,12 @@ class BulkSourceReservoirCoordinatorTest {
         val summary = (result as UpdateAllGamesRunResult.Completed).summary
 
         assertEquals(5, summary.completedTasks)
-        assertEquals(1, summary.counts.failed)
-        // MEGA's conflicted identity is excluded; the other four products
-        // contribute five draw identities because Lotto retains both sessions.
-        assertEquals(5, summary.counts.saved)
-        assertEquals(5, manual.calls.size)
-        assertTrue(manual.calls.none { it.identity.productId == "MEGA_6_45" })
+        assertEquals(0, summary.counts.failed)
+        // Three of four independent providers agree on MEGA's exact date/slot.
+        // The 3/4 majority resolves the identity; the outlier cannot veto it.
+        assertEquals(6, summary.counts.saved)
+        assertEquals(6, manual.calls.size)
+        assertTrue(manual.calls.any { it.identity.productId == "MEGA_6_45" })
         // Four active providers are queried once for each of the five product streams.
         assertEquals(20, requests.size)
         assertEquals(
@@ -541,8 +541,8 @@ class BulkSourceReservoirCoordinatorTest {
             }
         )
         val megaSummary = completedSessions.single { it.first == "MEGA_6_45" }.second.orEmpty()
-        assertTrue(megaSummary.contains("mã kỳ mơ hồ bị loại"))
-        assertTrue(megaSummary.contains(idFor("MEGA_6_45")))
+        assertTrue(megaSummary.contains("định danh đã đưa qua bộ lọc 2/4"))
+        assertTrue(!megaSummary.contains("mã kỳ mơ hồ bị loại=01595"))
     }
 
     private fun idFor(productId: String): String = when (productId) {
