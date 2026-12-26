@@ -54,9 +54,16 @@ object LotteryResultPayloadValidator {
         if (payload.mainNumbers.distinct().size != count) {
             return PayloadValidation.Invalid("Main numbers must be unique.")
         }
-        // LOTOSI's training/result identity uses main numbers only:
-        // Mega/Power = six, Lotto = five. Jackpot 2 / Lotto bonus metadata
-        // may exist in provider pages but is deliberately excluded from validity.
+        // Lotto's bonus is optional. When a provider supplies it, validate its
+        // range; absence does not invalidate the five main numbers.
+        if (payload.productId == LotteryProduct.LOTTO_5_35.productId &&
+            payload.specialNumber != null &&
+            !isCanonicalInteger(payload.specialNumber, 1, 12)
+        ) {
+            return PayloadValidation.Invalid("LOTTO_5_35 bonus number must be an integer from 1 through 12.")
+        }
+        // Mega/Power legacy Jackpot-2 metadata is tolerated for old stored rows,
+        // but never participates in the canonical result key or training input.
         return PayloadValidation.Valid
     }
 
