@@ -185,14 +185,44 @@ class MainActivity : ComponentActivity() {
                 com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.UNIQUE_WORK_NAME
             )
             .observe(this) { workInfos ->
-                dataPoolSyncRetryable = workInfos.orEmpty().any {
-                    it.state == WorkInfo.State.ENQUEUED &&
-                        it.progress.getString("data_pool_status") == "RETRY"
+                val currentWork = workInfos.orEmpty()
+                val hasRunningWork = currentWork.any {
+                    it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.BLOCKED
                 }
-                dataPoolSyncActive = workInfos.orEmpty().any {
-                    it.state == WorkInfo.State.RUNNING ||
-                        it.state == WorkInfo.State.BLOCKED ||
-                        (it.state == WorkInfo.State.ENQUEUED && !dataPoolSyncRetryable)
+                val queuedWork = currentWork.firstOrNull { it.state == WorkInfo.State.ENQUEUED }
+                val retryableQueue = queuedWork?.progress?.getString("data_pool_status") == "RETRY"
+                val allTerminal = currentWork.isNotEmpty() && currentWork.all {
+                    it.state == WorkInfo.State.SUCCEEDED ||
+                        it.state == WorkInfo.State.FAILED ||
+                        it.state == WorkInfo.State.CANCELLED
+                }
+
+                when {
+                    hasRunningWork -> {
+                        dataPoolSyncActive = true
+                        dataPoolSyncRetryable = false
+                    }
+                    retryableQueue -> {
+                        dataPoolSyncActive = false
+                        dataPoolSyncRetryable = true
+                    }
+                    queuedWork != null -> {
+                        // A queued request left by an earlier app process may be
+                        // stale. Offer one explicit replacement. Once this
+                        // Activity submits it, keep the button locked until the
+                        // worker runs or reports a retry/final state.
+                        dataPoolSyncRetryable = !dataPoolSyncActive
+                    }
+                    allTerminal -> {
+                        dataPoolSyncActive = false
+                        dataPoolSyncRetryable = currentWork.any {
+                            it.state == WorkInfo.State.FAILED
+                        }
+                    }
+                    else -> {
+                        dataPoolSyncActive = false
+                        dataPoolSyncRetryable = false
+                    }
                 }
                 screen.updateGitHubDataPoolSyncStatus(formatDataPoolSyncStatus(workInfos))
             }
@@ -217,8 +247,10 @@ class MainActivity : ComponentActivity() {
             WorkInfo.State.ENQUEUED -> {
                 if (progressStatus == "RETRY") {
                     "CHỜ THỬ LẠI (lần thử $attempt): ${progressError ?: "Lỗi tạm thời chưa rõ nguyên nhân."}"
+                } else if (dataPoolSyncRetryable) {
+                    "YÊU CẦU CŨ ĐANG BỊ TREO Ở HÀNG ĐỢI. Nhấn nút tải một lần để thay thế và chạy lại."
                 } else {
-                    "ĐÃ XẾP HÀNG TẢI DATA POOL. Worker đang chờ được hệ thống chạy."
+                    "ĐÃ XẾP HÀNG TẢI DATA POOL ƯU TIÊN. Worker đang được hệ thống khởi chạy."
                 }
             }
             WorkInfo.State.RUNNING -> when (progressStatus) {
