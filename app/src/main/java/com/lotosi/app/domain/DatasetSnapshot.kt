@@ -496,9 +496,18 @@ class CreateDatasetSnapshotUseCase(
             return rejected("No verified canonical draws exist at or below the requested draw-ID boundary.")
         }
         val candidateDraws = boundedProductRows.map { row ->
+            // Mega and Power have no bonus field in LOTOSI's training contract.
+            // Legacy Power snapshots may contain Jackpot-2 in specialNumber;
+            // strip it from the training projection without mutating Canonical History.
+            val trainingPayload = when (val payload = row.payload) {
+                is LotteryResultPayload.NumberDraw
+                    if product.productId in setOf("MEGA_6_45", "POWER_6_55") ->
+                    payload.copy(specialNumber = null)
+                else -> payload
+            }
             DatasetSnapshotDraw(
                 identity = row.identity,
-                payload = row.payload,
+                payload = trainingPayload,
                 evidenceRecordIdsBySource = row.evidenceSha256BySource.toSortedMap()
             )
         }
