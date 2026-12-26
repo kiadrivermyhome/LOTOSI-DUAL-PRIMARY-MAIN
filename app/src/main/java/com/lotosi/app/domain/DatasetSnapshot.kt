@@ -544,7 +544,10 @@ class CreateDatasetSnapshotUseCase(
                 val observation = stored.observation
                 if (observation.source != source ||
                     observation.identity != row.identity ||
-                    observation.normalizedResult != expectedResult
+                    LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                        row.identity.productId,
+                        observation.normalizedResult
+                    ) != expectedResult
                 ) {
                     return rejected("Snapshot evidence metadata does not match its canonical draw.")
                 }
