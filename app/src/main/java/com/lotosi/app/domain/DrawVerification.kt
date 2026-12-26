@@ -104,9 +104,12 @@ class TwoOfThreeVerifier { // Compatibility name; this verifier implements the 2
         }
 
         val resultGroups = normalizedResultBySource.entries.groupBy { it.value }
-        val quorum = resultGroups.values
-            .filter { it.map { entry -> entry.key }.distinct().size >= PrimarySource.MINIMUM_PRIMARY_QUORUM }
-            .maxByOrNull { it.size }
+        // A 2–2 split is not a valid quorum: two incompatible pairs do not
+        // establish one unambiguous result. Accept only a unique result group.
+        val quorumCandidates = resultGroups.values.filter {
+            it.map { entry -> entry.key }.distinct().size >= PrimarySource.MINIMUM_PRIMARY_QUORUM
+        }
+        val quorum = quorumCandidates.singleOrNull()
 
         if (quorum != null) {
             val agreeing = quorum.map { it.key }.toSet()
