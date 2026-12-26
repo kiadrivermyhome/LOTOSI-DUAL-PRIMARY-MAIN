@@ -238,6 +238,24 @@ class PrimarySourceHtmlParserTest {
         assertEquals(2, captures.map { it.observation.normalizedResult }.distinct().size)
     }
 
+    @Test fun lottoFiveMainNumbersParseWhenBonusIsMissing() {
+        val noBonusHtml = xsktFixture.replace(
+            """<tr class="db"><td>Số đặc biệt</td><td class="megaresult">07</td></tr>""",
+            ""
+        )
+        val result = parser.parse(
+            PrimarySource.XSKT_COM_VN,
+            DrawIdentity("LOTTO_5_35", "01033", Instant.parse("2026-11-27T06:00:00Z"), "DAY_13"),
+            sourceUrl(PrimarySource.XSKT_COM_VN),
+            noBonusHtml.toByteArray(Charsets.UTF_8),
+            retrievedAt
+        )
+        assertTrue(result is SourceFetchResult.Found)
+        val payload = (result as SourceFetchResult.Found).capture.payload as LotteryResultPayload.NumberDraw
+        assertEquals(5, payload.mainNumbers.size)
+        assertEquals(null, payload.specialNumber)
+    }
+
     @Test fun everyActiveProviderParsesAllFiveProductsAndBothLottoSlots() {
         val fixtures = mapOf(
             PrimarySource.XSKT_COM_VN to xsktFixture,
