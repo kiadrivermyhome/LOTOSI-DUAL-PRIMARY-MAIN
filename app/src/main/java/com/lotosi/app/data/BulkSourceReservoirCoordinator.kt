@@ -503,7 +503,7 @@ class BulkSourceReservoirCoordinator(
                         indexOutcomes[source] = "DAILY_RESULT_INVALID: ${fetch.reason}"
                 }
             }
-        } else {
+        } else if (indexCaptures.isEmpty()) {
             return UpdateAllGamesSessionOutcome(
                 disposition = UpdateAllGamesDisposition.ALREADY_CURRENT,
                 plan = initialPlan,
