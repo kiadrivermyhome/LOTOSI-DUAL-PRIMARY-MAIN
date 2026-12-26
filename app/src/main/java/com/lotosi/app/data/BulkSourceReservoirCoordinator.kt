@@ -1,5 +1,6 @@
 package com.lotosi.app.data
 
+import com.lotosi.app.domain.LotteryResultPayloadCanonicalizer
 import com.lotosi.app.domain.DatasetSnapshotScope
 import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.GetProductCatalogUseCase
@@ -1039,12 +1040,8 @@ class BulkSourceReservoirCoordinator(
             }
         }
 
-    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
-        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
-            (payload.specialNumber?.let { "|S:$it" } ?: "")
-        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
-            .entries.joinToString("|") { it.key + ":" + it.value.joinToString(",") }
-    }
+    private fun canonicalResult(payload: LotteryResultPayload): String =
+        LotteryResultPayloadCanonicalizer.normalizedResult(payload)
 
     private fun maxDrawId(current: String?, candidate: String): String =
         if (current == null || DrawIdSequenceAuditor.compareNaturalDrawIds(candidate, current) > 0) candidate
