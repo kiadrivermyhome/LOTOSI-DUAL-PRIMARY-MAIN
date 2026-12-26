@@ -157,7 +157,11 @@ class ManualRefreshCoordinator(
                         capture.sourceUrl.isBlank() ||
                         !observation.sha256.equals(sha256(capture.rawEvidence), ignoreCase = true) ||
                         LotteryResultPayloadValidator.validate(capture.payload) != PayloadValidation.Valid ||
-                        canonicalResult(capture.payload) != observation.normalizedResult
+                        canonicalResult(capture.payload) !=
+                            LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                                identity.productId,
+                                observation.normalizedResult
+                            )
                     ) {
                         outcomes[adapter.source] = "INVALID: source, draw identity, payload or raw digest mismatch"
                     } else {
