@@ -5,6 +5,7 @@ import androidx.work.BackoffPolicy
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -151,6 +152,13 @@ object LOTOSIDataPoolBootstrapScheduler {
         // unsatisfied. The worker makes bounded HTTPS requests and reports the
         // actual error; WorkManager retries with exponential backoff.
         val request = OneTimeWorkRequestBuilder<LOTOSIDataPoolBootstrapWorker>()
+            // Prefer immediate execution for a user-triggered 30 MB Data Pool
+            // pull. If Android's expedited quota is exhausted, fall back to a
+            // normal request instead of dropping or failing the synchronization.
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .setInputData(
+                workDataOf("data_pool_requested_at_epoch_ms" to System.currentTimeMillis())
+            )
             .setBackoffCriteria(
                 BackoffPolicy.EXPONENTIAL,
                 30L,
