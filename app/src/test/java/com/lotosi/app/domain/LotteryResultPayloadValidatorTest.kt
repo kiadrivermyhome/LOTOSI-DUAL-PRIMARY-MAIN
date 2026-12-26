@@ -37,6 +37,15 @@ class LotteryResultPayloadValidatorTest {
         assertEquals("11", withBonus.specialNumber)
     }
 
+    @Test fun lottoRejectsAnOutOfRangeBonusOnlyWhenOneIsProvided() {
+        assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
+            LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("1", "5", "12", "23", "35"))
+        ))
+        assertTrue(LotteryResultPayloadValidator.validate(
+            LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("1", "5", "12", "23", "35"), "13")
+        ) is PayloadValidation.Invalid)
+    }
+
     @Test fun lottoRequiresExactlyFiveUniqueMainNumbersAndIgnoresBonus() {
         assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
             LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("12", "13", "20", "21", "24"))
