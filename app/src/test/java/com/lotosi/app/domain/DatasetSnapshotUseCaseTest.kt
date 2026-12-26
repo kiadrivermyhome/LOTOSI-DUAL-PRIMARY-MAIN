@@ -142,13 +142,23 @@ class DatasetSnapshotUseCaseTest {
 
     private inner class MemoryEvidenceStore(
         rows: List<CanonicalDrawHistoryRecord>,
-        private val retrievalOffsetSeconds: Long = 60L
+        private val retrievalOffsetSeconds: Long = 60L,
+        private val appendLegacyBonusSuffix: Boolean = false
     ) : SourceEvidenceStore {
         private val records = linkedMapOf<String, StoredSourceEvidence>()
 
         init {
             rows.forEach { row ->
-                val normalized = canonicalResult(row.payload)
+                val canonical = canonicalResult(row.payload)
+                val normalized = if (
+                    appendLegacyBonusSuffix &&
+                    row.payload is LotteryResultPayload.NumberDraw &&
+                    row.payload.specialNumber != null
+                ) {
+                    canonical + "|S:" + row.payload.specialNumber
+                } else {
+                    canonical
+                }
                 row.evidenceSha256BySource.forEach { (sourceName, recordId) ->
                     val source = PrimarySource.entries.singleOrNull { it.name == sourceName } ?: return@forEach
                     val raw = "fixture:${source.name}:${row.identity.drawId}:$normalized".toByteArray()
@@ -211,10 +221,49 @@ class DatasetSnapshotUseCaseTest {
         assertEquals(rows.size, snapshot.draws.size)
         assertEquals(expectedIds, snapshot.draws.map { it.identity.drawId })
         assertEquals(rows.first().evidenceSha256BySource, snapshot.draws.first().evidenceRecordIdsBySource)
+        assertTrue(snapshot.draws.all {
+            (it.payload as LotteryResultPayload.NumberDraw).specialNumber == null
+        })
         assertEquals(LotteryDataPool.POWER_POOL.poolId, reader.requestedPoolId)
         assertEquals("Snapshot query has no date-based lower boundary.", null, reader.requestedFromEpochMs)
         assertEquals("Snapshot query has no date-based upper boundary.", null, reader.requestedToEpochMs)
         assertEquals(snapshot, store.read(snapshot.snapshotId))
+    }
+
+    @Test
+    fun powerSnapshotReproducesLegacyJackpot2EvidenceButStripsItFromTrainingInput() {
+        val rows = completePowerHistory()
+        val evidenceStore = MemoryEvidenceStore(rows, appendLegacyBonusSuffix = true)
+        val snapshot = created(
+            useCase(rows, evidenceStore = evidenceStore).execute(
+                CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
+            )
+        )
+
+        assertEquals(161, snapshot.draws.size)
+        assertTrue(snapshot.draws.all {
+            val payload = it.payload as LotteryResultPayload.NumberDraw
+            payload.mainNumbers.size == 6 && payload.specialNumber == null
+        })
+    }
+
+    @Test
+    fun lottoSnapshotReproducesLegacyBonusEvidenceAndKeepsItsFivePlusBonusSchema() {
+        val lottoCutoff = Instant.parse("2026-12-04T15:00:00Z")
+        val cutoffDate = lottoCutoff.atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate()
+        val rows = completeLottoHistory(cutoffDate)
+        val evidenceStore = MemoryEvidenceStore(rows, appendLegacyBonusSuffix = true)
+        val snapshot = created(
+            useCase(rows, evidenceStore = evidenceStore).execute(
+                CreateDatasetSnapshotRequest("LOTTO_5_35", lottoCutoff)
+            )
+        )
+
+        assertEquals(161, snapshot.draws.size)
+        assertTrue(snapshot.draws.all {
+            val payload = it.payload as LotteryResultPayload.NumberDraw
+            payload.mainNumbers.size == 5 && payload.specialNumber in (1..12).map(Int::toString)
+        })
     }
 
     @Test
