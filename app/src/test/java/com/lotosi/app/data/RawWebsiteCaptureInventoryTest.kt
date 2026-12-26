@@ -218,6 +218,7 @@ class RawWebsiteCaptureInventoryTest {
         assertEquals(2, xsktRow.distinctNaturalDrawIdCount)
         assertEquals(1, xsktRow.unambiguousNaturalDrawIdCount)
         assertEquals(2, xsktRow.contiguousLatestDrawCount)
+        assertEquals("00098", xsktRow.latestGapDrawIdPreview.first())
         assertEquals(listOf("00099"), xsktRow.ambiguousNaturalDrawIds)
 
         // RAW depth counts natural ID presence even when an ID has conflicting
@@ -228,6 +229,7 @@ class RawWebsiteCaptureInventoryTest {
         assertEquals(listOf("00099"), product.ambiguousNaturalDrawIds)
         assertEquals(3, product.contiguousLatestDrawCount)
         assertEquals("00100", product.latestNaturalDrawId)
+        assertEquals("00097", product.latestGapDrawIdPreview.first())
         assertTrue(!product.targetReached)
     }
 
