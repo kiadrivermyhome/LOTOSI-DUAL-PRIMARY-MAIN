@@ -42,7 +42,7 @@ sealed interface RawWebsiteFetchResult {
 }
 
 /**
- * Captures unparsed HTTPS responses only from the three active approved providers.
+ * Captures unparsed HTTPS responses only from the active approved provider set.
  * DNS answers are pinned by PublicOnlyDns; redirects remain within the originating
  * provider host family. Provenance is mandatory before any network request.
  */
