@@ -84,6 +84,12 @@ class RawWebsiteCaptureInventory(
                 it.productId != null && it.productId in allowedProductIds &&
                 it.identity == null
         }
+        val datedCaptures = captures.filter {
+            it.role == RawWebsiteCaptureRole.DATED_RESULT &&
+                it.source != null && it.source in PrimarySource.ACTIVE_PRIMARY_SOURCES &&
+                it.productId != null && it.productId in allowedProductIds &&
+                it.identity != null
+        }
         val dated = captures.count { it.role == RawWebsiteCaptureRole.DATED_RESULT }
 
         // Parse each persisted body exactly once. Inventory is offline and read-only;
@@ -96,14 +102,17 @@ class RawWebsiteCaptureInventory(
         PrimarySource.ACTIVE_PRIMARY_SOURCES.forEach { source ->
             products.forEach { product ->
                 val key = source to product.productId
-                val matching = discovery.filter {
+                val matchingDiscovery = discovery.filter {
                     it.source == source && it.productId == product.productId
                 }
-                rowCaptureCounts[key] = matching.size
+                val matchingDated = datedCaptures.filter {
+                    it.source == source && it.productId == product.productId
+                }
+                rowCaptureCounts[key] = matchingDiscovery.size + matchingDated.size
                 var failures = 0
                 var throttles = 0
                 val parsed = mutableListOf<PrimarySourceCapture>()
-                matching.forEach { capture ->
+                matchingDiscovery.forEach { capture ->
                     if (isProviderAccessThrottlePage(capture.body)) {
                         throttles++
                     } else {
@@ -133,6 +142,42 @@ class RawWebsiteCaptureInventory(
                             parsed += pageCandidates
                         } else {
                             failures++
+                        }
+                    }
+                }
+                // Dated-result captures are already targeted evidence, not merely
+                // file counts. Re-parse them against their persisted exact identity
+                // and include only a successful schema/identity-validated result.
+                matchingDated.forEach { capture ->
+                    val identity = capture.identity ?: run {
+                        failures++
+                        return@forEach
+                    }
+                    if (isProviderAccessThrottlePage(capture.body)) {
+                        throttles++
+                    } else {
+                        val localDate = identity.drawAt.atZone(
+                            com.lotosi.app.domain.LOTOSITime.zoneId
+                        ).toLocalDate()
+                        val result = runCatching {
+                            parser.parseDiscovery(
+                                source = source,
+                                query = PrimarySourceDiscoveryQuery(
+                                    productId = product.productId,
+                                    localDate = localDate,
+                                    drawSlot = identity.drawSlot
+                                ),
+                                sourceUrl = capture.finalUrl,
+                                rawEvidence = capture.body,
+                                retrievedAt = capture.retrievedAt,
+                                requestedUrl = capture.requestedUrl,
+                                httpStatusCode = capture.httpStatus,
+                                responseHeaders = capture.responseHeaders
+                            )
+                        }
+                        when (val parsedResult = result.getOrNull()) {
+                            is SourceFetchResult.Found -> parsed += parsedResult.capture
+                            else -> failures++
                         }
                     }
                 }
