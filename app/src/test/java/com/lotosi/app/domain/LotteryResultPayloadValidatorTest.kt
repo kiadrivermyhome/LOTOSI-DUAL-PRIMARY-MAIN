@@ -22,6 +22,21 @@ class LotteryResultPayloadValidatorTest {
         ))
     }
 
+    @Test fun lottoBonusIsOptionalAndRetainedWhenPresent() {
+        val withoutBonus = LotteryResultPayload.NumberDraw(
+            "LOTTO_5_35",
+            listOf("2", "8", "14", "23", "31")
+        )
+        val withBonus = LotteryResultPayload.NumberDraw(
+            "LOTTO_5_35",
+            listOf("2", "8", "14", "23", "31"),
+            "11"
+        )
+        assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(withoutBonus))
+        assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(withBonus))
+        assertEquals("11", withBonus.specialNumber)
+    }
+
     @Test fun lottoRequiresExactlyFiveUniqueMainNumbersAndIgnoresBonus() {
         assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
             LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("12", "13", "20", "21", "24"))
