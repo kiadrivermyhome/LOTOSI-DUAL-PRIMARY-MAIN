@@ -826,9 +826,8 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
             )
             "POWER_6_55" -> {
                 val main = content.select(".box_ketqua span.ball_power").map { it.text() }
-                // Power 6/55 continuity and quorum use the six main numbers only.
-                val special = content.select(".box_ketqua span.ball_power2").singleOrNull()?.text()
-                numberPayload(product, main, special)
+                // Do not parse or validate the trailing Jackpot 2 value.
+                numberPayload(product, main, null)
             }
             "LOTTO_5_35" -> {
                 val main = content.select(".box_ketqua span.ball_lotto").map { it.text() }
@@ -877,14 +876,17 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                 article.select(".vk-so ul li").map { it.text() },
                 null
             )
-            "POWER_6_55", "LOTTO_5_35" -> {
+            "POWER_6_55" -> {
+                val main = article.select(".vk-so ul li").filterNot { it.hasClass("db") }.map { it.text() }
+                // Jackpot 2 is deliberately excluded from the six-number draw payload.
+                numberPayload(product, main, null)
+            }
+            "LOTTO_5_35" -> {
                 val balls = article.select(".vk-so ul li")
                 val main = balls.filterNot { it.hasClass("db") }.map { it.text() }
-                val special = balls.filter { it.hasClass("db") }.singleOrNull()?.text()
-                if (product == "LOTTO_5_35") {
-                    requireData(special != null, "Minh Ngọc Lotto requires one bonus number.")
-                }
-                numberPayload(product, main, special)
+                val bonus = balls.filter { it.hasClass("db") }.singleOrNull()?.text()
+                requireData(bonus != null, "Minh Ngọc Lotto requires one bonus number.")
+                numberPayload(product, main, bonus)
             }
             "MAX_3D", "MAX_3D_PRO" -> {
                 val table = article.selectFirst("table.vk-bo")
