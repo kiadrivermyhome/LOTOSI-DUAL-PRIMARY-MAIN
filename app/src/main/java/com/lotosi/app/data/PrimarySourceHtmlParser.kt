@@ -1073,8 +1073,7 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
     }
 
     private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
-        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
-            (payload.specialNumber?.let { "|S:" + it } ?: "")
+        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",")
         is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
             .entries.joinToString("|") { it.key + ":" + it.value.joinToString(",") }
     }
