@@ -951,7 +951,7 @@ class BulkSourceReservoirCoordinator(
                 }
                 if (report != null) {
                     lastReport = report
-                    // ManualRefresh persists immutable evidence before the 2-of-3
+                    // ManualRefresh persists immutable evidence before the 2-of-4
                     // Canonical admission gate. Propagate its actual durable changes
                     // to the single end-of-run device-sync signal.
                     if (report.status == ManualRefreshStatus.SAVED ||
