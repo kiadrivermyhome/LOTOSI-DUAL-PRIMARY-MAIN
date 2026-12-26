@@ -1,5 +1,6 @@
 package com.lotosi.app.data
 
+import com.lotosi.app.domain.LotteryResultPayloadCanonicalizer
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.DatasetSnapshotScope
 import com.lotosi.app.domain.DrawIdSequenceAuditor
@@ -1081,11 +1082,8 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
         return value.toString()
     }
 
-    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
-        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",")
-        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
-            .entries.joinToString("|") { it.key + ":" + it.value.joinToString(",") }
-    }
+    private fun canonicalResult(payload: LotteryResultPayload): String =
+        LotteryResultPayloadCanonicalizer.normalizedResult(payload)
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
