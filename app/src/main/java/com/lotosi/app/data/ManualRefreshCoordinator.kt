@@ -221,8 +221,20 @@ class ManualRefreshCoordinator(
                 auditId
             )
         }
-        val canonicalResult = agreedCaptures.first().observation.normalizedResult
-        if (agreedCaptures.any { it.observation.normalizedResult != canonicalResult }) {
+        val canonicalResult = LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+            identity.productId,
+            agreedCaptures.first().observation.normalizedResult
+        ) ?: return report(
+            identity, ManualRefreshStatus.INVALID_CAPTURE, verification, outcomes, evidenceIds,
+            "The agreeing source result key is malformed for this product.", auditId
+        )
+        if (agreedCaptures.any {
+                LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                    identity.productId,
+                    it.observation.normalizedResult
+                ) != canonicalResult
+            }
+        ) {
             return report(
                 identity, ManualRefreshStatus.CONFLICT, verification, outcomes, evidenceIds,
                 "Agreeing source payloads do not normalize identically; canonical write blocked.",
