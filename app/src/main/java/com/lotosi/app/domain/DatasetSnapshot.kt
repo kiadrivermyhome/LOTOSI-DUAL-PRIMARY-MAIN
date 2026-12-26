@@ -393,7 +393,9 @@ object DatasetSnapshotCodec {
             else -> error("Unknown dataset snapshot payload kind.")
         }
         val evidenceCount = input.readInt()
-        require(evidenceCount in 2..3) { "Snapshot evidence-source count is invalid." }
+        require(evidenceCount in PrimarySource.MINIMUM_PRIMARY_QUORUM..PrimarySource.ACTIVE_PRIMARY_SOURCES.size) {
+            "Snapshot evidence-source count is invalid."
+        }
         val evidence = linkedMapOf<String, String>()
         repeat(evidenceCount) {
             val source = input.readUTF()
@@ -588,12 +590,8 @@ class CreateDatasetSnapshotUseCase(
         }
     }
 
-    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
-        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
-            (payload.specialNumber?.let { "|S:$it" } ?: "")
-        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
-            .entries.joinToString("|") { (prize, values) -> "$prize:${values.joinToString(",")}" }
-    }
+    private fun canonicalResult(payload: LotteryResultPayload): String =
+        LotteryResultPayloadCanonicalizer.normalizedResult(payload)
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes)
