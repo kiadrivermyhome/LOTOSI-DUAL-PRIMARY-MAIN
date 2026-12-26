@@ -86,6 +86,19 @@ class TwoOfThreeVerifierTest {
         assertEquals(2, decision.agreeingSources.size)
     }
 
+    @Test fun aTwoAgainstTwoResultSplitIsConflictNotAnArbitraryTrueQuorum() {
+        val decision = verifier.verify(identity, listOf(
+            observation(PrimarySource.XSKT_COM_VN, "01,02,03"),
+            observation(PrimarySource.MINH_CHINH, "01,02,03"),
+            observation(PrimarySource.MINH_NGOC_NET_VN, "01,02,04"),
+            observation(PrimarySource.VIETVUDANH_GITHUB, "01,02,04")
+        ))
+
+        assertEquals(VerificationStatus.CONFLICT, decision.status)
+        assertFalse(decision.trainingEligible)
+        assertTrue(decision.agreeingSources.isEmpty())
+    }
+
     @Test fun legacyPowerJackpot2ObservationMetadataDoesNotSplitTheMainNumberQuorum() {
         val powerIdentity = identity.copy(productId = "POWER_6_55", drawSlot = "EVENING")
         val mainNumbers = "4,27,37,39,42,49"
