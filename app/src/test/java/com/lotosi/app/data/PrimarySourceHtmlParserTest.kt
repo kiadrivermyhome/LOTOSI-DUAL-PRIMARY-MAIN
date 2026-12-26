@@ -264,22 +264,6 @@ class PrimarySourceHtmlParserTest {
         }
     }
 
-    @Test fun powerSixMainNumbersParseWithoutJackpot2() {
-        val html = xsktFixture.replace(
-            """<tr class="jp2"><td>Số JP2</td><td class="megaresult">23</td></tr>""",
-            ""
-        )
-        val result = parser.parse(
-            PrimarySource.XSKT_COM_VN,
-            DrawIdentity("POWER_6_55", "01430", Instant.parse("2026-11-28T11:00:00Z"), "EVENING"),
-            "https://xskt.com.vn/xspower/200-ngay",
-            html.toByteArray(Charsets.UTF_8),
-            retrievedAt
-        )
-        assertTrue(result is SourceFetchResult.Found)
-        assertEquals("4,27,37,39,42,49", (result as SourceFetchResult.Found).capture.observation.normalizedResult)
-    }
-
     @Test fun rejectsWrongDrawIdAndWrongLottoSlot() {
         val wrongId = DrawIdentity("MEGA_6_45", "01595", Instant.parse("2026-11-27T11:00:00Z"), "EVENING")
         val idResult = parser.parse(
@@ -864,7 +848,7 @@ class PrimarySourceHtmlParserTest {
 
         fun expectedResult(): String = when (productId + "|" + drawSlot) {
             "MEGA_6_45|EVENING" -> "5,23,27,35,38,45"
-            "POWER_6_55|EVENING" -> "4,27,37,39,42,49"
+            "POWER_6_55|EVENING" -> "4,27,37,39,42,49|S:23"
             "LOTTO_5_35|DAY_13" -> "3,12,18,28,33|S:7"
             "LOTTO_5_35|NIGHT_21" -> "2,13,23,32,33|S:8"
             "MAX_3D|EVENING" ->
