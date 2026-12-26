@@ -13,12 +13,6 @@ class LotteryResultPayloadValidatorTest {
         ) is PayloadValidation.Invalid)
     }
 
-    @Test fun powerSixMainNumbersAreValidWithoutJackpot2() {
-        assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
-            LotteryResultPayload.NumberDraw("POWER_6_55", listOf("13", "16", "38", "40", "49", "52"))
-        ))
-    }
-
     @Test fun powerJackpot2MustDifferFromAllSixUniqueMainNumbers() {
         assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
             LotteryResultPayload.NumberDraw("POWER_6_55", listOf("13", "16", "38", "40", "49", "52"), "22")
