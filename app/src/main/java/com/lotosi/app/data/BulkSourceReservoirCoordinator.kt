@@ -236,6 +236,36 @@ class BulkSourceReservoirCoordinator(
         }
         val dailyDatedResultMode = !isInitialBootstrap && dailyTarget != null
 
+        // Replay saved history on every run, not only during the one-time
+        // bootstrap. A completed bootstrap marker must never make historical
+        // captures invisible to later backfill/Canonical reconciliation.
+        val persistedReplayBySource = if (isInitialBootstrap) {
+            emptyMap()
+        } else {
+            PrimarySource.ACTIVE_PRIMARY_SOURCES
+                .filter { it != PrimarySource.VIETVUDANH_GITHUB }
+                .associateWith { source ->
+                    replayPersistedCaptures(source, product, query)
+                }
+        }
+        persistedReplayBySource.forEach { (source, replay) ->
+            indexCaptures += replay.candidates
+            indexPagesParsed += replay.parsedCaptureCount
+            if (replay.storedCaptureCount > 0) {
+                indexOutcomes[source] =
+                    "STORED_RAW_REPLAY:${replay.storedCaptureCount}:PARSED:${replay.parsedCaptureCount}:" +
+                        "CANDIDATES:${replay.candidates.size}:FAILURES:${replay.parseFailureCount}:" +
+                        "THROTTLES:${replay.throttleCaptures.size}"
+            }
+            replay.throttleCaptures.maxByOrNull { it.retrievedAt }?.let { latestThrottle ->
+                val retryNotBefore = latestThrottle.retrievedAt
+                    .plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS)
+                if (clock.instant().isBefore(retryNotBefore)) {
+                    sourceIndexPollingGate.markSourceThrottled(source, latestThrottle.retrievedAt.toEpochMilli())
+                }
+            }
+        }
+
         if (isInitialBootstrap) {
             for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
                 if (source == PrimarySource.VIETVUDANH_GITHUB) {
