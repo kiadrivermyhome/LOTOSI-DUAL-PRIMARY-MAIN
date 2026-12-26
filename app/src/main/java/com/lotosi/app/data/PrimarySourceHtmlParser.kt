@@ -113,7 +113,6 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                 ) {
                     SourceFetchResult.NotPublished
                 } else null
-            PrimarySource.VIETVUDANH_GITHUB -> reject("VietVuDanh JSONL must use the dedicated dataset parser.")
             PrimarySource.XOSO_XYZ,
             PrimarySource.XOSO_XYZ_ARCHIVED -> null
         }
