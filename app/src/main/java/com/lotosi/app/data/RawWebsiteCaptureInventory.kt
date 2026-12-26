@@ -112,7 +112,7 @@ class RawWebsiteCaptureInventory(
                         throttles++
                     } else {
                         val result = runCatching {
-                            parser.parseDiscoveryBatch(
+                            parser.parseDiscoveryBatchWithReport(
                                 source = source,
                                 query = PrimarySourceDiscoveryQuery(
                                     productId = product.productId,
@@ -132,9 +132,14 @@ class RawWebsiteCaptureInventory(
                             )
                         }
                         if (result.isSuccess) {
-                            val pageCandidates = result.getOrDefault(emptyList())
-                            if (pageCandidates.isEmpty()) failures++
-                            parsed += pageCandidates
+                            val batch = result.getOrThrow()
+                            if (batch.captures.isEmpty() && batch.rejectedCandidateCount == 0) {
+                                failures++
+                            }
+                            // Partial batches keep every individually valid candidate,
+                            // but every rejected card remains visible in the audit.
+                            failures += batch.rejectedCandidateCount
+                            parsed += batch.captures
                         } else {
                             failures++
                         }
