@@ -1,5 +1,6 @@
 package com.lotosi.app.data
 
+import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.LotteryResultPayloadCanonicalizer
 import kotlinx.coroutines.CancellationException
 import com.lotosi.app.domain.VerifiedPoolRecordCreator
@@ -228,7 +229,23 @@ class ManualRefreshCoordinator(
                 auditId
             )
         }
-        val payload = agreedCaptures.first().payload
+        val payload = if (identity.productId == LotteryProduct.LOTTO_5_35.productId) {
+            val agreedBonus = agreedCaptures
+                .mapNotNull { (it.payload as? LotteryResultPayload.NumberDraw)?.specialNumber }
+                .groupingBy { it }
+                .eachCount()
+                .filterValues { it >= PrimarySource.MINIMUM_PRIMARY_QUORUM }
+                .keys
+                .singleOrNull()
+            val primary = agreedCaptures.first().payload as? LotteryResultPayload.NumberDraw
+                ?: return report(
+                    identity, ManualRefreshStatus.INVALID_CAPTURE, verification, outcomes, evidenceIds,
+                    "Lotto quorum did not produce a number-draw payload.", auditId
+                )
+            primary.copy(specialNumber = agreedBonus)
+        } else {
+            agreedCaptures.first().payload
+        }
         val request = StoredTrainingAdmissionRequest(
             expectedIdentity = identity,
             expectedNormalizedResult = canonicalResult,
