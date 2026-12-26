@@ -1,5 +1,6 @@
 package com.lotosi.app.data
 
+import com.lotosi.app.domain.DatasetSnapshotScope
 import com.lotosi.app.domain.LotteryResultPayload
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
