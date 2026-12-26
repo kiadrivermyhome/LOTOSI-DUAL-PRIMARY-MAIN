@@ -401,7 +401,8 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
         query: PrimarySourceDiscoveryQuery,
         document: Document,
         excludeAmbiguousDrawIds: Boolean = false,
-        allowAmbiguousMaximumForBatch: Boolean = false
+        allowAmbiguousMaximumForBatch: Boolean = false,
+        strictBatch: Boolean = false
     ): DiscoveredIndexIdentity {
         val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
             ?: reject("Unknown LOTOSI product.")
@@ -424,14 +425,22 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
             linkedDate: LocalDate? = null
         ): Candidate? {
             if (requiredProductId != product.productId) return null
-            val parsed = runCatching {
+            val parsed = try {
                 val id = drawId(header)
                 // XSKT index cards show dd/MM without a year. Their .kmt issue
                 // link carries the provider-issued full date and is authoritative.
                 val date = linkedDate ?: drawDate(header)
                 val actualSlot = if (product.productId == "LOTTO_5_35") lottoSlot(header) else "EVENING"
                 Candidate(header, id, date, actualSlot)
-            }.getOrNull() ?: return null
+            } catch (error: Exception) {
+                if (strictBatch) {
+                    reject(
+                        "A matching ${product.productId} result card has incomplete identity metadata: " +
+                            (error.message ?: error.javaClass.simpleName)
+                    )
+                }
+                return null
+            }
             if (!lottoAllSessions && parsed.drawSlot != requestedSlot?.slotId) return null
             if (query.localDate != null && parsed.drawDate != query.localDate) return null
             if (query.targetDrawId != null && parsed.drawId != normalizeDrawId(query.targetDrawId)) return null
@@ -589,9 +598,10 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                 // audit. Batch mode may use the first maximum candidate only as
                 // an unused anchor; every candidate is parsed and returned below.
                 excludeAmbiguousDrawIds = false,
-                allowAmbiguousMaximumForBatch = true
+                allowAmbiguousMaximumForBatch = true,
+                strictBatch = true
             )
-            discovered.visibleIdentities.mapNotNull { identity ->
+            discovered.visibleIdentities.map { identity ->
                 when (val parsed = parse(
                     source = source,
                     identity = identity,
@@ -604,9 +614,12 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                     copyRawEvidence = false
                 )) {
                     is SourceFetchResult.Found -> parsed.capture
-                    SourceFetchResult.NotPublished,
-                    is SourceFetchResult.Unavailable,
-                    is SourceFetchResult.Invalid -> null
+                    SourceFetchResult.NotPublished ->
+                        reject("A visible ${identity.productId}/${identity.drawId} index card was not published as a result.")
+                    is SourceFetchResult.Unavailable ->
+                        reject("A visible ${identity.productId}/${identity.drawId} index card is unavailable: ${parsed.reason}")
+                    is SourceFetchResult.Invalid ->
+                        reject("A visible ${identity.productId}/${identity.drawId} index card is invalid: ${parsed.reason}")
                 }
             }
         }.getOrDefault(emptyList())
