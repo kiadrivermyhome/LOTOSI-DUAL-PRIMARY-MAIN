@@ -725,7 +725,10 @@ class BulkSourceReservoirCoordinator(
                 val existingNormalized = canonicalResult(existingCanonical.payload)
                 val storedObservations = evidenceStore.findRecords { observation ->
                     observation.identity == identity &&
-                        observation.normalizedResult == existingNormalized &&
+                        LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                            identity.productId,
+                            observation.normalizedResult
+                        ) == existingNormalized &&
                         observation.source in PrimarySource.ACTIVE_PRIMARY_SOURCES
                 }.map { it.observation }
                 if (VerifiedCanonicalEvidenceSkipPolicy.canSkip(
