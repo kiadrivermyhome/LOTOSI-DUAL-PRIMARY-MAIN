@@ -591,8 +591,10 @@ class BulkSourceReservoirCoordinator(
             .groupBy { it.observation.identity.drawId.toBigInteger() }
         val resolvedIdentityByNumericDrawId = identitiesByNumericDrawId.mapNotNull { (numericId, captures) ->
             val sourceVotes = captures.groupBy { it.observation.source }.mapNotNull { (source, providerCaptures) ->
-                val providerIdentities = providerCaptures.map { it.observation.identity }.distinct()
-                if (providerIdentities.size == 1) source to providerIdentities.single() else null
+                val providerRecords = providerCaptures.map {
+                    it.observation.identity to it.observation.normalizedResult
+                }.distinct()
+                if (providerRecords.size == 1) source to providerRecords.single().first else null
             }
             val ranked = sourceVotes.groupBy({ it.second }, { it.first })
                 .mapValues { (_, sources) -> sources.distinct().size }
