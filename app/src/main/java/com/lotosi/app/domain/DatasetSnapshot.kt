@@ -500,10 +500,14 @@ class CreateDatasetSnapshotUseCase(
             // Legacy Power snapshots may contain Jackpot-2 in specialNumber;
             // strip it from the training projection without mutating Canonical History.
             val trainingPayload = when (val payload = row.payload) {
-                is LotteryResultPayload.NumberDraw
-                    if product.productId in setOf("MEGA_6_45", "POWER_6_55") ->
+                is LotteryResultPayload.NumberDraw -> if (
+                    product.productId == "MEGA_6_45" || product.productId == "POWER_6_55"
+                ) {
                     payload.copy(specialNumber = null)
-                else -> payload
+                } else {
+                    payload
+                }
+                is LotteryResultPayload.ThreeDigitDraw -> payload
             }
             DatasetSnapshotDraw(
                 identity = row.identity,
