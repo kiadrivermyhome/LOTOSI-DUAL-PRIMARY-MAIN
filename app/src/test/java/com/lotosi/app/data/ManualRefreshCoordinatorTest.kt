@@ -371,6 +371,41 @@ class ManualRefreshCoordinatorTest {
     }
 
     @Test
+    fun legacyBonusSuffixedLottoEvidenceStillPassesMainNumberQuorum() = runBlocking {
+        val lottoIdentity = DrawIdentity(
+            "LOTTO_5_35", "01062", Instant.parse("2026-12-02T06:00:00Z"), "DAY_13"
+        )
+        val lottoNumbers = listOf("3", "10", "17", "24", "31")
+        val fixture = fixture(
+            responses = mapOf(
+                PrimarySource.XSKT_COM_VN to found(
+                    PrimarySource.XSKT_COM_VN,
+                    lottoNumbers,
+                    lottoIdentity,
+                    specialNumber = "6",
+                    legacyBonusInResultKey = true
+                ),
+                PrimarySource.MINH_CHINH to found(
+                    PrimarySource.MINH_CHINH,
+                    lottoNumbers,
+                    lottoIdentity,
+                    specialNumber = "6",
+                    legacyBonusInResultKey = true
+                )
+            ),
+            adapterSources = listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH)
+        )
+
+        val report = fixture.coordinator.refresh(lottoIdentity)
+
+        assertEquals(ManualRefreshStatus.SAVED, report.status)
+        assertEquals(VerificationStatus.TRUE, report.verification?.status)
+        val saved = fixture.history.savedRecords.single().payload as LotteryResultPayload.NumberDraw
+        assertEquals(lottoNumbers, saved.mainNumbers)
+        assertEquals("6", saved.specialNumber)
+    }
+
+    @Test
     fun preFetchedDiscoveryEvidenceIsAdmittedWithoutProviderRefetch() = runBlocking {
         val fixture = fixture(
             mapOf(
