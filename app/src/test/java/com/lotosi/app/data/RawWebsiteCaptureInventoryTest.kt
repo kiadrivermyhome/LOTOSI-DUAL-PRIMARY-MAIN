@@ -232,8 +232,8 @@ class RawWebsiteCaptureInventoryTest {
     }
 
     @Test
-    fun rawReservoirRequiresExactly200LatestConsecutiveDrawIds() {
-        val candidateAt199 = RawWebsiteCaptureProductCoverage(
+    fun rawReservoirAccepts199ConsecutiveDrawIdsAndKeeps200AsTheMaximum() {
+        val acceptedAt199 = RawWebsiteCaptureProductCoverage(
             productId = "MEGA_6_45",
             candidateObservationCount = 199,
             distinctNaturalDrawIdCount = 199,
