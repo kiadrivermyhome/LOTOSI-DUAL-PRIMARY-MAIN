@@ -187,6 +187,45 @@ class PrimarySourceHtmlParserTest {
     }
 
     @Test
+    fun bulkIndexFailsClosedWhenAProductCardHasNoNaturalDrawId() {
+        val html = """
+            <html><body>
+              <div class="box-ketqua">
+                XS Mega 6/45 ngày 27-11-2026 Kỳ mở thưởng: #01594
+                <table class="result">
+                  <tr><td class="kmt"><a href="/xsmega645/ngay-27-11-2026">Kỳ mở thưởng: #01594</a></td></tr>
+                  <tr><td class="megaresult">05 23 27 35 38 45</td></tr>
+                </table>
+              </div>
+              <div class="box-ketqua">
+                XS Mega 6/45 ngày 26-11-2026 Kỳ mở thưởng
+                <table class="result">
+                  <tr><td class="kmt"><a href="/xsmega645/ngay-26-11-2026">Kỳ mở thưởng</a></td></tr>
+                  <tr><td class="megaresult">01 02 03 04 05 06</td></tr>
+                </table>
+              </div>
+            </body></html>
+        """.trimIndent()
+
+        val captures = parser.parseDiscoveryBatch(
+            source = PrimarySource.XSKT_COM_VN,
+            query = PrimarySourceDiscoveryQuery(
+                productId = "MEGA_6_45",
+                localDate = null,
+                drawSlot = "EVENING"
+            ),
+            sourceUrl = "https://xskt.com.vn/xsmega645/200-ngay",
+            rawEvidence = html.toByteArray(Charsets.UTF_8),
+            retrievedAt = Instant.parse("2026-11-28T00:00:00Z")
+        )
+
+        // A valid card plus one malformed card must not be presented as a
+        // complete historical batch. Inventory will count this capture as
+        // a parse failure rather than silently understating its contents.
+        assertTrue(captures.isEmpty())
+    }
+
+    @Test
     fun batchParserPreservesDuplicateNaturalDrawIdsForCoordinatorAudit() {
         val duplicateMegaIndex = """
             <html><body>
