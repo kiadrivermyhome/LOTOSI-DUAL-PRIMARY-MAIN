@@ -2,10 +2,8 @@ package com.lotosi.app.data
 
 import android.content.Context
 import androidx.work.BackoffPolicy
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -128,7 +126,7 @@ class LOTOSIDataPoolBootstrapWorker(
     }
 }
 
-/** Schedules a network-constrained startup check; re-enqueued on the next app start. */
+/** Schedules a startup check; the worker performs the HTTPS probe itself. */
 object LOTOSIDataPoolBootstrapScheduler {
     const val UNIQUE_WORK_NAME = "lotosi-github-data-pool-first-install-v1"
     const val WORK_TAG = "lotosi-github-data-pool-bootstrap"
@@ -148,16 +146,15 @@ object LOTOSIDataPoolBootstrapScheduler {
     }
 
     private fun enqueue(context: Context, policy: ExistingWorkPolicy) {
+        // Avoid relying on WorkManager's connectivity callback: some Android
+        // emulators can browse GitHub while reporting network constraints as
+        // unsatisfied. The worker makes bounded HTTPS requests and reports the
+        // actual error; WorkManager retries with exponential backoff.
         val request = OneTimeWorkRequestBuilder<LOTOSIDataPoolBootstrapWorker>()
-            .setConstraints(
-                Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
-                    .build()
-            )
             .setBackoffCriteria(
                 BackoffPolicy.EXPONENTIAL,
                 30L,
-                TimeUnit.MINUTES
+                TimeUnit.SECONDS
             )
             .addTag(WORK_TAG)
             .build()
