@@ -51,6 +51,25 @@ class RawWebsiteCaptureInventoryTest {
                 return emptyList()
             }
 
+            override fun parseDiscoveryBatchWithReport(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): PrimarySourceBatchParseReport = PrimarySourceBatchParseReport(
+                captures = parseDiscoveryBatch(
+                    source, query, sourceUrl, rawEvidence, retrievedAt,
+                    requestedUrl, httpStatusCode, responseHeaders
+                ),
+                rejectedCandidateCount = 1,
+                rejectedDrawIds = listOf("00099"),
+                rejectionMessages = listOf("Provider result card has an invalid payload.")
+            )
+
             override fun parseDiscovery(
                 source: PrimarySource,
                 query: PrimarySourceDiscoveryQuery,
@@ -74,9 +93,11 @@ class RawWebsiteCaptureInventoryTest {
         assertEquals(20, report.rows.size)
         assertEquals(5, report.products.size)
         assertEquals(0, report.rawBodyBlobCount)
-        assertEquals(1, report.rows.single {
+        val sourceRow = report.rows.single {
             it.source == PrimarySource.XSKT_COM_VN && it.productId == "MEGA_6_45"
-        }.captureCount)
+        }
+        assertEquals(1, sourceRow.captureCount)
+        assertEquals(1, sourceRow.parseFailureCount)
         assertEquals(1, parserCalls)
     }
 
