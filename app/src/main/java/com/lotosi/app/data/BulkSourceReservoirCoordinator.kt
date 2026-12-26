@@ -600,10 +600,13 @@ class BulkSourceReservoirCoordinator(
                 .mapValues { (_, sources) -> sources.distinct().size }
                 .entries.sortedByDescending { it.value }
             val winner = ranked.firstOrNull()
-            if (winner != null &&
-                winner.value >= PrimarySource.MINIMUM_PRIMARY_QUORUM &&
-                ranked.count { it.value == winner.value } == 1
-            ) numericId to winner.key else null
+            val hasIdentityConflict = ranked.size > 1
+            val accepted = winner != null && (
+                !hasIdentityConflict ||
+                    (winner.value >= PrimarySource.MINIMUM_PRIMARY_QUORUM &&
+                        ranked.count { it.value == winner.value } == 1)
+                )
+            if (accepted) numericId to winner!!.key else null
         }.toMap()
         val ambiguousNumericDrawIds = identitiesByNumericDrawId.keys - resolvedIdentityByNumericDrawId.keys
         // Numeric keys are for conflict grouping only. Keep provider-issued ID strings
@@ -1037,8 +1040,8 @@ class BulkSourceReservoirCoordinator(
         }
 
     private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
-        // Continuity and source quorum compare main numbers only.
-        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",")
+        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
+            (payload.specialNumber?.let { "|S:$it" } ?: "")
         is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
             .entries.joinToString("|") { it.key + ":" + it.value.joinToString(",") }
     }
