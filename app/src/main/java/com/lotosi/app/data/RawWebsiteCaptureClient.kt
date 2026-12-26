@@ -155,18 +155,34 @@ class RawWebsiteCaptureClient(
      * source/product pair. Reusing this body avoids another provider request
      * when bootstrap is resumed after process death or another source's outage.
      */
-    fun readLatestDiscoveryCapture(source: PrimarySource, productId: String): RawWebsiteCapture? {
-        val store = captureStore ?: return null
+    /**
+     * Returns every persisted capture for the exact source/product pair, in
+     * retrieval order. The returned bytes have already passed the store's
+     * metadata/body SHA-256 read-back validation. Discovery indexes and
+     * exact dated-result pages are both retained for offline backfill.
+     */
+    fun readPersistedCaptures(source: PrimarySource, productId: String): List<RawWebsiteCapture> {
+        val store = captureStore ?: return emptyList()
         return store.listCaptureIds().asSequence()
             .mapNotNull(store::read)
             .filter {
                 it.source == source &&
                     it.productId == productId &&
-                    it.role == RawWebsiteCaptureRole.DISCOVERY_INDEX &&
-                    it.identity == null
+                    it.role in setOf(
+                        RawWebsiteCaptureRole.DISCOVERY_INDEX,
+                        RawWebsiteCaptureRole.DATED_RESULT
+                    ) &&
+                    isValidRawCaptureProvenance(it.source, it.productId, it.role, it.identity)
             }
-            .maxByOrNull { it.retrievedAt }
+            .sortedWith(compareBy<RawWebsiteCapture> { it.retrievedAt }.thenBy { it.sha256 })
+            .toList()
     }
+
+    /** Compatibility convenience for callers that only need the newest index body. */
+    fun readLatestDiscoveryCapture(source: PrimarySource, productId: String): RawWebsiteCapture? =
+        readPersistedCaptures(source, productId)
+            .filter { it.role == RawWebsiteCaptureRole.DISCOVERY_INDEX }
+            .maxByOrNull { it.retrievedAt }
 
     internal fun isAllowedHttps(url: URL, source: PrimarySource): Boolean {
         val host = url.host.lowercase()
