@@ -318,19 +318,25 @@ class GitHubDataPoolBootstrapper(
      */
     private fun hasCompleteCanonicalStreamCoverage(
         manifest: GitHubDataPoolManifest
-    ): Boolean = manifest.streamCounts.all { (streamKey, expectedCount) ->
-        val separator = streamKey.indexOf("::")
-        if (separator <= 0 || separator == streamKey.lastIndex - 1) {
-            false
-        } else {
-            val productId = streamKey.substring(0, separator)
-            val streamSlot = streamKey.substring(separator + 2)
-            val requestedSlot = streamSlot.takeUnless { it == "ALL_SESSIONS" }
-            historyRepository.readHistory(
-                productId = productId,
-                drawSlot = requestedSlot
-            ).size >= expectedCount
+    ): Boolean {
+        val actualCounts = manifest.streamCounts.keys.associateWith { streamKey ->
+            val separator = streamKey.indexOf("::")
+            if (separator <= 0 || separator == streamKey.lastIndex - 1) {
+                0
+            } else {
+                val productId = streamKey.substring(0, separator)
+                val streamSlot = streamKey.substring(separator + 2)
+                val requestedSlot = streamSlot.takeUnless { it == "ALL_SESSIONS" }
+                historyRepository.readHistory(
+                    productId = productId,
+                    drawSlot = requestedSlot
+                ).size
+            }
         }
+        return CanonicalDataPoolStreamCoverage.isComplete(
+            expectedCounts = manifest.streamCounts,
+            actualCounts = actualCounts
+        )
     }
 
     /** Kept as a compatibility entry point; it now refreshes an existing store too. */
