@@ -4,6 +4,7 @@ import com.lotosi.app.domain.CreateVerifiedPoolRecordUseCase
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.EvaluateStoredTrainingAdmissionUseCase
 import com.lotosi.app.domain.LotteryResultPayload
+import com.lotosi.app.domain.LotteryResultPayloadCanonicalizer
 import com.lotosi.app.domain.SourceObservation
 import com.lotosi.app.domain.SourceEvidenceStore
 import com.lotosi.app.domain.StoredSourceEvidence
@@ -36,6 +37,7 @@ class ManualRefreshCoordinatorTest {
         PrimarySource.XSKT_COM_VN -> "https://xskt.com.vn/result"
         PrimarySource.MINH_CHINH -> "https://minhchinh.com/result"
         PrimarySource.MINH_NGOC_NET_VN -> "https://xosominhngoc.net.vn/result"
+        PrimarySource.VIETVUDANH_GITHUB -> VietVuDanhJsonlParser.urlFor("MEGA_6_45")
         else -> error("Inactive source is not valid for this test.")
     }
 
@@ -46,11 +48,12 @@ class ManualRefreshCoordinatorTest {
         responseHeaders: Map<String, String> = mapOf(
             "content-type" to "text/html; charset=UTF-8",
             "etag" to "manual-${source.name}"
-        )
+        ),
+        specialNumber: String? = null
     ): SourceFetchResult.Found {
-        val payload = LotteryResultPayload.NumberDraw("MEGA_6_45", numbers)
-        val raw = "captured:${source.name}:${numbers.joinToString(",")}".toByteArray()
-        val normalized = numbers.joinToString(",")
+        val payload = LotteryResultPayload.NumberDraw(captureIdentity.productId, numbers, specialNumber)
+        val raw = "captured:${source.name}:${numbers.joinToString(",")}:bonus=${specialNumber.orEmpty()}".toByteArray()
+        val normalized = LotteryResultPayloadCanonicalizer.normalizedResult(payload)
         val observation = SourceObservation(
             source, captureIdentity, normalized, retrievedAt, "manual-refresh-test-v1", sha256(raw)
         )
@@ -278,6 +281,58 @@ class ManualRefreshCoordinatorTest {
         assertEquals(3, fixture.auditStore.audits.single().evidenceRecordIdsBySource.size)
         assertEquals(0, fixture.history.calls)
         assertTrue(fixture.history.savedRecords.isEmpty())
+    }
+
+    @Test
+    fun lottoSourcesWithDifferentOptionalBonusesStillReachMainNumberQuorum() = runBlocking {
+        val lottoIdentity = DrawIdentity(
+            "LOTTO_5_35", "01060", Instant.parse("2026-12-02T06:00:00Z"), "DAY_13"
+        )
+        val lottoNumbers = listOf("1", "8", "15", "22", "29")
+        val fixture = fixture(
+            responses = mapOf(
+                PrimarySource.XSKT_COM_VN to found(
+                    PrimarySource.XSKT_COM_VN, lottoNumbers, lottoIdentity, specialNumber = "4"
+                ),
+                PrimarySource.MINH_CHINH to found(
+                    PrimarySource.MINH_CHINH, lottoNumbers, lottoIdentity, specialNumber = "5"
+                )
+            ),
+            adapterSources = listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH)
+        )
+
+        val report = fixture.coordinator.refresh(lottoIdentity)
+
+        assertEquals(ManualRefreshStatus.SAVED, report.status)
+        assertEquals(VerificationStatus.TRUE, report.verification?.status)
+        val saved = fixture.history.savedRecords.single().payload as LotteryResultPayload.NumberDraw
+        assertEquals(lottoNumbers, saved.mainNumbers)
+        assertEquals(null, saved.specialNumber)
+    }
+
+    @Test
+    fun lottoBonusIsPreservedWhenAtLeastTwoAgreeOnTheOptionalValue() = runBlocking {
+        val lottoIdentity = DrawIdentity(
+            "LOTTO_5_35", "01061", Instant.parse("2026-12-02T06:00:00Z"), "DAY_13"
+        )
+        val lottoNumbers = listOf("2", "9", "16", "23", "30")
+        val fixture = fixture(
+            responses = mapOf(
+                PrimarySource.XSKT_COM_VN to found(
+                    PrimarySource.XSKT_COM_VN, lottoNumbers, lottoIdentity, specialNumber = "8"
+                ),
+                PrimarySource.MINH_CHINH to found(
+                    PrimarySource.MINH_CHINH, lottoNumbers, lottoIdentity, specialNumber = "8"
+                )
+            ),
+            adapterSources = listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH)
+        )
+
+        val report = fixture.coordinator.refresh(lottoIdentity)
+
+        assertEquals(ManualRefreshStatus.SAVED, report.status)
+        val saved = fixture.history.savedRecords.single().payload as LotteryResultPayload.NumberDraw
+        assertEquals("8", saved.specialNumber)
     }
 
     @Test
