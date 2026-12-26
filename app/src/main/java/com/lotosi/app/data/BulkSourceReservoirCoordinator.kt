@@ -631,13 +631,13 @@ class BulkSourceReservoirCoordinator(
             .groupBy { it.observation.identity.drawId.toBigInteger() }
         val resolvedIdentityByNumericDrawId = identitiesByNumericDrawId.mapNotNull { (numericId, captures) ->
             val sourceVotes = captures.groupBy { it.observation.source }.mapNotNull { (source, providerCaptures) ->
-                val providerRecords = providerCaptures.mapNotNull { capture ->
+                val providerRecords = providerCaptures.map { capture ->
                     val canonicalKey = LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
                         product.productId,
                         capture.observation.normalizedResult
-                    ) ?: return@mapNotNull null
-                    capture.observation.identity to canonicalKey
-                }.distinct()
+                    )
+                    canonicalKey?.let { capture.observation.identity to it }
+                }.filterNotNull().distinct()
                 if (providerRecords.size == 1) source to providerRecords.single().first else null
             }
             val ranked = sourceVotes.groupBy({ it.second }, { it.first })
