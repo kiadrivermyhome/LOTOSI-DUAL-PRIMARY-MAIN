@@ -2678,6 +2678,16 @@ internal class DashboardScreenRenderer(
                             secondaryTextColor
                         )
                     )
+                    if (product.latestGapDrawIdPreview.isNotEmpty()) {
+                        rawInventoryCard.addView(
+                            styledText(
+                                "Mã kỳ thiếu gần nhất: " +
+                                    product.latestGapDrawIdPreview.joinToString(", ") { "#$it" },
+                                9f,
+                                warningColor
+                            )
+                        )
+                    }
                     if (product.ambiguousDrawIdCount > 0 || product.conflictingPayloadDrawIdCount > 0) {
                         rawInventoryCard.addView(
                             styledText(
@@ -2702,6 +2712,16 @@ internal class DashboardScreenRenderer(
                             primaryTextColor
                         )
                     )
+                    if (row.latestGapDrawIdPreview.isNotEmpty()) {
+                        rawInventoryCard.addView(
+                            styledText(
+                                "  Thiếu gần nhất: " +
+                                    row.latestGapDrawIdPreview.take(5).joinToString(", ") { "#$it" },
+                                8f,
+                                warningColor
+                            )
+                        )
+                    }
                     if (row.accessThrottleCaptureCount > 0 || row.parseFailureCount > 0 ||
                         row.ambiguousDrawIdCount > 0 || row.conflictingPayloadDrawIdCount > 0
                     ) {
