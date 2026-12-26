@@ -262,7 +262,7 @@ class DatasetSnapshotUseCaseTest {
         assertEquals(161, snapshot.draws.size)
         assertTrue(snapshot.draws.all {
             val payload = it.payload as LotteryResultPayload.NumberDraw
-            payload.mainNumbers.size == 5 && payload.specialNumber in (1..12).map(Int::toString)
+            payload.mainNumbers.size == 5 && payload.specialNumber?.toIntOrNull()?.let { it in 1..12 } == true
         })
     }
 
