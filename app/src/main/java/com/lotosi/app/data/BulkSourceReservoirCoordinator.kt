@@ -1,5 +1,6 @@
 package com.lotosi.app.data
 
+import com.lotosi.app.domain.LotteryResultPayloadCanonicalizer
 import com.lotosi.app.domain.DatasetSnapshotScope
 import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.GetProductCatalogUseCase
@@ -34,6 +35,14 @@ import java.time.LocalDate
  * write path. Unverified candidates stay in immutable Raw Evidence + Audit and
  * are never exposed to forecast/training readers.
  */
+private data class PersistedRawCaptureReplay(
+    val storedCaptureCount: Int,
+    val parsedCaptureCount: Int,
+    val parseFailureCount: Int,
+    val throttleCaptures: List<RawWebsiteCapture>,
+    val candidates: List<PrimarySourceCapture>
+)
+
 class BulkSourceReservoirCoordinator(
     private val getProductCatalog: GetProductCatalogUseCase,
     private val httpFetcher: PrimarySourceHttpFetcher,
@@ -227,55 +236,80 @@ class BulkSourceReservoirCoordinator(
         }
         val dailyDatedResultMode = !isInitialBootstrap && dailyTarget != null
 
+        // Replay saved history on every run, not only during the one-time
+        // bootstrap. A completed bootstrap marker must never make historical
+        // captures invisible to later backfill/Canonical reconciliation.
+        val persistedReplayBySource = if (isInitialBootstrap) {
+            emptyMap()
+        } else {
+            PrimarySource.ACTIVE_PRIMARY_SOURCES
+                .filter { it != PrimarySource.VIETVUDANH_GITHUB }
+                .associateWith { source ->
+                    replayPersistedCaptures(source, product, query)
+                }
+        }
+        persistedReplayBySource.forEach { (source, replay) ->
+            indexCaptures += replay.candidates
+            indexPagesParsed += replay.parsedCaptureCount
+            if (replay.storedCaptureCount > 0) {
+                indexOutcomes[source] =
+                    "STORED_RAW_REPLAY:${replay.storedCaptureCount}:PARSED:${replay.parsedCaptureCount}:" +
+                        "CANDIDATES:${replay.candidates.size}:FAILURES:${replay.parseFailureCount}:" +
+                        "THROTTLES:${replay.throttleCaptures.size}"
+            }
+            replay.throttleCaptures.maxByOrNull { it.retrievedAt }?.let { latestThrottle ->
+                val retryNotBefore = latestThrottle.retrievedAt
+                    .plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS)
+                if (clock.instant().isBefore(retryNotBefore)) {
+                    sourceIndexPollingGate.markSourceThrottled(source, latestThrottle.retrievedAt.toEpochMilli())
+                }
+            }
+        }
+
         if (isInitialBootstrap) {
             for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
                 if (source == PrimarySource.VIETVUDANH_GITHUB) {
                     // VietVuDanh is a raw NDJSON dataset, not an HTML history page.
                     continue
                 }
+                // Reuse all locally persisted captures before applying the source
+                // cooldown. A cooldown blocks network, never local evidence replay.
+                val replay = replayPersistedCaptures(source, product, query)
+                indexCaptures += replay.candidates
+                indexPagesParsed += replay.parsedCaptureCount
+
+                val latestThrottle = replay.throttleCaptures.maxByOrNull { it.retrievedAt }
+                val throttleActive = latestThrottle?.let {
+                    clock.instant().isBefore(it.retrievedAt.plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS))
+                } == true
+                if (throttleActive) {
+                    sourceIndexPollingGate.markSourceThrottled(source, requireNotNull(latestThrottle).retrievedAt.toEpochMilli())
+                }
+
+                if (replay.candidates.isNotEmpty()) {
+                    sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
+                    indexOutcomes[source] =
+                        "STORED_RAW_REUSED:${replay.storedCaptureCount}:PARSED:${replay.parsedCaptureCount}:" +
+                            "CANDIDATES:${replay.candidates.size}:FAILURES:${replay.parseFailureCount}:" +
+                            "THROTTLES:${replay.throttleCaptures.size}"
+                    continue
+                }
+                if (throttleActive) {
+                    indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_ONLY"
+                    continue
+                }
+                if (replay.storedCaptureCount > 0 && replay.throttleCaptures.isEmpty()) {
+                    // Keep malformed historical captures for audit, but do not
+                    // repeatedly request the same provider pages.
+                    sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
+                    indexOutcomes[source] =
+                        "STORED_RAW_PARSE_EMPTY:${replay.storedCaptureCount}:FAILURES:${replay.parseFailureCount}"
+                    continue
+                }
                 if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
                     indexOutcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
                     continue
                 }
-                // Re-parse the newest persisted raw index before considering a
-                // network request. This is the retry-safe resume path.
-                val storedRaw = rawCaptureClient?.readLatestDiscoveryCapture(source, product.productId)
-                if (storedRaw != null && isProviderAccessThrottlePage(storedRaw.body)) {
-                    // Keep the challenge response in UNPARSED, but do not treat
-                    // HTTP 200 as a successful provider index. Respect at least
-                    // 24 hours from its capture before another request is eligible.
-                    indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_PAGE"
-                    val retryNotBefore = storedRaw.retrievedAt.plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS)
-                    if (clock.instant().isBefore(retryNotBefore)) {
-                        sourceIndexPollingGate.markSourceThrottled(
-                            source,
-                            storedRaw.retrievedAt.toEpochMilli()
-                        )
-                        indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_PAGE"
-                        continue
-                    }
-                } else if (storedRaw != null) {
-                    sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
-                    val batch = parseDiscoveryIndexCapture(
-                        source = source,
-                        query = query,
-                        requestedUrl = storedRaw.requestedUrl,
-                        finalUrl = storedRaw.finalUrl,
-                        retrievedAt = storedRaw.retrievedAt,
-                        statusCode = storedRaw.httpStatus,
-                        responseHeaders = storedRaw.responseHeaders,
-                        body = storedRaw.body
-                    )
-                    if (batch.isEmpty()) {
-                        indexOutcomes[source] = "STORED_RAW_REUSED_PARSE_EMPTY"
-                    } else {
-                        indexPagesParsed++
-                        indexCaptures += batch
-                        indexOutcomes[source] = "STORED_RAW_REUSED:${batch.size}"
-                    }
-                    continue
-                }
-
                 // If the completion marker survived but the raw body did not,
                 // invalidate only that source/product checkpoint and reacquire
                 // after the persistent cooldown. Never infer data from Canonical.
@@ -469,7 +503,7 @@ class BulkSourceReservoirCoordinator(
                         indexOutcomes[source] = "DAILY_RESULT_INVALID: ${fetch.reason}"
                 }
             }
-        } else {
+        } else if (indexCaptures.isEmpty()) {
             return UpdateAllGamesSessionOutcome(
                 disposition = UpdateAllGamesDisposition.ALREADY_CURRENT,
                 plan = initialPlan,
@@ -553,7 +587,7 @@ class BulkSourceReservoirCoordinator(
         }
 
         // Persist every successfully parsed discovery capture into the existing Raw Evidence
-        // store BEFORE 2-of-3 admission. This keeps source-proven but unverified draws
+        // store BEFORE the 2-of-4 canonical admission gate. This keeps source-proven but unverified draws
         // available for later corroboration without allowing them into Canonical History.
         var rawEvidenceRecordsAppended = 0
         indexCaptures.forEach { capture ->
@@ -561,7 +595,13 @@ class BulkSourceReservoirCoordinator(
                 observation.source == capture.observation.source &&
                     observation.identity == capture.observation.identity &&
                     observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
-                    observation.normalizedResult == capture.observation.normalizedResult
+                    LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                        capture.observation.identity.productId,
+                        observation.normalizedResult
+                    ) == LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                        capture.observation.identity.productId,
+                        capture.observation.normalizedResult
+                    )
             }.isNotEmpty()
             if (!alreadyStored) {
                 evidenceStore.append(
@@ -591,9 +631,13 @@ class BulkSourceReservoirCoordinator(
             .groupBy { it.observation.identity.drawId.toBigInteger() }
         val resolvedIdentityByNumericDrawId = identitiesByNumericDrawId.mapNotNull { (numericId, captures) ->
             val sourceVotes = captures.groupBy { it.observation.source }.mapNotNull { (source, providerCaptures) ->
-                val providerRecords = providerCaptures.map {
-                    it.observation.identity to it.observation.normalizedResult
-                }.distinct()
+                val providerRecords = providerCaptures.map { capture ->
+                    val canonicalKey = LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                        product.productId,
+                        capture.observation.normalizedResult
+                    )
+                    canonicalKey?.let { capture.observation.identity to it }
+                }.filterNotNull().distinct()
                 if (providerRecords.size == 1) source to providerRecords.single().first else null
             }
             val ranked = sourceVotes.groupBy({ it.second }, { it.first })
@@ -655,8 +699,25 @@ class BulkSourceReservoirCoordinator(
             .map { it.drawId }
             .distinctBy { it.toBigInteger() }
         val capturesByIdentity = identities.associateWith { identity ->
-            indexCaptures.filter { it.observation.identity == identity }
-                .associateBy { it.observation.source }
+            indexCaptures
+                .filter { it.observation.identity == identity }
+                .groupBy { it.observation.source }
+                .mapNotNull { (source, sourceCaptures) ->
+                    // One provider receives one vote. If its persisted pages
+                    // disagree on the payload for this exact identity, exclude
+                    // that provider instead of letting associateBy() pick the
+                    // last page and hide the internal conflict.
+                    val providerResults = sourceCaptures
+                        .map { it.observation.normalizedResult }
+                        .distinct()
+                    if (providerResults.size != 1) {
+                        null
+                    } else {
+                        source to sourceCaptures.maxByOrNull { it.observation.retrievedAt }
+                    }
+                }
+                .mapNotNull { (source, capture) -> capture?.let { source to it } }
+                .toMap()
                 .toMutableMap()
         }
 
@@ -674,7 +735,10 @@ class BulkSourceReservoirCoordinator(
                 val existingNormalized = canonicalResult(existingCanonical.payload)
                 val storedObservations = evidenceStore.findRecords { observation ->
                     observation.identity == identity &&
-                        observation.normalizedResult == existingNormalized &&
+                        LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                            identity.productId,
+                            observation.normalizedResult
+                        ) == existingNormalized &&
                         observation.source in PrimarySource.ACTIVE_PRIMARY_SOURCES
                 }.map { it.observation }
                 if (VerifiedCanonicalEvidenceSkipPolicy.canSkip(
@@ -829,7 +893,12 @@ class BulkSourceReservoirCoordinator(
             val canonicalPayloadAgrees = existingCanonical != null &&
                 verification.status == VerificationStatus.TRUE &&
                 captures.values.filter { it.observation.source in verification.agreeingSources }
-                    .all { it.observation.normalizedResult == canonicalResult(existingCanonical.payload) }
+                    .all {
+                        LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                            identity.productId,
+                            it.observation.normalizedResult
+                        ) == canonicalResult(existingCanonical.payload)
+                    }
 
             if (canonicalPayloadAgrees) {
                 // Existing Canonical rows stay immutable. Add a new evidence version
@@ -842,7 +911,13 @@ class BulkSourceReservoirCoordinator(
                         observation.source == capture.observation.source &&
                             observation.identity == capture.observation.identity &&
                             observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
-                            observation.normalizedResult == capture.observation.normalizedResult
+                            LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                                capture.observation.identity.productId,
+                                observation.normalizedResult
+                            ) == LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                                capture.observation.identity.productId,
+                                capture.observation.normalizedResult
+                            )
                     }.isNotEmpty()
                     if (!alreadyStored) {
                         evidenceStore.append(
@@ -876,7 +951,7 @@ class BulkSourceReservoirCoordinator(
                 }
                 if (report != null) {
                     lastReport = report
-                    // ManualRefresh persists immutable evidence before the 2-of-3
+                    // ManualRefresh persists immutable evidence before the 2-of-4
                     // Canonical admission gate. Propagate its actual durable changes
                     // to the single end-of-run device-sync signal.
                     if (report.status == ManualRefreshStatus.SAVED ||
@@ -951,6 +1026,97 @@ class BulkSourceReservoirCoordinator(
         )
     }
 
+    private fun replayPersistedCaptures(
+        source: PrimarySource,
+        product: LotteryProduct,
+        query: LatestDrawDiscoveryQuery
+    ): PersistedRawCaptureReplay {
+        val stored = rawCaptureClient?.readPersistedCaptures(source, product.productId).orEmpty()
+        if (stored.isEmpty()) {
+            return PersistedRawCaptureReplay(0, 0, 0, emptyList(), emptyList())
+        }
+        val candidates = mutableListOf<PrimarySourceCapture>()
+        val throttles = mutableListOf<RawWebsiteCapture>()
+        var parsedCount = 0
+        var failures = 0
+
+        stored.forEach { capture ->
+            if (isProviderAccessThrottlePage(capture.body)) {
+                throttles += capture
+                return@forEach
+            }
+            if (HttpAgeHeaderValidator.inspect(capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                failures++
+                return@forEach
+            }
+            when (capture.role) {
+                RawWebsiteCaptureRole.DISCOVERY_INDEX -> {
+                    val batch = runCatching {
+                        parseDiscoveryIndexCapture(
+                            source = source,
+                            query = query,
+                            requestedUrl = capture.requestedUrl,
+                            finalUrl = capture.finalUrl,
+                            retrievedAt = capture.retrievedAt,
+                            statusCode = capture.httpStatus,
+                            responseHeaders = capture.responseHeaders,
+                            body = capture.body
+                        )
+                    }.getOrElse {
+                        failures++
+                        emptyList()
+                    }
+                    if (batch.isEmpty()) failures++ else {
+                        parsedCount++
+                        candidates += batch
+                    }
+                }
+                RawWebsiteCaptureRole.DATED_RESULT -> {
+                    val identity = capture.identity
+                    if (identity == null) {
+                        failures++
+                        return@forEach
+                    }
+                    val date = identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate()
+                    val parsed = runCatching {
+                        parser.parseDiscovery(
+                            source = source,
+                            query = PrimarySourceDiscoveryQuery(
+                                productId = product.productId,
+                                localDate = date,
+                                drawSlot = identity.drawSlot,
+                                targetDrawId = identity.drawId
+                            ),
+                            sourceUrl = capture.finalUrl,
+                            rawEvidence = capture.body,
+                            retrievedAt = capture.retrievedAt,
+                            requestedUrl = capture.requestedUrl,
+                            httpStatusCode = capture.httpStatus,
+                            responseHeaders = capture.responseHeaders
+                        )
+                    }.getOrNull()
+                    if (parsed is SourceFetchResult.Found &&
+                        parsed.capture.observation.identity == identity &&
+                        parsed.capture.observation.source == source
+                    ) {
+                        parsedCount++
+                        candidates += parsed.capture
+                    } else {
+                        failures++
+                    }
+                }
+                null -> failures++
+            }
+        }
+        return PersistedRawCaptureReplay(
+            storedCaptureCount = stored.size,
+            parsedCaptureCount = parsedCount,
+            parseFailureCount = failures,
+            throttleCaptures = throttles,
+            candidates = candidates
+        )
+    }
+
     private fun markSourceCooldownForHttpRefusal(source: PrimarySource, reason: String) {
         if (Regex("""HTTP\s*(403|429|503)\b""", RegexOption.IGNORE_CASE).containsMatchIn(reason)) {
             sourceIndexPollingGate.markSourceThrottled(source, clock.millis())
@@ -1013,7 +1179,13 @@ class BulkSourceReservoirCoordinator(
             observation.source == capture.observation.source &&
                 observation.identity == capture.observation.identity &&
                 observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
-                observation.normalizedResult == capture.observation.normalizedResult
+                LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                    capture.observation.identity.productId,
+                    observation.normalizedResult
+                ) == LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                    capture.observation.identity.productId,
+                    capture.observation.normalizedResult
+                )
         }.maxByOrNull { it.observation.retrievedAt } ?: return capture
         return capture.copy(
             observation = existing.observation,
@@ -1039,12 +1211,8 @@ class BulkSourceReservoirCoordinator(
             }
         }
 
-    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
-        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
-            (payload.specialNumber?.let { "|S:$it" } ?: "")
-        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
-            .entries.joinToString("|") { it.key + ":" + it.value.joinToString(",") }
-    }
+    private fun canonicalResult(payload: LotteryResultPayload): String =
+        LotteryResultPayloadCanonicalizer.normalizedResult(payload)
 
     private fun maxDrawId(current: String?, candidate: String): String =
         if (current == null || DrawIdSequenceAuditor.compareNaturalDrawIds(candidate, current) > 0) candidate

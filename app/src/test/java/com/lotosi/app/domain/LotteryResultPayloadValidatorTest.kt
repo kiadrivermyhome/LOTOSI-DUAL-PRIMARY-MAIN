@@ -4,37 +4,55 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LotteryResultPayloadValidatorTest {
-    @Test fun megaRequiresSixUniqueNumbersInRangeAndNoSpecial() {
+    @Test fun megaRequiresExactlySixUniqueMainNumbersAndIgnoresTrailingMetadata() {
         assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
             LotteryResultPayload.NumberDraw("MEGA_6_45", listOf("4", "15", "29", "36", "39", "40"))
         ))
-        assertTrue(LotteryResultPayloadValidator.validate(
+        assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
             LotteryResultPayload.NumberDraw("MEGA_6_45", listOf("4", "15", "29", "36", "39", "40"), "1")
-        ) is PayloadValidation.Invalid)
+        ))
     }
 
-    @Test fun powerJackpot2MustDifferFromAllSixUniqueMainNumbers() {
+    @Test fun powerRequiresExactlySixUniqueMainNumbersAndIgnoresJackpot2() {
         assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
-            LotteryResultPayload.NumberDraw("POWER_6_55", listOf("13", "16", "38", "40", "49", "52"), "22")
+            LotteryResultPayload.NumberDraw("POWER_6_55", listOf("13", "16", "38", "40", "49", "52"))
+        ))
+        assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
+            LotteryResultPayload.NumberDraw("POWER_6_55", listOf("13", "16", "38", "40", "49", "52"), "13")
+        ))
+    }
+
+    @Test fun lottoBonusIsOptionalAndRetainedWhenPresent() {
+        val withoutBonus = LotteryResultPayload.NumberDraw(
+            "LOTTO_5_35",
+            listOf("2", "8", "14", "23", "31")
+        )
+        val withBonus = LotteryResultPayload.NumberDraw(
+            "LOTTO_5_35",
+            listOf("2", "8", "14", "23", "31"),
+            "11"
+        )
+        assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(withoutBonus))
+        assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(withBonus))
+        assertEquals("11", withBonus.specialNumber)
+    }
+
+    @Test fun lottoRejectsAnOutOfRangeBonusOnlyWhenOneIsProvided() {
+        assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
+            LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("1", "5", "12", "23", "35"))
         ))
         assertTrue(LotteryResultPayloadValidator.validate(
-            LotteryResultPayload.NumberDraw("POWER_6_55", listOf("13", "16", "38", "40", "49", "52"), "13")
+            LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("1", "5", "12", "23", "35"), "13")
         ) is PayloadValidation.Invalid)
     }
 
-    @Test fun lottoAllowsBonusToRepeatAMainNumberButMainFiveRemainUnique() {
+    @Test fun lottoRequiresExactlyFiveUniqueMainNumbersAndIgnoresBonus() {
+        assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
+            LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("12", "13", "20", "21", "24"))
+        ))
         assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
             LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("12", "13", "20", "21", "24"), "12")
         ))
-        assertTrue(LotteryResultPayloadValidator.validate(
-            LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("12", "13", "20", "21", "24"))
-        ) is PayloadValidation.Invalid)
-    }
-
-    @Test fun lottoBonusMustStayWithinOneToTwelve() {
-        assertTrue(LotteryResultPayloadValidator.validate(
-            LotteryResultPayload.NumberDraw("LOTTO_5_35", listOf("12", "13", "20", "21", "24"), "13")
-        ) is PayloadValidation.Invalid)
     }
 
     @Test fun threeDigitProductsRequireTwentyValuesAndAllowRepeatedValues() {

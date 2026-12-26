@@ -31,7 +31,7 @@ class VietVuDanhJsonlParserTest {
     }
 
     @Test
-    fun powerSpecialNumberIsSeparatedFromTheSixMainForecastNumbers() {
+    fun powerJackpot2IsIgnoredAndOnlySixMainNumbersDefineTheResult() {
         val record = VietVuDanhJsonlParser.parse(
             "POWER_6_55",
             row(1432, "[1,2,3,4,5,6,55]").toByteArray(Charsets.UTF_8)
@@ -39,8 +39,8 @@ class VietVuDanhJsonlParserTest {
 
         val payload = record.payload as LotteryResultPayload.NumberDraw
         assertEquals(listOf("1", "2", "3", "4", "5", "6"), payload.mainNumbers)
-        assertEquals("55", payload.specialNumber)
-        assertEquals("1,2,3,4,5,6|S:55", record.normalizedResult)
+        assertEquals(null, payload.specialNumber)
+        assertEquals("1,2,3,4,5,6", record.normalizedResult)
     }
 
     @Test
@@ -58,6 +58,35 @@ class VietVuDanhJsonlParserTest {
         assertTrue(runCatching {
             VietVuDanhJsonlParser.parse("LOTTO_5_35", invalidBonus)
         }.isFailure)
+    }
+
+    @Test
+    fun lottoFiveNumbersAreValidWithoutBonusAndBonusDoesNotChangeResultKey() {
+        val mainOnly = VietVuDanhJsonlParser.parse(
+            "LOTTO_5_35",
+            row(1061, "[1,2,3,4,5]").toByteArray(Charsets.UTF_8)
+        ).single()
+        val withBonus = VietVuDanhJsonlParser.parse(
+            "LOTTO_5_35",
+            row(1062, "[1,2,3,4,5,12]").toByteArray(Charsets.UTF_8)
+        ).single()
+
+        assertEquals(null, (mainOnly.payload as LotteryResultPayload.NumberDraw).specialNumber)
+        assertEquals("12", (withBonus.payload as LotteryResultPayload.NumberDraw).specialNumber)
+        assertEquals("1,2,3,4,5", mainOnly.normalizedResult)
+        assertEquals(mainOnly.normalizedResult, withBonus.normalizedResult)
+    }
+
+    @Test
+    fun threeDigitPayloadRetainsRepeatedValuesAcrossAllTwentyPrizeEntries() {
+        val prizeGroups = """{"SPECIAL":["001","001"],"FIRST":["003","004","005","006"],"SECOND":["007","008","009","010","011","012"],"THIRD":["013","014","015","016","017","018","019","020"]}"""
+        val record = VietVuDanhJsonlParser.parse("MAX_3D", row(813, prizeGroups).toByteArray(Charsets.UTF_8))
+            .single()
+        val payload = record.payload as LotteryResultPayload.ThreeDigitDraw
+        val values = payload.prizeGroups.values.flatten()
+
+        assertEquals(20, values.size)
+        assertEquals(2, values.count { it == "001" })
     }
 
     @Test

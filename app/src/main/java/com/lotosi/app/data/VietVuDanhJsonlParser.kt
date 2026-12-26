@@ -1,5 +1,6 @@
 package com.lotosi.app.data
 
+import com.lotosi.app.domain.LotteryResultPayloadCanonicalizer
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceObservation
@@ -123,8 +124,10 @@ object VietVuDanhJsonlParser {
             "LOTTO_5_35" -> 5
             else -> error("Unsupported number product.")
         }
-        require(numbers.size == mainCount || (productId == "POWER_6_55" && numbers.size == 7) ||
-            (productId == "LOTTO_5_35" && numbers.size == 6)) {
+        require(numbers.size == mainCount ||
+            (productId == "POWER_6_55" && numbers.size == 7) ||
+            (productId == "LOTTO_5_35" && numbers.size == 6)
+        ) {
             "$productId result has an invalid number of values."
         }
         val main = numbers.take(mainCount)
@@ -136,10 +139,11 @@ object VietVuDanhJsonlParser {
         require(main == main.sorted() && main.toSet().size == main.size && main.all { it in 1..max }) {
             "$productId main numbers must be unique, sorted and in range."
         }
-        val special = if (numbers.size == mainCount + 1) numbers.last() else null
+        // Power's seventh value is Jackpot 2 and is never ingested as part
+        // of the six-number result. Lotto's sixth value is optional bonus metadata.
+        val special = if (productId == "LOTTO_5_35" && numbers.size == 6) numbers.last() else null
         if (special != null) {
-            val specialMax = if (productId == "LOTTO_5_35") 12 else 55
-            require(special in 1..specialMax) { "$productId special number is out of range." }
+            require(special in 1..12) { "LOTTO_5_35 bonus number is out of range." }
         }
         return LotteryResultPayload.NumberDraw(
             productId = productId,
@@ -176,12 +180,8 @@ object VietVuDanhJsonlParser {
         return LotteryResultPayload.ThreeDigitDraw(productId, groups)
     }
 
-    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
-        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
-            (payload.specialNumber?.let { "|S:$it" } ?: "")
-        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
-            .entries.joinToString("|") { (group, values) -> "$group:${values.joinToString(",")}" }
-    }
+    private fun canonicalResult(payload: LotteryResultPayload): String =
+        LotteryResultPayloadCanonicalizer.normalizedResult(payload)
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes)

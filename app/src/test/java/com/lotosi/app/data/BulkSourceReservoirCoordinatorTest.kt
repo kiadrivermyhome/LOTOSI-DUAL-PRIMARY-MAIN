@@ -1,5 +1,6 @@
 package com.lotosi.app.data
 
+import com.lotosi.app.domain.LotteryResultPayloadCanonicalizer
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.GetProductCatalogUseCase
 import com.lotosi.app.domain.LotteryResultPayload
@@ -577,12 +578,8 @@ class BulkSourceReservoirCoordinatorTest {
         )
     }
 
-    private fun normalized(payload: LotteryResultPayload): String = when (payload) {
-        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
-            (payload.specialNumber?.let { "|S:$it" } ?: "")
-        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
-            .entries.joinToString("|") { it.key + ":" + it.value.joinToString(",") }
-    }
+    private fun normalized(payload: LotteryResultPayload): String =
+        LotteryResultPayloadCanonicalizer.normalizedResult(payload)
 
     private fun capture(
         source: PrimarySource,

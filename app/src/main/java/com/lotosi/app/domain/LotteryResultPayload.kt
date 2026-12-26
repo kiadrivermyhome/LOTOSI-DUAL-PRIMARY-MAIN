@@ -30,9 +30,9 @@ object LotteryResultPayloadValidator {
             ?: return PayloadValidation.Invalid("Unknown LOTOSI product.")
 
         return when (product) {
-            LotteryProduct.MEGA_6_45 -> validateNumberDraw(payload, 6, 45, false)
-            LotteryProduct.POWER_6_55 -> validateNumberDraw(payload, 6, 55, true)
-            LotteryProduct.LOTTO_5_35 -> validateNumberDraw(payload, 5, 35, true, specialMax = 12)
+            LotteryProduct.MEGA_6_45 -> validateNumberDraw(payload, 6, 45)
+            LotteryProduct.POWER_6_55 -> validateNumberDraw(payload, 6, 55)
+            LotteryProduct.LOTTO_5_35 -> validateNumberDraw(payload, 5, 35)
             LotteryProduct.MAX_3D, LotteryProduct.MAX_3D_PRO -> validateThreeDigitDraw(payload)
         }
     }
@@ -40,9 +40,7 @@ object LotteryResultPayloadValidator {
     private fun validateNumberDraw(
         payload: LotteryResultPayload,
         count: Int,
-        max: Int,
-        hasSpecial: Boolean,
-        specialMax: Int = max
+        max: Int
     ): PayloadValidation {
         if (payload !is LotteryResultPayload.NumberDraw) {
             return PayloadValidation.Invalid("Wrong result schema for ${payload.productId}.")
@@ -56,18 +54,16 @@ object LotteryResultPayloadValidator {
         if (payload.mainNumbers.distinct().size != count) {
             return PayloadValidation.Invalid("Main numbers must be unique.")
         }
-        if (hasSpecial != (payload.specialNumber != null)) {
-            return PayloadValidation.Invalid("Special number presence does not match product schema.")
-        }
-        if (payload.specialNumber != null && !isCanonicalInteger(payload.specialNumber, 1, specialMax)) {
-            return PayloadValidation.Invalid("Special number is outside the product range.")
-        }
-        if (payload.productId == LotteryProduct.POWER_6_55.productId &&
-            payload.specialNumber in payload.mainNumbers
+        // Lotto's bonus is optional. When a provider supplies it, validate its
+        // range; absence does not invalidate the five main numbers.
+        if (payload.productId == LotteryProduct.LOTTO_5_35.productId &&
+            payload.specialNumber != null &&
+            !isCanonicalInteger(payload.specialNumber, 1, 12)
         ) {
-            return PayloadValidation.Invalid("Power 6/55 Jackpot 2 must differ from all six main numbers.")
+            return PayloadValidation.Invalid("LOTTO_5_35 bonus number must be an integer from 1 through 12.")
         }
-        // Lotto 5/35 bonus remains an independent field and may repeat a main number.
+        // Mega/Power legacy Jackpot-2 metadata is tolerated for old stored rows,
+        // but never participates in the canonical result key or training input.
         return PayloadValidation.Valid
     }
 

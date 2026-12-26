@@ -30,6 +30,29 @@ class VerifiedCanonicalEvidenceSkipPolicyTest {
     }
 
     @Test
+    fun recognizesLegacyPowerJackpot2ObservationAsTheSameSixNumberResult() {
+        val powerIdentity = identity.copy(productId = "POWER_6_55")
+        val main = "4,27,37,39,42,49"
+        val first = observation(PrimarySource.XSKT_COM_VN).copy(
+            identity = powerIdentity,
+            normalizedResult = main
+        )
+        val second = observation(PrimarySource.MINH_CHINH).copy(
+            identity = powerIdentity,
+            normalizedResult = "$main|S:23"
+        )
+
+        assertTrue(
+            VerifiedCanonicalEvidenceSkipPolicy.canSkip(
+                powerIdentity,
+                VerificationStatus.TRUE.name,
+                main,
+                listOf(first, second)
+            )
+        )
+    }
+
+    @Test
     fun doesNotSkipWhenOnlyOneSourceIsStored() {
         assertFalse(
             VerifiedCanonicalEvidenceSkipPolicy.canSkip(

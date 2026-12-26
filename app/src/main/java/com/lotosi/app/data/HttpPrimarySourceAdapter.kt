@@ -1,5 +1,6 @@
 package com.lotosi.app.data
 
+import com.lotosi.app.domain.LotteryResultPayloadCanonicalizer
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.SourceEvidenceStore
@@ -82,8 +83,11 @@ class HttpPrimarySourceAdapter(
         }
 
         if (matches.isEmpty()) return null
-        val distinctEvidence = matches.map {
-            it.observation.identity to it.observation.normalizedResult
+        val distinctEvidence = matches.mapNotNull { stored ->
+            LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                query.productId,
+                stored.observation.normalizedResult
+            )?.let { normalizedKey -> stored.observation.identity to normalizedKey }
         }.distinct()
         if (distinctEvidence.size != 1) {
             return SourceFetchResult.Invalid(
@@ -103,7 +107,15 @@ class HttpPrimarySourceAdapter(
             responseHeaders = stored.responseHeaders
         )) {
             is SourceFetchResult.Found -> {
-                if (parsed.capture.observation.normalizedResult != stored.observation.normalizedResult ||
+                val parsedKey = LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                    query.productId,
+                    parsed.capture.observation.normalizedResult
+                )
+                val storedKey = LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                    query.productId,
+                    stored.observation.normalizedResult
+                )
+                if (parsedKey == null || parsedKey != storedKey ||
                     parsed.capture.observation.sha256 != stored.observation.sha256
                 ) {
                     SourceFetchResult.Invalid(

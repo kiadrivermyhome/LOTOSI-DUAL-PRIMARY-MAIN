@@ -1,12 +1,104 @@
 package com.lotosi.app.data
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import java.security.MessageDigest
+import java.time.Instant
 import java.net.URI
 
 class RawWebsiteCaptureClientTest {
+    @get:Rule val temporaryFolder = TemporaryFolder()
+
     private val client = RawWebsiteCaptureClient()
+
+    private fun digest(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    @Test
+    fun persistedCaptureReplayReturnsEveryVerifiedRoleForOnlyTheRequestedSourceAndProduct() {
+        val directory = temporaryFolder.newFolder()
+        val store = FileRawWebsiteCaptureRepository(directory)
+        val clientWithStore = RawWebsiteCaptureClient(captureStore = store)
+        val identity = com.lotosi.app.domain.DrawIdentity(
+            "POWER_6_55",
+            "01437",
+            Instant.parse("2026-12-25T11:00:00Z"),
+            "EVENING"
+        )
+
+        fun append(
+            productId: String,
+            role: RawWebsiteCaptureRole,
+            drawIdentity: com.lotosi.app.domain.DrawIdentity?,
+            at: Instant,
+            path: String
+        ) {
+            val url = "https://xskt.com.vn" + path
+            val body = ("<html>$productId:$role:$path</html>").toByteArray(Charsets.UTF_8)
+            store.append(
+                RawWebsiteCapture(
+                    requestedUrl = url,
+                    finalUrl = url,
+                    retrievedAt = at,
+                    httpStatus = 200,
+                    contentType = "text/html; charset=UTF-8",
+                    responseHeaders = emptyMap(),
+                    body = body,
+                    sha256 = digest(body),
+                    source = PrimarySource.XSKT_COM_VN,
+                    productId = productId,
+                    role = role,
+                    identity = drawIdentity
+                )
+            )
+        }
+
+        append(
+            "POWER_6_55",
+            RawWebsiteCaptureRole.DISCOVERY_INDEX,
+            null,
+            Instant.parse("2026-12-25T10:00:00Z"),
+            "/xspower/200-ngay"
+        )
+        append(
+            "POWER_6_55",
+            RawWebsiteCaptureRole.DATED_RESULT,
+            identity,
+            Instant.parse("2026-12-25T11:20:00Z"),
+            "/ngay/25-12-2026"
+        )
+        append(
+            "MEGA_6_45",
+            RawWebsiteCaptureRole.DISCOVERY_INDEX,
+            null,
+            Instant.parse("2026-12-25T10:30:00Z"),
+            "/xsmega645/200-ngay"
+        )
+
+        val replayed = clientWithStore.readPersistedCaptures(
+            PrimarySource.XSKT_COM_VN,
+            "POWER_6_55"
+        )
+
+        assertEquals(2, replayed.size)
+        assertEquals(
+            listOf(RawWebsiteCaptureRole.DISCOVERY_INDEX, RawWebsiteCaptureRole.DATED_RESULT),
+            replayed.map { it.role }
+        )
+        assertTrue(replayed.all { it.productId == "POWER_6_55" })
+        assertEquals(
+            RawWebsiteCaptureRole.DISCOVERY_INDEX,
+            clientWithStore.readLatestDiscoveryCapture(
+                PrimarySource.XSKT_COM_VN,
+                "POWER_6_55"
+            )?.role
+        )
+    }
 
     @Test fun rejectsNonPublicIpv4AndIpv6LiteralsBeforeRequest() {
         listOf(

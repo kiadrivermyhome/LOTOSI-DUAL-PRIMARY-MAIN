@@ -42,7 +42,7 @@ sealed interface RawWebsiteFetchResult {
 }
 
 /**
- * Captures unparsed HTTPS responses only from the three active approved providers.
+ * Captures unparsed HTTPS responses only from the active approved provider set.
  * DNS answers are pinned by PublicOnlyDns; redirects remain within the originating
  * provider host family. Provenance is mandatory before any network request.
  */
@@ -151,22 +151,36 @@ class RawWebsiteCaptureClient(
     }
 
     /**
-     * Returns the newest integrity-verified UNPARSED discovery capture for a
-     * source/product pair. Reusing this body avoids another provider request
-     * when bootstrap is resumed after process death or another source's outage.
+     * Returns every persisted capture for the exact source/product pair, in
+     * retrieval order. The returned bytes have already passed the store's
+     * metadata/body SHA-256 read-back validation. Discovery indexes and
+     * exact dated-result pages are both retained for offline backfill.
      */
-    fun readLatestDiscoveryCapture(source: PrimarySource, productId: String): RawWebsiteCapture? {
-        val store = captureStore ?: return null
+    fun readPersistedCaptures(source: PrimarySource, productId: String): List<RawWebsiteCapture> {
+        val store = captureStore ?: return emptyList()
         return store.listCaptureIds().asSequence()
             .mapNotNull(store::read)
             .filter {
                 it.source == source &&
                     it.productId == productId &&
-                    it.role == RawWebsiteCaptureRole.DISCOVERY_INDEX &&
-                    it.identity == null
+                    it.role in setOf(
+                        RawWebsiteCaptureRole.DISCOVERY_INDEX,
+                        RawWebsiteCaptureRole.DATED_RESULT
+                    ) &&
+                    isValidRawCaptureProvenance(it.source, it.productId, it.role, it.identity)
             }
-            .maxByOrNull { it.retrievedAt }
+            .sortedWith(compareBy<RawWebsiteCapture> { it.retrievedAt }.thenBy { it.sha256 })
+            .toList()
     }
+
+    /**
+     * Compatibility convenience for callers that only need the newest index body.
+     * Historical backfill must use readPersistedCaptures() instead.
+     */
+    fun readLatestDiscoveryCapture(source: PrimarySource, productId: String): RawWebsiteCapture? =
+        readPersistedCaptures(source, productId)
+            .filter { it.role == RawWebsiteCaptureRole.DISCOVERY_INDEX }
+            .maxByOrNull { it.retrievedAt }
 
     internal fun isAllowedHttps(url: URL, source: PrimarySource): Boolean {
         val host = url.host.lowercase()

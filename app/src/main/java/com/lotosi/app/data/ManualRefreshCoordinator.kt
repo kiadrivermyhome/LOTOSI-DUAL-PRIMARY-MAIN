@@ -1,5 +1,7 @@
 package com.lotosi.app.data
 
+import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.LotteryResultPayloadCanonicalizer
 import kotlinx.coroutines.CancellationException
 import com.lotosi.app.domain.VerifiedPoolRecordCreator
 import com.lotosi.app.domain.DrawIdentity
@@ -219,15 +221,53 @@ class ManualRefreshCoordinator(
                 auditId
             )
         }
-        val canonicalResult = agreedCaptures.first().observation.normalizedResult
-        if (agreedCaptures.any { it.observation.normalizedResult != canonicalResult }) {
+        val canonicalResult = LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+            identity.productId,
+            agreedCaptures.first().observation.normalizedResult
+        ) ?: return report(
+            identity, ManualRefreshStatus.INVALID_CAPTURE, verification, outcomes, evidenceIds,
+            "The agreeing source result key is malformed for this product.", auditId
+        )
+        if (agreedCaptures.any {
+                LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                    identity.productId,
+                    it.observation.normalizedResult
+                ) != canonicalResult
+            }
+        ) {
             return report(
                 identity, ManualRefreshStatus.CONFLICT, verification, outcomes, evidenceIds,
                 "Agreeing source payloads do not normalize identically; canonical write blocked.",
                 auditId
             )
         }
-        val payload = agreedCaptures.first().payload
+        val payload = when (identity.productId) {
+            LotteryProduct.LOTTO_5_35.productId -> {
+                val agreedBonus = agreedCaptures
+                    .mapNotNull { (it.payload as? LotteryResultPayload.NumberDraw)?.specialNumber }
+                    .groupingBy { it }
+                    .eachCount()
+                    .filterValues { it >= PrimarySource.MINIMUM_PRIMARY_QUORUM }
+                    .keys
+                    .singleOrNull()
+                val primary = agreedCaptures.first().payload as? LotteryResultPayload.NumberDraw
+                    ?: return report(
+                        identity, ManualRefreshStatus.INVALID_CAPTURE, verification, outcomes, evidenceIds,
+                        "Lotto quorum did not produce a number-draw payload.", auditId
+                    )
+                primary.copy(specialNumber = agreedBonus)
+            }
+            LotteryProduct.POWER_6_55.productId,
+            LotteryProduct.MEGA_6_45.productId -> {
+                val primary = agreedCaptures.first().payload as? LotteryResultPayload.NumberDraw
+                    ?: return report(
+                        identity, ManualRefreshStatus.INVALID_CAPTURE, verification, outcomes, evidenceIds,
+                        "Six-number quorum did not produce a number-draw payload.", auditId
+                    )
+                primary.copy(specialNumber = null)
+            }
+            else -> agreedCaptures.first().payload
+        }
         val request = StoredTrainingAdmissionRequest(
             expectedIdentity = identity,
             expectedNormalizedResult = canonicalResult,
@@ -305,12 +345,8 @@ class ManualRefreshCoordinator(
         )
     }.getOrNull()
 
-    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
-        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
-            (payload.specialNumber?.let { "|S:$it" } ?: "")
-        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
-            .entries.joinToString("|") { (prize, values) -> "${prize}:${values.joinToString(",")}" }
-    }
+    private fun canonicalResult(payload: LotteryResultPayload): String =
+        LotteryResultPayloadCanonicalizer.normalizedResult(payload)
 
     private fun sha256(bytes: ByteArray): String =
         java.security.MessageDigest.getInstance("SHA-256").digest(bytes)

@@ -1,5 +1,6 @@
 package com.lotosi.app.data
 
+import com.lotosi.app.domain.LotteryResultPayloadCanonicalizer
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.DatasetSnapshotScope
 import com.lotosi.app.domain.DrawIdSequenceAuditor
@@ -707,8 +708,9 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
             val date = xsktIssueDate(table, document.location()) ?: drawDate(context)
             val slot = lottoSlot(meta + " " + context)
             val numbers = twoDigitTokens(table.selectFirst("td.megaresult")?.text().orEmpty())
-            requireData(numbers.size == 6, "XSKT Lotto requires five main numbers and one special number.")
-            return ParsedDraw(id, date, slot, numberPayload(product, numbers.take(5), numbers.last()))
+            requireData(numbers.size == 5 || numbers.size == 6,
+                "XSKT Lotto requires five main numbers and an optional single bonus.")
+            return ParsedDraw(id, date, slot, numberPayload(product, numbers.take(5), numbers.getOrNull(5)))
         }
 
         val expectedId = normalizeDrawId(identity.drawId)
@@ -741,11 +743,8 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                 val mainCell = table.select("td.megaresult")
                     .firstOrNull { it.parent()?.hasClass("jp2") != true }
                     ?: reject("XSKT Power main-number cell is missing.")
-                val specialCell = table.selectFirst("tr.jp2 td.megaresult")
-                    ?: reject("XSKT Power special-number cell is missing.")
-                val special = twoDigitTokens(specialCell.text())
-                requireData(special.size == 1, "XSKT Power requires one special number.")
-                numberPayload(product, twoDigitTokens(mainCell.text()), special.single())
+                // Jackpot 2 is outside the six-number result contract and is ignored.
+                numberPayload(product, twoDigitTokens(mainCell.text()), null)
             }
             "MAX_3D", "MAX_3D_PRO" ->
                 threeDigitPayload(product, parseXsktThreeDigitGroups(table, product))
@@ -829,15 +828,14 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
             )
             "POWER_6_55" -> {
                 val main = content.select(".box_ketqua span.ball_power").map { it.text() }
-                val special = content.select(".box_ketqua span.ball_power2").map { it.text() }
-                requireData(special.size == 1, "Minh Chính Power requires one special number.")
-                numberPayload(product, main, special.single())
+                // Do not extract Jackpot 2; LOTOSI's 6/55 contract is six main numbers.
+                numberPayload(product, main, null)
             }
             "LOTTO_5_35" -> {
                 val main = content.select(".box_ketqua span.ball_lotto").map { it.text() }
-                val special = content.select(".box_ketqua span.ball_lotto_2").map { it.text() }
-                requireData(special.size == 1, "Minh Chính Lotto requires one special number.")
-                numberPayload(product, main, special.single())
+                val bonusValues = content.select(".box_ketqua span.ball_lotto_2").map { it.text() }
+                requireData(bonusValues.size <= 1, "Minh Chính Lotto exposes more than one bonus value.")
+                numberPayload(product, main, bonusValues.singleOrNull())
             }
             "MAX_3D", "MAX_3D_PRO" -> {
                 val table = content.selectFirst("table.table_max3d")
@@ -880,12 +878,19 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                 article.select(".vk-so ul li").map { it.text() },
                 null
             )
-            "POWER_6_55", "LOTTO_5_35" -> {
+            "POWER_6_55" -> {
+                val main = article.select(".vk-so ul li")
+                    .filterNot { it.hasClass("db") }
+                    .map { it.text() }
+                // The database/Jacket 2 marker is not part of the six main numbers.
+                numberPayload(product, main, null)
+            }
+            "LOTTO_5_35" -> {
                 val balls = article.select(".vk-so ul li")
                 val main = balls.filterNot { it.hasClass("db") }.map { it.text() }
-                val special = balls.filter { it.hasClass("db") }.map { it.text() }
-                requireData(special.size == 1, "Minh Ngọc requires exactly one special number.")
-                numberPayload(product, main, special.single())
+                val bonusValues = balls.filter { it.hasClass("db") }.map { it.text() }
+                requireData(bonusValues.size <= 1, "Minh Ngọc Lotto exposes more than one bonus value.")
+                numberPayload(product, main, bonusValues.singleOrNull())
             }
             "MAX_3D", "MAX_3D_PRO" -> {
                 val table = article.selectFirst("table.vk-bo")
@@ -990,8 +995,13 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
         requireData(rawMain.size == count, product + " requires exactly " + count + " main numbers.")
         val main = rawMain.map { canonicalNumber(it, maximum) }.sortedBy { it.toInt() }
         requireData(main.distinct().size == count, product + " has duplicate main numbers.")
+        // Lotto 5/35 bonus is optional provider metadata. Preserve and validate it
+        // when present, but never reject a valid five-main-number draw when absent.
         val special = rawSpecial?.let { canonicalNumber(it, specialMaximum) }
-        requireData((specialMaximum != 0) == (special != null), product + " special-number presence is invalid.")
+        requireData(
+            specialMaximum != 0 || special == null,
+            product + " does not support a special number."
+        )
         return LotteryResultPayload.NumberDraw(product, main, special)
     }
 
@@ -1072,12 +1082,8 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
         return value.toString()
     }
 
-    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
-        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
-            (payload.specialNumber?.let { "|S:" + it } ?: "")
-        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
-            .entries.joinToString("|") { it.key + ":" + it.value.joinToString(",") }
-    }
+    private fun canonicalResult(payload: LotteryResultPayload): String =
+        LotteryResultPayloadCanonicalizer.normalizedResult(payload)
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
