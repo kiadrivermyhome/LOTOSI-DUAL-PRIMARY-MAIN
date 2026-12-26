@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
     private var pendingPairwiseCsvPath: String? = null
     private var backupRestoreBusy = false
     private var dataPoolSyncActive = false
+    private var dataPoolSyncRetryable = false
     private val pairwiseCsvFileStore by lazy { PendingPairwiseCsvFileStore(cacheDir) }
 
     private val savePairwiseCsvLauncher =
@@ -184,22 +185,17 @@ class MainActivity : ComponentActivity() {
                 com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.UNIQUE_WORK_NAME
             )
             .observe(this) { workInfos ->
+                dataPoolSyncRetryable = workInfos.orEmpty().any {
+                    it.state == WorkInfo.State.ENQUEUED &&
+                        it.progress.getString("data_pool_status") == "RETRY"
+                }
                 dataPoolSyncActive = workInfos.orEmpty().any {
-                    it.state == WorkInfo.State.ENQUEUED ||
-                        it.state == WorkInfo.State.RUNNING ||
-                        it.state == WorkInfo.State.BLOCKED
+                    it.state == WorkInfo.State.RUNNING ||
+                        it.state == WorkInfo.State.BLOCKED ||
+                        (it.state == WorkInfo.State.ENQUEUED && !dataPoolSyncRetryable)
                 }
                 screen.updateGitHubDataPoolSyncStatus(formatDataPoolSyncStatus(workInfos))
             }
-    }
-
-    private fun hasValidatedInternetConnection(): Boolean {
-        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return false
-        val network = manager.activeNetwork ?: return false
-        val capabilities = manager.getNetworkCapabilities(network) ?: return false
-        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
     private fun formatDataPoolSyncStatus(workInfos: List<WorkInfo>?): String {
@@ -221,10 +217,8 @@ class MainActivity : ComponentActivity() {
             WorkInfo.State.ENQUEUED -> {
                 if (progressStatus == "RETRY") {
                     "CHỜ THỬ LẠI (lần thử $attempt): ${progressError ?: "Lỗi tạm thời chưa rõ nguyên nhân."}"
-                } else if (!hasValidatedInternetConnection()) {
-                    "CHỜ INTERNET: WorkManager chưa chạy vì Android chưa xác nhận kết nối Internet. Bật mạng trong BlueStacks rồi thử lại."
                 } else {
-                    "ĐÃ CÓ INTERNET · WORKMANAGER ĐANG XẾP HÀNG/BACKOFF (lần thử $attempt). Chưa tải dữ liệu."
+                    "ĐÃ XẾP HÀNG TẢI DATA POOL. Worker đang chờ được hệ thống chạy."
                 }
             }
             WorkInfo.State.RUNNING -> when (progressStatus) {
@@ -257,7 +251,18 @@ class MainActivity : ComponentActivity() {
         if (dataPoolSyncActive) {
             Toast.makeText(
                 this,
-                "Data Pool đã có yêu cầu đang chờ hoặc đang chạy. Không nhấn lại để tránh hủy lượt hiện tại.",
+                "Data Pool đang được tải hoặc nhập. Không nhấn lại để tránh hủy lượt hiện tại.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        if (dataPoolSyncRetryable) {
+            dataPoolSyncRetryable = false
+            dataPoolSyncActive = true
+            com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.syncNow(this)
+            Toast.makeText(
+                this,
+                "Đã yêu cầu thử lại Data Pool ngay. Xem trạng thái và thông báo lỗi thực tế trong Cài đặt.",
                 Toast.LENGTH_LONG
             ).show()
             return
