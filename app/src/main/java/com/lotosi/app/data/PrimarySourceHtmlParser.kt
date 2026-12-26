@@ -990,8 +990,13 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
         requireData(rawMain.size == count, product + " requires exactly " + count + " main numbers.")
         val main = rawMain.map { canonicalNumber(it, maximum) }.sortedBy { it.toInt() }
         requireData(main.distinct().size == count, product + " has duplicate main numbers.")
+        // Lotto 5/35 bonus is optional provider metadata. Preserve and validate it
+        // when present, but never reject a valid five-main-number draw when absent.
         val special = rawSpecial?.let { canonicalNumber(it, specialMaximum) }
-        requireData((specialMaximum != 0) == (special != null), product + " special-number presence is invalid.")
+        requireData(
+            specialMaximum != 0 || special == null,
+            product + " does not support a special number."
+        )
         return LotteryResultPayload.NumberDraw(product, main, special)
     }
 
