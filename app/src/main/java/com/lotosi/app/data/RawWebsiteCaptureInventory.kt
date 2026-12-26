@@ -25,7 +25,9 @@ data class RawWebsiteCaptureInventoryRow(
     val ambiguousNaturalDrawIds: List<String>,
     val conflictingPayloadDrawIds: List<String>,
     val parseFailureCount: Int,
-    val accessThrottleCaptureCount: Int
+    val accessThrottleCaptureCount: Int,
+    /** Missing IDs immediately below the newest observed ID, in descending order. */
+    val latestGapDrawIdPreview: List<String> = emptyList()
 )
 
 object RawWebsiteCaptureInventoryPolicy {
@@ -42,6 +44,8 @@ data class RawWebsiteCaptureProductCoverage(
     val contiguousLatestDrawCount: Int,
     val ambiguousNaturalDrawIds: List<String>,
     val conflictingPayloadDrawIds: List<String>,
+    /** Missing IDs immediately below the newest observed ID, in descending order. */
+    val latestGapDrawIdPreview: List<String> = emptyList(),
     /** Minimum continuous RAW window accepted for this stage. */
     val minimumAcceptedDrawCount: Int = RawWebsiteCaptureInventoryPolicy.MINIMUM_ACCEPTED_RAW_DRAW_COUNT,
     /** Hard ceiling; collecting more history is outside this intake scope. */
@@ -211,7 +215,8 @@ class RawWebsiteCaptureInventory(
             ambiguousNaturalDrawIds = labelsForIds(byNumericId, ambiguous),
             conflictingPayloadDrawIds = conflictingPayloadIds(candidates),
             parseFailureCount = parseFailureCount,
-            accessThrottleCaptureCount = accessThrottleCaptureCount
+            accessThrottleCaptureCount = accessThrottleCaptureCount,
+            latestGapDrawIdPreview = latestGapPreview(byNumericId.keys)
         )
     }
 
@@ -235,7 +240,8 @@ class RawWebsiteCaptureInventory(
             // independent blockers for the later Canonical verification gate.
             contiguousLatestDrawCount = contiguousLatestCount(byNumericId.keys),
             ambiguousNaturalDrawIds = labelsForIds(byNumericId, ambiguous),
-            conflictingPayloadDrawIds = conflictingPayloadIds(candidates)
+            conflictingPayloadDrawIds = conflictingPayloadIds(candidates),
+            latestGapDrawIdPreview = latestGapPreview(byNumericId.keys)
         )
     }
 
@@ -287,6 +293,25 @@ class RawWebsiteCaptureInventory(
             expected -= BigInteger.ONE
         }
         return count
+    }
+
+    private fun latestGapPreview(ids: Set<BigInteger>, limit: Int = 8): List<String> {
+        val newest = ids.maxOrNull() ?: return emptyList()
+        val width = maxOf(5, newest.toString().length)
+        val preview = mutableListOf<String>()
+        var candidate = newest.subtract(BigInteger.ONE)
+        var inspected = 0
+        while (candidate.signum() > 0 &&
+            inspected < RawWebsiteCaptureInventoryPolicy.MAXIMUM_RAW_DRAW_COUNT &&
+            preview.size < limit
+        ) {
+            if (candidate !in ids) {
+                preview += candidate.toString().padStart(width, '0')
+            }
+            candidate = candidate.subtract(BigInteger.ONE)
+            inspected++
+        }
+        return preview
     }
 
 }
