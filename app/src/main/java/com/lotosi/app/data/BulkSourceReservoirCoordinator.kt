@@ -35,6 +35,14 @@ import java.time.LocalDate
  * write path. Unverified candidates stay in immutable Raw Evidence + Audit and
  * are never exposed to forecast/training readers.
  */
+private data class PersistedRawCaptureReplay(
+    val storedCaptureCount: Int,
+    val parsedCaptureCount: Int,
+    val parseFailureCount: Int,
+    val throttleCaptures: List<RawWebsiteCapture>,
+    val candidates: List<PrimarySourceCapture>
+)
+
 class BulkSourceReservoirCoordinator(
     private val getProductCatalog: GetProductCatalogUseCase,
     private val httpFetcher: PrimarySourceHttpFetcher,
@@ -1043,6 +1051,97 @@ class BulkSourceReservoirCoordinator(
             remainingBackfillDraws = remaining,
             backfillCounts = aggregate,
             summaryMessage = detail
+        )
+    }
+
+    private fun replayPersistedCaptures(
+        source: PrimarySource,
+        product: LotteryProduct,
+        query: LatestDrawDiscoveryQuery
+    ): PersistedRawCaptureReplay {
+        val stored = rawCaptureClient?.readPersistedCaptures(source, product.productId).orEmpty()
+        if (stored.isEmpty()) {
+            return PersistedRawCaptureReplay(0, 0, 0, emptyList(), emptyList())
+        }
+        val candidates = mutableListOf<PrimarySourceCapture>()
+        val throttles = mutableListOf<RawWebsiteCapture>()
+        var parsedCount = 0
+        var failures = 0
+
+        stored.forEach { capture ->
+            if (isProviderAccessThrottlePage(capture.body)) {
+                throttles += capture
+                return@forEach
+            }
+            if (HttpAgeHeaderValidator.inspect(capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                failures++
+                return@forEach
+            }
+            when (capture.role) {
+                RawWebsiteCaptureRole.DISCOVERY_INDEX -> {
+                    val batch = runCatching {
+                        parseDiscoveryIndexCapture(
+                            source = source,
+                            query = query,
+                            requestedUrl = capture.requestedUrl,
+                            finalUrl = capture.finalUrl,
+                            retrievedAt = capture.retrievedAt,
+                            statusCode = capture.httpStatus,
+                            responseHeaders = capture.responseHeaders,
+                            body = capture.body
+                        )
+                    }.getOrElse {
+                        failures++
+                        emptyList()
+                    }
+                    if (batch.isEmpty()) failures++ else {
+                        parsedCount++
+                        candidates += batch
+                    }
+                }
+                RawWebsiteCaptureRole.DATED_RESULT -> {
+                    val identity = capture.identity
+                    if (identity == null) {
+                        failures++
+                        return@forEach
+                    }
+                    val date = identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate()
+                    val parsed = runCatching {
+                        parser.parseDiscovery(
+                            source = source,
+                            query = PrimarySourceDiscoveryQuery(
+                                productId = product.productId,
+                                localDate = date,
+                                drawSlot = identity.drawSlot,
+                                targetDrawId = identity.drawId
+                            ),
+                            sourceUrl = capture.finalUrl,
+                            rawEvidence = capture.body,
+                            retrievedAt = capture.retrievedAt,
+                            requestedUrl = capture.requestedUrl,
+                            httpStatusCode = capture.httpStatus,
+                            responseHeaders = capture.responseHeaders
+                        )
+                    }.getOrNull()
+                    if (parsed is SourceFetchResult.Found &&
+                        parsed.capture.observation.identity == identity &&
+                        parsed.capture.observation.source == source
+                    ) {
+                        parsedCount++
+                        candidates += parsed.capture
+                    } else {
+                        failures++
+                    }
+                }
+                null -> failures++
+            }
+        }
+        return PersistedRawCaptureReplay(
+            storedCaptureCount = stored.size,
+            parsedCaptureCount = parsedCount,
+            parseFailureCount = failures,
+            throttleCaptures = throttles,
+            candidates = candidates
         )
     }
 
