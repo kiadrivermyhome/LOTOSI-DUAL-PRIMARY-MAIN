@@ -49,11 +49,13 @@ class ManualRefreshCoordinatorTest {
             "content-type" to "text/html; charset=UTF-8",
             "etag" to "manual-${source.name}"
         ),
-        specialNumber: String? = null
+        specialNumber: String? = null,
+        legacyBonusInResultKey: Boolean = false
     ): SourceFetchResult.Found {
         val payload = LotteryResultPayload.NumberDraw(captureIdentity.productId, numbers, specialNumber)
         val raw = "captured:${source.name}:${numbers.joinToString(",")}:bonus=${specialNumber.orEmpty()}".toByteArray()
-        val normalized = LotteryResultPayloadCanonicalizer.normalizedResult(payload)
+        val normalized = LotteryResultPayloadCanonicalizer.normalizedResult(payload) +
+            if (legacyBonusInResultKey && specialNumber != null) "|S:$specialNumber" else ""
         val observation = SourceObservation(
             source, captureIdentity, normalized, retrievedAt, "manual-refresh-test-v1", sha256(raw)
         )
@@ -281,6 +283,39 @@ class ManualRefreshCoordinatorTest {
         assertEquals(3, fixture.auditStore.audits.single().evidenceRecordIdsBySource.size)
         assertEquals(0, fixture.history.calls)
         assertTrue(fixture.history.savedRecords.isEmpty())
+    }
+
+    @Test
+    fun legacyPowerJackpot2ObservationMetadataStillAdmitsSixMainNumbersOnly() = runBlocking {
+        val powerIdentity = DrawIdentity(
+            "POWER_6_55", "01437", Instant.parse("2026-12-02T11:00:00Z"), "EVENING"
+        )
+        val sixMainNumbers = listOf("4", "27", "37", "39", "42", "49")
+        val fixture = fixture(
+            responses = mapOf(
+                PrimarySource.XSKT_COM_VN to found(
+                    PrimarySource.XSKT_COM_VN,
+                    sixMainNumbers,
+                    powerIdentity,
+                    specialNumber = "23",
+                    legacyBonusInResultKey = true
+                ),
+                PrimarySource.MINH_CHINH to found(
+                    PrimarySource.MINH_CHINH,
+                    sixMainNumbers,
+                    powerIdentity
+                )
+            ),
+            adapterSources = listOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH)
+        )
+
+        val report = fixture.coordinator.refresh(powerIdentity)
+
+        assertEquals(ManualRefreshStatus.SAVED, report.status)
+        assertEquals(VerificationStatus.TRUE, report.verification?.status)
+        val saved = fixture.history.savedRecords.single().payload as LotteryResultPayload.NumberDraw
+        assertEquals(sixMainNumbers, saved.mainNumbers)
+        assertEquals(null, saved.specialNumber)
     }
 
     @Test
