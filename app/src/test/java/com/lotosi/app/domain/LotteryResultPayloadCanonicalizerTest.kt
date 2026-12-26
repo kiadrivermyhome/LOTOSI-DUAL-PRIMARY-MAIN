@@ -37,6 +37,52 @@ class LotteryResultPayloadCanonicalizerTest {
     }
 
     @Test
+    fun legacyPersistedBonusMetadataIsNormalizedWithoutChangingNumberIdentity() {
+        assertEquals(
+            "4,27,37,39,42,49",
+            LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                "POWER_6_55",
+                "4,27,37,39,42,49|S:23"
+            )
+        )
+        assertEquals(
+            "3,12,18,28,33",
+            LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                "LOTTO_5_35",
+                "3,12,18,28,33|S:7"
+            )
+        )
+        assertEquals(
+            "3,12,18,28,33",
+            LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                "LOTTO_5_35",
+                "33,3,18,12,28"
+            )
+        )
+        assertEquals(
+            null,
+            LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                "LOTTO_5_35",
+                "3,12,18,28|S:7"
+            )
+        )
+    }
+
+    @Test
+    fun legacyThreeDigitKeysRetainRepeatedValuesDuringReadNormalization() {
+        val stored =
+            "THIRD:020,019,018,017,016,015,014,013|" +
+                "SPECIAL:001,001|FIRST:006,005,004,003|SECOND:012,011,010,009,008,007"
+        val normalized =
+            "FIRST:003,004,005,006|SECOND:007,008,009,010,011,012|" +
+                "SPECIAL:001,001|THIRD:013,014,015,016,017,018,019,020"
+        assertEquals(
+            normalized,
+            LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey("MAX_3D", stored)
+        )
+    }
+
+    @Test
     fun threeDigitKeyContainsTwentyEntriesAndPreservesDuplicates() {
         val groups = linkedMapOf(
             "SPECIAL" to listOf("001", "001"),
