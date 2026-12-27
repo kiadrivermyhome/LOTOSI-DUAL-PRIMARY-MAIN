@@ -146,7 +146,7 @@ class ManualRefreshCoordinator(
                         return@forEach
                     }
                     if (observation.source != adapter.source ||
-                        observation.identity != identity ||
+                        !observation.identity.identifiesSameScheduledDraw(identity) ||
                         capture.payload.productId != identity.productId ||
                         capture.rawEvidence.isEmpty() ||
                         capture.rawEvidence.size > MAX_RAW_EVIDENCE_BYTES ||
