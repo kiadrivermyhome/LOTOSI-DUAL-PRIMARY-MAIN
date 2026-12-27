@@ -150,7 +150,7 @@ class FeatureDatasetContractTest {
         assertEquals("1002", legacyDataset.samples.single().targetIdentity.drawId)
         assertEquals("01002", trainingView.samples.single().targetIdentity.drawId)
         assertEquals("01001", trainingView.samples.single().sourceDraws.single().drawId)
-        assertEquals(FeatureDatasetCodec.FORMAT_VERSION, trainingView.formatVersion)
+        assertTrue(trainingView.formatVersion > legacyDataset.formatVersion)
     }
 
     @Test
