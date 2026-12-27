@@ -967,7 +967,7 @@ class BulkSourceReservoirCoordinator(
                 val report = try {
                     manualRefresh.refresh(
                         identity = identity,
-                        preFetchedCapturesInput = stableCaptures,
+                        preFetchedCaptures = stableCaptures,
                         preFetchedOutcomes = outcomes
                     )
                 } catch (cancelled: CancellationException) {
