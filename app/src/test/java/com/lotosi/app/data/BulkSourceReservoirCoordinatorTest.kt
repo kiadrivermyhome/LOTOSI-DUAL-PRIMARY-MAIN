@@ -443,7 +443,7 @@ class BulkSourceReservoirCoordinatorTest {
     }
 
     @Test
-    fun resolvesNaturalDrawIdWhenThreeOfFourApprovedIndexesAgreeOnExactDate() = runBlocking {
+    fun resolvesNaturalDrawIdWithTwoOfFourAndExcludesInternallyConflictingProvider() = runBlocking {
         val requests = mutableListOf<Pair<PrimarySource, String>>()
         val fetcher = object : PrimarySourceHttpFetcher {
             override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
