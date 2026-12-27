@@ -159,6 +159,33 @@ class FeatureDatasetContractTest {
     }
 
     @Test
+    fun newFeatureDatasetCanonicalizesTargetAndEverySourceLineageIdentity() {
+        val source = snapshot()
+        val nonCanonicalSamples = listOf(
+            FeatureSample(
+                targetIdentity = DrawIdentity("MEGA_6_45", "1002", secondAt, "EVENING"),
+                featureCutoffAt = firstAt,
+                sourceDraws = listOf(
+                    DrawIdentity("MEGA_6_45", "1001", firstAt, "EVENING")
+                ),
+                values = listOf(1.25, 2.5),
+                fieldLineage = listOf(
+                    FeatureFieldSourceLineage(
+                        listOf("feature.alpha", "feature.beta"),
+                        listOf(DrawIdentity("MEGA_6_45", "1001", firstAt, "EVENING"))
+                    )
+                )
+            )
+        )
+
+        val dataset = FeatureDatasetCodec.create(source, schema(), nonCanonicalSamples)
+        val sample = dataset.samples.single()
+        assertEquals("01002", sample.targetIdentity.drawId)
+        assertEquals("01001", sample.sourceDraws.single().drawId)
+        assertEquals("01001", sample.fieldLineage.single().sourceDraws.single().drawId)
+    }
+
+    @Test
     fun validatesCanonicalDatasetEncodingAndExactSnapshotLineage() {
         val source = snapshot()
         val dataset = FeatureDatasetCodec.create(source, schema(), samples())
