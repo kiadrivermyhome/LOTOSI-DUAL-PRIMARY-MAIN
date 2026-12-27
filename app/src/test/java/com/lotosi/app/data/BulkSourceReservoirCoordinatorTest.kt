@@ -593,6 +593,7 @@ class BulkSourceReservoirCoordinatorTest {
         assertEquals(
             "saved=${summary.counts.saved}; pending=${summary.counts.pending}; conflicts=${summary.counts.conflicts}; " +
                 "failed=${summary.counts.failed}; calls=${manual.calls.size}; perDraw=[$diagnostic]; " +
+                "requests=${requests.joinToString { "${it.first.name}:${it.second}" }}; " +
                 "sessions=${completedSessions.joinToString(" || ") { "${it.first}=${it.second}" }}",
             6,
             summary.counts.saved
