@@ -54,16 +54,26 @@ object LotteryResultPayloadValidator {
         if (payload.mainNumbers.distinct().size != count) {
             return PayloadValidation.Invalid("Main numbers must be unique.")
         }
-        // Lotto's bonus is optional. When a provider supplies it, validate its
-        // range; absence does not invalidate the five main numbers.
-        if (payload.productId == LotteryProduct.LOTTO_5_35.productId &&
-            payload.specialNumber != null &&
-            !isCanonicalInteger(payload.specialNumber, 1, 12)
-        ) {
-            return PayloadValidation.Invalid("LOTTO_5_35 bonus number must be an integer from 1 through 12.")
+        when (payload.productId) {
+            LotteryProduct.MEGA_6_45.productId -> {
+                if (payload.specialNumber != null) {
+                    return PayloadValidation.Invalid("MEGA_6_45 does not have a bonus or special number.")
+                }
+            }
+            LotteryProduct.POWER_6_55.productId -> {
+                // Legacy Power rows may contain Jackpot 2, but it is not one of
+                // the six main numbers and never contributes to the result key.
+                if (payload.specialNumber != null && !isCanonicalInteger(payload.specialNumber, 1, 55)) {
+                    return PayloadValidation.Invalid("Legacy POWER_6_55 Jackpot 2 metadata is out of range.")
+                }
+            }
+            LotteryProduct.LOTTO_5_35.productId -> {
+                // Lotto bonus is optional; validate only when supplied.
+                if (payload.specialNumber != null && !isCanonicalInteger(payload.specialNumber, 1, 12)) {
+                    return PayloadValidation.Invalid("LOTTO_5_35 bonus number must be an integer from 1 through 12.")
+                }
+            }
         }
-        // Mega/Power legacy Jackpot-2 metadata is tolerated for old stored rows,
-        // but never participates in the canonical result key or training input.
         return PayloadValidation.Valid
     }
 
