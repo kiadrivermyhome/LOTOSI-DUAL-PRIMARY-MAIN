@@ -37,6 +37,18 @@ data class DrawIdentity(
     /** Operator-facing mã kỳ label, e.g. #01437. */
     val officialDrawIdLabel: String?
         get() = DrawIdSequenceAuditor.displayDrawId(drawId)
+
+    /** Same official draw when product and mã kỳ match, irrespective of date/session metadata. */
+    fun hasSameOfficialDrawId(other: DrawIdentity): Boolean =
+        productId == other.productId &&
+            officialDrawCode != null &&
+            officialDrawCode == other.officialDrawCode
+
+    /** Date and slot comparison is deliberately separate from official Draw ID comparison. */
+    fun hasSameScheduleMetadata(other: DrawIdentity): Boolean =
+        drawAt.atZone(LOTOSITime.zoneId).toLocalDate() ==
+            other.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() &&
+            drawSlot == other.drawSlot
 }
 
 data class SourceObservation(
