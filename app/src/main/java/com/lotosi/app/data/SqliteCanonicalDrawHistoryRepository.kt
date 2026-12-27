@@ -807,7 +807,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     JOIN incoming_pool.source_reconciliation_audits AS incoming
                       ON local.attempt_id = incoming.attempt_id
                     WHERE local.product_id IS NOT incoming.product_id
-                       OR local.draw_id IS NOT incoming.draw_id
+                       OR ltrim(local.draw_id, '0') != ltrim(incoming.draw_id, '0')
                        OR local.draw_at_epoch_ms IS NOT incoming.draw_at_epoch_ms
                        OR local.draw_slot IS NOT incoming.draw_slot
                        OR local.evaluated_at_iso IS NOT incoming.evaluated_at_iso
@@ -897,7 +897,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                         agreeing_sources, dissenting_sources, unusable_sources,
                         verification_reason, detail
                     )
-                    SELECT incoming.attempt_id, incoming.product_id, incoming.draw_id,
+                    SELECT incoming.attempt_id, incoming.product_id, printf('%05d', CAST(incoming.draw_id AS INTEGER)),
                            incoming.draw_at_epoch_ms, incoming.draw_slot,
                            incoming.evaluated_at_iso, incoming.verification_status,
                            incoming.training_eligible, incoming.agreeing_sources,
