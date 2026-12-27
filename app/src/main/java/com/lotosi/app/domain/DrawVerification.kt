@@ -38,6 +38,14 @@ data class DrawIdentity(
     val officialDrawIdLabel: String?
         get() = DrawIdSequenceAuditor.displayDrawId(drawId)
 
+    /** Product-scoped official ID key. It deliberately excludes date and session. */
+    val officialDrawKey: String?
+        get() = DrawIdSequenceAuditor.officialDrawKey(productId, drawId)
+
+    /** Copy for canonical RAW/Canonical/Training storage (digits only, minimum width five). */
+    fun canonicalized(): DrawIdentity =
+        copy(drawId = officialDrawCode ?: error("Draw ID is not a positive natural mã kỳ."))
+
     /** Same official draw when product and mã kỳ match, irrespective of date/session metadata. */
     fun hasSameOfficialDrawId(other: DrawIdentity): Boolean =
         productId == other.productId &&
