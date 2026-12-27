@@ -196,9 +196,18 @@ object FeatureDatasetCodec {
             sourceSnapshotId = snapshot.snapshotId,
             sourceHistoryFingerprint = snapshot.historyFingerprint,
             cutoffAt = snapshot.cutoffAt,
-            samples = samples.map {
+            samples = samples.map { sample ->
                 FeatureSample(
-                    it.targetIdentity, it.featureCutoffAt, it.sourceDraws, it.values, it.fieldLineage
+                    targetIdentity = sample.targetIdentity.canonicalized(),
+                    featureCutoffAt = sample.featureCutoffAt,
+                    sourceDraws = sample.sourceDraws.map { it.canonicalized() },
+                    values = sample.values,
+                    fieldLineage = sample.fieldLineage.map { lineage ->
+                        FeatureFieldSourceLineage(
+                            fieldIds = lineage.fieldIds,
+                            sourceDraws = lineage.sourceDraws.map { it.canonicalized() }
+                        )
+                    }
                 )
             },
             semanticCatalogId = semanticCatalogId,
@@ -231,13 +240,16 @@ object FeatureDatasetCodec {
             dataset.schema.drawSlot != snapshot.drawSlot
         ) return "Feature schema product, pool or slot does not match the source snapshot."
 
-        val snapshotIdentities = snapshot.draws.map { it.identity }.toSet()
+        val snapshotIdentities = snapshot.draws.map { it.identity }
         for (sample in dataset.samples) {
-            if (sample.targetIdentity !in snapshotIdentities) {
-                return "Feature sample target draw is absent from its source snapshot."
+            if (snapshotIdentities.count { it.identifiesSameScheduledDraw(sample.targetIdentity) } != 1) {
+                return "Feature sample target official mã kỳ/date/slot is absent or ambiguous in its source snapshot."
             }
-            if (sample.sourceDraws.any { it !in snapshotIdentities }) {
-                return "Feature sample references a source draw absent from its source snapshot."
+            if (sample.sourceDraws.any { source ->
+                    snapshotIdentities.count { it.identifiesSameScheduledDraw(source) } != 1
+                }
+            ) {
+                return "Feature sample references a source official mã kỳ/date/slot absent or ambiguous in its source snapshot."
             }
         }
         return null
