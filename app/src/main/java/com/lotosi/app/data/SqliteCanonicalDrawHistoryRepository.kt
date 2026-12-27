@@ -452,8 +452,8 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
      */
     override fun append(audit: SourceReconciliationAudit): String {
         val canonicalAudit = audit.copy(
-            identity = canonicalAudit.identity.canonicalized(),
-            observationsBySource = canonicalAudit.observationsBySource.mapValues { (_, observation) ->
+            identity = audit.identity.canonicalized(),
+            observationsBySource = audit.observationsBySource.mapValues { (_, observation) ->
                 observation.copy(identity = observation.identity.canonicalized())
             }
         )
@@ -462,7 +462,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
         try {
             val existing = readReconciliationAudit(db, canonicalAudit.attemptId)
             if (existing != null) {
-                require(existing == audit) {
+                require(existing == canonicalAudit) {
                     "Reconciliation attempt ID already exists with different content."
                 }
                 db.setTransactionSuccessful()
@@ -882,7 +882,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     INSERT INTO main.canonical_draw_evidence (
                         product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id, evidence_sha256
                     )
-                    SELECT incoming.product_id, incoming.draw_id, incoming.draw_at_epoch_ms,
+                    SELECT incoming.product_id, printf('%05d', CAST(incoming.draw_id AS INTEGER)), incoming.draw_at_epoch_ms,
                            incoming.draw_slot, incoming.source_id, incoming.evidence_sha256
                     FROM incoming_pool.canonical_draw_evidence AS incoming
                     WHERE NOT EXISTS (
