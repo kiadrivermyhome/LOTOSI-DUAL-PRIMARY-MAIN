@@ -478,17 +478,35 @@ class BulkSourceReservoirCoordinatorTest {
                     )
                     else -> listOf(identity(query.productId, idFor(query.productId), "EVENING"))
                 }
-                return candidates.map { base ->
+                return candidates.flatMap { base ->
                     val draw = if (
                         query.productId == "MEGA_6_45" &&
                         source == PrimarySource.MINH_CHINH
                     ) {
                         base.copy(drawAt = base.drawAt.minusSeconds(24 * 60 * 60L))
                     } else base
-                    capture(
+                    val primary = capture(
                         source, draw, sourceUrl, rawEvidence, retrievedAt,
                         requestedUrl, httpStatusCode, responseHeaders
                     )
+                    if (
+                        query.productId == "MEGA_6_45" &&
+                        source == PrimarySource.MINH_NGOC_NET_VN
+                    ) {
+                        // Same provider publishes conflicting payloads for one
+                        // natural ID. It must lose its vote and stay excluded
+                        // from the exact captures passed to Manual Refresh.
+                        listOf(
+                            primary,
+                            primary.copy(
+                                observation = primary.observation.copy(
+                                    normalizedResult = "6,5,4,3,2,1"
+                                )
+                            )
+                        )
+                    } else {
+                        listOf(primary)
+                    }
                 }
             }
 
@@ -527,11 +545,16 @@ class BulkSourceReservoirCoordinatorTest {
 
         assertEquals(5, summary.completedTasks)
         assertEquals(0, summary.counts.failed)
-        // Three of four independent providers agree on MEGA's exact date/slot.
-        // The 3/4 majority resolves the identity; the outlier cannot veto it.
+        // Two independent providers agree on MEGA's exact date/slot. One
+        // provider has an identity outlier and another has internally conflicting
+        // payloads; neither may vote or leak into Manual Refresh.
         assertEquals(6, summary.counts.saved)
         assertEquals(6, manual.calls.size)
-        assertTrue(manual.calls.any { it.identity.productId == "MEGA_6_45" })
+        val megaCall = manual.calls.single { it.identity.productId == "MEGA_6_45" }
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.VIETVUDANH_GITHUB),
+            megaCall.captures.map { it.observation.source }.toSet()
+        )
         // Four active providers are queried once for each of the five product streams.
         assertEquals(20, requests.size)
         assertEquals(
