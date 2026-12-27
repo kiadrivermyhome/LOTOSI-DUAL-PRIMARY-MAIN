@@ -509,34 +509,42 @@ class BulkSourceReservoirCoordinator(
                     if (HttpAgeHeaderValidator.inspect(response.response.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
                         indexOutcomes[source] = "VIETVUDANH_INVALID_AGE_METADATA"
                     } else {
-                        val parsedRows = runCatching {
+                        val parseResult = runCatching {
                             VietVuDanhJsonlParser.parse(product.productId, response.response.body)
-                        }.getOrElse { error ->
-                            indexOutcomes[source] = "VIETVUDANH_JSONL_INVALID: ${error.message}"
-                            emptyList()
                         }
-                        val matched = parsedRows.mapNotNull { row ->
-                            val matches = indexCaptures.filter { candidate ->
-                                val identity = candidate.observation.identity
-                                identity.productId == row.productId &&
-                                    identity.officialDrawCode == DrawIdSequenceAuditor.canonicalDrawId(row.drawId) &&
-                                    identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() == row.drawDate &&
-                                    canonicalResult(candidate.payload) == row.normalizedResult
-                            }.distinctBy { it.observation.identity }
-                            matches.singleOrNull()?.let { matchedIdentity ->
-                                VietVuDanhJsonlParser.toCapture(
-                                    record = row,
-                                    identity = matchedIdentity.observation.identity,
-                                    retrievedAt = clock.instant()
-                                )
+                        if (parseResult.isFailure) {
+                            val error = requireNotNull(parseResult.exceptionOrNull())
+                            // Do not overwrite the parse failure with a synthetic
+                            // PARSED:0 status. Preserve the actual provider contract
+                            // violation for per-source diagnostics and retry policy.
+                            indexOutcomes[source] =
+                                "VIETVUDANH_JSONL_INVALID: ${error.message ?: error.javaClass.simpleName}"
+                        } else {
+                            val parsedRows = parseResult.getOrThrow()
+                            val matched = parsedRows.mapNotNull { row ->
+                                val matches = indexCaptures.filter { candidate ->
+                                    val identity = candidate.observation.identity
+                                    identity.productId == row.productId &&
+                                        identity.officialDrawCode == DrawIdSequenceAuditor.canonicalDrawId(row.drawId) &&
+                                        identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() == row.drawDate &&
+                                        canonicalResult(candidate.payload) == row.normalizedResult
+                                }.distinctBy { it.observation.identity }
+                                matches.singleOrNull()?.let { matchedIdentity ->
+                                    VietVuDanhJsonlParser.toCapture(
+                                        record = row,
+                                        identity = matchedIdentity.observation.identity,
+                                        retrievedAt = clock.instant()
+                                    )
+                                }
                             }
+                            indexCaptures += matched
+                            indexPagesParsed += if (matched.isNotEmpty()) 1 else 0
+                            if (isInitialBootstrap) {
+                                sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
+                            }
+                            indexOutcomes[source] =
+                                "VIETVUDANH_JSONL_PARSED:${parsedRows.size}:BOUND:${matched.size}"
                         }
-                        indexCaptures += matched
-                        indexPagesParsed += if (matched.isNotEmpty()) 1 else 0
-                        if (isInitialBootstrap) {
-                            sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
-                        }
-                        indexOutcomes[source] = "VIETVUDANH_JSONL_PARSED:${parsedRows.size}:BOUND:${matched.size}"
                     }
                 }
                 PrimarySourceHttpResult.NotPublished ->
