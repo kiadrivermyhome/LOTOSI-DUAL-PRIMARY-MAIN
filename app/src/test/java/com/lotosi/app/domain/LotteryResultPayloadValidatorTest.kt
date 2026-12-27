@@ -4,13 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LotteryResultPayloadValidatorTest {
-    @Test fun megaRequiresExactlySixUniqueMainNumbersAndIgnoresTrailingMetadata() {
+    @Test fun megaRequiresExactlySixUniqueMainNumbersAndRejectsBonusMetadata() {
         assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
             LotteryResultPayload.NumberDraw("MEGA_6_45", listOf("4", "15", "29", "36", "39", "40"))
         ))
-        assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
+        assertTrue(LotteryResultPayloadValidator.validate(
             LotteryResultPayload.NumberDraw("MEGA_6_45", listOf("4", "15", "29", "36", "39", "40"), "1")
-        ))
+        ) is PayloadValidation.Invalid)
     }
 
     @Test fun powerRequiresExactlySixUniqueMainNumbersAndIgnoresJackpot2() {
@@ -20,6 +20,19 @@ class LotteryResultPayloadValidatorTest {
         assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
             LotteryResultPayload.NumberDraw("POWER_6_55", listOf("13", "16", "38", "40", "49", "52"), "13")
         ))
+    }
+
+    @Test fun powerLegacyJackpot2IsOptionalButMustRemainInRange() {
+        val main = listOf("13", "16", "38", "40", "49", "52")
+        assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
+            LotteryResultPayload.NumberDraw("POWER_6_55", main)
+        ))
+        assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(
+            LotteryResultPayload.NumberDraw("POWER_6_55", main, "55")
+        ))
+        assertTrue(LotteryResultPayloadValidator.validate(
+            LotteryResultPayload.NumberDraw("POWER_6_55", main, "56")
+        ) is PayloadValidation.Invalid)
     }
 
     @Test fun lottoBonusIsOptionalAndRetainedWhenPresent() {
