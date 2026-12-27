@@ -110,7 +110,6 @@ object DatasetSnapshotCodec {
         cutoffAt: Instant,
         draws: List<DatasetSnapshotDraw>
     ): DatasetSnapshot {
-        validateContent(productId, poolId, drawSlot, cutoffAt, draws)?.let { error(it) }
         val immutableDraws = draws.map { draw ->
             val payload = when (val original = draw.payload) {
                 is LotteryResultPayload.NumberDraw -> original.copy(mainNumbers = original.mainNumbers.toList())
@@ -119,13 +118,14 @@ object DatasetSnapshotCodec {
                 )
             }
             draw.copy(
-                // New training snapshots always persist the official product-scoped
-                // mã kỳ in canonical five-digit form. Date/session remain metadata.
+                // Normalize provider input, including a display-only # prefix,
+                // before any snapshot selection, validation or persistence.
                 identity = draw.identity.canonicalized(),
                 payload = payload,
                 evidenceRecordIdsBySource = draw.evidenceRecordIdsBySource.toSortedMap()
             )
         }
+        validateContent(productId, poolId, drawSlot, cutoffAt, immutableDraws)?.let { error(it) }
         val fingerprint = sha256(encodeHistory(productId, poolId, drawSlot, immutableDraws))
         val snapshotBytes = encodeSnapshotPayload(productId, poolId, drawSlot, cutoffAt, fingerprint, immutableDraws)
         return DatasetSnapshot(
