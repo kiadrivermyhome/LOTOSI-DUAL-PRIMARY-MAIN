@@ -589,12 +589,28 @@ class BulkSourceReservoirCoordinator(
         val identitiesByNumericDrawId = candidateIndexCaptures
             .filter { DrawIdSequenceAuditor.isNaturalDrawId(it.observation.identity.drawId) }
             .groupBy { it.observation.identity.drawId.toBigInteger() }
+        val eligibleCapturesByNumericDrawId = linkedMapOf<java.math.BigInteger, List<PrimarySourceCapture>>()
         val resolvedIdentityByNumericDrawId = identitiesByNumericDrawId.mapNotNull { (numericId, captures) ->
-            val sourceVotes = captures.groupBy { it.observation.source }.mapNotNull { (source, providerCaptures) ->
+            // A provider contributes only when all of its records for this natural
+            // Draw ID agree on both identity and result. Keep that exact eligible
+            // subset for Manual Refresh; never re-introduce rejected same-source
+            // conflicts through a later associateBy(source) projection.
+            val eligibleBySource = captures.groupBy { it.observation.source }.mapNotNull { (source, providerCaptures) ->
                 val providerRecords = providerCaptures.map {
                     it.observation.identity to it.observation.normalizedResult
                 }.distinct()
-                if (providerRecords.size == 1) source to providerRecords.single().first else null
+                if (providerRecords.size != 1) {
+                    null
+                } else {
+                    val (identity, normalizedResult) = providerRecords.single()
+                    source to providerCaptures.filter {
+                        it.observation.identity == identity &&
+                            it.observation.normalizedResult == normalizedResult
+                    }
+                }
+            }
+            val sourceVotes = eligibleBySource.map { (source, sourceCaptures) ->
+                source to sourceCaptures.first().observation.identity
             }
             val ranked = sourceVotes.groupBy({ it.second }, { it.first })
                 .mapValues { (_, sources) -> sources.distinct().size }
@@ -606,7 +622,16 @@ class BulkSourceReservoirCoordinator(
                     (winner.value >= PrimarySource.MINIMUM_PRIMARY_QUORUM &&
                         ranked.count { it.value == winner.value } == 1)
                 )
-            if (accepted) numericId to winner!!.key else null
+            if (!accepted) {
+                null
+            } else {
+                eligibleCapturesByNumericDrawId[numericId] = eligibleBySource
+                    .filter { (_, sourceCaptures) ->
+                        sourceCaptures.first().observation.identity == winner!!.key
+                    }
+                    .flatMap { (_, sourceCaptures) -> sourceCaptures }
+                numericId to winner!!.key
+            }
         }.toMap()
         val ambiguousNumericDrawIds = identitiesByNumericDrawId.keys - resolvedIdentityByNumericDrawId.keys
         // Numeric keys are for conflict grouping only. Keep provider-issued ID strings
@@ -655,8 +680,16 @@ class BulkSourceReservoirCoordinator(
             .map { it.drawId }
             .distinctBy { it.toBigInteger() }
         val capturesByIdentity = identities.associateWith { identity ->
-            indexCaptures.filter { it.observation.identity == identity }
-                .associateBy { it.observation.source }
+            eligibleCapturesByNumericDrawId[identity.drawId.toBigInteger()]
+                .orEmpty()
+                .filter { it.observation.identity == identity }
+                .groupBy { it.observation.source }
+                .mapNotNull { (source, sourceCaptures) ->
+                    // Exact duplicate captures from one consistent provider are
+                    // one vote. Conflicting records were excluded before quorum.
+                    sourceCaptures.firstOrNull()?.let { source to it }
+                }
+                .toMap()
                 .toMutableMap()
         }
 
