@@ -102,7 +102,11 @@ object VietVuDanhJsonlParser {
     fun bindToKnownIdentity(
         record: Record,
         knownIdentities: List<DrawIdentity>,
-        retrievedAt: Instant
+        retrievedAt: Instant,
+        sourceUrl: String = urlFor(record.productId),
+        requestedUrl: String = sourceUrl,
+        httpStatusCode: Int = 200,
+        responseHeaders: Map<String, String> = mapOf("content-type" to "application/x-ndjson")
     ): PrimarySourceCapture? {
         val sameNaturalId = knownIdentities.filter {
             it.productId == record.productId && it.drawId == record.drawId
@@ -128,13 +132,28 @@ object VietVuDanhJsonlParser {
                 )
             }
         }
-        return toCapture(record, identity, retrievedAt)
+        return toCapture(
+            record = record,
+            identity = identity,
+            retrievedAt = retrievedAt,
+            sourceUrl = sourceUrl,
+            requestedUrl = requestedUrl,
+            httpStatusCode = httpStatusCode,
+            responseHeaders = responseHeaders
+        )
     }
 
-    fun toCapture(record: Record, identity: DrawIdentity, retrievedAt: Instant): PrimarySourceCapture {
+    fun toCapture(
+        record: Record,
+        identity: DrawIdentity,
+        retrievedAt: Instant,
+        sourceUrl: String = urlFor(record.productId),
+        requestedUrl: String = sourceUrl,
+        httpStatusCode: Int = 200,
+        responseHeaders: Map<String, String> = mapOf("content-type" to "application/x-ndjson")
+    ): PrimarySourceCapture {
         require(identity.productId == record.productId && identity.drawId == record.drawId)
         require(identity.drawAt.atZone(com.lotosi.app.domain.LOTOSITime.zoneId).toLocalDate() == record.drawDate)
-        val sourceUrl = urlFor(record.productId)
         val digest = sha256(record.rawLine)
         return PrimarySourceCapture(
             observation = SourceObservation(
@@ -148,9 +167,9 @@ object VietVuDanhJsonlParser {
             sourceUrl = sourceUrl,
             rawEvidence = record.rawLine,
             payload = record.payload,
-            requestedUrl = sourceUrl,
-            httpStatusCode = 200,
-            responseHeaders = mapOf("content-type" to "application/x-ndjson"),
+            requestedUrl = requestedUrl,
+            httpStatusCode = httpStatusCode,
+            responseHeaders = responseHeaders.toMap(),
             visibleDrawIds = listOf(record.drawId)
         )
     }
