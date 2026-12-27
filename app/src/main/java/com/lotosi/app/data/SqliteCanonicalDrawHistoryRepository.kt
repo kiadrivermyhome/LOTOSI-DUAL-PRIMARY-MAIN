@@ -758,8 +758,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     JOIN incoming_pool.canonical_draws AS incoming
                       ON local.product_id = incoming.product_id
                      AND ltrim(local.draw_id, '0') = ltrim(incoming.draw_id, '0')
-                    WHERE local.draw_id IS NOT incoming.draw_id
-                       OR local.draw_at_epoch_ms IS NOT incoming.draw_at_epoch_ms
+                    WHERE local.draw_at_epoch_ms IS NOT incoming.draw_at_epoch_ms
                        OR local.draw_slot IS NOT incoming.draw_slot
                     """.trimIndent()
                 )) {
@@ -772,7 +771,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     FROM main.canonical_draws AS local
                     JOIN incoming_pool.canonical_draws AS incoming
                       ON local.product_id = incoming.product_id
-                     AND local.draw_id = incoming.draw_id
+                     AND ltrim(local.draw_id, '0') = ltrim(incoming.draw_id, '0')
                      AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
                      AND local.draw_slot = incoming.draw_slot
                     WHERE local.pool_id IS NOT incoming.pool_id
@@ -790,7 +789,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     FROM main.canonical_draw_evidence AS local
                     JOIN incoming_pool.canonical_draw_evidence AS incoming
                       ON local.product_id = incoming.product_id
-                     AND local.draw_id = incoming.draw_id
+                     AND ltrim(local.draw_id, '0') = ltrim(incoming.draw_id, '0')
                      AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
                      AND local.draw_slot = incoming.draw_slot
                      AND local.source_id = incoming.source_id
@@ -857,7 +856,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                         product_id, draw_id, draw_at_epoch_ms, draw_slot, pool_id,
                         payload_kind, payload_data, verification_status, saved_at_epoch_ms
                     )
-                    SELECT incoming.product_id, incoming.draw_id, incoming.draw_at_epoch_ms,
+                    SELECT incoming.product_id, printf('%05d', CAST(incoming.draw_id AS INTEGER)), incoming.draw_at_epoch_ms,
                            incoming.draw_slot, incoming.pool_id, incoming.payload_kind,
                            incoming.payload_data, incoming.verification_status,
                            incoming.saved_at_epoch_ms
@@ -865,7 +864,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     WHERE NOT EXISTS (
                         SELECT 1 FROM main.canonical_draws AS local
                         WHERE local.product_id = incoming.product_id
-                          AND local.draw_id = incoming.draw_id
+                          AND ltrim(local.draw_id, '0') = ltrim(incoming.draw_id, '0')
                           AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
                           AND local.draw_slot = incoming.draw_slot
                     )
@@ -882,7 +881,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     WHERE NOT EXISTS (
                         SELECT 1 FROM main.canonical_draw_evidence AS local
                         WHERE local.product_id = incoming.product_id
-                          AND local.draw_id = incoming.draw_id
+                          AND ltrim(local.draw_id, '0') = ltrim(incoming.draw_id, '0')
                           AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
                           AND local.draw_slot = incoming.draw_slot
                           AND local.source_id = incoming.source_id
@@ -990,6 +989,21 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
             incoming.rawQuery("PRAGMA foreign_key_check", null).use { cursor ->
                 check(!cursor.moveToFirst()) {
                     "Append-only Data Pool snapshot contains foreign-key violations."
+                }
+            }
+            incoming.rawQuery(
+                """
+                SELECT COUNT(*) FROM (
+                    SELECT product_id, ltrim(draw_id, '0') AS official_draw_id
+                    FROM canonical_draws
+                    GROUP BY product_id, ltrim(draw_id, '0')
+                    HAVING COUNT(*) > 1
+                )
+                """.trimIndent(),
+                null
+            ).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                    "Append-only Data Pool contains duplicated numeric official mã kỳ values."
                 }
             }
             incoming.rawQuery(
