@@ -119,6 +119,9 @@ object DatasetSnapshotCodec {
                 )
             }
             draw.copy(
+                // New training snapshots always persist the official product-scoped
+                // mã kỳ in canonical five-digit form. Date/session remain metadata.
+                identity = draw.identity.canonicalized(),
                 payload = payload,
                 evidenceRecordIdsBySource = draw.evidenceRecordIdsBySource.toSortedMap()
             )
@@ -196,13 +199,42 @@ object DatasetSnapshotCodec {
             require(count in 1..MAX_DRAW_COUNT) { "Dataset snapshot draw count is invalid." }
             val draws = List(count) { readDraw(input) }
             require(input.read() == -1) { "Trailing bytes in dataset snapshot." }
-            create(productId, poolId, drawSlot, cutoffAt, draws).also {
-                require(it.historyFingerprint == storedFingerprint) {
-                    "Dataset snapshot history fingerprint failed verification."
+            val hasLegacyDrawIdPadding = draws.any { draw ->
+                draw.identity.drawId != DrawIdSequenceAuditor.canonicalDrawId(draw.identity.drawId)
+            }
+            if (!hasLegacyDrawIdPadding) {
+                create(productId, poolId, drawSlot, cutoffAt, draws).also {
+                    require(it.historyFingerprint == storedFingerprint) {
+                        "Dataset snapshot history fingerprint failed verification."
+                    }
+                    require(encode(it).contentEquals(bytes)) {
+                        "Dataset snapshot encoding is not canonical."
+                    }
                 }
-                require(encode(it).contentEquals(bytes)) {
-                    "Dataset snapshot encoding is not canonical."
+            } else {
+                // Backward-compatible read of immutable pre-contract snapshots.
+                // Verify their exact original bytes/fingerprint and retain the old
+                // content address. The next newly-created snapshot is canonical;
+                // downstream training adapters canonicalize these legacy identities.
+                val legacyFingerprint = sha256(encodeHistory(productId, poolId, drawSlot, draws))
+                require(legacyFingerprint == storedFingerprint) {
+                    "Legacy dataset snapshot history fingerprint failed verification."
                 }
+                val legacy = DatasetSnapshot(
+                    snapshotId = sha256(encodeSnapshotPayload(
+                        productId, poolId, drawSlot, cutoffAt, storedFingerprint, draws
+                    )),
+                    historyFingerprint = storedFingerprint,
+                    productId = productId,
+                    poolId = poolId,
+                    drawSlot = drawSlot,
+                    cutoffAt = cutoffAt,
+                    draws = draws.toList()
+                )
+                require(encode(legacy).contentEquals(bytes)) {
+                    "Legacy dataset snapshot bytes are not canonical for their original format."
+                }
+                legacy
             }
         }
         return decoded
@@ -473,10 +505,9 @@ class CreateDatasetSnapshotUseCase(
         }
 
 
-        val throughDrawId = request.throughDrawId?.let { requestedId ->
-            if (!DrawIdSequenceAuditor.isNaturalDrawId(requestedId)) {
-                return rejected("Snapshot throughDrawId must be a positive natural number.")
-            }
+        val throughDrawId = request.throughDrawId?.let { suppliedId ->
+            val requestedId = DrawIdSequenceAuditor.parseDrawIdInput(suppliedId)
+                ?: return rejected("Snapshot throughDrawId must be an official mã kỳ in #xxxxx form.")
             val requestedNumericId = requestedId.toBigInteger()
             val exists = productRows.any {
                 DrawIdSequenceAuditor.compareNaturalDrawIds(it.identity.drawId, requestedId) == 0
