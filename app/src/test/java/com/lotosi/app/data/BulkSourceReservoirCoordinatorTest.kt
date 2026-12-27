@@ -594,30 +594,6 @@ class BulkSourceReservoirCoordinatorTest {
                     )
                 }
             }
-                drawIds.map { drawId ->
-                    val rowPayload = payload(productId)
-                    val resultJson = when (rowPayload) {
-                        is LotteryResultPayload.NumberDraw ->
-                            (rowPayload.mainNumbers + listOfNotNull(rowPayload.specialNumber))
-                                .joinToString(",", prefix = "[", postfix = "]")
-                        is LotteryResultPayload.ThreeDigitDraw ->
-                            rowPayload.prizeGroups.toSortedMap().entries.joinToString(
-                                ",", prefix = "{", postfix = "}"
-                            ) { (prize, values) ->
-                                "\\"$prize\\":[${values.joinToString(",") { value -> "\\"$value\\"" }}]"
-                            }
-                    }
-                    val rawLine = """{"id":"${drawId.toLong()}","date":"2026-12-11","result":$resultJson}"""
-                    VietVuDanhJsonlParser.Record(
-                        productId = productId,
-                        drawId = drawId,
-                        drawDate = java.time.LocalDate.parse("2026-12-11"),
-                        payload = rowPayload,
-                        normalizedResult = normalized(rowPayload),
-                        rawLine = rawLine.toByteArray(Charsets.UTF_8)
-                    )
-                }
-            }
         )
 
         val result = coordinator.run { event ->
