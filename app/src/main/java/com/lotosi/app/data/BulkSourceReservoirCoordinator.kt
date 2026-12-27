@@ -511,23 +511,70 @@ class BulkSourceReservoirCoordinator(
             )
         }
 
-        // VietVuDanh is fetched as one read-only NDJSON file. Its Lotto 5/35
-        // rows have no session field, so they are bound only when an exact
-        // product + natural Draw ID + date + result match supplies DAY_13/NIGHT_21.
-        if (isInitialBootstrap || (dailyTarget != null && indexPagesRequested > 0)) {
+        // VietVuDanh's product JSONL is also persisted in UNPARSED. This
+        // keeps the fourth source reusable offline after bootstrap/restart.
+        // Lotto rows do not carry DAY_13/NIGHT_21; they are bound only to an
+        // independent provider's exact natural Draw ID + date + session.
+        run {
             val source = PrimarySource.VIETVUDANH_GITHUB
             val url = VietVuDanhJsonlParser.urlFor(product.productId)
-            indexPagesRequested++
-            when (val response = try {
-                httpFetcher.fetch(source, url)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                PrimarySourceHttpResult.Unavailable(error.message ?: error.javaClass.simpleName)
-            }) {
+            val storedVietVuDanh = rawCaptureClient
+                ?.readPersistedCaptures(source, product.productId)
+                ?.filter {
+                    it.role == RawWebsiteCaptureRole.DISCOVERY_INDEX && it.identity == null
+                }
+                ?.maxByOrNull { it.retrievedAt }
+
+            val shouldFetch = (isInitialBootstrap && storedVietVuDanh == null) ||
+                (dailyTarget != null && indexPagesRequested > 0)
+            val fetched = if (shouldFetch) {
+                indexPagesRequested++
+                try {
+                    fetchSource(
+                        source = source,
+                        productId = product.productId,
+                        url = url,
+                        role = RawWebsiteCaptureRole.DISCOVERY_INDEX,
+                        identity = null
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    PrimarySourceHttpResult.Unavailable(error.message ?: error.javaClass.simpleName)
+                }
+            } else null
+
+            val selectedResponse: PrimarySourceHttpResult? = when {
+                fetched is PrimarySourceHttpResult.Success -> {
+                    if (rawCaptureClient != null) onDataChanged()
+                    fetched
+                }
+                storedVietVuDanh != null -> PrimarySourceHttpResult.Success(
+                    PrimarySourceHttpResponse(
+                        requestedUrl = storedVietVuDanh.requestedUrl,
+                        finalUrl = storedVietVuDanh.finalUrl,
+                        statusCode = storedVietVuDanh.httpStatus,
+                        contentType = storedVietVuDanh.contentType,
+                        body = storedVietVuDanh.body,
+                        responseHeaders = storedVietVuDanh.responseHeaders
+                    )
+                )
+                fetched != null -> fetched
+                else -> null
+            }
+            val selectedRetrievedAt = if (fetched is PrimarySourceHttpResult.Success) {
+                clock.instant()
+            } else {
+                storedVietVuDanh?.retrievedAt ?: clock.instant()
+            }
+
+            when (val response = selectedResponse) {
                 is PrimarySourceHttpResult.Success -> {
                     if (HttpAgeHeaderValidator.inspect(response.response.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
                         indexOutcomes[source] = "VIETVUDANH_INVALID_AGE_METADATA"
+                    } else if (isProviderAccessThrottlePage(response.response.body)) {
+                        markSourceCooldownForHttpRefusal(source, "HTTP 200 provider access throttle")
+                        indexOutcomes[source] = "VIETVUDANH_ACCESS_THROTTLED_HTTP200"
                     } else {
                         val parsedRows = runCatching {
                             VietVuDanhJsonlParser.parse(product.productId, response.response.body)
@@ -535,38 +582,48 @@ class BulkSourceReservoirCoordinator(
                             indexOutcomes[source] = "VIETVUDANH_JSONL_INVALID: ${error.message}"
                             emptyList()
                         }
+                        val knownIdentities = indexCaptures
+                            .asSequence()
+                            .filter { it.observation.source != source }
+                            .map { it.observation.identity }
+                            .distinct()
+                            .toList()
                         val matched = parsedRows.mapNotNull { row ->
-                            val matches = indexCaptures.filter { candidate ->
-                                val identity = candidate.observation.identity
-                                identity.productId == row.productId &&
-                                    identity.drawId == row.drawId &&
-                                    identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() == row.drawDate &&
-                                    canonicalResult(candidate.payload) == row.normalizedResult
-                            }.distinctBy { it.observation.identity }
-                            matches.singleOrNull()?.let { matchedIdentity ->
-                                VietVuDanhJsonlParser.toCapture(
-                                    record = row,
-                                    identity = matchedIdentity.observation.identity,
-                                    retrievedAt = clock.instant()
-                                )
-                            }
+                            VietVuDanhJsonlParser.bindToKnownIdentity(
+                                record = row,
+                                knownIdentities = knownIdentities,
+                                retrievedAt = selectedRetrievedAt
+                            )
                         }
                         indexCaptures += matched
                         indexPagesParsed += if (matched.isNotEmpty()) 1 else 0
-                        if (isInitialBootstrap) {
+                        if (isInitialBootstrap && (storedVietVuDanh != null || fetched is PrimarySourceHttpResult.Success)) {
                             sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
                         }
-                        indexOutcomes[source] = "VIETVUDANH_JSONL_PARSED:${parsedRows.size}:BOUND:${matched.size}"
+                        indexOutcomes[source] =
+                            "VIETVUDANH_JSONL_PARSED:${parsedRows.size}:BOUND:${matched.size}:" +
+                                "UNBOUND:${parsedRows.size - matched.size}:" +
+                                if (storedVietVuDanh != null && fetched !is PrimarySourceHttpResult.Success) {
+                                    "REUSED_RAW"
+                                } else {
+                                    "CAPTURED_RAW"
+                                }
                     }
                 }
                 PrimarySourceHttpResult.NotPublished ->
                     indexOutcomes[source] = "VIETVUDANH_DATASET_NOT_PUBLISHED"
                 is PrimarySourceHttpResult.Unavailable -> {
                     markSourceCooldownForHttpRefusal(source, response.reason)
-                    indexOutcomes[source] = "VIETVUDANH_UNAVAILABLE: ${response.reason}"
+                    indexOutcomes[source] =
+                        if (storedVietVuDanh != null) {
+                            "VIETVUDANH_UNAVAILABLE_REUSED_RAW: ${response.reason}"
+                        } else {
+                            "VIETVUDANH_UNAVAILABLE: ${response.reason}"
+                        }
                 }
                 is PrimarySourceHttpResult.Invalid ->
                     indexOutcomes[source] = "VIETVUDANH_INVALID: ${response.reason}"
+                null -> indexOutcomes[source] = "VIETVUDANH_NOT_REQUESTED_NO_STORED_CAPTURE"
             }
         }
 
