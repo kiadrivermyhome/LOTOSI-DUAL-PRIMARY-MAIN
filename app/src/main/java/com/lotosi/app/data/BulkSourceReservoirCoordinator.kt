@@ -679,14 +679,17 @@ class BulkSourceReservoirCoordinator(
             // not silently rewritten into the winning session. These are only
             // candidate captures; ManualRefresh still enforces the 2-of-4 result
             // quorum before creating a Canonical TRUE row.
-            val canonicalSourceVotes = agreeingResultVotes.filter { vote ->
+            val canonicalSourceVotes: List<OfficialDrawSourceVote> = sourceVotes.filter { vote ->
                 vote.metadataKey == selectedMetadataKey || vote.canInheritResolvedMetadata
             }
-            val canonicalCaptures = canonicalSourceVotes.flatMap { it.captures }.map { capture ->
-                capture.copy(
-                    observation = capture.observation.copy(identity = resolvedIdentity)
-                )
-            }
+            val canonicalCaptures: List<PrimarySourceCapture> =
+                canonicalSourceVotes
+                    .flatMap { vote: OfficialDrawSourceVote -> vote.captures }
+                    .map { capture: PrimarySourceCapture ->
+                        capture.copy(
+                            observation = capture.observation.copy(identity = resolvedIdentity)
+                        )
+                    }
             eligibleCapturesByNumericDrawId[numericId] = canonicalCaptures
             resolvedIdentityByNumericDrawId[numericId] = resolvedIdentity
         }
