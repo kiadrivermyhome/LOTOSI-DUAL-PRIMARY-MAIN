@@ -600,12 +600,22 @@ class BulkSourceReservoirCoordinator(
                 if (providerResults.size != 1) {
                     null
                 } else {
-                    val metadataKeys = providerCaptures.map {
-                        DrawMetadataKey(
-                            it.observation.identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate(),
-                            it.observation.identity.drawSlot
-                        )
-                    }.distinct()
+                    // VietVuDanh JSONL publishes Lotto mã kỳ/date/result but no
+                    // DAY_13/NIGHT_21 session. It votes for the official Draw ID and
+                    // result, never for a Lotto session it cannot independently see.
+                    val metadataKeys = if (
+                        product.productId == "LOTTO_5_35" &&
+                        source == PrimarySource.VIETVUDANH_GITHUB
+                    ) {
+                        emptyList()
+                    } else {
+                        providerCaptures.map {
+                            DrawMetadataKey(
+                                it.observation.identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate(),
+                                it.observation.identity.drawSlot
+                            )
+                        }.distinct()
+                    }
                     source to Triple(
                         providerResults.single(),
                         metadataKeys.singleOrNull(),
