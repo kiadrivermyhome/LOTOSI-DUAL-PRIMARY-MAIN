@@ -71,12 +71,16 @@ class DrawIdSequenceAuditorTest {
         assertEquals("01437", draw.officialDrawCode)
         assertEquals("#01437", draw.officialDrawIdLabel)
 
+        val sameOfficialCodeDifferentPadding = draw.copy(drawId = "01437")
+        assertTrue(draw.identifiesSameScheduledDraw(sameOfficialCodeDifferentPadding))
+
         val sameOfficialCodeDifferentDate = draw.copy(
             drawId = "01437",
             drawAt = java.time.Instant.parse("2026-12-27T11:00:00Z")
         )
-        assertEquals(draw.officialDrawCode, sameOfficialCodeDifferentDate.officialDrawCode)
-        assertEquals(draw.officialDrawIdLabel, sameOfficialCodeDifferentDate.officialDrawIdLabel)
+        assertTrue(draw.hasSameOfficialDrawId(sameOfficialCodeDifferentDate))
+        assertFalse(draw.hasSameScheduleMetadata(sameOfficialCodeDifferentDate))
+        assertFalse(draw.identifiesSameScheduledDraw(sameOfficialCodeDifferentDate))
     }
 
     @Test
