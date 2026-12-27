@@ -3,6 +3,8 @@ package com.lotosi.app.data
 import com.lotosi.app.domain.LotteryResultPayloadCanonicalizer
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LotteryResultPayload
+import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.LOTOSITime
 import com.lotosi.app.domain.SourceObservation
 import org.json.JSONArray
 import org.json.JSONObject
@@ -65,8 +67,8 @@ object VietVuDanhJsonlParser {
             } catch (error: Exception) {
                 throw IllegalArgumentException("VietVuDanh line ${index + 1} has an invalid ISO date.", error)
             }
-            require(seen.add("$drawId|$date")) {
-                "VietVuDanh repeats draw identity $drawId on $date."
+            require(seen.add(drawId)) {
+                "VietVuDanh repeats natural Draw ID $drawId, even if the supplied date differs."
             }
             val result = json.opt("result")
             val payload = when (productId) {
@@ -86,6 +88,45 @@ object VietVuDanhJsonlParser {
             )
         }
         return records.sortedBy { it.drawId.toLong() }.takeLast(200)
+    }
+
+    /**
+     * Bind a date/Draw-ID-only JSONL record to an exact product identity already
+     * observed by an independent provider. Single-slot products may use their
+     * configured slot anchor when no such identity is available; Lotto must
+     * never guess DAY_13 versus NIGHT_21.
+     *
+     * Result payload agreement is intentionally not used to choose identity:
+     * a conflicting result must remain visible as a dissenting source vote.
+     */
+    fun bindToKnownIdentity(
+        record: Record,
+        knownIdentities: List<DrawIdentity>,
+        retrievedAt: Instant
+    ): PrimarySourceCapture? {
+        val sameNaturalId = knownIdentities.filter {
+            it.productId == record.productId && it.drawId == record.drawId
+        }.distinct()
+        val sameDate = sameNaturalId.filter {
+            it.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() == record.drawDate
+        }
+        val identity = when {
+            sameNaturalId.isNotEmpty() -> sameDate.singleOrNull() ?: return null
+            else -> {
+                val product = LotteryProduct.entries.singleOrNull {
+                    it.productId == record.productId
+                } ?: return null
+                val slot = product.drawSlots.singleOrNull() ?: return null
+                DrawIdentity(
+                    productId = record.productId,
+                    drawId = record.drawId,
+                    drawAt = record.drawDate.atTime(slot.windowStart)
+                        .atZone(LOTOSITime.zoneId).toInstant(),
+                    drawSlot = slot.slotId
+                )
+            }
+        }
+        return toCapture(record, identity, retrievedAt)
     }
 
     fun toCapture(record: Record, identity: DrawIdentity, retrievedAt: Instant): PrimarySourceCapture {
