@@ -409,7 +409,13 @@ class AppContainer(context: Context) {
         parser = primarySourceHtmlParser
     )
     val primarySourceAdapters = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { source ->
-        HttpPrimarySourceAdapter(source, primarySourceHttpClient, primarySourceHtmlParser, evidenceStore = immutableEvidenceRepository)
+        HttpPrimarySourceAdapter(
+            source = source,
+            http = primarySourceHttpClient,
+            parser = primarySourceHtmlParser,
+            evidenceStore = immutableEvidenceRepository,
+            rawCaptureClient = rawWebsiteCaptureClient
+        )
     }
     val manualRefreshCoordinator = ManualRefreshCoordinator(
         adapters = primarySourceAdapters,
