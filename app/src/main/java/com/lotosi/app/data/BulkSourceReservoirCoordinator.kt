@@ -553,7 +553,7 @@ class BulkSourceReservoirCoordinator(
         }
 
         // Persist every successfully parsed discovery capture into the existing Raw Evidence
-        // store BEFORE 2-of-3 admission. This keeps source-proven but unverified draws
+        // store BEFORE the 2-of-4 result and metadata admission gates. This keeps source-proven but unverified draws
         // available for later corroboration without allowing them into Canonical History.
         var rawEvidenceRecordsAppended = 0
         indexCaptures.forEach { capture ->
