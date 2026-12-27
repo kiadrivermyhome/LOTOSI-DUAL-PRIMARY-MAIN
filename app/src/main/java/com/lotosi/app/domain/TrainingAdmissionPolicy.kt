@@ -85,7 +85,7 @@ class TrainingAdmissionPolicy {
 
         val agreeing = request.verification.agreeingSources
         val matching = request.observations.filter {
-            it.identity == request.expectedIdentity &&
+            it.identity.identifiesSameScheduledDraw(request.expectedIdentity) &&
                 it.source in agreeing &&
                 it.normalizedResult == request.expectedNormalizedResult
         }.groupBy { it.source }
