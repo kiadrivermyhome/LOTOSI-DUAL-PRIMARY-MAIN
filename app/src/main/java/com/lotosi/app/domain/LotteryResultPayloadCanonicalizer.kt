@@ -26,9 +26,15 @@ object LotteryResultPayloadCanonicalizer {
      * Unknown legacy test/product IDs retain their nonblank original key.
      */
     fun canonicalizeStoredResultKey(productId: String, stored: String): String? = when (productId) {
-        "MEGA_6_45" -> canonicalizeMainNumberKey(stored, expectedCount = 6, maximum = 45)
-        "POWER_6_55" -> canonicalizeMainNumberKey(stored, expectedCount = 6, maximum = 55)
-        "LOTTO_5_35" -> canonicalizeMainNumberKey(stored, expectedCount = 5, maximum = 35)
+        "MEGA_6_45" -> canonicalizeMainNumberKey(
+            stored, expectedCount = 6, maximum = 45, optionalSpecialMaximum = null
+        )
+        "POWER_6_55" -> canonicalizeMainNumberKey(
+            stored, expectedCount = 6, maximum = 55, optionalSpecialMaximum = 55
+        )
+        "LOTTO_5_35" -> canonicalizeMainNumberKey(
+            stored, expectedCount = 5, maximum = 35, optionalSpecialMaximum = 12
+        )
         "MAX_3D", "MAX_3D_PRO" -> canonicalizeThreeDigitKey(stored)
         else -> stored.takeIf { it.isNotBlank() }
     }
@@ -36,8 +42,18 @@ object LotteryResultPayloadCanonicalizer {
     private fun canonicalizeMainNumberKey(
         stored: String,
         expectedCount: Int,
-        maximum: Int
+        maximum: Int,
+        optionalSpecialMaximum: Int?
     ): String? {
+        val hasLegacySpecial = stored.contains("|S:")
+        if (hasLegacySpecial) {
+            if (optionalSpecialMaximum == null) return null
+            val specialPart = stored.substringAfter("|S:")
+            if (!specialPart.matches(Regex("[1-9]\\d*"))) return null
+            val special = specialPart.toIntOrNull() ?: return null
+            if (special !in 1..optionalSpecialMaximum) return null
+            if (specialPart.contains("|")) return null
+        }
         val mainPart = stored.substringBefore("|S:")
         val tokens = mainPart.split(",")
         if (tokens.size != expectedCount) return null
