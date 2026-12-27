@@ -570,12 +570,30 @@ class BulkSourceReservoirCoordinatorTest {
             // platform org.json stubs intentionally return null. The actual
             // JSONL parser is covered by androidTest; inject equivalent typed
             // records here so this test focuses on source quorum and ID binding.
-            vietVuDanhRecordsReader = { productId, _ ->
+            vietVuDanhRecordsReader = { productId, body ->
                 val drawIds = if (productId == "LOTTO_5_35") {
                     listOf("01040", "01041")
                 } else {
                     listOf(idFor(productId))
                 }
+                val rawLines = body.toString(Charsets.UTF_8).lineSequence()
+                    .filter { it.isNotBlank() }
+                    .toList()
+                require(rawLines.size == drawIds.size) {
+                    "Test JSONL fixture row count does not match the selected product draws."
+                }
+                drawIds.mapIndexed { index, drawId ->
+                    val rowPayload = payload(productId)
+                    VietVuDanhJsonlParser.Record(
+                        productId = productId,
+                        drawId = drawId,
+                        drawDate = java.time.LocalDate.parse("2026-12-11"),
+                        payload = rowPayload,
+                        normalizedResult = normalized(rowPayload),
+                        rawLine = rawLines[index].toByteArray(Charsets.UTF_8)
+                    )
+                }
+            }
                 drawIds.map { drawId ->
                     val rowPayload = payload(productId)
                     val resultJson = when (rowPayload) {
