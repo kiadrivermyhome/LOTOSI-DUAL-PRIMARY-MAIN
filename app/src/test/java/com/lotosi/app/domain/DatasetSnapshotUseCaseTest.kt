@@ -512,6 +512,35 @@ class DatasetSnapshotUseCaseTest {
     }
 
     @Test
+    fun newTrainingSnapshotStoresOfficialDrawIdAsCanonicalFiveDigitMãKỳ() {
+        val snapshot = DatasetSnapshotCodec.create(
+            productId = "POWER_6_55",
+            poolId = LotteryDataPool.POWER_POOL.poolId,
+            drawSlot = "EVENING",
+            cutoffAt = cutoff,
+            draws = listOf(
+                DatasetSnapshotDraw(
+                    identity = DrawIdentity(
+                        "POWER_6_55", "1437",
+                        Instant.parse("2026-12-03T11:00:00Z"), "EVENING"
+                    ),
+                    payload = LotteryResultPayload.NumberDraw(
+                        "POWER_6_55", listOf("1", "2", "3", "4", "5", "6"), "30"
+                    ),
+                    evidenceRecordIdsBySource = mapOf(
+                        PrimarySource.XSKT_COM_VN.name to sha256("XSKT:1437".toByteArray()),
+                        PrimarySource.MINH_CHINH.name to sha256("MINH_CHINH:1437".toByteArray())
+                    )
+                )
+            )
+        )
+
+        assertEquals("01437", snapshot.draws.single().identity.drawId)
+        assertEquals("#01437", snapshot.draws.single().identity.officialDrawIdLabel)
+        assertEquals(snapshot, DatasetSnapshotCodec.decode(DatasetSnapshotCodec.encode(snapshot)))
+    }
+
+    @Test
     fun snapshotCodecRejectsUnsortedDuplicateAndSubMillisecondCutoffs() {
         val first = powerRow("01430", "2026-12-01T11:00:00Z")
         val second = powerRow("01431", "2026-12-02T11:00:00Z")
