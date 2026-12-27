@@ -78,7 +78,7 @@ object TrainingHistoryWindowPolicy {
         }
 
         val invalidIds = draws.asSequence()
-            .filterNot { DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) }
+            .filter { DrawIdSequenceAuditor.parseDrawIdInput(it.identity.drawId) == null }
             .map { it.identity.drawId }
             .distinct()
             .sorted()
@@ -90,12 +90,19 @@ object TrainingHistoryWindowPolicy {
                 0,
                 emptyList(),
                 null,
-                "Canonical history contains non-natural Draw ID(s): " +
+                "Input contains invalid official mã kỳ value(s): " +
                     invalidIds.take(20).joinToString(", ") + "."
             )
         }
 
-        val groupedByNumericId = draws.groupBy { BigInteger(it.identity.drawId) }.toSortedMap()
+        // Normalize both provider-style digits and operator/UI #xxxxx labels
+        // before numeric grouping. Persisted training output never contains '#'.
+        val normalizedDraws = draws.map { draw ->
+            draw.copy(identity = draw.identity.canonicalized())
+        }
+        val groupedByNumericId = normalizedDraws.groupBy {
+            BigInteger(it.identity.drawId)
+        }.toSortedMap()
         val available = groupedByNumericId.size
         if (available < INPUT_WINDOW_DRAW_COUNT) {
             return selectionRejected(
