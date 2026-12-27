@@ -505,7 +505,7 @@ class BulkSourceReservoirCoordinator(
                             val matches = indexCaptures.filter { candidate ->
                                 val identity = candidate.observation.identity
                                 identity.productId == row.productId &&
-                                    identity.drawId == row.drawId &&
+                                    identity.officialDrawCode == DrawIdSequenceAuditor.canonicalDrawId(row.drawId) &&
                                     identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() == row.drawDate &&
                                     canonicalResult(candidate.payload) == row.normalizedResult
                             }.distinctBy { it.observation.identity }
