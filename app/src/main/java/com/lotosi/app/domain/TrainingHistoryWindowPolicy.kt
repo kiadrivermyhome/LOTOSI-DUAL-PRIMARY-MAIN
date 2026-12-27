@@ -111,15 +111,17 @@ object TrainingHistoryWindowPolicy {
         // Canonical input is exactly the latest 161 consecutive natural Draw IDs.
         // A gap in that latest window blocks selection; older rows cannot replace it.
         val latestGroups = groupedByNumericId.entries.toList().takeLast(INPUT_WINDOW_DRAW_COUNT)
-        val selected = latestGroups.flatMap { it.value }.sortedWith { first, second ->
-            val idOrder = DrawIdSequenceAuditor.compareNaturalDrawIds(
-                first.identity.drawId, second.identity.drawId
-            )
-            if (idOrder != 0) idOrder else compareValuesBy(
-                first, second,
-                { it.identity.productId }, { it.identity.drawSlot }, { it.identity.drawAt }
-            )
-        }
+        val selected = latestGroups.flatMap { it.value }
+            .map { draw -> draw.copy(identity = draw.identity.canonicalized()) }
+            .sortedWith { first, second ->
+                val idOrder = DrawIdSequenceAuditor.compareNaturalDrawIds(
+                    first.identity.drawId, second.identity.drawId
+                )
+                if (idOrder != 0) idOrder else compareValuesBy(
+                    first, second,
+                    { it.identity.productId }, { it.identity.drawSlot }, { it.identity.drawAt }
+                )
+            }
         val sequence = DrawIdSequenceAuditor.audit(productId, selected.map { it.identity.drawId })
         val countReady = available >= INPUT_WINDOW_DRAW_COUNT &&
             latestGroups.size == INPUT_WINDOW_DRAW_COUNT &&
