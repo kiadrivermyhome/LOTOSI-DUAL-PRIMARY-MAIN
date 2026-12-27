@@ -592,7 +592,11 @@ class BulkSourceReservoirCoordinator(
                             VietVuDanhJsonlParser.bindToKnownIdentity(
                                 record = row,
                                 knownIdentities = knownIdentities,
-                                retrievedAt = selectedRetrievedAt
+                                retrievedAt = selectedRetrievedAt,
+                                sourceUrl = response.response.finalUrl,
+                                requestedUrl = response.response.requestedUrl,
+                                httpStatusCode = response.response.statusCode,
+                                responseHeaders = response.response.responseHeaders
                             )
                         }
                         indexCaptures += matched
