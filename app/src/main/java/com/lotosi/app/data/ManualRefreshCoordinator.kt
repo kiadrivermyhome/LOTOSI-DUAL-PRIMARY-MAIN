@@ -3,6 +3,7 @@ package com.lotosi.app.data
 import kotlinx.coroutines.CancellationException
 import com.lotosi.app.domain.VerifiedPoolRecordCreator
 import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.LotteryResultPayloadValidator
 import com.lotosi.app.domain.PayloadValidation
@@ -70,10 +71,24 @@ class ManualRefreshCoordinator(
         refreshInternal(identity, preFetchedCaptures, preFetchedOutcomes)
 
     private suspend fun refreshInternal(
-        identity: DrawIdentity,
-        preFetchedCaptures: List<PrimarySourceCapture>?,
+        identityInput: DrawIdentity,
+        preFetchedCapturesInput: List<PrimarySourceCapture>?,
         preFetchedOutcomes: Map<PrimarySource, String>
     ): ManualRefreshReport {
+        val requestedCode = DrawIdSequenceAuditor.parseDrawIdInput(identityInput.drawId)
+            ?: return report(
+                identityInput, ManualRefreshStatus.INVALID_CAPTURE, null, emptyMap(), emptyMap(),
+                "Requested target must be an official positive mã kỳ in #xxxxx form."
+            )
+        val identity = identityInput.copy(drawId = requestedCode)
+        val preFetchedCaptures = preFetchedCapturesInput?.map { capture ->
+            val observationCode = DrawIdSequenceAuditor.parseDrawIdInput(capture.observation.identity.drawId)
+            if (observationCode == null) capture else capture.copy(
+                observation = capture.observation.copy(
+                    identity = capture.observation.identity.copy(drawId = observationCode)
+                )
+            )
+        }
         val expectedSources = PrimarySource.ACTIVE_PRIMARY_SOURCES
         val configuredSources = adapters.map { it.source }
         if (configuredSources.size < PrimarySource.MINIMUM_PRIMARY_QUORUM ||
