@@ -646,39 +646,23 @@ class BulkSourceReservoirCoordinator(
                 )
             }
 
-            val resultRanking: Map<String, List<OfficialDrawSourceVote>> =
-                sourceVotes.groupBy { it.normalizedResult }
-            val rankedResults = resultRanking.entries
-                .sortedByDescending { it.value.map(OfficialDrawSourceVote::source).distinct().size }
-            val winningResult = rankedResults.firstOrNull()
-            val resultQuorumIsUnique = winningResult != null &&
-                winningResult.value.map(OfficialDrawSourceVote::source).distinct().size >=
-                    PrimarySource.MINIMUM_PRIMARY_QUORUM &&
-                rankedResults.count {
-                    it.value.map(OfficialDrawSourceVote::source).distinct().size ==
-                        winningResult.value.map(OfficialDrawSourceVote::source).distinct().size
-                } == 1
-            if (!resultQuorumIsUnique) continue
-
-            val agreeingResultVotes = winningResult!!.value
-            // Resolve metadata from sources that independently publish it. A
-            // source lacking session metadata can corroborate the result, but
-            // cannot invent or split a session identity.
+            // A single source may seed a candidate official mã kỳ. It is
+            // retained in RAW and then used for exact-ID lookups against missing
+            // providers. Canonical admission still requires the 2-of-4 result
+            // quorum in ManualRefresh; no one-source candidate becomes verified.
             val metadataRanking: Map<OfficialDrawMetadataKey, List<OfficialDrawSourceVote>> =
-                agreeingResultVotes
+                sourceVotes
                     .filter { it.metadataKey != null }
                     .groupBy { requireNotNull(it.metadataKey) }
             val rankedMetadata = metadataRanking.entries
                 .sortedByDescending { it.value.map(OfficialDrawSourceVote::source).distinct().size }
             val winningMetadata = rankedMetadata.firstOrNull()
-            val metadataQuorumIsUnique = winningMetadata != null &&
-                winningMetadata.value.map(OfficialDrawSourceVote::source).distinct().size >=
-                    PrimarySource.MINIMUM_PRIMARY_QUORUM &&
+            val metadataCandidateIsUnique = winningMetadata != null &&
                 rankedMetadata.count {
                     it.value.map(OfficialDrawSourceVote::source).distinct().size ==
                         winningMetadata.value.map(OfficialDrawSourceVote::source).distinct().size
                 } == 1
-            if (!metadataQuorumIsUnique) continue
+            if (!metadataCandidateIsUnique) continue
 
             val selectedMetadataKey = winningMetadata!!.key
             val firstMetadataCapture = winningMetadata.value.first().captures.first()
@@ -689,10 +673,12 @@ class BulkSourceReservoirCoordinator(
                 drawId = canonicalDrawId
             )
 
-            // Keep result-quorum sources whose date/session agrees with the
-            // metadata quorum, plus VietVuDanh Lotto where session is absent by
-            // source design. A provider with conflicting metadata cannot be
-            // silently rewritten into the winning session.
+            // Keep sources whose date/session metadata agrees with the
+            // leading metadata candidate, plus VietVuDanh Lotto where session is
+            // absent by source design. A provider with conflicting metadata is
+            // not silently rewritten into the winning session. These are only
+            // candidate captures; ManualRefresh still enforces the 2-of-4 result
+            // quorum before creating a Canonical TRUE row.
             val canonicalSourceVotes = agreeingResultVotes.filter { vote ->
                 vote.metadataKey == selectedMetadataKey || vote.canInheritResolvedMetadata
             }
