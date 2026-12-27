@@ -580,8 +580,22 @@ class BulkSourceReservoirCoordinatorTest {
         // Two independent providers agree on MEGA's exact date/slot. One
         // provider has an identity outlier and another has internally conflicting
         // payloads; neither may vote or leak into Manual Refresh.
-        assertEquals(6, summary.counts.saved)
-        assertEquals(6, manual.calls.size)
+        val diagnostic = manual.calls.joinToString("; ") { call ->
+            val observations = call.captures.map { it.observation }
+            val decision = TwoOfThreeVerifier().verify(call.identity, observations)
+            "${call.identity.productId}#${call.identity.officialDrawIdLabel}@" +
+                "${call.identity.drawSlot}: sources=${observations.map { it.source.name }.distinct().sorted()}," +
+                " keys=${observations.map { it.normalizedResult }.distinct()}," +
+                " status=${decision.status}, agreeing=${decision.agreeingSources.map { it.name }.sorted()}," +
+                " unusable=${decision.unusableSources.map { it.name }.sorted()"
+        }
+        assertEquals(
+            "saved=${summary.counts.saved}; pending=${summary.counts.pending}; conflicts=${summary.counts.conflicts}; " +
+                "failed=${summary.counts.failed}; calls=${manual.calls.size}; perDraw=[$diagnostic]",
+            6,
+            summary.counts.saved
+        )
+        assertEquals(diagnostic, 6, manual.calls.size)
         val megaCall = manual.calls.single { it.identity.productId == "MEGA_6_45" }
         assertEquals(
             setOf(PrimarySource.XSKT_COM_VN, PrimarySource.VIETVUDANH_GITHUB),
