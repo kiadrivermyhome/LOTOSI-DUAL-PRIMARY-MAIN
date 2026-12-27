@@ -32,7 +32,7 @@ data class DrawIdentity(
 
     /** Canonical official mã kỳ digits (without the display-only # prefix). */
     val officialDrawCode: String?
-        get() = DrawIdSequenceAuditor.canonicalDrawId(drawId)
+        get() = DrawIdSequenceAuditor.parseDrawIdInput(drawId)
 
     /** Operator-facing mã kỳ label, e.g. #01437. */
     val officialDrawIdLabel: String?
