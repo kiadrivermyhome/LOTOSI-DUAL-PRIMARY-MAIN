@@ -587,7 +587,7 @@ class BulkSourceReservoirCoordinatorTest {
                 "${call.identity.drawSlot}: sources=${observations.map { it.source.name }.distinct().sorted()}," +
                 " keys=${observations.map { it.normalizedResult }.distinct()}," +
                 " status=${decision.status}, agreeing=${decision.agreeingSources.map { it.name }.sorted()}," +
-                " unusable=${decision.unusableSources.map { it.name }.sorted()"
+                " unusable=${decision.unusableSources.map { it.name }.sorted()}"
         }
         assertEquals(
             "saved=${summary.counts.saved}; pending=${summary.counts.pending}; conflicts=${summary.counts.conflicts}; " +
