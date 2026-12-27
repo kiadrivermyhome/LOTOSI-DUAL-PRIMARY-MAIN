@@ -61,6 +61,25 @@ class DrawIdSequenceAuditorTest {
     }
 
     @Test
+    fun drawIdentityExposesOfficialMãKỳAndDisplayLabelSeparatelyFromScheduleMetadata() {
+        val draw = DrawIdentity(
+            productId = "POWER_6_55",
+            drawId = "1437",
+            drawAt = java.time.Instant.parse("2026-12-25T11:00:00Z"),
+            drawSlot = "EVENING"
+        )
+        assertEquals("01437", draw.officialDrawCode)
+        assertEquals("#01437", draw.officialDrawIdLabel)
+
+        val sameOfficialCodeDifferentDate = draw.copy(
+            drawId = "01437",
+            drawAt = java.time.Instant.parse("2026-12-27T11:00:00Z")
+        )
+        assertEquals(draw.officialDrawCode, sameOfficialCodeDifferentDate.officialDrawCode)
+        assertEquals(draw.officialDrawIdLabel, sameOfficialCodeDifferentDate.officialDrawIdLabel)
+    }
+
+    @Test
     fun canonicalMãKỳDoesNotTreatProviderPaddingAsDifferentDrawIds() {
         val audit = DrawIdSequenceAuditor.audit(
             "POWER_6_55",
