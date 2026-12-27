@@ -480,7 +480,7 @@ class BulkSourceReservoirCoordinatorTest {
                 } else {
                     "<html>raw index</html>".toByteArray()
                 }
-                PrimarySourceHttpResult.Success(
+                return PrimarySourceHttpResult.Success(
                     PrimarySourceHttpResponse(
                         requestedUrl = requestedUrl,
                         finalUrl = requestedUrl,
