@@ -463,7 +463,7 @@ class BulkSourceReservoirCoordinatorTest {
                     } else {
                         listOf(idFor(productId))
                     }
-                    drawIds.joinToString("\\n") { drawId ->
+                    drawIds.joinToString("\n") { drawId ->
                         val resultJson = when (val result = payload(productId)) {
                             is LotteryResultPayload.NumberDraw ->
                                 (result.mainNumbers + listOfNotNull(result.specialNumber))
@@ -472,7 +472,7 @@ class BulkSourceReservoirCoordinatorTest {
                                 result.prizeGroups.toSortedMap().entries.joinToString(
                                     ",", prefix = "{", postfix = "}"
                                 ) { (prize, values) ->
-                                    "\\"$prize\\":[${values.joinToString(",") { "\\u0022$it\\u0022" }}]"
+                                    "\"$prize\":[${values.joinToString(",") { value -> "\"$value\"" }}]"
                                 }
                         }
                         """{"id":"${drawId.trimStart('0')}","date":"2026-12-11","result":$resultJson}"""
