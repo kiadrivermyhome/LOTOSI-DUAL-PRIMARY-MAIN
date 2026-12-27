@@ -107,11 +107,13 @@ object VietVuDanhJsonlParser {
         val sameNaturalId = knownIdentities.filter {
             it.productId == record.productId && it.drawId == record.drawId
         }.distinct()
-        val sameDate = sameNaturalId.filter {
-            it.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() == record.drawDate
-        }
+        // One provider's conflicting date/session identities for a natural Draw
+        // ID must not be resolved by choosing whichever one matches this JSONL date.
         val identity = when {
-            sameNaturalId.isNotEmpty() -> sameDate.singleOrNull() ?: return null
+            sameNaturalId.size == 1 -> sameNaturalId.single().takeIf {
+                it.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() == record.drawDate
+            } ?: return null
+            sameNaturalId.isNotEmpty() -> return null
             else -> {
                 val product = LotteryProduct.entries.singleOrNull {
                     it.productId == record.productId
