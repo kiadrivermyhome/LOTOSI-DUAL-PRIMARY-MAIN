@@ -99,7 +99,13 @@ class RawWebsiteCaptureInventory(
         val rowParseFailures = linkedMapOf<Pair<PrimarySource, String>, Int>()
         val rowThrottleCounts = linkedMapOf<Pair<PrimarySource, String>, Int>()
 
-        PrimarySource.ACTIVE_PRIMARY_SOURCES.forEach { source ->
+        // Parse HTML providers first so VietVuDanh's date/ID-only rows can
+        // bind Lotto sessions to independently observed exact identities.
+        val inventorySources = PrimarySource.ACTIVE_PRIMARY_SOURCES
+            .filter { it != PrimarySource.VIETVUDANH_GITHUB } +
+            PrimarySource.VIETVUDANH_GITHUB
+
+        inventorySources.forEach { source ->
             products.forEach { product ->
                 val key = source to product.productId
                 val matchingDiscovery = discovery.filter {
@@ -115,6 +121,33 @@ class RawWebsiteCaptureInventory(
                 matchingDiscovery.forEach { capture ->
                     if (isProviderAccessThrottlePage(capture.body)) {
                         throttles++
+                    } else if (HttpAgeHeaderValidator.inspect(capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                        failures++
+                    } else if (source == PrimarySource.VIETVUDANH_GITHUB) {
+                        val jsonlRecords = runCatching {
+                            VietVuDanhJsonlParser.parse(product.productId, capture.body)
+                        }.getOrElse {
+                            failures++
+                            emptyList()
+                        }
+                        val independentlyObservedIdentities = parsedBySourceProduct
+                            .filterKeys { (candidateSource, candidateProduct) ->
+                                candidateProduct == product.productId &&
+                                    candidateSource != PrimarySource.VIETVUDANH_GITHUB
+                            }
+                            .values
+                            .flatten()
+                            .map { it.observation.identity }
+                            .distinct()
+                        val bound = jsonlRecords.mapNotNull { record ->
+                            VietVuDanhJsonlParser.bindToKnownIdentity(
+                                record = record,
+                                knownIdentities = independentlyObservedIdentities,
+                                retrievedAt = capture.retrievedAt
+                            )
+                        }
+                        failures += jsonlRecords.size - bound.size
+                        parsed += bound
                     } else {
                         val result = runCatching {
                             parser.parseDiscoveryBatch(
