@@ -98,20 +98,24 @@ class TwoOfThreeVerifier { // Compatibility name; this verifier implements the 2
         expectedIdentity: DrawIdentity,
         observations: List<SourceObservation>
     ): VerificationDecision {
-        if (!DrawIdSequenceAuditor.isNaturalDrawId(expectedIdentity.drawId)) {
+        val targetCode = DrawIdSequenceAuditor.parseDrawIdInput(expectedIdentity.drawId)
+        if (targetCode == null) {
             return VerificationDecision(
                 status = VerificationStatus.PENDING,
                 trainingEligible = false,
                 agreeingSources = emptySet(),
                 dissentingSources = emptySet(),
                 unusableSources = emptySet(),
-                reason = "Source verification is blocked: draw ID must be a positive natural-number code."
+                reason = "Source verification is blocked: target must be an official positive mã kỳ."
             )
         }
+        val canonicalExpectedIdentity = expectedIdentity.copy(drawId = targetCode)
         val activeObservations = observations.filter {
             it.source in PrimarySource.ACTIVE_PRIMARY_SOURCES
         }
-        val matchingIdentity = activeObservations.filter { it.identity.identifiesSameScheduledDraw(expectedIdentity) }
+        val matchingIdentity = activeObservations.filter {
+            it.identity.identifiesSameScheduledDraw(canonicalExpectedIdentity)
+        }
         val groupedBySource = matchingIdentity.groupBy { it.source }
 
         val unusable = groupedBySource
