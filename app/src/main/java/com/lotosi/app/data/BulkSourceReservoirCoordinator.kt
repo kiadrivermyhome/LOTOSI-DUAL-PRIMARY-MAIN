@@ -573,7 +573,7 @@ class BulkSourceReservoirCoordinator(
         indexCaptures.forEach { capture ->
             val alreadyStored = evidenceStore.findRecords { observation ->
                 observation.source == capture.observation.source &&
-                    observation.identity == capture.observation.identity &&
+                    observation.identity.identifiesSameScheduledDraw(capture.observation.identity) &&
                     observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
                     observation.normalizedResult == capture.observation.normalizedResult
             }.isNotEmpty()
@@ -751,7 +751,7 @@ class BulkSourceReservoirCoordinator(
         val capturesByIdentity = identities.associateWith { identity ->
             eligibleCapturesByNumericDrawId[identity.drawId.toBigInteger()]
                 .orEmpty()
-                .filter { it.observation.identity == identity }
+                .filter { it.observation.identity.identifiesSameScheduledDraw(identity) }
                 .groupBy { it.observation.source }
                 .mapNotNull { (source, sourceCaptures) ->
                     // Exact duplicate captures from one consistent provider are
@@ -770,12 +770,12 @@ class BulkSourceReservoirCoordinator(
             // persisted, matching immutable source records is complete. Do not
             // re-fetch its dated provider pages on every daily run.
             val existingCanonical = records.firstOrNull {
-                it.identity == identity && it.verificationStatus == VerificationStatus.TRUE.name
+                it.identity.identifiesSameScheduledDraw(identity) && it.verificationStatus == VerificationStatus.TRUE.name
             }
             if (existingCanonical != null) {
                 val existingNormalized = canonicalResult(existingCanonical.payload)
                 val storedObservations = evidenceStore.findRecords { observation ->
-                    observation.identity == identity &&
+                    observation.identity.identifiesSameScheduledDraw(identity) &&
                         observation.normalizedResult == existingNormalized &&
                         observation.source in PrimarySource.ACTIVE_PRIMARY_SOURCES
                 }.map { it.observation }
@@ -896,7 +896,7 @@ class BulkSourceReservoirCoordinator(
                         )
                         when (parsed) {
                             is SourceFetchResult.Found -> {
-                                if (parsed.capture.observation.identity == identity &&
+                                if (parsed.capture.observation.identity.identifiesSameScheduledDraw(identity) &&
                                     HttpAgeHeaderValidator.inspect(parsed.capture.responseHeaders) !is HttpAgeHeaderStatus.Invalid
                                 ) {
                                     captures[source] = parsed.capture
@@ -942,7 +942,7 @@ class BulkSourceReservoirCoordinator(
                 captures.values.forEach { capture ->
                     val alreadyStored = evidenceStore.findRecords { observation ->
                         observation.source == capture.observation.source &&
-                            observation.identity == capture.observation.identity &&
+                            observation.identity.identifiesSameScheduledDraw(capture.observation.identity) &&
                             observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
                             observation.normalizedResult == capture.observation.normalizedResult
                     }.isNotEmpty()
@@ -1113,7 +1113,7 @@ class BulkSourceReservoirCoordinator(
     private fun reuseExistingEvidence(capture: PrimarySourceCapture): PrimarySourceCapture {
         val existing = evidenceStore.findRecords { observation ->
             observation.source == capture.observation.source &&
-                observation.identity == capture.observation.identity &&
+                observation.identity.identifiesSameScheduledDraw(capture.observation.identity) &&
                 observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
                 observation.normalizedResult == capture.observation.normalizedResult
         }.maxByOrNull { it.observation.retrievedAt } ?: return capture
