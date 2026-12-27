@@ -675,17 +675,15 @@ class BulkSourceReservoirCoordinator(
             }
         }.toMap()
         val ambiguousNumericDrawIds = identitiesByNumericDrawId.keys - resolvedIdentityByNumericDrawId.keys
-        // Numeric keys are for conflict grouping only. Keep provider-issued ID strings
-        // unchanged in diagnostics so leading zeroes remain visible to operators.
+        // All observed official mã kỳ remain in the RAW sequence, including IDs
+        // whose result/date metadata is unresolved. Only resolved identities may
+        // proceed to Canonical admission.
         val ambiguousDrawIdLabels = identitiesByNumericDrawId
             .filterKeys { it in ambiguousNumericDrawIds }
-            .values
-            .flatten()
-            .map { it.observation.identity.drawId }
-            .distinct()
-            .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
+            .keys
+            .sorted()
+            .mapNotNull { DrawIdSequenceAuditor.displayDrawId(it.toString()) }
         val selectedNumericDrawIdsLatestFirst = identitiesByNumericDrawId.keys
-            .filterNot { it in ambiguousNumericDrawIds }
             .sorted()
             .asReversed()
             .take(maxRecordsPerProduct)
@@ -704,22 +702,22 @@ class BulkSourceReservoirCoordinator(
             return UpdateAllGamesSessionOutcome(
                 disposition = UpdateAllGamesDisposition.FAILED,
                 plan = initialPlan,
-                errorMessage = "Không nguồn nào cung cấp được mã kỳ tự nhiên, không mơ hồ để phân tích.",
+                errorMessage = "Không nguồn nào cung cấp được mã kỳ tự nhiên.",
                 backfillCounts = UpdateAllGamesCounts(failed = 1),
                 summaryMessage = "BỂ DỮ LIỆU DỪNG: không có mã kỳ hợp lệ. " +
                     indexOutcomes.entries.joinToString { "${it.key.name}=${it.value}" } +
-                    "; mã kỳ mơ hồ bị loại: " + ambiguousDrawIdLabels.joinToString(",").ifBlank { "none" }
+                    "; mã kỳ chờ xác minh kết quả/ngày/phiên: " + ambiguousDrawIdLabels.joinToString(",").ifBlank { "none" }
             )
         }
 
         val identities = selectedNumericDrawIdsLatestFirst.mapNotNull { numericDrawId ->
             resolvedIdentityByNumericDrawId[numericDrawId]
         }.distinct()
-        // SyncDatePlanner consumes provider Draw ID strings, not numeric sort keys.
-        // Keep the normalized source IDs here after numeric ordering/deduplication.
-        val drawIdsLatestFirst = identities
-            .map { it.drawId }
-            .distinctBy { it.toBigInteger() }
+        // SyncDatePlanner consumes the observed official mã kỳ sequence, not
+        // only identities whose date/slot metadata already reached quorum.
+        val drawIdsLatestFirst = selectedNumericDrawIdsLatestFirst.mapNotNull {
+            DrawIdSequenceAuditor.canonicalDrawId(it.toString())
+        }
         val capturesByIdentity = identities.associateWith { identity ->
             eligibleCapturesByNumericDrawId[identity.drawId.toBigInteger()]
                 .orEmpty()
