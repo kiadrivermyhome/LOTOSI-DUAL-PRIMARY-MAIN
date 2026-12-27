@@ -62,7 +62,8 @@ class TrainingHistoryWindowPolicyTest {
     @Test
     fun inputWindowReturnsCanonicalMãKỳEvenWhenRawRowsHaveNoZeroPadding() {
         val rawRows = (1..170).mapIndexed { index, id ->
-            draw("MEGA_6_45", id.toString(), index)
+            val inputId = if (id == 10) "#00010" else id.toString()
+            draw("MEGA_6_45", inputId, index)
         }
         val selected = TrainingHistoryWindowPolicy.selectInputWindow(
             "MEGA_6_45",
