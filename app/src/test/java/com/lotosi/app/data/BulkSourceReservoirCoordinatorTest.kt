@@ -448,13 +448,45 @@ class BulkSourceReservoirCoordinatorTest {
         val fetcher = object : PrimarySourceHttpFetcher {
             override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
                 requests += source to requestedUrl
-                return PrimarySourceHttpResult.Success(
+                val isVietVuDanh = source == PrimarySource.VIETVUDANH_GITHUB
+                val productId = when {
+                    requestedUrl.endsWith("power645.jsonl") -> "MEGA_6_45"
+                    requestedUrl.endsWith("power655.jsonl") -> "POWER_6_55"
+                    requestedUrl.endsWith("power535.jsonl") -> "LOTTO_5_35"
+                    requestedUrl.endsWith("3d_pro.jsonl") -> "MAX_3D_PRO"
+                    requestedUrl.endsWith("3d.jsonl") -> "MAX_3D"
+                    else -> null
+                }
+                val body = if (isVietVuDanh && productId != null) {
+                    val drawIds = if (productId == "LOTTO_5_35") {
+                        listOf("01040", "01041")
+                    } else {
+                        listOf(idFor(productId))
+                    }
+                    drawIds.joinToString("\\n") { drawId ->
+                        val resultJson = when (val result = payload(productId)) {
+                            is LotteryResultPayload.NumberDraw ->
+                                (result.mainNumbers + listOfNotNull(result.specialNumber))
+                                    .joinToString(",", prefix = "[", postfix = "]") { it }
+                            is LotteryResultPayload.ThreeDigitDraw ->
+                                result.prizeGroups.toSortedMap().entries.joinToString(
+                                    ",", prefix = "{", postfix = "}"
+                                ) { (prize, values) ->
+                                    "\\"$prize\\":[${values.joinToString(",") { "\\u0022$it\\u0022" }}]"
+                                }
+                        }
+                        """{"id":"${drawId.trimStart('0')}","date":"2026-12-11","result":$resultJson}"""
+                    }.toByteArray(Charsets.UTF_8)
+                } else {
+                    "<html>raw index</html>".toByteArray()
+                }
+                PrimarySourceHttpResult.Success(
                     PrimarySourceHttpResponse(
                         requestedUrl = requestedUrl,
                         finalUrl = requestedUrl,
                         statusCode = 200,
-                        contentType = "text/html",
-                        body = "<html>raw index</html>".toByteArray(),
+                        contentType = if (isVietVuDanh) "application/x-ndjson" else "text/html",
+                        body = body,
                         responseHeaders = mapOf("age" to "0")
                     )
                 )
