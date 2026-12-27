@@ -186,7 +186,8 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
     }
 
     override fun save(record: VerifiedPoolRecord): CanonicalDrawWriteResult {
-        val identity = record.identity
+        val identity = runCatching { record.identity.canonicalized() }.getOrNull()
+            ?: return CanonicalDrawWriteResult.CONFLICT_REJECTED
         val payloadKind = when (record.payload) {
             is LotteryResultPayload.NumberDraw -> "NUMBER_DRAW"
             is LotteryResultPayload.ThreeDigitDraw -> "THREE_DIGIT_DRAW"
@@ -217,8 +218,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 )
             }
             if (sameNumericIdMetadata != null &&
-                (sameNumericIdMetadata.first != identity.drawId ||
-                    sameNumericIdMetadata.second != identity.drawAt.toEpochMilli() ||
+                (sameNumericIdMetadata.second != identity.drawAt.toEpochMilli() ||
                     sameNumericIdMetadata.third != identity.drawSlot)
             ) {
                 return CanonicalDrawWriteResult.CONFLICT_REJECTED
@@ -228,7 +228,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 """
                 SELECT pool_id, payload_kind, payload_data, verification_status
                 FROM canonical_draws
-                WHERE product_id = ? AND draw_id = ? AND draw_at_epoch_ms = ? AND draw_slot = ?
+                WHERE product_id = ? AND ltrim(draw_id, '0') = ltrim(?, '0') AND draw_at_epoch_ms = ? AND draw_slot = ?
                 """.trimIndent(),
                 key
             ).use { cursor ->
@@ -330,7 +330,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                         drawId = cursor.getString(1),
                         drawAt = java.time.Instant.ofEpochMilli(cursor.getLong(2)),
                         drawSlot = cursor.getString(3)
-                    )
+                    ).canonicalized()
                     val payload = decodePayload(identity.productId, cursor.getString(5), cursor.getString(6))
                     val poolId = cursor.getString(4)
                     val verificationStatus = cursor.getString(7)
@@ -467,7 +467,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
             val values = ContentValues().apply {
                 put("attempt_id", audit.attemptId)
                 put("product_id", audit.identity.productId)
-                put("draw_id", audit.identity.drawId)
+                put("draw_id", audit.identity.canonicalized().drawId)
                 put("draw_at_epoch_ms", audit.identity.drawAt.toEpochMilli())
                 put("draw_slot", audit.identity.drawSlot)
                 put("evaluated_at_iso", audit.evaluatedAt.toString())
@@ -509,7 +509,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
         val attemptIds = db.rawQuery(
             """
             SELECT attempt_id FROM source_reconciliation_audits
-            WHERE product_id = ? AND draw_id = ? AND draw_at_epoch_ms = ? AND draw_slot = ?
+            WHERE product_id = ? AND ltrim(draw_id, '0') = ltrim(?, '0') AND draw_at_epoch_ms = ? AND draw_slot = ?
             ORDER BY evaluated_at_iso ASC, attempt_id ASC
             """.trimIndent(),
             arrayOf(
@@ -546,7 +546,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     cursor.getString(1),
                     java.time.Instant.ofEpochMilli(cursor.getLong(2)),
                     cursor.getString(3)
-                )
+                ).canonicalized()
                 val verification = cursor.getString(5)?.let { status ->
                     VerificationDecision(
                         status = VerificationStatus.valueOf(status),
@@ -703,7 +703,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
             db.rawQuery(
                 """
                 SELECT source_id, evidence_sha256 FROM canonical_draw_evidence
-                WHERE product_id = ? AND draw_id = ? AND draw_at_epoch_ms = ? AND draw_slot = ?
+                WHERE product_id = ? AND ltrim(draw_id, '0') = ltrim(?, '0') AND draw_at_epoch_ms = ? AND draw_slot = ?
                 """.trimIndent(),
                 key
             ).use { cursor ->
