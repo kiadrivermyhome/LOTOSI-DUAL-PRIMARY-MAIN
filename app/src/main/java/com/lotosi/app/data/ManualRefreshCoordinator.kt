@@ -153,7 +153,19 @@ class ManualRefreshCoordinator(
                 is SourceFetchResult.Invalid ->
                     outcomes[adapter.source] = "INVALID: ${result.reason}"
                 is SourceFetchResult.Found -> {
-                    val capture = result.capture
+                    val sourceCapture = result.capture
+                    val sourceDrawCode = DrawIdSequenceAuditor.parseDrawIdInput(
+                        sourceCapture.observation.identity.drawId
+                    )
+                    if (sourceDrawCode == null) {
+                        outcomes[adapter.source] = "INVALID: provider did not supply a natural official mã kỳ."
+                        return@forEach
+                    }
+                    val capture = sourceCapture.copy(
+                        observation = sourceCapture.observation.copy(
+                            identity = sourceCapture.observation.identity.copy(drawId = sourceDrawCode)
+                        )
+                    )
                     val observation = capture.observation
                     if (HttpAgeHeaderValidator.inspect(capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
                         outcomes[adapter.source] =
