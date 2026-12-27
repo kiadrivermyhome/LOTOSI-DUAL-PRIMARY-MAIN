@@ -200,17 +200,20 @@ class LotteryFeatureSequenceTensor(
     val semanticCatalogId: String,
     val sourceSnapshotId: String,
     val sourceHistoryFingerprint: String,
-    val targetIdentity: DrawIdentity,
+    targetIdentity: DrawIdentity,
     dimensions: List<Int>,
     fieldIds: List<String>,
     windowTargetIdentities: List<DrawIdentity>,
     sourceDrawsByStep: List<List<DrawIdentity>>,
     values: List<Double>
 ) {
+    val targetIdentity: DrawIdentity = targetIdentity.canonicalized()
     val dimensions: List<Int> = dimensions.toList()
     val fieldIds: List<String> = fieldIds.toList()
-    val windowTargetIdentities: List<DrawIdentity> = windowTargetIdentities.toList()
-    val sourceDrawsByStep: List<List<DrawIdentity>> = sourceDrawsByStep.map { it.toList() }
+    val windowTargetIdentities: List<DrawIdentity> =
+        windowTargetIdentities.map { it.canonicalized() }
+    val sourceDrawsByStep: List<List<DrawIdentity>> =
+        sourceDrawsByStep.map { row -> row.map { it.canonicalized() } }
     val values: List<Double> = values.toList()
 
     init {
