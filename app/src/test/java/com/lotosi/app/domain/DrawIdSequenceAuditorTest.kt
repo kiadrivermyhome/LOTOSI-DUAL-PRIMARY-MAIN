@@ -51,6 +51,29 @@ class DrawIdSequenceAuditorTest {
     }
 
     @Test
+    fun officialDrawIdIsTheFiveDigitMãKỳAndHashIsDisplayOnly() {
+        assertEquals("01437", DrawIdSequenceAuditor.canonicalDrawId("1437"))
+        assertEquals("01437", DrawIdSequenceAuditor.canonicalDrawId("01437"))
+        assertEquals("#01437", DrawIdSequenceAuditor.displayDrawId("1437"))
+        assertEquals("POWER_6_55#01437", DrawIdSequenceAuditor.officialDrawKey("POWER_6_55", "1437"))
+        assertEquals(null, DrawIdSequenceAuditor.officialDrawKey("", "1437"))
+        assertEquals(null, DrawIdSequenceAuditor.canonicalDrawId("#01437"))
+    }
+
+    @Test
+    fun canonicalMãKỳDoesNotTreatProviderPaddingAsDifferentDrawIds() {
+        val audit = DrawIdSequenceAuditor.audit(
+            "POWER_6_55",
+            listOf("01436", "1437", "01438")
+        )
+        assertTrue(audit.isContiguous)
+        assertEquals("01436", audit.firstDrawId)
+        assertEquals("01438", audit.lastDrawId)
+        assertEquals(0L, audit.missingDrawIdCount)
+        assertTrue(audit.duplicateDrawIds.isEmpty())
+    }
+
+    @Test
     fun rejectsZeroNonnumericAndWhitespaceCodes() {
         val audit = DrawIdSequenceAuditor.audit(
             "MAX_3D_PRO",
