@@ -100,6 +100,41 @@ class RawWebsiteCaptureClientTest {
         )
     }
 
+    @Test
+    fun persistsAndReplaysVietVuDanhJsonlAsAnApprovedRawDiscoveryCapture() {
+        val directory = temporaryFolder.newFolder()
+        val store = FileRawWebsiteCaptureRepository(directory)
+        val clientWithStore = RawWebsiteCaptureClient(captureStore = store)
+        val url = VietVuDanhJsonlParser.urlFor("POWER_6_55")
+        val body = """{"id":"1437","date":"2026-12-25","result":[4,27,37,39,42,49]}"""
+            .toByteArray(Charsets.UTF_8)
+        val capture = RawWebsiteCapture(
+            requestedUrl = url,
+            finalUrl = url,
+            retrievedAt = Instant.parse("2026-12-25T12:00:00Z"),
+            httpStatus = 200,
+            contentType = "application/x-ndjson",
+            responseHeaders = emptyMap(),
+            body = body,
+            sha256 = digest(body),
+            source = PrimarySource.VIETVUDANH_GITHUB,
+            productId = "POWER_6_55",
+            role = RawWebsiteCaptureRole.DISCOVERY_INDEX,
+            identity = null
+        )
+
+        store.append(capture)
+        val replay = clientWithStore.readPersistedCaptures(
+            PrimarySource.VIETVUDANH_GITHUB,
+            "POWER_6_55"
+        )
+
+        assertEquals(1, replay.size)
+        assertEquals(capture.sha256, replay.single().sha256)
+        assertTrue(replay.single().body.contentEquals(body))
+        assertEquals(RawWebsiteCaptureRole.DISCOVERY_INDEX, replay.single().role)
+    }
+
     @Test fun rejectsNonPublicIpv4AndIpv6LiteralsBeforeRequest() {
         listOf(
             "https://127.0.0.1/",
