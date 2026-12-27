@@ -579,10 +579,10 @@ class BulkSourceReservoirCoordinator(
         }
         if (rawEvidenceRecordsAppended > 0) onDataChanged()
 
-        // Resolve each numeric provider Draw ID by a source-level identity quorum.
-        // One provider with a bad date/slot must not erase a draw corroborated by
-        // two independent providers. Each source gets one vote only if its own
-        // records for that numeric ID agree on exactly one DrawIdentity.
+        // Draw ID is the official product-scoped mã kỳ. Vote on its result
+        // independently of date/session metadata: dates never create a second ID.
+        // A provider with internally conflicting payloads cannot vote.
+        data class DrawMetadataKey(val drawDate: java.time.LocalDate, val drawSlot: String)
         val candidateIndexCaptures = indexCaptures.filter {
             it.observation.source in PrimarySource.ACTIVE_PRIMARY_SOURCES
         }
@@ -591,46 +591,87 @@ class BulkSourceReservoirCoordinator(
             .groupBy { it.observation.identity.drawId.toBigInteger() }
         val eligibleCapturesByNumericDrawId = linkedMapOf<java.math.BigInteger, List<PrimarySourceCapture>>()
         val resolvedIdentityByNumericDrawId = identitiesByNumericDrawId.mapNotNull { (numericId, captures) ->
-            // A provider contributes only when all of its records for this natural
-            // Draw ID agree on both identity and result. Keep that exact eligible
-            // subset for Manual Refresh; never re-introduce rejected same-source
-            // conflicts through a later associateBy(source) projection.
+            // One independent source = one result vote, even when repeated captures
+            // exist. Date/slot are a separate metadata vote and do not alter the ID.
             val eligibleBySource = captures.groupBy { it.observation.source }.mapNotNull { (source, providerCaptures) ->
-                val providerRecords = providerCaptures.map {
-                    it.observation.identity to it.observation.normalizedResult
+                val providerResults = providerCaptures.map {
+                    it.observation.normalizedResult
                 }.distinct()
-                if (providerRecords.size != 1) {
+                if (providerResults.size != 1) {
                     null
                 } else {
-                    val (identity, normalizedResult) = providerRecords.single()
-                    source to providerCaptures.filter {
-                        it.observation.identity == identity &&
-                            it.observation.normalizedResult == normalizedResult
-                    }
+                    val metadataKeys = providerCaptures.map {
+                        DrawMetadataKey(
+                            it.observation.identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate(),
+                            it.observation.identity.drawSlot
+                        )
+                    }.distinct()
+                    source to Triple(
+                        providerResults.single(),
+                        metadataKeys.singleOrNull(),
+                        providerCaptures
+                    )
                 }
             }
-            val sourceVotes = eligibleBySource.map { (source, sourceCaptures) ->
-                source to sourceCaptures.first().observation.identity
-            }
-            val ranked = sourceVotes.groupBy({ it.second }, { it.first })
+
+            val resultRanking = eligibleBySource.entries
+                .groupBy({ it.value.first }, { it.key })
                 .mapValues { (_, sources) -> sources.distinct().size }
                 .entries.sortedByDescending { it.value }
-            val winner = ranked.firstOrNull()
-            val hasIdentityConflict = ranked.size > 1
-            val accepted = winner != null && (
-                !hasIdentityConflict ||
-                    (winner.value >= PrimarySource.MINIMUM_PRIMARY_QUORUM &&
-                        ranked.count { it.value == winner.value } == 1)
-                )
-            if (!accepted) {
+            val winningResult = resultRanking.firstOrNull()
+            val hasUniqueResultQuorum = winningResult != null &&
+                winningResult.value >= PrimarySource.MINIMUM_PRIMARY_QUORUM &&
+                resultRanking.count { it.value == winningResult.value } == 1
+
+            if (!hasUniqueResultQuorum) {
                 null
             } else {
-                eligibleCapturesByNumericDrawId[numericId] = eligibleBySource
-                    .filter { (_, sourceCaptures) ->
-                        sourceCaptures.first().observation.identity == winner!!.key
+                val agreeingResultSources = eligibleBySource.filterValues {
+                    it.first == winningResult!!.key
+                }
+                // Resolve date/session only after the official mã kỳ and result
+                // have a source quorum. A single date outlier cannot split the ID.
+                val metadataRanking = agreeingResultSources.mapNotNull { (source, value) ->
+                    value.second?.let { metadata -> source to metadata }
+                }.groupBy({ it.second }, { it.first })
+                    .mapValues { (_, sources) -> sources.distinct().size }
+                    .entries.sortedByDescending { it.value }
+                val winningMetadata = metadataRanking.firstOrNull()
+                val hasUniqueMetadataQuorum = winningMetadata != null &&
+                    winningMetadata.value >= PrimarySource.MINIMUM_PRIMARY_QUORUM &&
+                    metadataRanking.count { it.value == winningMetadata.value } == 1
+
+                if (!hasUniqueMetadataQuorum) {
+                    null
+                } else {
+                    val metadataSources = agreeingResultSources.filterValues {
+                        it.second == winningMetadata!!.key
                     }
-                    .flatMap { (_, sourceCaptures) -> sourceCaptures }
-                numericId to winner!!.key
+                    val firstCapture = metadataSources.values.first().third.first()
+                    val canonicalDrawId = DrawIdSequenceAuditor.canonicalDrawId(
+                        firstCapture.observation.identity.drawId
+                    ) ?: return@mapNotNull null
+                    val resolvedIdentity = firstCapture.observation.identity.copy(
+                        drawId = canonicalDrawId
+                    )
+                    eligibleCapturesByNumericDrawId[numericId] = metadataSources.values
+                        .flatMap { it.third }
+                        .filter { capture ->
+                            DrawMetadataKey(
+                                capture.observation.identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate(),
+                                capture.observation.identity.drawSlot
+                            ) == winningMetadata.key
+                        }
+                        .map { capture ->
+                            // The provider's original ID remains in raw evidence;
+                            // the cross-source identity stores the canonical #xxxxx
+                            // mã kỳ digits (without the display-only # prefix).
+                            capture.copy(
+                                observation = capture.observation.copy(identity = resolvedIdentity)
+                            )
+                        }
+                    numericId to resolvedIdentity
+                }
             }
         }.toMap()
         val ambiguousNumericDrawIds = identitiesByNumericDrawId.keys - resolvedIdentityByNumericDrawId.keys
