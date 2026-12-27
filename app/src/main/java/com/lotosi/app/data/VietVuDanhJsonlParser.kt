@@ -88,14 +88,20 @@ object VietVuDanhJsonlParser {
     }
 
     fun toCapture(record: Record, identity: DrawIdentity, retrievedAt: Instant): PrimarySourceCapture {
-        require(identity.productId == record.productId && identity.drawId == record.drawId)
-        require(identity.drawAt.atZone(com.lotosi.app.domain.LOTOSITime.zoneId).toLocalDate() == record.drawDate)
+        require(identity.productId == record.productId)
+        require(identity.officialDrawCode == DrawIdSequenceAuditor.canonicalDrawId(record.drawId)) {
+            "VietVuDanh record does not match the official product-scoped mã kỳ."
+        }
+        require(identity.drawAt.atZone(com.lotosi.app.domain.LOTOSITime.zoneId).toLocalDate() == record.drawDate) {
+            "VietVuDanh date metadata does not match the independently resolved draw date."
+        }
+        val boundIdentity = identity.copy(drawId = requireNotNull(identity.officialDrawCode))
         val sourceUrl = urlFor(record.productId)
         val digest = sha256(record.rawLine)
         return PrimarySourceCapture(
             observation = SourceObservation(
                 source = PrimarySource.VIETVUDANH_GITHUB,
-                identity = identity,
+                identity = boundIdentity,
                 normalizedResult = record.normalizedResult,
                 retrievedAt = retrievedAt,
                 parserVersion = "vietvudanh-ndjson-v1",
