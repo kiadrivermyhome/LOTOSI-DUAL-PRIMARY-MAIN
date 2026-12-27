@@ -565,7 +565,41 @@ class BulkSourceReservoirCoordinatorTest {
             manualRefresh = manual,
             historyReader = EmptyCanonicalHistoryReader(),
             clock = clock,
-            maxRecordsPerProduct = 200
+            maxRecordsPerProduct = 200,
+            // This coordinator test runs on the plain JVM, where Android's
+            // platform org.json stubs intentionally return null. The actual
+            // JSONL parser is covered by androidTest; inject equivalent typed
+            // records here so this test focuses on source quorum and ID binding.
+            vietVuDanhRecordsReader = { productId, _ ->
+                val drawIds = if (productId == "LOTTO_5_35") {
+                    listOf("01040", "01041")
+                } else {
+                    listOf(idFor(productId))
+                }
+                drawIds.map { drawId ->
+                    val rowPayload = payload(productId)
+                    val resultJson = when (rowPayload) {
+                        is LotteryResultPayload.NumberDraw ->
+                            (rowPayload.mainNumbers + listOfNotNull(rowPayload.specialNumber))
+                                .joinToString(",", prefix = "[", postfix = "]")
+                        is LotteryResultPayload.ThreeDigitDraw ->
+                            rowPayload.prizeGroups.toSortedMap().entries.joinToString(
+                                ",", prefix = "{", postfix = "}"
+                            ) { (prize, values) ->
+                                "\\"$prize\\":[${values.joinToString(",") { value -> "\\"$value\\"" }}]"
+                            }
+                    }
+                    val rawLine = """{"id":"${drawId.toLong()}","date":"2026-12-11","result":$resultJson}"""
+                    VietVuDanhJsonlParser.Record(
+                        productId = productId,
+                        drawId = drawId,
+                        drawDate = java.time.LocalDate.parse("2026-12-11"),
+                        payload = rowPayload,
+                        normalizedResult = normalized(rowPayload),
+                        rawLine = rawLine.toByteArray(Charsets.UTF_8)
+                    )
+                }
+            }
         )
 
         val result = coordinator.run { event ->
