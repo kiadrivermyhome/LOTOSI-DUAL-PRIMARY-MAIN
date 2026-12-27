@@ -99,7 +99,7 @@ object ForecastReceiptCodec {
 
     fun create(request: ForecastReceiptRequest): ForecastReceipt {
         val normalizedRequest = request.copy(
-            targetDrawId = normalizedRequest.targetDrawId?.let { DrawIdSequenceAuditor.parseDrawIdInput(it) }
+            targetDrawId = request.targetDrawId?.let { DrawIdSequenceAuditor.parseDrawIdInput(it) }
         )
         validateRequest(normalizedRequest)?.let { error(it) }
         val bytes = encodeRequest(normalizedRequest)
