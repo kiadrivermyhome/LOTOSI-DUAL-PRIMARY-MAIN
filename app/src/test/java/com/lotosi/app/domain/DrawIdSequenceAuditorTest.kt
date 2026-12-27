@@ -88,6 +88,8 @@ class DrawIdSequenceAuditorTest {
         assertEquals("01437", DrawIdSequenceAuditor.parseDrawIdInput("#01437"))
         assertEquals("01437", DrawIdSequenceAuditor.parseDrawIdInput("1437"))
         assertEquals("01437", DrawIdSequenceAuditor.parseDrawIdInput("  #1437  "))
+        assertEquals("#01437", DrawIdSequenceAuditor.displayDrawId("#1437"))
+        assertEquals("POWER_6_55#01437", DrawIdSequenceAuditor.officialDrawKey("POWER_6_55", "#1437"))
         assertEquals(null, DrawIdSequenceAuditor.parseDrawIdInput("##01437"))
         assertEquals(null, DrawIdSequenceAuditor.parseDrawIdInput("#0"))
     }
