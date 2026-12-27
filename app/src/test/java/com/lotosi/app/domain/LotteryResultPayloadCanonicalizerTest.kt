@@ -69,6 +69,22 @@ class LotteryResultPayloadCanonicalizerTest {
     }
 
     @Test
+    fun legacySpecialSuffixMustMatchTheProductsOptionalMetadataRules() {
+        assertEquals(null, LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+            "MEGA_6_45", "4,27,37,39,42,45|S:3"
+        ))
+        assertEquals(null, LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+            "POWER_6_55", "4,27,37,39,42,49|S:56"
+        ))
+        assertEquals(null, LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+            "LOTTO_5_35", "3,12,18,28,33|S:13"
+        ))
+        assertEquals(null, LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+            "LOTTO_5_35", "3,12,18,28,33|S:7|EXTRA"
+        ))
+    }
+
+    @Test
     fun legacyThreeDigitKeysRetainRepeatedValuesDuringReadNormalization() {
         val stored =
             "THIRD:020,019,018,017,016,015,014,013|" +
