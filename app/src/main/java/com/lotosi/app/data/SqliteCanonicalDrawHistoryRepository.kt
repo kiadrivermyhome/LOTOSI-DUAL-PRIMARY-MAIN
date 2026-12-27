@@ -451,43 +451,49 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
      * of whether a canonical draw was admitted.
      */
     override fun append(audit: SourceReconciliationAudit): String {
+        val canonicalAudit = audit.copy(
+            identity = canonicalAudit.identity.canonicalized(),
+            observationsBySource = canonicalAudit.observationsBySource.mapValues { (_, observation) ->
+                observation.copy(identity = observation.identity.canonicalized())
+            }
+        )
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val existing = readReconciliationAudit(db, audit.attemptId)
+            val existing = readReconciliationAudit(db, canonicalAudit.attemptId)
             if (existing != null) {
                 require(existing == audit) {
                     "Reconciliation attempt ID already exists with different content."
                 }
                 db.setTransactionSuccessful()
-                return audit.attemptId
+                return canonicalAudit.attemptId
             }
 
-            val decision = audit.verification
+            val decision = canonicalAudit.verification
             val values = ContentValues().apply {
-                put("attempt_id", audit.attemptId)
-                put("product_id", audit.identity.productId)
-                put("draw_id", audit.identity.canonicalized().drawId)
-                put("draw_at_epoch_ms", audit.identity.drawAt.toEpochMilli())
-                put("draw_slot", audit.identity.drawSlot)
-                put("evaluated_at_iso", audit.evaluatedAt.toString())
+                put("attempt_id", canonicalAudit.attemptId)
+                put("product_id", canonicalAudit.identity.productId)
+                put("draw_id", canonicalAudit.identity.canonicalized().drawId)
+                put("draw_at_epoch_ms", canonicalAudit.identity.drawAt.toEpochMilli())
+                put("draw_slot", canonicalAudit.identity.drawSlot)
+                put("evaluated_at_iso", canonicalAudit.evaluatedAt.toString())
                 put("verification_status", decision?.status?.name)
                 put("training_eligible", if (decision?.trainingEligible == true) 1 else 0)
                 put("agreeing_sources", encodeSourceSet(decision?.agreeingSources.orEmpty()))
                 put("dissenting_sources", encodeSourceSet(decision?.dissentingSources.orEmpty()))
                 put("unusable_sources", encodeSourceSet(decision?.unusableSources.orEmpty()))
                 put("verification_reason", decision?.reason.orEmpty())
-                put("detail", audit.detail)
+                put("detail", canonicalAudit.detail)
             }
             db.insertOrThrow("source_reconciliation_audits", null, values)
 
-            audit.sourceOutcomes.entries.sortedBy { it.key.name }.forEach { (source, outcome) ->
-                val observation = audit.observationsBySource[source]
+            canonicalAudit.sourceOutcomes.entries.sortedBy { it.key.name }.forEach { (source, outcome) ->
+                val observation = canonicalAudit.observationsBySource[source]
                 val evidence = ContentValues().apply {
-                    put("attempt_id", audit.attemptId)
+                    put("attempt_id", canonicalAudit.attemptId)
                     put("source_id", source.name)
                     put("outcome", outcome)
-                    put("evidence_record_id", audit.evidenceRecordIdsBySource[source])
+                    put("evidence_record_id", canonicalAudit.evidenceRecordIdsBySource[source])
                     put("normalized_result", observation?.normalizedResult)
                     put("retrieved_at_iso", observation?.retrievedAt?.toString())
                     put("parser_version", observation?.parserVersion)
@@ -496,7 +502,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 db.insertOrThrow("source_reconciliation_source_audits", null, evidence)
             }
             db.setTransactionSuccessful()
-            return audit.attemptId
+            return canonicalAudit.attemptId
         } finally {
             db.endTransaction()
         }
@@ -505,6 +511,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
     override fun readForIdentity(
         identity: com.lotosi.app.domain.DrawIdentity
     ): List<SourceReconciliationAudit> {
+        val canonicalIdentity = runCatching { identity.canonicalized() }.getOrNull() ?: return emptyList()
         val db = readableDatabase
         val attemptIds = db.rawQuery(
             """
@@ -513,10 +520,10 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
             ORDER BY evaluated_at_iso ASC, attempt_id ASC
             """.trimIndent(),
             arrayOf(
-                identity.productId,
-                identity.drawId,
-                identity.drawAt.toEpochMilli().toString(),
-                identity.drawSlot
+                canonicalIdentity.productId,
+                canonicalIdentity.drawId,
+                canonicalIdentity.drawAt.toEpochMilli().toString(),
+                canonicalIdentity.drawSlot
             )
         ).use { cursor ->
             buildList {
