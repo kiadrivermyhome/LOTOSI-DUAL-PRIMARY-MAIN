@@ -90,7 +90,7 @@ class VietVuDanhJsonlParserTest {
     }
 
     @Test
-    fun rejectsDuplicateNaturalDrawIdentityInTheSameDataset() {
+    fun rejectsDuplicateNaturalDrawIdEvenWhenDatesDiffer() {
         val duplicate = listOf(
             row(1432, "[1,2,3,4,5,6]", "2026-12-11"),
             row(1432, "[1,2,3,4,5,7]", "2026-12-12")
