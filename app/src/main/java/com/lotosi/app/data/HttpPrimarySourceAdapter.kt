@@ -144,12 +144,18 @@ class HttpPrimarySourceAdapter(
         if (source == PrimarySource.VIETVUDANH_GITHUB) {
             persistedVietVuDanhCapture(identity)?.let { return it }
             return when (val response = fetchVietVuDanhFile(identity.productId)) {
-                is PrimarySourceHttpResult.Success -> parseVietVuDanhForIdentity(
-                    productId = identity.productId,
-                    targetIdentity = identity,
-                    body = response.response.body,
-                    retrievedAt = clock()
-                )
+                is PrimarySourceHttpResult.Success -> {
+                    if (HttpAgeHeaderValidator.inspect(response.response.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                        SourceFetchResult.Invalid("VietVuDanh response has invalid Age metadata.")
+                    } else {
+                        parseVietVuDanhForIdentity(
+                            productId = identity.productId,
+                            targetIdentity = identity,
+                            body = response.response.body,
+                            retrievedAt = clock()
+                        )
+                    }
+                }
                 PrimarySourceHttpResult.NotPublished -> SourceFetchResult.NotPublished
                 is PrimarySourceHttpResult.Unavailable -> SourceFetchResult.Unavailable(response.reason)
                 is PrimarySourceHttpResult.Invalid -> SourceFetchResult.Invalid(response.reason)
@@ -206,6 +212,9 @@ class HttpPrimarySourceAdapter(
         val response = fetchVietVuDanhFile(product.productId)
         return when (response) {
             is PrimarySourceHttpResult.Success -> {
+                if (HttpAgeHeaderValidator.inspect(response.response.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                    return SourceFetchResult.Invalid("VietVuDanh response has invalid Age metadata.")
+                }
                 val records = runCatching {
                     VietVuDanhJsonlParser.parse(product.productId, response.response.body)
                 }.getOrElse { error ->
@@ -378,11 +387,16 @@ class HttpPrimarySourceAdapter(
             return SourceFetchResult.Invalid("Persisted VietVuDanh line no longer reproduces its source result.")
         }
         return runCatching {
-            SourceFetchResult.Found(
-                VietVuDanhJsonlParser.toCapture(
-                    record, stored.observation.identity, stored.observation.retrievedAt
-                )
+            val restored = VietVuDanhJsonlParser.toCapture(
+                record, stored.observation.identity, stored.observation.retrievedAt
             )
+            if (restored.observation.sha256 != stored.observation.sha256 ||
+                restored.observation.identity != stored.observation.identity
+            ) {
+                SourceFetchResult.Invalid("Persisted VietVuDanh raw-line digest or identity does not match.")
+            } else {
+                SourceFetchResult.Found(restored)
+            }
         }.getOrElse {
             SourceFetchResult.Invalid("Persisted VietVuDanh identity could not be restored.")
         }
