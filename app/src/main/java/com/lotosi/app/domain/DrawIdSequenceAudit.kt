@@ -118,6 +118,13 @@ object DrawIdSequenceAuditor {
         return BigInteger(value).toString().padStart(5, '0')
     }
 
+    /**
+     * Parse a provider/operator input code. The optional leading '#' is a
+     * display prefix only; the canonical stored value is digits without '#'.
+     */
+    fun parseDrawIdInput(value: String): String? =
+        canonicalDrawId(value.trim().removePrefix("#"))
+
     /** Operator/UI label for an official draw code, e.g. 01437 -> #01437. */
     fun displayDrawId(value: String): String? =
         canonicalDrawId(value)?.let { "#$it" }
