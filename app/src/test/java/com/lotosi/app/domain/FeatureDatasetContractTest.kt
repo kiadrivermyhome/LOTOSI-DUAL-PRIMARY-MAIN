@@ -122,6 +122,38 @@ class FeatureDatasetContractTest {
     )
 
     @Test
+    fun legacyFeatureArtifactIsNormalizedOnlyInTheInMemoryTrainingView() {
+        val source = snapshot()
+        val legacyDataset = FeatureDataset(
+            datasetId = "",
+            schema = schema(),
+            sourceSnapshotId = source.snapshotId,
+            sourceHistoryFingerprint = source.historyFingerprint,
+            cutoffAt = source.cutoffAt,
+            samples = listOf(
+                FeatureSample(
+                    targetIdentity = DrawIdentity("MEGA_6_45", "1002", secondAt, "EVENING"),
+                    featureCutoffAt = firstAt,
+                    sourceDraws = listOf(
+                        DrawIdentity("MEGA_6_45", "1001", firstAt, "EVENING")
+                    ),
+                    values = listOf(1.25, 2.5)
+                )
+            ),
+            semanticCatalogId = null,
+            formatVersion = 1
+        )
+
+        val trainingView = FeatureDatasetCodec.canonicalizeForTraining(source, legacyDataset)
+
+        assertEquals(1, legacyDataset.formatVersion)
+        assertEquals("1002", legacyDataset.samples.single().targetIdentity.drawId)
+        assertEquals("01002", trainingView.samples.single().targetIdentity.drawId)
+        assertEquals("01001", trainingView.samples.single().sourceDraws.single().drawId)
+        assertEquals(FeatureDatasetCodec.FORMAT_VERSION, trainingView.formatVersion)
+    }
+
+    @Test
     fun featureDatasetAndArtifactPayloadLimitsAreAligned() {
         assertEquals(
             FeatureDatasetCodec.MAX_FEATURE_DATASET_BYTES,
