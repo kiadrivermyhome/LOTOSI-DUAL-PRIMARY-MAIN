@@ -102,9 +102,9 @@ class AdmittedNeuralTrainingPipeline(
             )
         }
         val admittedDraw = snapshot.draws.singleOrNull {
-            it.identity == admissionRequest.expectedIdentity
+            it.identity.identifiesSameScheduledDraw(admissionRequest.expectedIdentity)
         } ?: return blocked(
-            "Training blocked: dataset snapshot does not contain the exact admitted draw identity."
+            "Training blocked: dataset snapshot does not contain the exact admitted official mã kỳ/date/slot."
         )
         val expectedEvidenceReferences = admissionRequest.evidenceRecordIds.mapKeys { it.key.name }
         if (admittedDraw.payload != admissionRequest.payload ||
@@ -146,7 +146,10 @@ class AdmittedNeuralTrainingPipeline(
         ) {
             return blocked("Training blocked: feature artifact lineage does not match the admitted dataset snapshot.")
         }
-        if (featureDataset.samples.none { it.targetIdentity == admissionRequest.expectedIdentity }) {
+        if (featureDataset.samples.count {
+                it.targetIdentity.identifiesSameScheduledDraw(admissionRequest.expectedIdentity)
+            } != 1
+        ) {
             return blocked("Training blocked: feature dataset does not contain the exact admitted draw target.")
         }
 
