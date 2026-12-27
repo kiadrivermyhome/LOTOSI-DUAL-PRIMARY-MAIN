@@ -49,6 +49,10 @@ data class DrawIdentity(
         drawAt.atZone(LOTOSITime.zoneId).toLocalDate() ==
             other.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() &&
             drawSlot == other.drawSlot
+
+    /** Same product-scoped official mã kỳ with matching independently resolved date/session metadata. */
+    fun identifiesSameScheduledDraw(other: DrawIdentity): Boolean =
+        hasSameOfficialDrawId(other) && hasSameScheduleMetadata(other)
 }
 
 data class SourceObservation(
@@ -99,7 +103,7 @@ class TwoOfThreeVerifier { // Compatibility name; this verifier implements the 2
         val activeObservations = observations.filter {
             it.source in PrimarySource.ACTIVE_PRIMARY_SOURCES
         }
-        val matchingIdentity = activeObservations.filter { it.identity == expectedIdentity }
+        val matchingIdentity = activeObservations.filter { it.identity.identifiesSameScheduledDraw(expectedIdentity) }
         val groupedBySource = matchingIdentity.groupBy { it.source }
 
         val unusable = groupedBySource
