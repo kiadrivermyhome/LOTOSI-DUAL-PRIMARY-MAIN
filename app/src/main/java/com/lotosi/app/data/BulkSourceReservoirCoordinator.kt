@@ -60,7 +60,9 @@ class BulkSourceReservoirCoordinator(
     private val maxRecordsPerProduct: Int = DEFAULT_RECORDS_PER_PRODUCT,
     private val onDataChanged: () -> Unit = {},
     private val sourceIndexPollingGate: SourceIndexPollingGate = InMemorySourceIndexPollingGate(),
-    private val exactDrawLookupGate: ExactDrawLookupGate = InMemoryExactDrawLookupGate()
+    private val exactDrawLookupGate: ExactDrawLookupGate = InMemoryExactDrawLookupGate(),
+    private val vietVuDanhRecordsReader: (String, ByteArray) -> List<VietVuDanhJsonlParser.Record> =
+        VietVuDanhJsonlParser::parse
 ) : UpdateAllGamesRunner, UpdateAllGamesRunProgressSource {
     private val runMutex = Mutex()
     private val _runProgress = MutableStateFlow(UpdateAllGamesRunProgress())
@@ -510,7 +512,7 @@ class BulkSourceReservoirCoordinator(
                         indexOutcomes[source] = "VIETVUDANH_INVALID_AGE_METADATA"
                     } else {
                         val parseResult = runCatching {
-                            VietVuDanhJsonlParser.parse(product.productId, response.response.body)
+                            vietVuDanhRecordsReader(product.productId, response.response.body)
                         }
                         if (parseResult.isFailure) {
                             val error = requireNotNull(parseResult.exceptionOrNull())
