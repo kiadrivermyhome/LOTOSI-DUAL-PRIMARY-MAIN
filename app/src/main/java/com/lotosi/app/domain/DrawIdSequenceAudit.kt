@@ -125,14 +125,14 @@ object DrawIdSequenceAuditor {
     fun parseDrawIdInput(value: String): String? =
         canonicalDrawId(value.trim().removePrefix("#"))
 
-    /** Operator/UI label for an official draw code, e.g. 01437 -> #01437. */
+    /** Operator/UI label for an official draw code, accepts either 01437 or #01437. */
     fun displayDrawId(value: String): String? =
-        canonicalDrawId(value)?.let { "#$it" }
+        parseDrawIdInput(value)?.let { "#$it" }
 
     /** Product-scoped ID key. Date and draw session are deliberately not included. */
     fun officialDrawKey(productId: String, value: String): String? {
         if (productId.isBlank()) return null
-        return canonicalDrawId(value)?.let { "$productId#$it" }
+        return parseDrawIdInput(value)?.let { "$productId#$it" }
     }
 
     /** Compare provider-issued draw IDs numerically; zero padding is display only. */
