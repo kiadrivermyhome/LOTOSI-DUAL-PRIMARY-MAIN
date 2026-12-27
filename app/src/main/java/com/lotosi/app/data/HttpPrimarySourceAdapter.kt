@@ -152,7 +152,11 @@ class HttpPrimarySourceAdapter(
                             productId = identity.productId,
                             targetIdentity = identity,
                             body = response.response.body,
-                            retrievedAt = clock()
+                            retrievedAt = clock(),
+                            sourceUrl = response.response.finalUrl,
+                            requestedUrl = response.response.requestedUrl,
+                            httpStatusCode = response.response.statusCode,
+                            responseHeaders = response.response.responseHeaders
                         )
                     }
                 }
@@ -242,9 +246,13 @@ class HttpPrimarySourceAdapter(
                 runCatching {
                     SourceFetchResult.Found(
                         VietVuDanhJsonlParser.toCapture(
-                            record,
-                            identity.copy(drawId = record.drawId),
-                            clock()
+                            record = record,
+                            identity = identity.copy(drawId = record.drawId),
+                            retrievedAt = clock(),
+                            sourceUrl = response.response.finalUrl,
+                            requestedUrl = response.response.requestedUrl,
+                            httpStatusCode = response.response.statusCode,
+                            responseHeaders = response.response.responseHeaders
                         )
                     )
                 }.getOrElse { error ->
@@ -315,7 +323,11 @@ class HttpPrimarySourceAdapter(
         productId: String,
         targetIdentity: DrawIdentity,
         body: ByteArray,
-        retrievedAt: Instant
+        retrievedAt: Instant,
+        sourceUrl: String,
+        requestedUrl: String,
+        httpStatusCode: Int,
+        responseHeaders: Map<String, String>
     ): SourceFetchResult {
         val records = runCatching { VietVuDanhJsonlParser.parse(productId, body) }
             .getOrElse { error ->
@@ -334,9 +346,13 @@ class HttpPrimarySourceAdapter(
         return runCatching {
             SourceFetchResult.Found(
                 VietVuDanhJsonlParser.toCapture(
-                    record,
-                    targetIdentity.copy(drawId = record.drawId),
-                    retrievedAt
+                    record = record,
+                    identity = targetIdentity.copy(drawId = record.drawId),
+                    retrievedAt = retrievedAt,
+                    sourceUrl = sourceUrl,
+                    requestedUrl = requestedUrl,
+                    httpStatusCode = httpStatusCode,
+                    responseHeaders = responseHeaders
                 )
             )
         }.getOrElse { error ->
@@ -388,7 +404,13 @@ class HttpPrimarySourceAdapter(
         }
         return runCatching {
             val restored = VietVuDanhJsonlParser.toCapture(
-                record, stored.observation.identity, stored.observation.retrievedAt
+                record = record,
+                identity = stored.observation.identity,
+                retrievedAt = stored.observation.retrievedAt,
+                sourceUrl = stored.sourceUrl,
+                requestedUrl = stored.requestedUrl,
+                httpStatusCode = stored.httpStatusCode,
+                responseHeaders = stored.responseHeaders
             )
             if (restored.observation.sha256 != stored.observation.sha256 ||
                 restored.observation.identity != stored.observation.identity
