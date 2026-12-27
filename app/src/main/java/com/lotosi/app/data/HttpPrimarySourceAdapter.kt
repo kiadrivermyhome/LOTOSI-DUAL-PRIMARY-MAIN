@@ -1,6 +1,8 @@
 package com.lotosi.app.data
 
 import com.lotosi.app.domain.LotteryResultPayloadCanonicalizer
+import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.LOTOSITime
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.SourceEvidenceStore
@@ -17,7 +19,8 @@ class HttpPrimarySourceAdapter(
     private val http: PrimarySourceHttpFetcher,
     private val parser: PrimarySourceHtmlParser,
     private val clock: () -> Instant = Instant::now,
-    private val evidenceStore: SourceEvidenceStore? = null
+    private val evidenceStore: SourceEvidenceStore? = null,
+    private val rawCaptureClient: RawWebsiteCaptureClient? = null
 ) : PrimarySourceAdapter, PrimarySourceDiscoveryAdapter {
     init {
         require(source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
@@ -26,6 +29,9 @@ class HttpPrimarySourceAdapter(
     }
 
     override suspend fun discover(query: PrimarySourceDiscoveryQuery): SourceFetchResult {
+        if (source == PrimarySource.VIETVUDANH_GITHUB) {
+            return discoverVietVuDanh(query)
+        }
         withContext(Dispatchers.IO) { persistedTargetCapture(query) }?.let { return it }
         val endpoint = when (val resolution = PrimarySourceEndpointResolver.resolveDiscovery(
             source = source,
@@ -135,6 +141,20 @@ class HttpPrimarySourceAdapter(
     }
 
     override suspend fun fetch(identity: DrawIdentity): SourceFetchResult {
+        if (source == PrimarySource.VIETVUDANH_GITHUB) {
+            persistedVietVuDanhCapture(identity)?.let { return it }
+            return when (val response = fetchVietVuDanhFile(identity.productId)) {
+                is PrimarySourceHttpResult.Success -> parseVietVuDanhForIdentity(
+                    productId = identity.productId,
+                    targetIdentity = identity,
+                    body = response.response.body,
+                    retrievedAt = clock()
+                )
+                PrimarySourceHttpResult.NotPublished -> SourceFetchResult.NotPublished
+                is PrimarySourceHttpResult.Unavailable -> SourceFetchResult.Unavailable(response.reason)
+                is PrimarySourceHttpResult.Invalid -> SourceFetchResult.Invalid(response.reason)
+            }
+        }
         val endpoint = when (val resolution = PrimarySourceEndpointResolver.resolve(source, identity)) {
             is PrimarySourceEndpointResolution.Resolved -> resolution.url
             is PrimarySourceEndpointResolution.Rejected -> return SourceFetchResult.Invalid(resolution.reason)
@@ -153,6 +173,175 @@ class HttpPrimarySourceAdapter(
             PrimarySourceHttpResult.NotPublished -> SourceFetchResult.NotPublished
             is PrimarySourceHttpResult.Unavailable -> SourceFetchResult.Unavailable(response.reason)
             is PrimarySourceHttpResult.Invalid -> SourceFetchResult.Invalid(response.reason)
+        }
+    }
+
+    private suspend fun discoverVietVuDanh(query: PrimarySourceDiscoveryQuery): SourceFetchResult {
+        val product = LotteryProduct.entries.singleOrNull { it.productId == query.productId }
+            ?: return SourceFetchResult.Invalid("Unknown LOTOSI product for VietVuDanh JSONL.")
+        val lotto = product == LotteryProduct.LOTTO_5_35
+        if (lotto && (query.targetDrawId == null || query.localDate == null ||
+                product.drawSlots.none { it.slotId == query.drawSlot })
+        ) {
+            return SourceFetchResult.Invalid(
+                "VietVuDanh JSONL does not publish Lotto session; an exact Draw ID, date and independently selected slot are required."
+            )
+        }
+        val requestedIdentity = if (lotto && query.targetDrawId != null && query.localDate != null) {
+            val slot = product.drawSlots.single { it.slotId == query.drawSlot }
+            DrawIdentity(
+                productId = product.productId,
+                drawId = query.targetDrawId,
+                drawAt = query.localDate.atTime(slot.windowStart).atZone(LOTOSITime.zoneId).toInstant(),
+                drawSlot = slot.slotId
+            )
+        } else null
+        if (requestedIdentity != null) {
+            persistedVietVuDanhCapture(requestedIdentity)?.let { return it }
+        }
+        val response = fetchVietVuDanhFile(product.productId)
+        return when (response) {
+            is PrimarySourceHttpResult.Success -> {
+                val records = runCatching {
+                    VietVuDanhJsonlParser.parse(product.productId, response.response.body)
+                }.getOrElse { error ->
+                    return SourceFetchResult.Invalid(
+                        "VietVuDanh JSONL parse failed: ${error.message ?: error.javaClass.simpleName}"
+                    )
+                }
+                val candidates = when {
+                    requestedIdentity != null -> records.filter { record ->
+                        DrawIdSequenceAuditor.compareNaturalDrawIds(
+                            record.drawId, requestedIdentity.drawId
+                        ) == 0 && record.drawDate == query.localDate
+                    }
+                    else -> records.filter { query.localDate == null || it.drawDate == query.localDate }
+                        .takeLast(1)
+                }
+                val record = candidates.singleOrNull()
+                    ?: return if (candidates.isEmpty()) SourceFetchResult.NotPublished
+                    else SourceFetchResult.Invalid("VietVuDanh JSONL has an ambiguous target draw.")
+                val identity = requestedIdentity ?: VietVuDanhJsonlParser
+                    .bindToKnownIdentity(record, emptyList(), clock())
+                    ?.observation?.identity
+                    ?: return SourceFetchResult.Invalid(
+                        "VietVuDanh JSONL cannot infer a multi-session draw identity without another provider."
+                    )
+                runCatching {
+                    SourceFetchResult.Found(
+                        VietVuDanhJsonlParser.toCapture(record, identity.copy(drawId = record.drawId), clock())
+                    )
+                }.getOrElse { error ->
+                    SourceFetchResult.Invalid("VietVuDanh exact identity binding failed: ${error.message}")
+                }
+            }
+            PrimarySourceHttpResult.NotPublished -> SourceFetchResult.NotPublished
+            is PrimarySourceHttpResult.Unavailable -> SourceFetchResult.Unavailable(response.reason)
+            is PrimarySourceHttpResult.Invalid -> SourceFetchResult.Invalid(response.reason)
+        }
+    }
+
+    private suspend fun fetchVietVuDanhFile(productId: String): PrimarySourceHttpResult {
+        val url = VietVuDanhJsonlParser.urlFor(productId)
+        val rawClient = rawCaptureClient
+        if (rawClient == null) return http.fetch(source, url)
+        return when (val result = rawClient.fetch(
+            url = url,
+            source = PrimarySource.VIETVUDANH_GITHUB,
+            productId = productId,
+            role = RawWebsiteCaptureRole.DISCOVERY_INDEX
+        )) {
+            is RawWebsiteFetchResult.Success -> PrimarySourceHttpResult.Success(
+                PrimarySourceHttpResponse(
+                    requestedUrl = result.capture.requestedUrl,
+                    finalUrl = result.capture.finalUrl,
+                    statusCode = result.capture.httpStatus,
+                    contentType = result.capture.contentType,
+                    body = result.capture.body,
+                    responseHeaders = result.capture.responseHeaders
+                )
+            )
+            is RawWebsiteFetchResult.Failure -> PrimarySourceHttpResult.Unavailable(result.reason)
+        }
+    }
+
+    private fun parseVietVuDanhForIdentity(
+        productId: String,
+        targetIdentity: DrawIdentity,
+        body: ByteArray,
+        retrievedAt: Instant
+    ): SourceFetchResult {
+        val records = runCatching { VietVuDanhJsonlParser.parse(productId, body) }
+            .getOrElse { error ->
+                return SourceFetchResult.Invalid(
+                    "VietVuDanh JSONL parse failed: ${error.message ?: error.javaClass.simpleName}"
+                )
+            }
+        val localDate = targetIdentity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate()
+        val matches = records.filter { record ->
+            DrawIdSequenceAuditor.compareNaturalDrawIds(record.drawId, targetIdentity.drawId) == 0 &&
+                record.drawDate == localDate
+        }
+        val record = matches.singleOrNull()
+            ?: return if (matches.isEmpty()) SourceFetchResult.NotPublished
+            else SourceFetchResult.Invalid("VietVuDanh JSONL contains an ambiguous exact Draw ID.")
+        return runCatching {
+            SourceFetchResult.Found(
+                VietVuDanhJsonlParser.toCapture(
+                    record,
+                    targetIdentity.copy(drawId = record.drawId),
+                    retrievedAt
+                )
+            )
+        }.getOrElse { error ->
+            SourceFetchResult.Invalid("VietVuDanh exact identity binding failed: ${error.message}")
+        }
+    }
+
+    private fun persistedVietVuDanhCapture(identity: DrawIdentity): SourceFetchResult? {
+        val store = evidenceStore ?: return null
+        val matches = store.findRecords { observation ->
+            observation.source == PrimarySource.VIETVUDANH_GITHUB &&
+                observation.identity.productId == identity.productId &&
+                DrawIdSequenceAuditor.compareNaturalDrawIds(
+                    observation.identity.drawId, identity.drawId
+                ) == 0 &&
+                observation.identity.drawSlot == identity.drawSlot &&
+                observation.identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() ==
+                    identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate()
+        }
+        if (matches.isEmpty()) return null
+        val normalized = matches.mapNotNull { record ->
+            LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                identity.productId, record.observation.normalizedResult
+            )
+        }.distinct()
+        if (normalized.size != 1 || normalized.size != matches.map { it.observation }.distinct().size) {
+            return SourceFetchResult.Invalid("Persisted VietVuDanh evidence conflicts for this exact draw identity.")
+        }
+        val stored = matches.maxByOrNull { it.observation.retrievedAt } ?: return null
+        val record = runCatching {
+            VietVuDanhJsonlParser.parse(identity.productId, stored.rawEvidence).single()
+        }.getOrElse {
+            return SourceFetchResult.Invalid("Persisted VietVuDanh JSONL line is malformed.")
+        }
+        val parsedKey = VietVuDanhJsonlParser.run {
+            record.normalizedResult
+        }
+        val storedKey = LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+            identity.productId, stored.observation.normalizedResult
+        )
+        if (parsedKey != storedKey) {
+            return SourceFetchResult.Invalid("Persisted VietVuDanh line no longer reproduces its source result.")
+        }
+        return runCatching {
+            SourceFetchResult.Found(
+                VietVuDanhJsonlParser.toCapture(
+                    record, stored.observation.identity, stored.observation.retrievedAt
+                )
+            )
+        }.getOrElse {
+            SourceFetchResult.Invalid("Persisted VietVuDanh identity could not be restored.")
         }
     }
 }
