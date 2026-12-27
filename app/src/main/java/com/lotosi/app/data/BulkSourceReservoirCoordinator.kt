@@ -573,7 +573,7 @@ class BulkSourceReservoirCoordinator(
                     if (HttpAgeHeaderValidator.inspect(response.response.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
                         indexOutcomes[source] = "VIETVUDANH_INVALID_AGE_METADATA"
                     } else if (isProviderAccessThrottlePage(response.response.body)) {
-                        markSourceCooldownForHttpRefusal(source, "HTTP 200 provider access throttle")
+                        sourceIndexPollingGate.markSourceThrottled(source, clock.millis())
                         indexOutcomes[source] = "VIETVUDANH_ACCESS_THROTTLED_HTTP200"
                     } else {
                         val parsedRows = runCatching {
