@@ -12,9 +12,9 @@ import java.time.LocalDate
 /**
  * Strict reader for VietVuDanh's published NDJSON history files.
  *
- * It parses source facts only. A row becomes a source observation only after
- * the app binds it to an exact identity (including the actual Lotto session)
- * independently observed in another approved provider index.
+ * It parses source facts only. A row's Draw ID is the official mã kỳ. A row
+ * becomes a source observation only after its date and, for Lotto, its actual
+ * session are bound to independently observed metadata from another provider.
  */
 object VietVuDanhJsonlParser {
     const val SOURCE_URL_BASE =
@@ -64,8 +64,8 @@ object VietVuDanhJsonlParser {
             } catch (error: Exception) {
                 throw IllegalArgumentException("VietVuDanh line ${index + 1} has an invalid ISO date.", error)
             }
-            require(seen.add("$drawId|$date")) {
-                "VietVuDanh repeats draw identity $drawId on $date."
+            require(seen.add(drawId)) {
+                "VietVuDanh repeats the official natural Draw ID $drawId, even if its date differs."
             }
             val result = json.opt("result")
             val payload = when (productId) {
