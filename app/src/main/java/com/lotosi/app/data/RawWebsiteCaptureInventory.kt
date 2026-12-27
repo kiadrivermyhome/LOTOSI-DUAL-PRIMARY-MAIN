@@ -143,7 +143,11 @@ class RawWebsiteCaptureInventory(
                             VietVuDanhJsonlParser.bindToKnownIdentity(
                                 record = record,
                                 knownIdentities = independentlyObservedIdentities,
-                                retrievedAt = capture.retrievedAt
+                                retrievedAt = capture.retrievedAt,
+                                sourceUrl = capture.finalUrl,
+                                requestedUrl = capture.requestedUrl,
+                                httpStatusCode = capture.httpStatus,
+                                responseHeaders = capture.responseHeaders
                             )
                         }
                         failures += jsonlRecords.size - bound.size
