@@ -290,6 +290,45 @@ class HttpPrimarySourceAdapterTest {
     }
 
     @Test
+    fun vietVuDanhDiscoveryMatchesAnExactNaturalDrawIdAndDate() = runBlocking {
+        val url = VietVuDanhJsonlParser.urlFor("POWER_6_55")
+        val jsonl = """{"id":"1437","date":"2026-12-25","result":[4,27,37,39,42,49]}"""
+            .toByteArray(Charsets.UTF_8)
+        val fetcher = RecordingFetcher(
+            PrimarySourceHttpResponse(
+                requestedUrl = url,
+                finalUrl = url,
+                statusCode = 200,
+                contentType = "application/x-ndjson",
+                body = jsonl,
+                responseHeaders = mapOf("content-type" to "application/x-ndjson")
+            )
+        )
+        val adapter = HttpPrimarySourceAdapter(
+            source = PrimarySource.VIETVUDANH_GITHUB,
+            http = fetcher,
+            parser = PrimarySourceHtmlParser(),
+            clock = { Instant.parse("2026-12-25T12:00:00Z") }
+        )
+
+        val result = adapter.discover(
+            PrimarySourceDiscoveryQuery(
+                productId = "POWER_6_55",
+                localDate = LocalDate.of(2026, 12, 25),
+                drawSlot = "EVENING",
+                targetDrawId = "01437"
+            )
+        )
+
+        assertTrue(result is SourceFetchResult.Found)
+        val capture = (result as SourceFetchResult.Found).capture
+        assertEquals("01437", capture.observation.identity.drawId)
+        assertEquals("EVENING", capture.observation.identity.drawSlot)
+        assertEquals("4,27,37,39,42,49", capture.observation.normalizedResult)
+        assertEquals(listOf(PrimarySource.VIETVUDANH_GITHUB to url), fetcher.requests)
+    }
+
+    @Test
     fun vietVuDanhAdapterRefusesToGuessLottoSessionWithoutExactIdentity() = runBlocking {
         val url = VietVuDanhJsonlParser.urlFor("LOTTO_5_35")
         val fetcher = RecordingFetcher(
