@@ -228,6 +228,26 @@ object FeatureDatasetCodec {
         )
     }
 
+    /**
+     * Produces the canonical in-memory training view of a validated immutable
+     * artifact. Older artifact bytes remain untouched; only identity strings
+     * are normalized when rebuilding the runtime dataset.
+     */
+    fun canonicalizeForTraining(
+        snapshot: DatasetSnapshot,
+        dataset: FeatureDataset
+    ): FeatureDataset {
+        validateAgainst(snapshot, dataset)?.let {
+            error("Cannot canonicalize an invalid Feature Dataset for Training: $it")
+        }
+        return create(
+            snapshot = snapshot,
+            schema = dataset.schema,
+            samples = dataset.samples,
+            semanticCatalogId = dataset.semanticCatalogId
+        )
+    }
+
     fun validateAgainst(snapshot: DatasetSnapshot, dataset: FeatureDataset): String? {
         validateStructure(dataset)?.let { return it }
         DatasetSnapshotCodec.validate(snapshot)?.let { return "Source snapshot is invalid: $it" }
@@ -664,7 +684,14 @@ class ReadValidatedFeatureDatasetUseCase(
             (request.expectedCatalogId != dataset.semanticCatalogId ||
                 request.expectedCatalogId != artifact.semanticCatalogId)
         ) return rejected("Feature artifact does not match the expected semantic Catalog ID.")
-        return ReadValidatedFeatureDatasetResult.VALID(artifact, dataset)
+        val trainingDataset = runCatching {
+            FeatureDatasetCodec.canonicalizeForTraining(snapshot, dataset)
+        }.getOrElse { error ->
+            return rejected(
+                error.message ?: "Feature Dataset could not be canonicalized for Training."
+            )
+        }
+        return ReadValidatedFeatureDatasetResult.VALID(artifact, trainingDataset)
     }
 
     private fun rejected(reason: String) = ReadValidatedFeatureDatasetResult.REJECTED(reason)
