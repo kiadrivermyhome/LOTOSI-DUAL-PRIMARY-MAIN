@@ -93,9 +93,10 @@ class EvaluateForecastAgainstCanonicalDrawUseCase {
             return rejected("Actual result is not the exact target product, draw instant and slot.")
         }
         if (forecast.targetDrawId != null &&
-            forecast.targetDrawId != actual.identity.drawId
+            DrawIdSequenceAuditor.parseDrawIdInput(forecast.targetDrawId) !=
+                actual.identity.officialDrawCode
         ) {
-            return rejected("Actual draw ID differs from the frozen forecast target.")
+            return rejected("Actual official mã kỳ differs from the frozen forecast target.")
         }
         val actualDate = actual.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
         if (actualDate != forecast.targetDrawDate) {
