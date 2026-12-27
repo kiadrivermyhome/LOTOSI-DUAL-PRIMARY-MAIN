@@ -84,6 +84,32 @@ class DrawIdSequenceAuditorTest {
     }
 
     @Test
+    fun acceptsDisplayHashButStoresOnlyCanonicalOfficialMãKỳDigits() {
+        assertEquals("01437", DrawIdSequenceAuditor.parseDrawIdInput("#01437"))
+        assertEquals("01437", DrawIdSequenceAuditor.parseDrawIdInput("1437"))
+        assertEquals("01437", DrawIdSequenceAuditor.parseDrawIdInput("  #1437  "))
+        assertEquals(null, DrawIdSequenceAuditor.parseDrawIdInput("##01437"))
+        assertEquals(null, DrawIdSequenceAuditor.parseDrawIdInput("#0"))
+    }
+
+    @Test
+    fun drawIdentityCanonicalizedKeepsScheduleMetadataAndUsesProductScopedOfficialKey() {
+        val original = DrawIdentity(
+            productId = "LOTTO_5_35",
+            drawId = "1437",
+            drawAt = java.time.Instant.parse("2026-12-25T06:00:00Z"),
+            drawSlot = "DAY_13"
+        )
+        val canonical = original.canonicalized()
+
+        assertEquals("01437", canonical.drawId)
+        assertEquals("LOTTO_5_35#01437", canonical.officialDrawKey)
+        assertEquals(original.drawAt, canonical.drawAt)
+        assertEquals(original.drawSlot, canonical.drawSlot)
+        assertEquals("#01437", canonical.officialDrawIdLabel)
+    }
+
+    @Test
     fun canonicalMãKỳDoesNotTreatProviderPaddingAsDifferentDrawIds() {
         val audit = DrawIdSequenceAuditor.audit(
             "POWER_6_55",
