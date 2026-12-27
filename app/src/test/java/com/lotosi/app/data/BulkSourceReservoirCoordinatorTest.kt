@@ -587,11 +587,13 @@ class BulkSourceReservoirCoordinatorTest {
                 "${call.identity.drawSlot}: sources=${observations.map { it.source.name }.distinct().sorted()}," +
                 " keys=${observations.map { it.normalizedResult }.distinct()}," +
                 " status=${decision.status}, agreeing=${decision.agreeingSources.map { it.name }.sorted()}," +
-                " unusable=${decision.unusableSources.map { it.name }.sorted()}"
+                " unusable=${decision.unusableSources.map { it.name }.sorted()}," +
+                " outcomes=${call.outcomes.entries.sortedBy { it.key.name }.associate { it.key.name to it.value }}"
         }
         assertEquals(
             "saved=${summary.counts.saved}; pending=${summary.counts.pending}; conflicts=${summary.counts.conflicts}; " +
-                "failed=${summary.counts.failed}; calls=${manual.calls.size}; perDraw=[$diagnostic]",
+                "failed=${summary.counts.failed}; calls=${manual.calls.size}; perDraw=[$diagnostic]; " +
+                "sessions=${completedSessions.joinToString(" || ") { "${it.first}=${it.second}" }}",
             6,
             summary.counts.saved
         )
@@ -687,7 +689,8 @@ class BulkSourceReservoirCoordinatorTest {
 
     private data class RecordedCall(
         val identity: DrawIdentity,
-        val captures: List<PrimarySourceCapture>
+        val captures: List<PrimarySourceCapture>,
+        val outcomes: Map<PrimarySource, String>
     )
 
     private class RecordingManualRefreshRunner : ManualRefreshRunner {
@@ -697,7 +700,7 @@ class BulkSourceReservoirCoordinatorTest {
             preFetchedCaptures: List<PrimarySourceCapture>,
             preFetchedOutcomes: Map<PrimarySource, String>
         ): ManualRefreshReport {
-            calls += RecordedCall(identity, preFetchedCaptures)
+            calls += RecordedCall(identity, preFetchedCaptures, preFetchedOutcomes)
             val verification = TwoOfThreeVerifier().verify(identity, preFetchedCaptures.map { it.observation })
             return ManualRefreshReport(
                 identity = identity,
