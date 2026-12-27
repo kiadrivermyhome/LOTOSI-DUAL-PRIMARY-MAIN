@@ -5,11 +5,13 @@ import java.math.BigInteger
 /**
  * Product-wide natural-number draw-ID audit.
  *
- * The audit deliberately ignores input order, dates, weekdays, timestamps
- * and elapsed time. It converts IDs to positive BigIntegers, sorts them
- * numerically, then checks duplicate numeric values and missing integers
- * between the smallest and largest observed values. Leading zeroes are kept
- * for display only and never affect numeric comparison.
+ * Draw ID is the official lottery issue code (mã kỳ), scoped by product.
+ * The # prefix is presentation only: stored IDs contain digits only, while
+ * the display form is #xxxxx. Codes are canonicalized to at least five digits.
+ *
+ * Sequence continuity uses only official Draw IDs. Dates and sessions are
+ * independent product-specific metadata and never create a second draw ID.
+ * Input order, weekdays, timestamps and elapsed time are ignored here.
  */
 data class DrawIdSequenceAudit(
     val productId: String,
@@ -42,8 +44,7 @@ object DrawIdSequenceAuditor {
             if (!isNaturalDrawId(raw)) null else ParsedId(raw, BigInteger(raw))
         }
         val invalid = rawIds.filterNot(::isNaturalDrawId).distinct().sorted()
-        val displayWidth = maxOf(5, parsed.maxOfOrNull { it.original.length } ?: 5)
-        fun format(value: BigInteger): String = value.toString().padStart(displayWidth, '0')
+        fun format(value: BigInteger): String = value.toString().padStart(5, '0')
 
         val frequencies = parsed.groupingBy { it.numeric }.eachCount()
         val duplicates = frequencies.filterValues { it > 1 }.keys.sorted().map(::format)
@@ -108,6 +109,25 @@ object DrawIdSequenceAuditor {
         return value.toBigIntegerOrNull()?.signum() == 1
     }
 
+    /**
+     * Canonical official mã kỳ. Keeps the numeric code, pads to five digits,
+     * and never includes the display-only '#'. Invalid IDs return null.
+     */
+    fun canonicalDrawId(value: String): String? {
+        if (!isNaturalDrawId(value)) return null
+        return BigInteger(value).toString().padStart(5, '0')
+    }
+
+    /** Operator/UI label for an official draw code, e.g. 01437 -> #01437. */
+    fun displayDrawId(value: String): String? =
+        canonicalDrawId(value)?.let { "#$it" }
+
+    /** Product-scoped ID key. Date and draw session are deliberately not included. */
+    fun officialDrawKey(productId: String, value: String): String? {
+        if (productId.isBlank()) return null
+        return canonicalDrawId(value)?.let { "$productId#$it" }
+    }
+
     /** Compare provider-issued draw IDs numerically; zero padding is display only. */
     fun compareNaturalDrawIds(first: String, second: String): Int {
         require(isNaturalDrawId(first)) { "First draw ID is not a positive natural number." }
@@ -118,6 +138,6 @@ object DrawIdSequenceAuditor {
     /** Return the next positive natural provider ID, preserving zero-padding width. */
     fun nextNaturalDrawId(current: String): String {
         require(isNaturalDrawId(current)) { "Current draw ID is not a positive natural number." }
-        return BigInteger(current).add(one).toString().padStart(maxOf(5, current.length), '0')
+        return BigInteger(current).add(one).toString().padStart(5, '0')
     }
 }
