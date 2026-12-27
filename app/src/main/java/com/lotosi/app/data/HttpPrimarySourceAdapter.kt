@@ -354,7 +354,14 @@ class HttpPrimarySourceAdapter(
             )
         }.distinct()
         val identities = matches.map { it.observation.identity }.distinct()
-        if (normalized.size != 1 || identities != listOf(identity)) {
+        val storedIdentity = identities.singleOrNull()
+        if (normalized.size != 1 || storedIdentity == null ||
+            storedIdentity.productId != identity.productId ||
+            DrawIdSequenceAuditor.compareNaturalDrawIds(storedIdentity.drawId, identity.drawId) != 0 ||
+            storedIdentity.drawSlot != identity.drawSlot ||
+            storedIdentity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() !=
+                identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate()
+        ) {
             return SourceFetchResult.Invalid("Persisted VietVuDanh evidence conflicts for this exact draw identity.")
         }
         val stored = matches.maxByOrNull { it.observation.retrievedAt } ?: return null
