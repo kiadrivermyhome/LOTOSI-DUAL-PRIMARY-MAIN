@@ -521,7 +521,7 @@ class DatasetSnapshotUseCaseTest {
             draws = listOf(
                 DatasetSnapshotDraw(
                     identity = DrawIdentity(
-                        "POWER_6_55", "1437",
+                        "POWER_6_55", "#1437",
                         Instant.parse("2026-12-03T11:00:00Z"), "EVENING"
                     ),
                     payload = LotteryResultPayload.NumberDraw(
