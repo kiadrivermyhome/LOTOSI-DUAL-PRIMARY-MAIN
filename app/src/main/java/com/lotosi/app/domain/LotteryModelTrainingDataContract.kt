@@ -294,15 +294,19 @@ object LotteryFeatureSequenceTensorBuilder {
             )
         ) return rejected("Target draw slot is outside the requested model stream.")
 
-        val targetIndex = dataset.samples.indexOfFirst { it.targetIdentity == request.targetIdentity }
-        if (targetIndex < 0) return rejected("Requested target is absent from the validated Feature Dataset.")
+        val targetMatches = dataset.samples.withIndex().filter {
+            it.value.targetIdentity.identifiesSameScheduledDraw(request.targetIdentity)
+        }
+        val targetIndex = targetMatches.singleOrNull()?.index
+            ?: return rejected("Requested official mã kỳ/date/slot is absent or ambiguous in the validated Feature Dataset.")
+        val canonicalTargetIdentity = request.targetIdentity.canonicalized()
         val startIndex = targetIndex - request.windowLength + 1
         if (startIndex < 0) return rejected("Feature Dataset does not contain the complete requested sequence window.")
 
         val window = dataset.samples.subList(startIndex, targetIndex + 1)
-        if (window.last().targetIdentity != request.targetIdentity ||
+        if (!window.last().targetIdentity.identifiesSameScheduledDraw(canonicalTargetIdentity) ||
             window.any { it.targetIdentity.productId != model.productId }
-        ) return rejected("Sequence window does not terminate at the exact target/model identity.")
+        ) return rejected("Sequence window does not terminate at the exact official mã kỳ/model identity.")
         val targetSequence = DrawIdSequenceAuditor.audit(
             model.productId,
             window.map { it.targetIdentity.drawId }
@@ -325,7 +329,7 @@ object LotteryFeatureSequenceTensorBuilder {
             semanticCatalogId = requireNotNull(dataset.semanticCatalogId),
             sourceSnapshotId = dataset.sourceSnapshotId,
             sourceHistoryFingerprint = dataset.sourceHistoryFingerprint,
-            targetIdentity = request.targetIdentity,
+            targetIdentity = canonicalTargetIdentity,
             dimensions = listOf(request.windowLength, featureCount),
             fieldIds = dataset.schema.fields.map { it.fieldId },
             windowTargetIdentities = window.map { it.targetIdentity },
