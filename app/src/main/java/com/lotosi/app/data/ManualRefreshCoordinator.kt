@@ -56,7 +56,7 @@ class ManualRefreshCoordinator(
     private val adapters = adapters.toList()
 
     suspend fun refresh(identity: DrawIdentity): ManualRefreshReport =
-        refreshInternal(identity, preFetchedCaptures = null, preFetchedOutcomes = emptyMap())
+        refreshInternal(identity, preFetchedCapturesInput = null, preFetchedOutcomes = emptyMap())
 
     /**
      * Admits captures already downloaded by discovery. Reusing those exact raw
