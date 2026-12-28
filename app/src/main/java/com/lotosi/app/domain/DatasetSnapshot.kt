@@ -537,8 +537,16 @@ class CreateDatasetSnapshotUseCase(
             asOf = request.cutoffAt
         )
         if (!inputWindow.ready) return rejected(inputWindow.reason)
-        val selectedIdentities = inputWindow.selectedDraws.map { it.identity }.toSet()
-        val selectedRows = boundedProductRows.filter { it.identity in selectedIdentities }
+        val selectedIdentities = inputWindow.selectedDraws.map { it.identity }
+        // Canonical input-window IDs may be padded while immutable pre-contract
+        // Canonical rows still contain provider formatting such as "1437".
+        // Rebind by product-scoped official mã kỳ + independently validated
+        // date/session metadata, never by raw string equality.
+        val selectedRows = boundedProductRows.filter { row ->
+            selectedIdentities.any { selected ->
+                selected.identifiesSameScheduledDraw(row.identity)
+            }
+        }
 
         val expectedManagerId = globalSupervisor.managerIdFor(product.productId)
             ?: return rejected("Global supervisor has no manager for the requested snapshot product.")
