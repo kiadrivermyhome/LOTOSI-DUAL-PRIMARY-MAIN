@@ -82,8 +82,8 @@ class AuditCanonicalHistoryCoverageUseCase(
                         evidenceSha256BySource = record.evidenceSha256BySource
                     ) == CanonicalDrawHistoryIntegrity.Valid
             }.sortedWith { first, second ->
-                val firstValid = DrawIdSequenceAuditor.isNaturalDrawId(first.identity.drawId)
-                val secondValid = DrawIdSequenceAuditor.isNaturalDrawId(second.identity.drawId)
+                val firstValid = DrawIdSequenceAuditor.parseDrawIdInput(first.identity.drawId) != null
+                val secondValid = DrawIdSequenceAuditor.parseDrawIdInput(second.identity.drawId) != null
                 when {
                     firstValid && secondValid ->
                         DrawIdSequenceAuditor.compareNaturalDrawIds(first.identity.drawId, second.identity.drawId)
