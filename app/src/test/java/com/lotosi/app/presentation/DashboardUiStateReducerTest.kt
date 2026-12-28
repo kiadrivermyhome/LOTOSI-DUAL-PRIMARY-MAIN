@@ -458,7 +458,7 @@ class DashboardUiStateReducerTest {
             )
         )
         val actual = CanonicalDrawHistoryRecord(
-            identity = DrawIdentity(product.productId, "$runToken-actual", targetAt, slot.slotId),
+            identity = DrawIdentity(product.productId, targetDate.dayOfYear.toString().padStart(5, '0'), targetAt, slot.slotId),
             poolId = LotteryDataPool.MEGA_POOL.poolId,
             payload = LotteryResultPayload.NumberDraw(
                 product.productId,
