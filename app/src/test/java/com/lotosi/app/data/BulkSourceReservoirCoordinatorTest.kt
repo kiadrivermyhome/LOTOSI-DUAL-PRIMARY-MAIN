@@ -511,12 +511,17 @@ class BulkSourceReservoirCoordinatorTest {
                     else -> listOf(identity(query.productId, idFor(query.productId), "EVENING"))
                 }
                 return candidates.flatMap { base ->
-                    val draw = if (
+                    val draw = when {
                         query.productId == "MEGA_6_45" &&
-                        source == PrimarySource.MINH_CHINH
-                    ) {
-                        base.copy(drawAt = base.drawAt.minusSeconds(24 * 60 * 60L))
-                    } else base
+                            source == PrimarySource.XSKT_COM_VN ->
+                            // Provider/UI-style hash prefix is accepted as the
+                            // same official mã kỳ; raw evidence remains untouched.
+                            base.copy(drawId = "#${base.drawId}")
+                        query.productId == "MEGA_6_45" &&
+                            source == PrimarySource.MINH_CHINH ->
+                            base.copy(drawAt = base.drawAt.minusSeconds(24 * 60 * 60L))
+                        else -> base
+                    }
                     val primary = capture(
                         source, draw, sourceUrl, rawEvidence, retrievedAt,
                         requestedUrl, httpStatusCode, responseHeaders
