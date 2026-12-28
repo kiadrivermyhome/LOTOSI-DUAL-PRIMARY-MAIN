@@ -86,6 +86,8 @@ class EvaluateForecastAgainstCanonicalDrawUseCase {
         if (evaluatedAt.isBefore(actual.identity.drawAt)) {
             return rejected("Evaluation cannot precede the target draw.")
         }
+        val actualDrawCode = actual.identity.officialDrawCode
+            ?: return rejected("Canonical actual draw has an invalid official mã kỳ.")
         if (actual.identity.productId != forecast.productId ||
             actual.identity.drawSlot != forecast.drawSlot ||
             actual.identity.drawAt != forecast.targetDrawAt
@@ -93,8 +95,7 @@ class EvaluateForecastAgainstCanonicalDrawUseCase {
             return rejected("Actual result is not the exact target product, draw instant and slot.")
         }
         if (forecast.targetDrawId != null &&
-            DrawIdSequenceAuditor.parseDrawIdInput(forecast.targetDrawId) !=
-                actual.identity.officialDrawCode
+            DrawIdSequenceAuditor.parseDrawIdInput(forecast.targetDrawId) != actualDrawCode
         ) {
             return rejected("Actual official mã kỳ differs from the frozen forecast target.")
         }
