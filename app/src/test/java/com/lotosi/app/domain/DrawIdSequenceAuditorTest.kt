@@ -125,6 +125,25 @@ class DrawIdSequenceAuditorTest {
     }
 
     @Test
+    fun sequenceAuditNormalizesDisplayPrefixAndProviderPaddingBeforeCountingDraws() {
+        val contiguous = DrawIdSequenceAuditor.audit(
+            "MEGA_6_45",
+            listOf("#01437", "1438", "01439")
+        )
+        assertTrue(contiguous.isContiguous)
+        assertEquals("01437", contiguous.firstDrawId)
+        assertEquals("01439", contiguous.lastDrawId)
+        assertTrue(contiguous.invalidDrawIds.isEmpty())
+
+        val duplicate = DrawIdSequenceAuditor.audit(
+            "MEGA_6_45",
+            listOf("#01437", "1437")
+        )
+        assertFalse(duplicate.isContiguous)
+        assertEquals(listOf("01437"), duplicate.duplicateDrawIds)
+    }
+
+    @Test
     fun rejectsZeroNonnumericAndWhitespaceCodes() {
         val audit = DrawIdSequenceAuditor.audit(
             "MAX_3D_PRO",
