@@ -63,7 +63,7 @@ class SyncDatePlanner {
         val allCanonicalAudit = DrawIdSequenceAuditor.audit(product.productId, canonicalIds)
 
         val observedNumericIds = observedProviderDrawIds
-            .filter(DrawIdSequenceAuditor::isNaturalDrawId)
+            .mapNotNull(DrawIdSequenceAuditor::parseDrawIdInput)
             .map(::BigInteger)
             .distinct()
             .sorted()
@@ -71,12 +71,11 @@ class SyncDatePlanner {
         val sourceAudit = if (sourceIds.isEmpty()) null else
             DrawIdSequenceAuditor.audit(product.productId, sourceIds)
 
-        val canonicalNumericIds = canonicalIds.asSequence()
-            .filter(DrawIdSequenceAuditor::isNaturalDrawId)
-            .map(::BigInteger)
-            .toList()
+        val canonicalNumericIds = canonicalIds.mapNotNull(
+            DrawIdSequenceAuditor::parseDrawIdInput
+        ).map(::BigInteger)
         val quorumNumericId = quorumLatestDrawId
-            ?.takeIf(DrawIdSequenceAuditor::isNaturalDrawId)
+            ?.let(DrawIdSequenceAuditor::parseDrawIdInput)
             ?.let(::BigInteger)
         val latestKnownId = (canonicalNumericIds + listOfNotNull(quorumNumericId)).maxOrNull()
         if (latestKnownId == null) {
@@ -92,10 +91,10 @@ class SyncDatePlanner {
         // exist as verified TRUE records with no gap. A shorter suffix remains
         // useful for display/continued ingestion, but is not Training-ready.
         val newestDrawId = requireNotNull(latestKnownId)
-        val recordsById = canonicalRecords
-            .filter { DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) }
-            .groupBy { BigInteger(it.identity.drawId) }
-            .toSortedMap()
+        val recordsById = canonicalRecords.mapNotNull { record ->
+            DrawIdSequenceAuditor.parseDrawIdInput(record.identity.drawId)
+                ?.let { BigInteger(it) to record }
+        }.groupBy({ it.first }, { it.second }).toSortedMap()
         val selectedRecords = mutableListOf<CanonicalDrawHistoryEntry>()
         var cursor = newestDrawId
         while (selectedRecords.size < TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT) {
