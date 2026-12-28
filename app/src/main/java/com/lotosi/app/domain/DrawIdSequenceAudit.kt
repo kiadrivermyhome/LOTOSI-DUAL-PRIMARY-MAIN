@@ -41,9 +41,10 @@ object DrawIdSequenceAuditor {
         // Parameter name is retained for source compatibility; input order is ignored.
         val rawIds = chronologicalDrawIds.toList()
         val parsed = rawIds.mapNotNull { raw ->
-            if (!isNaturalDrawId(raw)) null else ParsedId(raw, BigInteger(raw))
+            val canonicalCode = parseDrawIdInput(raw) ?: return@mapNotNull null
+            ParsedId(raw, BigInteger(canonicalCode))
         }
-        val invalid = rawIds.filterNot(::isNaturalDrawId).distinct().sorted()
+        val invalid = rawIds.filter { parseDrawIdInput(it) == null }.distinct().sorted()
         fun format(value: BigInteger): String = value.toString().padStart(5, '0')
 
         val frequencies = parsed.groupingBy { it.numeric }.eachCount()
@@ -137,14 +138,17 @@ object DrawIdSequenceAuditor {
 
     /** Compare provider-issued draw IDs numerically; zero padding is display only. */
     fun compareNaturalDrawIds(first: String, second: String): Int {
-        require(isNaturalDrawId(first)) { "First draw ID is not a positive natural number." }
-        require(isNaturalDrawId(second)) { "Second draw ID is not a positive natural number." }
-        return BigInteger(first).compareTo(BigInteger(second))
+        val firstCode = parseDrawIdInput(first)
+            ?: throw IllegalArgumentException("First Draw ID is not a positive official mã kỳ.")
+        val secondCode = parseDrawIdInput(second)
+            ?: throw IllegalArgumentException("Second Draw ID is not a positive official mã kỳ.")
+        return BigInteger(firstCode).compareTo(BigInteger(secondCode))
     }
 
-    /** Return the next positive natural provider ID, preserving zero-padding width. */
+    /** Return the next positive official mã kỳ, canonicalized to at least five digits. */
     fun nextNaturalDrawId(current: String): String {
-        require(isNaturalDrawId(current)) { "Current draw ID is not a positive natural number." }
-        return BigInteger(current).add(one).toString().padStart(5, '0')
+        val currentCode = parseDrawIdInput(current)
+            ?: throw IllegalArgumentException("Current Draw ID is not a positive official mã kỳ.")
+        return BigInteger(currentCode).add(one).toString().padStart(5, '0')
     }
 }
