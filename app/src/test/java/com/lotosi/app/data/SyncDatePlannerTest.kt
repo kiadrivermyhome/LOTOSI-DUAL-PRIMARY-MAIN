@@ -152,7 +152,7 @@ class SyncDatePlannerTest {
             query,
             emptyList(),
             now,
-            observedProviderDrawIds = listOf("01430", "01432", "01430")
+            observedProviderDrawIds = listOf("#01430", "01432", "1430")
         )
 
         assertEquals("DISCOVER_LATEST_ID", plan.status)
@@ -170,8 +170,8 @@ class SyncDatePlannerTest {
             query,
             emptyList(),
             now,
-            observedProviderDrawIds = listOf("01430", "01432", "01430"),
-            quorumLatestDrawId = "01432"
+            observedProviderDrawIds = listOf("#01430", "01432", "1430"),
+            quorumLatestDrawId = "#01432"
         )
 
         assertEquals("DISCOVER_LATEST_ID", plan.status)
