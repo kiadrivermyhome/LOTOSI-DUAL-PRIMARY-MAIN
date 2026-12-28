@@ -605,13 +605,24 @@ class BulkSourceReservoirCoordinator(
 
         // Draw ID is the official product-scoped mã kỳ. Result votes are
         // grouped by this code alone. Date/session are a separate metadata quorum.
-        val candidateIndexCaptures: List<PrimarySourceCapture> = indexCaptures.filter {
-            it.observation.source in PrimarySource.ACTIVE_PRIMARY_SOURCES
-        }
+        val candidateIndexCaptures: List<PrimarySourceCapture> = indexCaptures
+            .filter { it.observation.source in PrimarySource.ACTIVE_PRIMARY_SOURCES }
+            .mapNotNull { capture: PrimarySourceCapture ->
+                val canonicalCode = DrawIdSequenceAuditor.parseDrawIdInput(
+                    capture.observation.identity.drawId
+                ) ?: return@mapNotNull null
+                // Normalize only the parsed identity used for matching/quorum.
+                // The original HTTP body and SHA-256 evidence remain unchanged.
+                capture.copy(
+                    observation = capture.observation.copy(
+                        identity = capture.observation.identity.copy(drawId = canonicalCode)
+                    )
+                )
+            }
         val identitiesByNumericDrawId: Map<BigInteger, List<PrimarySourceCapture>> =
-            candidateIndexCaptures
-                .filter { DrawIdSequenceAuditor.isNaturalDrawId(it.observation.identity.drawId) }
-                .groupBy { BigInteger(it.observation.identity.drawId) }
+            candidateIndexCaptures.groupBy {
+                BigInteger(it.observation.identity.drawId)
+            }
 
         val eligibleCapturesByNumericDrawId =
             linkedMapOf<BigInteger, List<PrimarySourceCapture>>()
@@ -731,9 +742,9 @@ class BulkSourceReservoirCoordinator(
             return UpdateAllGamesSessionOutcome(
                 disposition = UpdateAllGamesDisposition.FAILED,
                 plan = initialPlan,
-                errorMessage = "Không nguồn nào cung cấp được mã kỳ tự nhiên.",
+                errorMessage = "Không nguồn nào cung cấp được mã kỳ chính thức hợp lệ.",
                 backfillCounts = UpdateAllGamesCounts(failed = 1),
-                summaryMessage = "BỂ DỮ LIỆU DỪNG: không có mã kỳ hợp lệ. " +
+                summaryMessage = "BỂ DỮ LIỆU DỪNG: không có mã kỳ chính thức hợp lệ. " +
                     indexOutcomes.entries.joinToString { "${it.key.name}=${it.value}" } +
                     "; mã kỳ chờ xác minh kết quả/ngày/phiên: " + ambiguousDrawIdLabels.joinToString(",").ifBlank { "none" }
             )
