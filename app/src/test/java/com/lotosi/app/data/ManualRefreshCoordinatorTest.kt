@@ -493,7 +493,7 @@ class ManualRefreshCoordinatorTest {
 
     @Test
     fun wrongDrawIdentityCaptureIsRejectedAndCannotCompleteQuorum() {
-        val otherIdentity = identity.copy(drawId = "different-draw")
+        val otherIdentity = identity.copy(drawId = "01598")
         val fixture = fixture(
             mapOf(
                 PrimarySource.XSKT_COM_VN to found(
