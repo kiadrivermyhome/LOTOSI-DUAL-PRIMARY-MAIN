@@ -104,7 +104,7 @@ class AdmittedNeuralTrainingPipeline(
         val admittedDraw = snapshot.draws.singleOrNull {
             it.identity.identifiesSameScheduledDraw(admissionRequest.expectedIdentity)
         } ?: return blocked(
-            "Training blocked: dataset snapshot does not contain the exact admitted official mã kỳ/date/slot."
+            "Training blocked: dataset snapshot does not contain the exact admitted draw identity (official mã kỳ/date/slot)."
         )
         val expectedEvidenceReferences = admissionRequest.evidenceRecordIds.mapKeys { it.key.name }
         if (admittedDraw.payload != admissionRequest.payload ||
