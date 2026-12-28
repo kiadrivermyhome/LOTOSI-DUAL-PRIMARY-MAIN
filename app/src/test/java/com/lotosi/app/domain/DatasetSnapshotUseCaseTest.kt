@@ -221,6 +221,33 @@ class DatasetSnapshotUseCaseTest {
     }
 
     @Test
+    fun snapshotTrainingSelectionRebindsUnpaddedCanonicalRowsToCanonicalMãKỳWindow() {
+        val rawRows = completePowerHistory().map { row ->
+            row.copy(
+                identity = row.identity.copy(
+                    drawId = row.identity.drawId.toInt().toString()
+                )
+            )
+        }
+        val reader = FakeReader(rawRows)
+        val result = useCase(
+            rows = rawRows,
+            reader = reader
+        ).execute(CreateDatasetSnapshotRequest("POWER_6_55", cutoff))
+
+        assertTrue("Unpadded provider mã kỳ must resolve to one canonical training window: $result",
+            result is DatasetSnapshotCreateResult.CREATED)
+        val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
+        assertEquals(161, snapshot.draws.size)
+        assertEquals("01430", snapshot.draws.first().identity.drawId)
+        assertEquals("01590", snapshot.draws.last().identity.drawId)
+        assertTrue(snapshot.draws.all {
+            it.identity.drawId == it.identity.officialDrawCode
+        })
+        assertEquals(null, DatasetSnapshotCodec.validate(snapshot))
+    }
+
+    @Test
     fun throughDrawIdSelectsSnapshotBoundaryEvenWhenSourceTimestampsAreOutOfOrder() {
         val rows = (0 until 161).map { index ->
             val drawAt = when (index) {
