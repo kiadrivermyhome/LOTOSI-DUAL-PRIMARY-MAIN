@@ -158,7 +158,7 @@ class BuildForecastFeedbackAttributionUseCase(
             actual.identity.productId != forecast.productId ||
             actual.identity.drawSlot != forecast.drawSlot ||
             actual.identity.drawAt != forecast.targetDrawAt ||
-            actual.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate() != forecast.targetDrawDate ||
+            actual.identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() != forecast.targetDrawDate ||
             evaluation.evaluatedAt.isBefore(forecast.targetDrawAt)
         ) return "Feedback evaluation and canonical actual do not match the exact frozen forecast target ID."
 
