@@ -89,13 +89,12 @@ class LatestDrawDiscoveryCoordinator(
         targetDrawId: String,
         now: Instant
     ): LatestDrawDiscoveryRun {
-        if (!DrawIdSequenceAuditor.isNaturalDrawId(targetDrawId)) {
-            return noData(
+        val canonicalTargetDrawId = DrawIdSequenceAuditor.parseDrawIdInput(targetDrawId)
+            ?: return noData(
                 query, null,
-                "Target draw ID must be a positive natural-number code.",
+                "Target must be a positive official mã kỳ (display form #xxxxx is accepted).",
                 LatestDrawDiscoveryStatus.INVALID_QUERY
             )
-        }
 
         // First use the existing product-index routes. A provider page may
         // contain the target ID even when the other providers' current indexes
@@ -106,11 +105,19 @@ class LatestDrawDiscoveryCoordinator(
             LocalDate.now(clock.withZone(zoneId)),
             now,
             exactDateOnly = false,
-            targetDrawId = targetDrawId
+            targetDrawId = canonicalTargetDrawId
         )
         if (indexed.status == LatestDrawDiscoveryStatus.QUORUM_TRUE) return indexed
 
-        val seedCaptures = indexed.captures.distinctBy { it.observation.source }
+        val seedCaptures = indexed.captures.mapNotNull { capture ->
+            val canonicalCode = DrawIdSequenceAuditor.parseDrawIdInput(capture.observation.identity.drawId)
+                ?: return@mapNotNull null
+            capture.copy(
+                observation = capture.observation.copy(
+                    identity = capture.observation.identity.copy(drawId = canonicalCode)
+                )
+            )
+        }.distinctBy { it.observation.source }
         if (seedCaptures.isEmpty()) return indexed
 
         // Multiple index captures may disagree on payload while agreeing on
@@ -125,8 +132,8 @@ class LatestDrawDiscoveryCoordinator(
             query.drawSlot == com.lotosi.app.domain.DatasetSnapshotScope.ALL_SESSIONS
         val validSeedSlot = product.drawSlots.any { it.slotId == seedIdentity.drawSlot }
         if (seedIdentity.productId != query.productId ||
-            !DrawIdSequenceAuditor.isNaturalDrawId(seedIdentity.drawId) ||
-            DrawIdSequenceAuditor.compareNaturalDrawIds(seedIdentity.drawId, targetDrawId) != 0 ||
+            DrawIdSequenceAuditor.parseDrawIdInput(seedIdentity.drawId) == null ||
+            DrawIdSequenceAuditor.compareNaturalDrawIds(seedIdentity.drawId, canonicalTargetDrawId) != 0 ||
             !validSeedSlot ||
             (!lottoAllSessions && seedIdentity.drawSlot != query.drawSlot)
         ) return indexed
@@ -147,7 +154,7 @@ class LatestDrawDiscoveryCoordinator(
                 productId = query.productId,
                 localDate = sourceDate,
                 drawSlot = if (lottoAllSessions) seedIdentity.drawSlot else query.drawSlot,
-                targetDrawId = targetDrawId
+                targetDrawId = canonicalTargetDrawId
             )
             val fetch = try {
                 adapter.discover(exactQuery)
@@ -161,27 +168,36 @@ class LatestDrawDiscoveryCoordinator(
 
             when (fetch) {
                 is SourceFetchResult.Found -> {
-                    val capture = fetch.capture
-                    val identity = capture.observation.identity
-                    val exactIdentity = capture.observation.source == adapter.source &&
+                    val sourceCapture = fetch.capture
+                    val sourceIdentity = sourceCapture.observation.identity
+                    val sourceDrawCode = DrawIdSequenceAuditor.parseDrawIdInput(sourceIdentity.drawId)
+                    val normalizedCapture = sourceDrawCode?.let { canonicalCode ->
+                        sourceCapture.copy(
+                            observation = sourceCapture.observation.copy(
+                                identity = sourceIdentity.copy(drawId = canonicalCode)
+                            )
+                        )
+                    }
+                    val identity = normalizedCapture?.observation?.identity
+                    val exactIdentity = identity != null &&
+                        sourceCapture.observation.source == adapter.source &&
                         identity.productId == seedIdentity.productId &&
-                        DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId) &&
-                        DrawIdSequenceAuditor.compareNaturalDrawIds(identity.drawId, targetDrawId) == 0 &&
+                        identity.drawId == canonicalTargetDrawId &&
                         identity.drawSlot == seedIdentity.drawSlot &&
                         identity.drawAt.atZone(zoneId).toLocalDate() == sourceDate &&
-                        capture.httpStatusCode == 200 &&
-                        capture.requestedUrl.isNotBlank() &&
-                        capture.sourceUrl.isNotBlank() &&
-                        capture.rawEvidence.isNotEmpty() &&
-                        capture.observation.sha256.isNotBlank()
+                        sourceCapture.httpStatusCode == 200 &&
+                        sourceCapture.requestedUrl.isNotBlank() &&
+                        sourceCapture.sourceUrl.isNotBlank() &&
+                        sourceCapture.rawEvidence.isNotEmpty() &&
+                        sourceCapture.observation.sha256.isNotBlank()
                     if (!exactIdentity) {
                         outcomes[adapter.source] =
                             "INVALID: exact-date response did not match the source-proven draw identity or raw evidence"
-                    } else if (HttpAgeHeaderValidator.inspect(capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                    } else if (HttpAgeHeaderValidator.inspect(sourceCapture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
                         outcomes[adapter.source] =
                             "INVALID: malformed Age response metadata; cache freshness is uncertain"
                     } else {
-                        captures += capture
+                        captures += requireNotNull(normalizedCapture)
                         outcomes[adapter.source] = "CAPTURED"
                     }
                 }
@@ -198,7 +214,7 @@ class LatestDrawDiscoveryCoordinator(
         }
         val status = report?.status ?: LatestDrawDiscoveryStatus.PENDING
         val visibleIds = (indexed.observedDrawIds + captures.flatMap { it.visibleDrawIds })
-            .filter(DrawIdSequenceAuditor::isNaturalDrawId)
+            .mapNotNull(DrawIdSequenceAuditor::parseDrawIdInput)
             .distinct()
             .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
         return LatestDrawDiscoveryRun(
@@ -308,27 +324,36 @@ class LatestDrawDiscoveryCoordinator(
                 when (fetch) {
                     is SourceFetchResult.Found -> {
                         everySourceNotPublished = false
-                        val identity = fetch.capture.observation.identity
-                        val drawLocal = identity.drawAt.atZone(zoneId)
-                        val exactRequestedDraw = identity.productId == product.productId &&
+                        val sourceCapture = fetch.capture
+                        val sourceIdentity = sourceCapture.observation.identity
+                        val drawCode = DrawIdSequenceAuditor.parseDrawIdInput(sourceIdentity.drawId)
+                        val normalizedCapture = drawCode?.let { canonicalCode ->
+                            sourceCapture.copy(
+                                observation = sourceCapture.observation.copy(
+                                    identity = sourceIdentity.copy(drawId = canonicalCode)
+                                )
+                            )
+                        }
+                        val identity = normalizedCapture?.observation?.identity
+                        val drawLocal = sourceIdentity.drawAt.atZone(zoneId)
+                        val exactRequestedDraw = identity != null &&
+                            identity.productId == product.productId &&
                             (if (lottoAllSessions) {
                                 product.drawSlots.any { it.slotId == identity.drawSlot }
                             } else {
                                 identity.drawSlot == slot?.slotId
                             }) &&
                             (!exactDateOnly || drawLocal.toLocalDate() == date) &&
-                            DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId) &&
-                            (targetDrawId == null ||
-                                DrawIdSequenceAuditor.compareNaturalDrawIds(identity.drawId, targetDrawId) == 0)
+                            (targetDrawId == null || identity.drawId == targetDrawId)
                         if (!exactRequestedDraw) {
                             hasUncertainResponse = true
                             outcomes[source] =
-                                "INVALID: provider returned a different product, draw ID, date or slot"
-                        } else if (HttpAgeHeaderValidator.inspect(fetch.capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                                "INVALID: provider returned a different or invalid official mã kỳ, date or slot"
+                        } else if (HttpAgeHeaderValidator.inspect(sourceCapture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
                             hasUncertainResponse = true
                             outcomes[source] = "INVALID: malformed Age response metadata; cache freshness is uncertain"
                         } else {
-                            captures += fetch.capture
+                            captures += requireNotNull(normalizedCapture)
                             outcomes[source] = "CAPTURED"
                         }
                     }
@@ -360,7 +385,7 @@ class LatestDrawDiscoveryCoordinator(
                     captures = captures.toList(),
                     observedDrawIds = captures.flatMap { capture ->
                         capture.visibleDrawIds.ifEmpty { listOf(capture.observation.identity.drawId) }
-                    }.filter(DrawIdSequenceAuditor::isNaturalDrawId)
+                    }.mapNotNull(DrawIdSequenceAuditor::parseDrawIdInput)
                         .distinct()
                         .sortedWith(DrawIdSequenceAuditor::compareNaturalDrawIds)
                 )
