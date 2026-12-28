@@ -1000,6 +1000,28 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
             }
             incoming.rawQuery(
                 """
+                SELECT COUNT(*) FROM canonical_draws
+                WHERE draw_id GLOB '*[^0-9]*' OR CAST(draw_id AS INTEGER) <= 0
+                """.trimIndent(),
+                null
+            ).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                    "Append-only Data Pool contains a nonnumeric or nonpositive official mã kỳ."
+                }
+            }
+            incoming.rawQuery(
+                """
+                SELECT COUNT(*) FROM source_reconciliation_audits
+                WHERE draw_id GLOB '*[^0-9]*' OR CAST(draw_id AS INTEGER) <= 0
+                """.trimIndent(),
+                null
+            ).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                    "Append-only reconciliation audit contains a nonnumeric or nonpositive official mã kỳ."
+                }
+            }
+            incoming.rawQuery(
+                """
                 SELECT COUNT(*) FROM (
                     SELECT product_id, ltrim(draw_id, '0') AS official_draw_id
                     FROM canonical_draws
