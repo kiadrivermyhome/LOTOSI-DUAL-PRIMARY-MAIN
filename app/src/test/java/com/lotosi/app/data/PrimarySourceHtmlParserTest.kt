@@ -418,6 +418,19 @@ class PrimarySourceHtmlParserTest {
         assertTrue(result is SourceFetchResult.Found)
         assertEquals("01594", (result as SourceFetchResult.Found).capture.observation.identity.drawId)
 
+        val displayPrefixed = parser.parseDiscovery(
+            PrimarySource.MINH_NGOC_NET_VN,
+            query.copy(targetDrawId = "#1594"),
+            "https://xosominhngoc.net.vn/kqxs-mega-645",
+            minhNgocFixture.toByteArray(Charsets.UTF_8),
+            retrievedAt
+        )
+        assertTrue(displayPrefixed is SourceFetchResult.Found)
+        assertEquals(
+            "01594",
+            (displayPrefixed as SourceFetchResult.Found).capture.observation.identity.drawId
+        )
+
         val missing = parser.parseDiscovery(
             PrimarySource.MINH_NGOC_NET_VN,
             query.copy(targetDrawId = "01593"),
