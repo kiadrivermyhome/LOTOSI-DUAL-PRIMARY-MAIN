@@ -144,13 +144,16 @@ class DrawIdSequenceAuditorTest {
     }
 
     @Test
-    fun rejectsZeroNonnumericAndWhitespaceCodes() {
+    fun rejectsZeroAndNonnumericCodesButTrimsBoundaryWhitespace() {
         val audit = DrawIdSequenceAuditor.audit(
             "MAX_3D_PRO",
-            listOf("00000", "00811", "08A12", " 00813")
+            listOf("00000", "00811", "08A12", " 00813 ")
         )
         assertFalse(audit.isContiguous)
-        assertEquals(listOf(" 00813", "00000", "08A12"), audit.invalidDrawIds)
+        assertEquals(listOf("00000", "08A12"), audit.invalidDrawIds)
+        assertEquals(listOf("00812"), audit.missingDrawIdPreview)
+        assertEquals("00811", audit.firstDrawId)
+        assertEquals("00813", audit.lastDrawId)
     }
 
     @Test
