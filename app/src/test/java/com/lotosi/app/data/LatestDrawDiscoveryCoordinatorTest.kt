@@ -284,7 +284,7 @@ class LatestDrawDiscoveryCoordinatorTest {
 
     @Test
     fun olderTargetUsesIndexDateThenQueriesOnlySourcesWithoutIndexCapture() = runBlocking {
-        val target = identity("01431", "2026-12-02T11:00:00Z")
+        val target = identity("#01431", "2026-12-02T11:00:00Z")
         val calls = mutableListOf<Triple<PrimarySource, LocalDate?, String?>>()
         val adapters = discoverySources.map { source ->
             FakeAdapter(source) { request ->
@@ -306,10 +306,10 @@ class LatestDrawDiscoveryCoordinatorTest {
         val result = LatestDrawDiscoveryCoordinator(
             adapters,
             clock = fixedClock(LocalDate.of(2026, 12, 4), LocalTime.NOON)
-        ).discoverByDrawId(query, "01431", now)
+        ).discoverByDrawId(query, "#1431", now)
 
         assertEquals(LatestDrawDiscoveryStatus.QUORUM_TRUE, result.status)
-        assertEquals(target, result.refreshCandidate)
+        assertEquals("01431", result.refreshCandidate?.drawId)
         assertEquals(3, result.captures.size)
         assertEquals(1, calls.count { it.first == PrimarySource.XSKT_COM_VN })
         assertEquals(2, calls.count { it.first == PrimarySource.MINH_CHINH })
