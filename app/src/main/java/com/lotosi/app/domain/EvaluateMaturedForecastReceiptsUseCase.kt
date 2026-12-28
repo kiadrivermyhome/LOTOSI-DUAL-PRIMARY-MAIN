@@ -117,16 +117,19 @@ class EvaluateMaturedForecastReceiptsUseCase(
                 continue
             }
 
-            val targetDrawCode = forecast.targetDrawId?.let { supplied ->
-                DrawIdSequenceAuditor.parseDrawIdInput(supplied)
-                    ?: run {
-                        historyRejected++
-                        issues += MaturedForecastEvaluationIssue(
-                            forecast.forecastRunId,
-                            "Frozen forecast target is not a valid official mã kỳ."
-                        )
-                        continue
-                    }
+            val targetDrawCode = if (forecast.targetDrawId == null) {
+                null
+            } else {
+                val parsed = DrawIdSequenceAuditor.parseDrawIdInput(forecast.targetDrawId)
+                if (parsed == null) {
+                    historyRejected++
+                    issues += MaturedForecastEvaluationIssue(
+                        forecast.forecastRunId,
+                        "Frozen forecast target is not a valid official mã kỳ."
+                    )
+                    continue
+                }
+                parsed
             }
             val matchingExisting = validEvaluations.filter { receipt ->
                 receipt.forecastRunId == forecast.forecastRunId &&
