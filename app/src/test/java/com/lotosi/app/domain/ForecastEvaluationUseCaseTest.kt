@@ -101,6 +101,21 @@ class ForecastEvaluationUseCaseTest {
     }
 
     @Test
+    fun invalidCanonicalActualMãKỳReturnsRejectedWithoutThrowing() {
+        val invalidActual = actual(drawIdentity = identity.copy(drawId = "not-an-official-id"))
+
+        val result = EvaluateForecastAgainstCanonicalDrawUseCase().execute(
+            forecast(),
+            invalidActual,
+            "oos-eval-v1",
+            Instant.parse("2026-12-06T13:00:00Z")
+        )
+
+        assertTrue(result is ForecastEvaluationResult.REJECTED)
+        assertTrue((result as ForecastEvaluationResult.REJECTED).reason.contains("official mã kỳ"))
+    }
+
+    @Test
     fun forecastWithDisplayedMãKỳResolvesCanonicalActualWithDifferentPadding() {
         val displayedForecast = forecast("#01597")
         val rawActualIdentity = identity.copy(drawId = "1597")
