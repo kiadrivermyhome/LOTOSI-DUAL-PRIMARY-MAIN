@@ -197,7 +197,7 @@ class EvaluateForecastAgainstCanonicalDrawUseCase {
             evaluationId = "",
             forecastRunId = forecast.forecastRunId,
             forecastReceiptSha256 = forecast.receiptSha256,
-            actualIdentity = actual.identity,
+            actualIdentity = actual.identity.canonicalized(),
             actualPayload = copyResultPayload(actual.payload),
             actualEvidenceSha256BySource = actual.evidenceSha256BySource.toSortedMap(),
             evaluationVersion = evaluationVersion,
