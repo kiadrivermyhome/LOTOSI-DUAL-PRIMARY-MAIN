@@ -43,7 +43,17 @@ sealed interface CanonicalPoolHistoryQueryResult {
 class ReadCanonicalPoolHistoryUseCase(
     private val historyReader: CanonicalDrawHistoryReader
 ) {
-    fun execute(query: CanonicalPoolHistoryQuery): CanonicalPoolHistoryQueryResult {
+    fun execute(query: CanonicalPoolHistoryQuery): CanonicalPoolHistoryQueryResult =
+        executeInternal(query, validateRows = true)
+
+    /** Read-only diagnostic path: returns scoped rows so the integrity auditor can report each rejected row. */
+    fun executeForIntegrityAudit(query: CanonicalPoolHistoryQuery): CanonicalPoolHistoryQueryResult =
+        executeInternal(query, validateRows = false)
+
+    private fun executeInternal(
+        query: CanonicalPoolHistoryQuery,
+        validateRows: Boolean
+    ): CanonicalPoolHistoryQueryResult {
         val pool = LotteryDataPool.entries.singleOrNull { it.poolId == query.poolId }
             ?: return rejected("Unknown LOTOSI data pool.")
 
@@ -97,7 +107,7 @@ class ReadCanonicalPoolHistoryUseCase(
             drawSlot = query.drawSlot
         )
 
-        if (rows.any { row ->
+        if (validateRows && rows.any { row ->
                 val drawAt = row.identity.drawAt.toEpochMilli()
                 row.poolId != pool.poolId ||
                     LotteryDataPool.forProduct(row.identity.productId) != pool ||
