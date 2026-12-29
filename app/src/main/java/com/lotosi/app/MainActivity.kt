@@ -185,9 +185,14 @@ class MainActivity : ComponentActivity() {
         val application = application as LOTOSIApplication
         val auth = application.container.githubDeviceAuthRepository
         if (!auth.isConfigured) {
+            // The LOTOSI repository and current Data Pool Release are public.
+            // Device Flow is only required for private-repository access and device uploads.
+            // Keep public Data Pool download actionable even when no GitHub App Client ID
+            // was embedded in this APK.
+            com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.retryAfterAuthorization(this)
             Toast.makeText(
                 this,
-                "Chưa cấu hình LOTOSI_GITHUB_APP_CLIENT_ID trong bản build. Xem docs/GITHUB_DEVICE_SYNC_SETUP.md.",
+                "Đã yêu cầu tải Data Pool công khai từ GitHub. Theo dõi trạng thái đồng bộ trong LOTOSI.",
                 Toast.LENGTH_LONG
             ).show()
             return
