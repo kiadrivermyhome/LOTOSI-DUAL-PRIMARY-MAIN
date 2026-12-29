@@ -69,26 +69,21 @@ class MasterRawLakeStorage(
 
     private fun migrateLegacyCaptureDirectory(legacy: File) {
         if (!legacy.isDirectory) return
-        val candidates = legacy.listFiles().orEmpty().filter { file ->
-            file.isFile && (
-                file.name.matches(Regex("[a-f0-9]{64}\\.capture")) ||
-                    file.name.matches(Regex("[a-f0-9]{64}\\.body\\.gz"))
-                )
+        val captureFiles = legacy.listFiles().orEmpty().filter { file ->
+            file.isFile && file.name.matches(Regex("[a-f0-9]{64}\\.capture"))
         }
-        if (candidates.isEmpty()) return
+        if (captureFiles.isEmpty()) return
 
-        rawWebsiteCaptureRepository.importVerifiedFilesFrom(legacy)
-        candidates.forEach { source ->
-            val target = File(unparsedCaptureDirectory, source.name)
-            check(target.isFile && equivalentCaptureFile(source, target)) {
-                "Legacy UNPARSED capture failed Master Raw Lake migration read-back: ${source.name}"
+        // Route each verified legacy capture by its embedded productId into the
+        // isolated product reservoir. Keep the legacy source untouched so a
+        // failed/partial migration can be retried without data loss.
+        rawWebsiteCaptureRepository.migrateLegacySharedDirectory(legacy)
+        captureFiles.forEach { source ->
+            val captureId = source.name.removeSuffix(".capture")
+            check(rawWebsiteCaptureRepository.read(captureId) != null) {
+                "Legacy UNPARSED capture failed product-reservoir read-back: ${source.name}"
             }
         }
-        // Delete only individually verified files. Unknown/temp files remain for recovery.
-        candidates.forEach { source ->
-            check(source.delete()) { "Cannot remove migrated legacy UNPARSED capture: ${source.name}" }
-        }
-        legacy.delete()
     }
 
     private fun equivalentEvidenceFile(left: File, right: File): Boolean = when {
