@@ -638,3 +638,43 @@ Preliminary quorum phải là pure/deterministic và regression-equivalent với
 4. Sau barrier, không có bất kỳ network fetch nào trong verification.
 5. Replay từ RAW tạo ra cùng identities, outcomes và Canonical decisions như legacy flow cho fixture tương đương.
 6. Unit tests chứng minh không tăng request count khi source đã có capture/cooldown.
+
+
+---
+
+## 16. Giai đoạn D – xác minh composition root và phát hiện coordinator legacy (29/12/2026)
+
+**Trạng thái: WIRING AUDIT COMPLETE – chưa thay đổi code.**
+
+### 16.1 AppContainer chỉ wire một bulk updater làm entry point
+Đã đọc trực tiếp `AppContainer.kt` tại branch hiện tại:
+- `RawWebsiteCaptureClient(captureStore = rawWebsiteCaptureRepository)` dùng router 5 bể.
+- `ManualRefreshCoordinator` nhận 4 source adapters, Evidence repository, verified-pool admission, Canonical repository và reconciliation audit store.
+- `BulkSourceReservoirCoordinator` được khởi tạo với RAW client, parser, Evidence store, ManualRefresh runner, Canonical history reader và hai polling gates.
+- Property `updateAllGamesCoordinator` trỏ tới `BulkSourceReservoirCoordinator`.
+- Trong phần wiring được kiểm tra, không thấy `UpdateAllGamesCoordinator` (class legacy trong `UpdateAllGamesCoordinator.kt`) được khởi tạo làm updater production.
+
+### 16.2 Ý nghĩa
+- Không có bằng chứng hiện tại rằng hai updater đang cùng được wire và chạy song song trong AppContainer.
+- Tuy nhiên class `UpdateAllGamesCoordinator` vẫn tồn tại như implementation legacy; phải tìm toàn bộ references/test/alternate composition roots trước khi xóa hoặc loại bỏ.
+- `ManualRefreshCoordinator` là Canonical admission/writer được BulkSourceReservoirCoordinator gọi; không được hiểu nhầm là một updater độc lập chỉ vì nó có các source adapters.
+- AppContainer comment hiện nói “all six sessions” trong khi catalog hiện được kiểm tra theo 5 product tasks (Lotto là ALL_SESSIONS). Cần sửa comment/documentation sau khi xác nhận toàn bộ UI task semantics; không được dùng comment làm số luồng thực tế.
+
+### 16.3 Ranh giới wiring cần giữ
+Production entry point hiện tại:
+`AppContainer.updateAllGamesCoordinator → BulkSourceReservoirCoordinator`.
+
+Đường phía sau:
+`BulkSourceReservoirCoordinator → ManualRefreshCoordinator → verified admission → Canonical History`.
+
+RAW:
+`BulkSourceReservoirCoordinator → RawWebsiteCaptureClient → FiveProductRawReservoirStore`.
+
+### 16.4 Việc tiếp theo
+1. Kiểm tra tất cả references của legacy `UpdateAllGamesCoordinator`, bao gồm DI, tests, alternate app container, workers và Android entry points.
+2. Kiểm tra `ManualRefreshCoordinator` có bị gọi trực tiếp từ UI/worker nào khác ngoài Bulk coordinator không.
+3. Chỉ sau khi chứng minh không có caller production khác mới quyết định deprecate/remove legacy path.
+4. Sau đó triển khai `RawIntakeResult` và two-phase orchestration; không tạo DTO cho tới khi toàn bộ ownership/call graph rõ.
+5. Không chạy CI giữa các sửa đổi.
+
+**Kết luận:** AppContainer đang wire một bulk updater production. Class UpdateAllGamesCoordinator là legacy candidate, chưa được chứng minh dead-code toàn repository. Chưa xóa hoặc sửa class nào trong lần audit này.
