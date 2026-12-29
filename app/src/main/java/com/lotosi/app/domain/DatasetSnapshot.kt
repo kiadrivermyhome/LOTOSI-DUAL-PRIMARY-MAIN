@@ -596,6 +596,9 @@ class CreateDatasetSnapshotUseCase(
                 }
                 observations += observation
             }
+            if (!hasIndependentDrawMetadataQuorum(observations)) {
+                return rejected("Snapshot evidence does not independently verify the draw date/session metadata.")
+            }
             val verification = TwoOfThreeVerifier().verify(row.identity, observations)
             if (verification.status != VerificationStatus.TRUE ||
                 verification.agreeingSources.map { it.name }.toSet() != row.evidenceSha256BySource.keys
