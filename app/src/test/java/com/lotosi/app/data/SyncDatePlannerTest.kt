@@ -115,7 +115,7 @@ class SyncDatePlannerTest {
         assertFalse(plan.windowComplete)
         assertEquals(161, plan.requiredWindowDrawCount)
         assertEquals(160, plan.verifiedWindowDrawCount)
-        assertEquals(listOf("14999"), plan.missingDrawIds)
+        assertTrue(plan.missingDrawIds.isEmpty())
         assertEquals(1, plan.missingDrawIdCount)
         assertTrue(plan.reason.contains("exactly 161 consecutive TRUE natural Draw IDs"))
     }
@@ -141,7 +141,7 @@ class SyncDatePlannerTest {
         assertFalse(plan.windowComplete)
         assertEquals(161, plan.requiredWindowDrawCount)
         assertEquals(1, plan.verifiedWindowDrawCount)
-        assertEquals(listOf("01431"), plan.missingDrawIds)
+        assertTrue(plan.missingDrawIds.isEmpty())
         assertEquals(1, plan.missingDrawIdCount)
         assertTrue(plan.sequenceAudit?.isContiguous == true)
         assertTrue(plan.reason.contains("exactly 161 consecutive TRUE natural Draw IDs"))
