@@ -159,19 +159,22 @@ class RawWebsiteCaptureClient(
      * Replays every integrity-verified UNPARSED discovery capture for a
      * source/product pair. The caller re-parses immutable bodies offline.
      */
-    fun readDiscoveryCaptures(source: PrimarySource, productId: String): List<RawWebsiteCapture> {
+    /** Reads a product's discovery history once; callers can group it by source. */
+    fun readDiscoveryCaptures(productId: String): List<RawWebsiteCapture> {
         val store = captureStore ?: return emptyList()
         return store.listCaptureIds().asSequence()
             .mapNotNull(store::read)
             .filter {
-                it.source == source &&
-                    it.productId == productId &&
+                it.productId == productId &&
                     it.role == RawWebsiteCaptureRole.DISCOVERY_INDEX &&
                     it.identity == null
             }
             .sortedBy { it.retrievedAt }
             .toList()
     }
+
+    fun readDiscoveryCaptures(source: PrimarySource, productId: String): List<RawWebsiteCapture> =
+        readDiscoveryCaptures(productId).filter { it.source == source }
 
     /** Backward-compatible latest-capture accessor. */
     fun readLatestDiscoveryCapture(source: PrimarySource, productId: String): RawWebsiteCapture? =
