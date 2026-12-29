@@ -103,7 +103,8 @@ class MainActivity : ComponentActivity() {
                 app.container.auditCanonicalHistoryCoverage,
                 app.container.runLottoFiveThirtyFiveShadowDiagnostic,
                 app.container.freezeLottoFiveThirtyFiveShadowForecast,
-                app.container.rawWebsiteCaptureInventory
+                app.container.rawWebsiteCaptureInventory,
+                app.container.prepareAutomaticFeatureDatasets
             )
         )[DashboardViewModel::class.java]
 
