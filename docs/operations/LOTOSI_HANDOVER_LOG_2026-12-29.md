@@ -297,3 +297,18 @@ Acceptance: không có trainer call khi bất kỳ điều kiện admission nào
 | PR #52 merge | NOT AUTHORIZED |
 
 **Kết luận:** Đây là nhật ký bàn giao và kế hoạch chuẩn hóa, không phải báo cáo nghiệm thu PASS. Ưu tiên số một là thống nhất một đường đi dữ liệu duy nhất cho từng trò chơi và chứng minh được lineage từ RAW đến 161 kỳ trước khi huấn luyện.
+
+## 10. Làm rõ định nghĩa Draw ID – xác nhận của chủ dự án (2026-12-29)
+
+**Draw ID chính là mã kỳ chính thức của trò chơi.** Đây là định danh kỳ quay dùng xuyên suốt hệ thống LOTOSI, không phải ngày quay, timestamp, session ID hay số thứ tự tự sinh.
+
+Quy tắc áp dụng bắt buộc:
+- Mỗi product stream sử dụng mã kỳ chính thức của chính trò chơi đó.
+- RAW inventory, 200-ID continuity, distinct-ID count, duplicate detection, quorum grouping, Canonical History, cửa sổ 161 kỳ, Snapshot, Feature Store và Training lineage đều phải tham chiếu cùng định nghĩa mã kỳ.
+- Ngày quay, giờ quay và session (đặc biệt Lotto 5/35 DAY_13/NIGHT_21) là metadata gắn với mã kỳ; không được thay thế hoặc ghép vào Draw ID để tạo định danh khác.
+- Không tự tạo Draw ID từ ngày tháng, timestamp, thứ tự record hoặc số lần xuất hiện.
+- Chuẩn hóa định dạng mã kỳ (ví dụ leading zeros) chỉ được thực hiện theo quy tắc canonicalization chính thức đã được xác minh; phải giữ raw/original value để audit.
+- Kiểm tra liên tục 200/161 phải dựa trên hợp đồng mã kỳ thực tế của từng product stream. Chỉ dùng phép tăng/giảm số học từng 1 nếu đã xác minh mã kỳ của trò chơi đó thực sự tuần tự; không suy luận từ ngày quay hoặc tổng số record.
+- Nếu cùng một mã kỳ có nhiều observation/session, phải xử lý theo product-specific contract; tuyệt đối không đếm trùng thành nhiều natural Draw IDs.
+
+Đây là clarification có thẩm quyền từ chủ dự án và được ưu tiên khi rà soát/sửa Draw ID, parser, inventory, quorum, Canonical và Training policy. Không thay đổi nguồn dữ liệu, quorum, thuật toán dự báo hoặc model weights.
