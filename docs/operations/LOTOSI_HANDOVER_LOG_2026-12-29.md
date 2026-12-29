@@ -440,7 +440,7 @@ Trong `BulkSourceReservoirCoordinator.collectProduct()`, VietVuDanh NDJSON trư�
 - Đường fallback `httpFetcher` vẫn tồn tại trong helper khi RawWebsiteCaptureClient không được inject để giữ khả năng chạy test/compatibility; production wiring phải được xác minh trong AppContainer.
 
 ### Phạm vi chưa tuyên bố hoàn tất
-- Chưa chứng minh qua test rằng production injection luôn bật cho mọi coordinator instance.
+- Đã xác nhận AppContainer tạo `RawWebsiteCaptureClient(captureStore = rawWebsiteCaptureRepository)` và inject chính client đó vào `BulkSourceReservoirCoordinator`; production wiring hiện có.
 - Chưa có test end-to-end kiểm tra VietVuDanh capture được lưu rồi replay offline.
 - Chưa tách intake khỏi quorum/Canonical; global five-product RAW barrier vẫn là công việc kế tiếp.
 - Chưa chạy CI.
@@ -449,6 +449,6 @@ Trong `BulkSourceReservoirCoordinator.collectProduct()`, VietVuDanh NDJSON trư�
 1. Production coordinator phải có RawWebsiteCaptureClient được inject.
 2. VietVuDanh NDJSON phải xuất hiện trong đúng product RAW store với role DISCOVERY_INDEX.
 3. RAW bytes/SHA-256 phải read-back đúng.
-4. Parse lại từ capture đã lưu không cần network.
+4. Parse lại từ capture đã lưu không cần network (chưa có test tích hợp riêng).
 5. Test phải xác nhận không ghi Evidence/Canonical trong pha RAW intake (sẽ hoàn thành ở Giai đoạn D).
 
