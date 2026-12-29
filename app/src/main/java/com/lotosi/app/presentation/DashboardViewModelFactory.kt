@@ -25,6 +25,7 @@ import com.lotosi.app.domain.SeedStandardFeatureCatalogsUseCase
 import com.lotosi.app.domain.InspectFeedbackReplayDatasetUseCase
 import com.lotosi.app.domain.RequestG3SessionForecastUseCase
 import com.lotosi.app.domain.AuditCanonicalHistoryCoverageUseCase
+import com.lotosi.app.domain.PrepareAutomaticFeatureDatasetsUseCase
 import com.lotosi.app.domain.RunLottoFiveThirtyFiveShadowDiagnosticUseCase
 import com.lotosi.app.domain.FreezeLottoFiveThirtyFiveShadowForecastUseCase
 import com.lotosi.app.domain.LOTOSITime
@@ -57,7 +58,8 @@ class DashboardViewModelFactory(
     private val auditCanonicalHistoryCoverageUseCase: AuditCanonicalHistoryCoverageUseCase? = null,
     private val runLottoFiveThirtyFiveShadowDiagnosticUseCase: RunLottoFiveThirtyFiveShadowDiagnosticUseCase? = null,
     private val freezeLottoFiveThirtyFiveShadowForecastUseCase: FreezeLottoFiveThirtyFiveShadowForecastUseCase? = null,
-    private val rawWebsiteCaptureInventory: com.lotosi.app.data.RawWebsiteCaptureInventory? = null
+    private val rawWebsiteCaptureInventory: com.lotosi.app.data.RawWebsiteCaptureInventory? = null,
+    private val prepareAutomaticFeatureDatasetsUseCase: PrepareAutomaticFeatureDatasetsUseCase? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -91,7 +93,8 @@ class DashboardViewModelFactory(
             auditCanonicalHistoryCoverageUseCase,
             runLottoFiveThirtyFiveShadowDiagnosticUseCase,
             freezeLottoFiveThirtyFiveShadowForecastUseCase,
-            rawWebsiteCaptureInventory
+            rawWebsiteCaptureInventory,
+            prepareAutomaticFeatureDatasetsUseCase
         ) as T
     }
 }
