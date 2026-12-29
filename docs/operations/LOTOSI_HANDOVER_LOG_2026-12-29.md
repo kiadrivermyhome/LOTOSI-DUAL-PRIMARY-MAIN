@@ -678,3 +678,37 @@ RAW:
 5. Không chạy CI giữa các sửa đổi.
 
 **Kết luận:** AppContainer đang wire một bulk updater production. Class UpdateAllGamesCoordinator là legacy candidate, chưa được chứng minh dead-code toàn repository. Chưa xóa hoặc sửa class nào trong lần audit này.
+
+
+---
+
+## 17. Giai đoạn D – caller audit: ManualRefresh và legacy updater (29/12/2026)
+
+**Trạng thái: PRODUCTION CALLER PATH CONFIRMED – repository-wide deletion clearance chưa cấp.**
+
+### 17.1 Production caller đã xác nhận
+- `AppContainer` khởi tạo một `ManualRefreshCoordinator` và inject instance đó vào `BulkSourceReservoirCoordinator` dưới interface `ManualRefreshRunner`.
+- `BulkSourceReservoirCoordinator` gọi `manualRefresh.refresh(identity, preFetchedCaptures, preFetchedOutcomes)` sau khi discovery/lookup thu thập capture.
+- `ManualRefreshCoordinator` có public overload `refresh(identity)`, nhưng trong production wiring được kiểm tra không thấy được expose trực tiếp từ AppContainer.
+- `DashboardViewModel` và `LOTOSIAutomaticDrawSyncWorker` sử dụng `container.updateAllGamesCoordinator.run()`; worker không tự gọi ManualRefresh.
+- `ManualRefreshCoordinatorTest` và `BulkSourceReservoirCoordinatorTest` là test consumers dự kiến; chúng không phải production entry points.
+
+### 17.2 Legacy updater
+- `UpdateAllGamesCoordinator` class vẫn tồn tại và có logic riêng: đọc Canonical History, chạy SyncDatePlanner, discover và gọi ManualRefresh trong từng session.
+- AppContainer production hiện khởi tạo `BulkSourceReservoirCoordinator`, không khởi tạo `UpdateAllGamesCoordinator`.
+- Trong các production entry points đã kiểm tra (DashboardViewModel + automatic draw sync worker), call đi qua `container.updateAllGamesCoordinator`, không trực tiếp khởi tạo legacy updater.
+- Không xóa legacy class ở bước này: cần hoàn tất reference scan cả Java/Kotlin, factories, test utilities, WorkManager factories và các module/source set khác trước khi kết luận dead code.
+
+### 17.3 Kết luận call graph hiện tại
+`DashboardViewModel / LOTOSIAutomaticDrawSyncWorker → AppContainer.updateAllGamesCoordinator → BulkSourceReservoirCoordinator → ManualRefreshRunner → ManualRefreshCoordinator → verified Canonical admission`.
+
+Không thấy production caller khác của `ManualRefreshCoordinator` trong các entry points đã mở. Đây chưa phải bằng chứng toàn repo không còn caller reflection/alternate source set.
+
+### 17.4 Việc tiếp theo
+1. Hoàn tất reference scan bằng source tree toàn bộ main/java, androidTest, test và manifest/worker registration.
+2. Xác nhận `UpdateAllGamesCoordinator` chỉ còn legacy/test usage; nếu không có production usage, đánh dấu deprecated hoặc loại bỏ trong một thay đổi riêng sau khi test consumers được xử lý.
+3. Tách Bulk coordinator thành RAW intake phase và verification phase; giữ ManualRefreshCoordinator làm verifier/admission/Canonical boundary.
+4. Bổ sung orchestration tests: mọi 5 intake outcomes phải hoàn tất trước bất kỳ lời gọi ManualRefresh nào.
+5. Không chạy CI giữa các thay đổi; CI chỉ một lượt sau toàn bộ refactor.
+
+Không có code thay đổi trong hạng mục caller audit này. Không thay đổi Draw ID, source list, quorum, algorithm hoặc data.
