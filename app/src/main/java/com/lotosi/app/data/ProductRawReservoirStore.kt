@@ -69,7 +69,14 @@ class FiveProductRawReservoirStore(
     }
 
     @Synchronized
-    override fun bodyBlobCount(): Int = stores.values.sumOf { it.bodyBlobCount() }
+    override fun bodyBlobCount(): Int = directories.values
+        .flatMap { directory ->
+            directory.listFiles().orEmpty()
+                .filter { it.isFile && it.name.matches(Regex("[a-f0-9]{64}\\.body\\.gz")) }
+                .map { it.name }
+        }
+        .distinct()
+        .size
 
     @Synchronized
     override fun storageBytes(): Long = stores.values.sumOf { it.storageBytes() }
