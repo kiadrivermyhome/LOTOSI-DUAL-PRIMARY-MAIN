@@ -111,17 +111,6 @@ class SyncDatePlanner {
         val requiredCount = TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT
         val windowComplete = availableCount == requiredCount && windowAudit.isContiguous
         val status = if (windowComplete) "ID_SEQUENCE_READY" else "DISCOVER_LATEST_ID"
-        val reason = when {
-            availableCount == 0 ->
-                "No latest verified canonical TRUE draw is available yet; continue provider intake."
-            !windowComplete ->
-                "Training/Feature input is pending: exactly $requiredCount consecutive TRUE natural Draw IDs are required; " +
-                    "the latest contiguous verified suffix has $availableCount and " +
-                    missingIdsLatestFirst.size + " ID(s) are absent. Calendar-day coverage is not used."
-            else ->
-                "The latest $requiredCount consecutive canonical TRUE natural Draw IDs are ready: " +
-                    (windowAudit.firstDrawId ?: "—") + " → " + (windowAudit.lastDrawId ?: "—") + "."
-        }
         val canonicalIdSet = canonicalNumericIds.toSet()
         val missingIdsLatestFirst = if (canonicalIdSet.isEmpty()) {
             // A quorum anchor without any Canonical row is not enough to issue
@@ -133,7 +122,17 @@ class SyncDatePlanner {
                 .filterNot { it in canonicalIdSet }
                 .map(::formatNaturalId)
         }
-
+        val reason = when {
+            availableCount == 0 ->
+                "No latest verified canonical TRUE draw is available yet; continue provider intake."
+            !windowComplete ->
+                "Training/Feature input is pending: exactly $requiredCount consecutive TRUE natural Draw IDs are required; " +
+                    "the latest contiguous verified suffix has $availableCount and " +
+                    missingIdsLatestFirst.size + " ID(s) are absent. Calendar-day coverage is not used."
+            else ->
+                "The latest $requiredCount consecutive canonical TRUE natural Draw IDs are ready: " +
+                    (windowAudit.firstDrawId ?: "—") + " → " + (windowAudit.lastDrawId ?: "—") + "."
+        }
         return SyncDatePlan(
             status = status,
             reason = reason,
