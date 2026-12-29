@@ -651,6 +651,7 @@ class CreateDatasetSnapshotUseCase(
  * A source contributes one date/session vote only when all of its observations
  * for this exact product-scoped draw identity agree. VietVuDanh is result-only
  * for Lotto 5/35; for every other product it may contribute metadata normally.
+ * This metadata gate is independent of the separate 2-of-4 result-agreement check.
  */
 internal fun hasIndependentDrawMetadataQuorum(
     observations: Collection<SourceObservation>
