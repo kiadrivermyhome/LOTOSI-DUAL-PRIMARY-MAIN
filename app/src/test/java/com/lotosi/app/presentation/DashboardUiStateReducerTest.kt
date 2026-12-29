@@ -1179,6 +1179,7 @@ class DashboardUiStateReducerTest {
             displayName = LotteryProduct.MEGA_6_45.displayName,
             drawSlot = "EVENING",
             canonicalRecordCount = 3,
+            rejectedCanonicalRows = emptyList(),
             firstDrawId = "01594",
             lastDrawId = "01596",
             missingDrawIdCount = 1L,
@@ -1198,6 +1199,7 @@ class DashboardUiStateReducerTest {
         val report = CanonicalHistoryCoverageReport(
             auditedAt = Instant.parse("2026-12-11T12:00:00Z"),
             totalCanonicalRecordCount = 3,
+            totalRejectedCanonicalRowCount = 0,
             totalMissingDrawIdCount = 1L,
             totalDuplicateDrawIdCount = 0,
             totalInvalidDrawIdCount = 0,
