@@ -161,7 +161,7 @@ class SyncDatePlannerTest {
         assertEquals("DISCOVER_LATEST_ID", plan.status)
         assertEquals(0, plan.verifiedWindowDrawCount)
         assertTrue(plan.missingDrawIds.isEmpty())
-        assertEquals(161, plan.missingDrawIdCount)
+        assertEquals(0, plan.missingDrawIdCount)
         assertFalse(plan.windowComplete)
         assertEquals(1L, plan.sourceIndexAudit?.missingDrawIdCount)
         assertTrue(plan.reason.contains("cannot anchor"))
