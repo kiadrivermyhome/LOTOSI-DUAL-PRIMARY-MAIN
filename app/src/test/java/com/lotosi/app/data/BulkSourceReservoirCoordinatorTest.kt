@@ -11,6 +11,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.MessageDigest
@@ -648,6 +649,38 @@ class BulkSourceReservoirCoordinatorTest {
         val megaSummary = completedSessions.single { it.first == "MEGA_6_45" }.second.orEmpty()
         assertTrue(megaSummary.contains("định danh đã đưa qua bộ lọc 2/4"))
         assertTrue(!megaSummary.contains("mã kỳ mơ hồ bị loại=01595"))
+    }
+
+    @Test
+    fun lottoMetadataQuorumExcludesVietVuDanhAndRequiresTwoIndependentMetadataSources() {
+        val draw = identity("LOTTO_5_35", "01041", "NIGHT_21")
+        val raw = "metadata-quorum".toByteArray()
+        val xskt = capture(
+            PrimarySource.XSKT_COM_VN, draw,
+            "https://xskt.com.vn/xslotto535", raw, now,
+            "https://xskt.com.vn/xslotto535", 200, emptyMap()
+        )
+        val vietVuDanh = capture(
+            PrimarySource.VIETVUDANH_GITHUB, draw,
+            "https://raw.githubusercontent.com/lottery.jsonl", raw, now,
+            "https://raw.githubusercontent.com/lottery.jsonl", 200, emptyMap()
+        )
+        val minhChinh = capture(
+            PrimarySource.MINH_CHINH, draw,
+            "https://minhchinh.com/lotto535", raw, now,
+            "https://minhchinh.com/lotto535", 200, emptyMap()
+        )
+
+        assertFalse(independentDrawMetadataQuorum(listOf(xskt, vietVuDanh)))
+        assertTrue(independentDrawMetadataQuorum(listOf(xskt, minhChinh, vietVuDanh)))
+        assertFalse(independentDrawMetadataQuorum(listOf(
+            xskt,
+            capture(
+                PrimarySource.MINH_CHINH, draw.copy(drawAt = draw.drawAt.plusSeconds(8 * 3600)),
+                "https://minhchinh.com/lotto535", raw, now,
+                "https://minhchinh.com/lotto535", 200, emptyMap()
+            )
+        )))
     }
 
     private fun idFor(productId: String): String = when (productId) {
