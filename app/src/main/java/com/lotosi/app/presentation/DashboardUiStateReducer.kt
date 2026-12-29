@@ -403,6 +403,8 @@ class DashboardUiStateReducer(
             invalidArtifactCount = report.invalidArtifactCount,
             registeredCalculatorCount = report.registeredCalculatorCount,
             duplicateCalculatorIdentityCount = report.duplicateCalculatorIdentityCount,
+            preparationSummary = state.featureStoreInventory.preparationSummary,
+            preparationDetails = state.featureStoreInventory.preparationDetails,
             catalogs = report.catalogs.map {
                 FeatureCatalogInventoryUiState(
                     catalogId = it.catalogId,
