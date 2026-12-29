@@ -595,3 +595,46 @@ Ngay đầu `collectProduct()`, trước khi RAW bootstrap chạy, code đang:
 8. CI cuối chỉ chạy một lần sau khi hoàn tất toàn bộ sửa đổi và test.
 
 **Kết luận:** chưa triển khai code Giai đoạn D vì phải chuyển phần bootstrap/fetch ra khỏi method hiện tại mà vẫn bảo toàn checkpoint/cooldown và replay. Data contract đã được liệt kê đủ để bắt đầu tái cấu trúc có kiểm soát. Không thay đổi nguồn, thuật toán, quorum, Draw ID hoặc dữ liệu.
+
+
+---
+
+## 15. Giai đoạn D – phân tích daily/exact-result lookup (29/12/2026)
+
+**Trạng thái: FLOW ANALYSIS COMPLETE – chưa thay đổi code.**
+
+### 15.1 Luồng daily
+- Daily mode được chọn khi không còn initial bootstrap và `DailySourcePollPlanner.resolve(...)` trả về một target kỳ/phiên.
+- Các approved HTML providers được hỏi tối đa một lần theo product + source + session + date qua `sourceIndexPollingGate.tryAcquire`.
+- VietVuDanh NDJSON được fetch khi initial bootstrap hoặc khi daily có ít nhất một discovery request.
+- Exact lookup bị suppress trong daily mode (`DAILY_PAGE_ALREADY_ATTEMPTED`) để tránh request lần hai cùng ngày/phiên.
+
+### 15.2 Exact-result lookup
+Trong vòng `identities.forEachIndexed`, code:
+1. Khởi tạo `captures` từ bulk-index observations.
+2. Chạy `TwoOfThreeVerifier` để xem đã đạt result quorum chưa.
+3. Nếu thiếu quorum/metadata, thử exact-ID lookup với các nguồn chưa có capture.
+4. Exact lookup chỉ cho identity gần hiện tại (không cũ hơn hôm qua), dùng `exactDrawLookupGate.tryAcquire(identity, source)`.
+5. Resolve URL theo product + date + slot + official Draw ID.
+6. Fetch qua `fetchSource(..., DATED_RESULT, identity)`, do đó RAW capture được lưu trước parser.
+7. Parse và bổ sung capture vào map; verifier chạy lại sau từng source.
+
+### 15.3 Hệ quả đối với hai pha
+Exact lookup không thể được giữ nguyên bên trong verification phase nếu yêu cầu là “mọi network fetch phải hoàn tất trước khi xác minh”. Nhưng cũng không thể chuyển mù toàn bộ block ra trước verifier, vì quyết định exact lookup hiện phụ thuộc vào kết quả verifier ban đầu và metadata quorum. Làm vậy có thể tăng request, thay đổi cooldown/request counts và anti-bot behavior.
+
+### 15.4 Thiết kế an toàn cần áp dụng
+- Pha Intake-A: replay RAW, fetch discovery indexes và VietVuDanh, parse index để tạo danh sách candidate identities (chỉ dùng để lập kế hoạch lookup, chưa ghi Evidence/Canonical).
+- Pha Intake-B: chạy preliminary quorum thuần trên candidate observations trong bộ nhớ, chỉ để quyết định chính xác nguồn/identity nào cần exact lookup; không ghi Evidence/Canonical.
+- Pha Intake-C: fetch exact-result pages theo đúng điều kiện/gates hiện có, lưu RAW; parse capture để bổ sung candidate set.
+- Barrier `RAW_INTAKE_COMPLETE`: chỉ phát sau khi hoàn tất mọi lookup được policy cho phép hoặc đã ghi nhận cooldown/skip/failure cho từng cặp identity/source.
+- Pha Verification: đọc lại các RAW capture đã commit, parse deterministic, ghi Evidence, chạy quorum chính thức và gọi Canonical writer.
+
+Preliminary quorum phải là pure/deterministic và regression-equivalent với verifier hiện tại; nó không được ghi Evidence, Canonical, audit receipts hoặc làm thay đổi source cooldown. Nếu cần chạy verifier trước exact lookup thì đây chỉ là bước lập kế hoạch fetch, không phải verification/admission.
+
+### 15.5 Acceptance bổ sung
+1. Network fetch count trước barrier khớp đúng legacy policy cho cùng fixture/state.
+2. Preliminary quorum không ghi Evidence/Canonical và không phát event “verified”.
+3. Exact lookup vẫn giữ suppression lịch sử, daily suppression, per-identity/source gate và throttle cooldown.
+4. Sau barrier, không có bất kỳ network fetch nào trong verification.
+5. Replay từ RAW tạo ra cùng identities, outcomes và Canonical decisions như legacy flow cho fixture tương đương.
+6. Unit tests chứng minh không tăng request count khi source đã có capture/cooldown.
