@@ -193,9 +193,9 @@ class GitHubDataPoolBootstrapper(
         val release = try {
             fetchCurrentRelease(accessToken)
         } catch (error: java.io.IOException) {
-            if (error.message.orEmpty().contains("HTTP 404")) {
-                return GitHubDataPoolInstallResult.NoPublishedPool
-            }
+            // GitHub deliberately returns 404 for private resources when the
+            // caller is anonymous or lacks repository access. Never collapse
+            // that authorization failure into "no published Data Pool".
             throw explainGitHubAccessFailure(error, accessToken)
         }
 
