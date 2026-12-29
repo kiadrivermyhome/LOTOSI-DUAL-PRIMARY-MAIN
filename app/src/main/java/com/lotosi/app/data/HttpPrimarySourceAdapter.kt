@@ -16,7 +16,8 @@ class HttpPrimarySourceAdapter(
     private val http: PrimarySourceHttpFetcher,
     private val parser: PrimarySourceHtmlParser,
     private val clock: () -> Instant = Instant::now,
-    private val evidenceStore: SourceEvidenceStore? = null
+    private val evidenceStore: SourceEvidenceStore? = null,
+    private val rawCaptureStore: RawWebsiteCaptureStore? = null
 ) : PrimarySourceAdapter, PrimarySourceDiscoveryAdapter {
     init {
         require(source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
@@ -37,7 +38,14 @@ class HttpPrimarySourceAdapter(
             is PrimarySourceEndpointResolution.Rejected -> return SourceFetchResult.Invalid(resolution.reason)
         }
         return when (val response = http.fetch(source, endpoint)) {
-            is PrimarySourceHttpResult.Success -> parser.parseDiscovery(
+            is PrimarySourceHttpResult.Success -> {
+                val rawCapture = persistRawResponse(
+                    response.response,
+                    productId = query.productId,
+                    role = RawWebsiteCaptureRole.DISCOVERY_INDEX,
+                    identity = null
+                ) ?: return SourceFetchResult.Invalid("Provider response could not be committed to the product RAW reservoir.")
+                parser.parseDiscovery(
                 source = source,
                 query = query,
                 sourceUrl = response.response.finalUrl,
@@ -45,8 +53,9 @@ class HttpPrimarySourceAdapter(
                 retrievedAt = clock(),
                 requestedUrl = response.response.requestedUrl,
                 httpStatusCode = response.response.statusCode,
-                responseHeaders = response.response.responseHeaders
-            )
+                responseHeaders = rawCapture.responseHeaders
+                )
+            }
             PrimarySourceHttpResult.NotPublished -> SourceFetchResult.NotPublished
             is PrimarySourceHttpResult.Unavailable -> SourceFetchResult.Unavailable(response.reason)
             is PrimarySourceHttpResult.Invalid -> SourceFetchResult.Invalid(response.reason)
@@ -122,13 +131,71 @@ class HttpPrimarySourceAdapter(
         }
     }
 
+    /**
+     * Persist every successful adapter HTTP response as UNPARSED RAW before
+     * invoking a parser. The production AppContainer supplies the five-product
+     * router; absence/failure is fail-closed when a store is configured.
+     */
+    private fun persistRawResponse(
+        response: PrimarySourceHttpResponse,
+        productId: String,
+        role: RawWebsiteCaptureRole,
+        identity: DrawIdentity?
+    ): RawWebsiteCapture? {
+        val store = rawCaptureStore ?: return RawWebsiteCapture(
+            requestedUrl = response.requestedUrl,
+            finalUrl = response.finalUrl,
+            retrievedAt = clock(),
+            httpStatus = response.statusCode,
+            contentType = response.contentType,
+            responseHeaders = response.responseHeaders,
+            body = response.body,
+            sha256 = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(response.body).joinToString("") { "%02x".format(it) },
+            source = source,
+            productId = productId,
+            role = role,
+            identity = identity
+        )
+        return runCatching {
+            val capture = RawWebsiteCapture(
+                requestedUrl = response.requestedUrl,
+                finalUrl = response.finalUrl,
+                retrievedAt = clock(),
+                httpStatus = response.statusCode,
+                contentType = response.contentType,
+                responseHeaders = response.responseHeaders,
+                body = response.body,
+                sha256 = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(response.body).joinToString("") { "%02x".format(it) },
+                source = source,
+                productId = productId,
+                role = role,
+                identity = identity
+            )
+            val id = store.append(capture)
+            val persisted = store.read(id) ?: error("RAW read-back verification failed.")
+            check(persisted.sha256 == capture.sha256 && persisted.body.contentEquals(capture.body)) {
+                "RAW read-back did not match the HTTP response."
+            }
+            persisted
+        }.getOrNull()
+    }
+
     override suspend fun fetch(identity: DrawIdentity): SourceFetchResult {
         val endpoint = when (val resolution = PrimarySourceEndpointResolver.resolve(source, identity)) {
             is PrimarySourceEndpointResolution.Resolved -> resolution.url
             is PrimarySourceEndpointResolution.Rejected -> return SourceFetchResult.Invalid(resolution.reason)
         }
         return when (val response = http.fetch(source, endpoint)) {
-            is PrimarySourceHttpResult.Success -> parser.parse(
+            is PrimarySourceHttpResult.Success -> {
+                val rawCapture = persistRawResponse(
+                    response.response,
+                    productId = identity.productId,
+                    role = RawWebsiteCaptureRole.DATED_RESULT,
+                    identity = identity
+                ) ?: return SourceFetchResult.Invalid("Provider response could not be committed to the product RAW reservoir.")
+                parser.parse(
                 source = source,
                 identity = identity,
                 sourceUrl = response.response.finalUrl,
@@ -136,8 +203,9 @@ class HttpPrimarySourceAdapter(
                 retrievedAt = clock(),
                 requestedUrl = response.response.requestedUrl,
                 httpStatusCode = response.response.statusCode,
-                responseHeaders = response.response.responseHeaders
-            )
+                responseHeaders = rawCapture.responseHeaders
+                )
+            }
             PrimarySourceHttpResult.NotPublished -> SourceFetchResult.NotPublished
             is PrimarySourceHttpResult.Unavailable -> SourceFetchResult.Unavailable(response.reason)
             is PrimarySourceHttpResult.Invalid -> SourceFetchResult.Invalid(response.reason)
