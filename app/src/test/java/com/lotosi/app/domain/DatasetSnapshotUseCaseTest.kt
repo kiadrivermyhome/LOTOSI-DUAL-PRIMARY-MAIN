@@ -221,6 +221,27 @@ class DatasetSnapshotUseCaseTest {
     }
 
     @Test
+    fun trainingSnapshotRejectsResultQuorumThatHasOnlyOneMetadataSource() {
+        val rows = completePowerHistory().map { row ->
+            val id = row.identity.drawId
+            row.copy(
+                evidenceSha256BySource = mapOf(
+                    PrimarySource.XSKT_COM_VN.name to sha256("XSKT:$id".toByteArray()),
+                    PrimarySource.VIETVUDANH_GITHUB.name to sha256("VIETVUDANH:$id".toByteArray())
+                )
+            )
+        }
+        val store = MemoryStore()
+        val result = useCase(rows = rows, store = store).execute(
+            CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
+        )
+
+        assertTrue(result is DatasetSnapshotCreateResult.REJECTED)
+        assertTrue((result as DatasetSnapshotCreateResult.REJECTED).reason.contains("date/session metadata"))
+        assertTrue(store.allSnapshots().isEmpty())
+    }
+
+    @Test
     fun snapshotTrainingSelectionRebindsUnpaddedCanonicalRowsToCanonicalMãKỳWindow() {
         val rawRows = completePowerHistory().map { row ->
             row.copy(
