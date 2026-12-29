@@ -630,6 +630,24 @@ class CreateDatasetSnapshotUseCase(
         }
     }
 
+    private fun hasIndependentDrawMetadataQuorum(
+        observations: Collection<SourceObservation>
+    ): Boolean {
+        val metadataBySource = observations
+            .filter { it.source != PrimarySource.VIETVUDANH_GITHUB }
+            .groupBy { it.source }
+            .mapNotNull { (source, rows) ->
+                val keys = rows.map { observation ->
+                    observation.identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() to
+                        observation.identity.drawSlot
+                }.distinct()
+                keys.singleOrNull()?.let { key -> key to source }
+            }
+        return metadataBySource.groupBy({ it.first }, { it.second }).values.any { sources ->
+            sources.distinct().size >= PrimarySource.MINIMUM_PRIMARY_QUORUM
+        }
+    }
+
     private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
         is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
             (payload.specialNumber?.let { "|S:$it" } ?: "")
