@@ -188,6 +188,8 @@ data class FeatureStoreInventoryUiState(
     val duplicateCalculatorIdentityCount: Int = 0,
     val catalogs: List<FeatureCatalogInventoryUiState> = emptyList(),
     val artifacts: List<FeatureArtifactInventoryUiState> = emptyList(),
+    val preparationSummary: String? = null,
+    val preparationDetails: List<String> = emptyList(),
     val error: String? = null
 )
 
