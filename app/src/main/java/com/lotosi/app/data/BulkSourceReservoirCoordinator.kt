@@ -1268,7 +1268,10 @@ internal fun independentDrawMetadataQuorum(
     captures: Collection<PrimarySourceCapture>
 ): Boolean {
     val metadataBySource = captures
-        .filter { it.observation.source != PrimarySource.VIETVUDANH_GITHUB }
+        .filterNot {
+            it.observation.source == PrimarySource.VIETVUDANH_GITHUB &&
+                it.observation.identity.productId == "LOTTO_5_35"
+        }
         .groupBy { it.observation.source }
         .mapNotNull { (source, rows) ->
             val keys = rows.map { capture ->
