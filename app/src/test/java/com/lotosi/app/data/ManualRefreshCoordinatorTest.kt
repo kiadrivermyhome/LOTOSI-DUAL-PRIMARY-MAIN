@@ -206,6 +206,58 @@ class ManualRefreshCoordinatorTest {
     }
 
     @Test
+    fun megaResultQuorumAllowsVietVuDanhAndOneIndependentMetadataSource() {
+        val megaIdentity = identity.copy(drawId = "01595")
+        val vietVuDanhRaw = "vietvudanh:mega:01595".toByteArray()
+        val vietVuDanhUrl = "https://raw.githubusercontent.com/lottery/mega.jsonl"
+        val vietVuDanhPayload = LotteryResultPayload.NumberDraw(
+            "MEGA_6_45", matchingNumbers
+        )
+        val vietVuDanhCapture = SourceFetchResult.Found(
+            PrimarySourceCapture(
+                observation = SourceObservation(
+                    source = PrimarySource.VIETVUDANH_GITHUB,
+                    identity = megaIdentity,
+                    normalizedResult = matchingNumbers.joinToString(","),
+                    retrievedAt = retrievedAt,
+                    parserVersion = "manual-vietvudanh-metadata-test-v1",
+                    sha256 = sha256(vietVuDanhRaw)
+                ),
+                sourceUrl = vietVuDanhUrl,
+                rawEvidence = vietVuDanhRaw,
+                payload = vietVuDanhPayload,
+                requestedUrl = vietVuDanhUrl,
+                httpStatusCode = 200,
+                responseHeaders = mapOf("content-type" to "application/x-ndjson")
+            )
+        )
+        val fixture = fixture(
+            responses = mapOf(
+                PrimarySource.XSKT_COM_VN to found(
+                    PrimarySource.XSKT_COM_VN,
+                    captureIdentity = megaIdentity
+                ),
+                PrimarySource.VIETVUDANH_GITHUB to vietVuDanhCapture
+            ),
+            adapterSources = listOf(
+                PrimarySource.XSKT_COM_VN,
+                PrimarySource.VIETVUDANH_GITHUB
+            )
+        )
+
+        val report = runBlocking { fixture.coordinator.refresh(megaIdentity) }
+
+        assertEquals(VerificationStatus.TRUE, report.verification?.status)
+        assertEquals(ManualRefreshStatus.SAVED, report.status)
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.VIETVUDANH_GITHUB),
+            report.verification?.agreeingSources
+        )
+        assertEquals(1, fixture.history.calls)
+        assertEquals(1, fixture.auditStore.audits.size)
+    }
+
+    @Test
     fun twoMatchingSourcesAndDissentingThirdSourceSaveOnlyTheQuorumPair() {
         val fixture = fixture(
             mapOf(

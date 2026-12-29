@@ -630,27 +630,6 @@ class CreateDatasetSnapshotUseCase(
         }
     }
 
-    private fun hasIndependentDrawMetadataQuorum(
-        observations: Collection<SourceObservation>
-    ): Boolean {
-        val metadataBySource = observations
-            .filterNot {
-                it.source == PrimarySource.VIETVUDANH_GITHUB &&
-                    it.identity.productId == "LOTTO_5_35"
-            }
-            .groupBy { it.source }
-            .mapNotNull { (source, rows) ->
-                val keys = rows.map { observation ->
-                    observation.identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() to
-                        observation.identity.drawSlot
-                }.distinct()
-                keys.singleOrNull()?.let { key -> key to source }
-            }
-        return metadataBySource.groupBy({ it.first }, { it.second }).values.any { sources ->
-            sources.distinct().size >= PrimarySource.MINIMUM_PRIMARY_QUORUM
-        }
-    }
-
     private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
         is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
             (payload.specialNumber?.let { "|S:$it" } ?: "")
@@ -663,4 +642,36 @@ class CreateDatasetSnapshotUseCase(
             .joinToString("") { "%02x".format(it) }
 
     private fun rejected(reason: String) = DatasetSnapshotCreateResult.REJECTED(reason)
+}
+
+
+/**
+ * Single metadata-quorum policy for every Canonical admission path.
+ *
+ * A source contributes one date/session vote only when all of its observations
+ * for this exact product-scoped draw identity agree. VietVuDanh is result-only
+ * for Lotto 5/35; for every other product it may contribute metadata normally.
+ */
+internal fun hasIndependentDrawMetadataQuorum(
+    observations: Collection<SourceObservation>
+): Boolean {
+    val metadataBySource = observations
+        .filterNot {
+            it.source == PrimarySource.VIETVUDANH_GITHUB &&
+                it.identity.productId == "LOTTO_5_35"
+        }
+        .groupBy { it.source }
+        .mapNotNull { (source, rows) ->
+            val keys = rows.map { observation ->
+                Triple(
+                    observation.identity.productId,
+                    observation.identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate(),
+                    observation.identity.drawSlot
+                )
+            }.distinct()
+            keys.singleOrNull()?.let { key -> key to source }
+        }
+    return metadataBySource.groupBy({ it.first }, { it.second }).values.any { sources ->
+        sources.distinct().size >= PrimarySource.MINIMUM_PRIMARY_QUORUM
+    }
 }

@@ -3,6 +3,7 @@ package com.lotosi.app.data
 import com.lotosi.app.domain.DatasetSnapshotScope
 import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.GetProductCatalogUseCase
+import com.lotosi.app.domain.hasIndependentDrawMetadataQuorum
 import com.lotosi.app.domain.LatestDrawDiscoveryQuery
 import com.lotosi.app.domain.LOTOSITime
 import com.lotosi.app.domain.LotteryProduct
@@ -1251,55 +1252,16 @@ class BulkSourceReservoirCoordinator(
     }
 }
 /**
- * Date/session metadata from persisted observations needs its own quorum.
- * VietVuDanh is result-only for Lotto and cannot contribute a metadata vote.
+ * Compatibility adapters for existing callers. All admission paths delegate
+ * to the single product-scoped policy in the domain layer.
  */
 internal fun independentObservationMetadataQuorum(
     observations: Collection<SourceObservation>
-): Boolean {
-    val metadataBySource = observations
-        .filter { it.source != PrimarySource.VIETVUDANH_GITHUB }
-        .groupBy { it.source }
-        .mapNotNull { (source, rows) ->
-            val keys = rows.map { observation ->
-                observation.identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() to
-                    observation.identity.drawSlot
-            }.distinct()
-            keys.singleOrNull()?.let { key -> key to source }
-        }
-    return metadataBySource.groupBy({ it.first }, { it.second }).values.any { sources ->
-        sources.distinct().size >= PrimarySource.MINIMUM_PRIMARY_QUORUM
-    }
-}
+): Boolean = hasIndependentDrawMetadataQuorum(observations)
 
-/**
- * Date/session metadata needs an independent two-source quorum. VietVuDanh
- * can vote on a result but does not publish Lotto session metadata. A source
- * with internally inconsistent metadata contributes no metadata vote.
- */
 internal fun independentDrawMetadataQuorum(
     captures: Collection<PrimarySourceCapture>
-): Boolean {
-    val metadataBySource = captures
-        .filterNot {
-            it.observation.source == PrimarySource.VIETVUDANH_GITHUB &&
-                it.observation.identity.productId == "LOTTO_5_35"
-        }
-        .groupBy { it.observation.source }
-        .mapNotNull { (source, rows) ->
-            val keys = rows.map { capture ->
-                OfficialDrawMetadataKey(
-                    drawDate = capture.observation.identity.drawAt
-                        .atZone(LOTOSITime.zoneId).toLocalDate(),
-                    drawSlot = capture.observation.identity.drawSlot
-                )
-            }.distinct()
-            keys.singleOrNull()?.let { key -> key to source }
-        }
-    return metadataBySource.groupBy({ it.first }, { it.second }).values.any { sources ->
-        sources.distinct().size >= PrimarySource.MINIMUM_PRIMARY_QUORUM
-    }
-}
+): Boolean = hasIndependentDrawMetadataQuorum(captures.map { it.observation })
 
 /**
  * Recognizes an explicit access-throttling/challenge document returned with

@@ -673,6 +673,22 @@ class BulkSourceReservoirCoordinatorTest {
 
         assertFalse(independentDrawMetadataQuorum(listOf(xskt, vietVuDanh)))
         assertTrue(independentDrawMetadataQuorum(listOf(xskt, minhChinh, vietVuDanh)))
+
+        val megaDraw = identity("MEGA_6_45", "01595", "EVENING")
+        val megaXskt = capture(
+            PrimarySource.XSKT_COM_VN, megaDraw,
+            "https://xskt.com.vn/xsmega645", raw, now,
+            "https://xskt.com.vn/xsmega645", 200, emptyMap()
+        )
+        val megaVietVuDanh = capture(
+            PrimarySource.VIETVUDANH_GITHUB, megaDraw,
+            "https://raw.githubusercontent.com/lottery/mega.jsonl", raw, now,
+            "https://raw.githubusercontent.com/lottery/mega.jsonl", 200, emptyMap()
+        )
+        assertTrue(
+            "VietVuDanh may contribute independent metadata for Mega 6/45.",
+            independentDrawMetadataQuorum(listOf(megaXskt, megaVietVuDanh))
+        )
         assertFalse(independentDrawMetadataQuorum(listOf(
             xskt,
             capture(
