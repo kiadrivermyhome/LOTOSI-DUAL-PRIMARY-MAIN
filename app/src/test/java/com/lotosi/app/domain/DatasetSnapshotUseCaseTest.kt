@@ -222,7 +222,8 @@ class DatasetSnapshotUseCaseTest {
 
     @Test
     fun trainingSnapshotRejectsResultQuorumThatHasOnlyOneMetadataSource() {
-        val rows = completePowerHistory().map { row ->
+        val cutoffDate = cutoff.atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate()
+        val rows = completeLottoHistory(cutoffDate).map { row ->
             val id = row.identity.drawId
             row.copy(
                 evidenceSha256BySource = mapOf(
@@ -233,7 +234,7 @@ class DatasetSnapshotUseCaseTest {
         }
         val store = MemoryStore()
         val result = useCase(rows = rows, store = store).execute(
-            CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
+            CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff)
         )
 
         assertTrue(result is DatasetSnapshotCreateResult.REJECTED)
