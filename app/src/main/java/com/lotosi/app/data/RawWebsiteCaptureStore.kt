@@ -17,10 +17,12 @@ interface RawWebsiteCaptureStore {
     fun append(capture: RawWebsiteCapture): String
     fun read(captureId: String): RawWebsiteCapture?
     fun listCaptureIds(): List<String>
-    fun bodyBlobCount(): Int
-    fun storageBytes(): Long
-    fun exportVerifiedFilesTo(destination: File): Int
-    fun importVerifiedFilesFrom(sourceDirectory: File): Int
+    fun bodyBlobCount(): Int = 0
+    fun storageBytes(): Long = 0L
+    fun exportVerifiedFilesTo(destination: File): Int =
+        throw UnsupportedOperationException("This RAW store does not support file export.")
+    fun importVerifiedFilesFrom(sourceDirectory: File): Int =
+        throw UnsupportedOperationException("This RAW store does not support file import.")
 }
 
 class FileRawWebsiteCaptureRepository(
