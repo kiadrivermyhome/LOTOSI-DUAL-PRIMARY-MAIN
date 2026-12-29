@@ -37,6 +37,7 @@ class MasterRawLakeStorage(
         check(rootDirectory.isDirectory || rootDirectory.mkdirs()) {
             "Cannot create Master Raw Lake directory."
         }
+        rawWebsiteCaptureRepository.migrateLegacySharedDirectory(unparsedCaptureDirectory)
         migrateLegacyEvidenceDirectory(File(filesDirectory, LEGACY_EVIDENCE_DIRECTORY_NAME))
         migrateLegacyCaptureDirectory(File(filesDirectory, LEGACY_CAPTURE_DIRECTORY_NAME))
     }

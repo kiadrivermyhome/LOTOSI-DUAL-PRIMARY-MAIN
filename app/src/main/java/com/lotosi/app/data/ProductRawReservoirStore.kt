@@ -46,6 +46,28 @@ class FiveProductRawReservoirStore(
     override fun listCaptureIds(): List<String> =
         stores.values.flatMap { it.listCaptureIds() }.distinct().sorted()
 
+    /**
+     * Copies legacy shared-store captures into their product-specific reservoirs.
+     * Source files are deliberately retained; cleanup requires a separate verified migration.
+     */
+    @Synchronized
+    fun migrateLegacySharedDirectory(legacyDirectory: File): Int {
+        if (!legacyDirectory.isDirectory) return 0
+        val legacy = FileRawWebsiteCaptureRepository(legacyDirectory, Long.MAX_VALUE)
+        val ids = legacy.listCaptureIds()
+        var migrated = 0
+        ids.forEach { id ->
+            val capture = legacy.read(id)
+                ?: error("Legacy RAW capture failed integrity verification: $id")
+            val destination = append(capture)
+            check(read(destination)?.sha256 == capture.sha256) {
+                "Product RAW reservoir migration read-back failed: $id"
+            }
+            migrated++
+        }
+        return migrated
+    }
+
     fun productCaptureCounts(): Map<String, Int> =
         stores.mapValues { (_, store) -> store.listCaptureIds().size }
 
