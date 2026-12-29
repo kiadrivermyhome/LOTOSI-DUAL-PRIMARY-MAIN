@@ -152,6 +152,15 @@ class MainActivity : ComponentActivity() {
             githubSyncConfigured = app.container.githubDeviceAuthRepository.isConfigured,
             githubSyncAuthorized = app.container.githubDeviceAuthRepository.isAuthorized(),
             onConnectGitHubSync = { connectGitHubSync() },
+            onDownloadGitHubDataPool = { requestGitHubDataPoolDownload() },
+            onFetchApprovedProviders = {
+                com.lotosi.app.data.LOTOSIAutomaticDrawSyncScheduler.syncApprovedProvidersNow(this)
+                Toast.makeText(
+                    this,
+                    "Đã yêu cầu lấy dữ liệu trực tiếp từ các nguồn được phê duyệt. LOTOSI sẽ xác minh quorum trước khi ghi Canonical.",
+                    Toast.LENGTH_LONG
+                ).show()
+            },
             onAuditRawWebsiteCaptureInventory = {
                 viewModel.onEvent(DashboardUiEvent.AuditRawWebsiteCaptureInventory)
             }
@@ -179,6 +188,15 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         pendingPairwiseCsvPath?.let { outState.putString(STATE_PENDING_PAIRWISE_CSV_PATH, it) }
         super.onSaveInstanceState(outState)
+    }
+
+    private fun requestGitHubDataPoolDownload() {
+        com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.syncNow(this)
+        Toast.makeText(
+            this,
+            "Đã yêu cầu tải Data Pool từ GitHub. Dữ liệu sẽ được kiểm tra manifest, SHA-256 và tính hợp lệ trước khi nhập.",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun connectGitHubSync() {
