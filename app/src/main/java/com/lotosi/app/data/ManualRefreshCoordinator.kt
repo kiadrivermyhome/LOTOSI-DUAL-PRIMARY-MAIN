@@ -236,6 +236,14 @@ class ManualRefreshCoordinator(
             )
         }
 
+        if (!independentObservationMetadataQuorum(observations)) {
+            return report(
+                identity, ManualRefreshStatus.PENDING, verification, outcomes, evidenceIds,
+                "Result quorum was evaluated, but independent date/session metadata quorum was not reached. No canonical history row was written.",
+                auditId
+            )
+        }
+
         val agreedCaptures = verification.agreeingSources.mapNotNull { capturesBySource[it] }
         if (agreedCaptures.size != verification.agreeingSources.size ||
             verification.agreeingSources.any { it !in evidenceIds }
