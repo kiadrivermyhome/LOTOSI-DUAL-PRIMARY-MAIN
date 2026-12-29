@@ -603,7 +603,7 @@ class CreateDatasetSnapshotUseCase(
             if (verification.status != VerificationStatus.TRUE ||
                 verification.agreeingSources.map { it.name }.toSet() != row.evidenceSha256BySource.keys
             ) {
-                return rejected("Snapshot evidence does not independently reproduce the exact-draw 2-of-3 quorum.")
+                return rejected("Snapshot evidence does not independently reproduce the exact-draw 2-of-4 quorum.")
             }
         }
 
