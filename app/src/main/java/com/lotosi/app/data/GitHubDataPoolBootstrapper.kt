@@ -203,7 +203,11 @@ class GitHubDataPoolBootstrapper(
         require(manifestAsset.size in 1..MAX_MANIFEST_BYTES.toLong()) {
             "GitHub data-pool manifest asset has an invalid size."
         }
-        val manifestBytes = fetchReleaseAssetBytes(manifestAsset.id, accessToken, MAX_MANIFEST_BYTES)
+        val manifestBytes = try {
+            fetchReleaseAssetBytes(manifestAsset.id, accessToken, MAX_MANIFEST_BYTES)
+        } catch (error: java.io.IOException) {
+            throw explainGitHubAccessFailure(error, accessToken)
+        }
         val manifest = GitHubDataPoolManifest.parse(
             JSONObject(manifestBytes.toString(Charsets.UTF_8))
         )
