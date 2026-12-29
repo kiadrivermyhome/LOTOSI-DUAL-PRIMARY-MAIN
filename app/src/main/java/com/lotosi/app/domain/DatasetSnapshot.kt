@@ -425,7 +425,7 @@ object DatasetSnapshotCodec {
             else -> error("Unknown dataset snapshot payload kind.")
         }
         val evidenceCount = input.readInt()
-        require(evidenceCount in 2..3) { "Snapshot evidence-source count is invalid." }
+        require(evidenceCount in 2..4) { "Snapshot evidence-source count must be between two and four." }
         val evidence = linkedMapOf<String, String>()
         repeat(evidenceCount) {
             val source = input.readUTF()
