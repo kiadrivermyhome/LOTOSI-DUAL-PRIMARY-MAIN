@@ -98,6 +98,11 @@ object LOTOSIDataPoolBootstrapScheduler {
         enqueue(context, ExistingWorkPolicy.KEEP)
     }
 
+    /** User-requested immediate pull of the public or authorized GitHub Data Pool. */
+    fun syncNow(context: Context) {
+        enqueue(context, ExistingWorkPolicy.REPLACE)
+    }
+
     /** Replaces an unauthenticated retry after the user completes GitHub Device Flow. */
     fun retryAfterAuthorization(context: Context) {
         enqueue(context, ExistingWorkPolicy.REPLACE)
