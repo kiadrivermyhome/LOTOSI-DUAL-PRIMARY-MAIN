@@ -936,3 +936,43 @@ Snapshot creation reads/copies three independently mutable stores (Canonical SQL
 
 ### 23.5 Scope
 No provider fetch made. No source, Draw ID, quorum, algorithm or stored records changed. No production code changed in this audit step. No CI run. Next: inspect ManualRefresh direct provider/Evidence writes (B1.3), then complete all write callers before implementing shared lock.
+
+
+---
+
+## 24. Giai đoạn B1.3 – audit PrimarySourceAdapter / ManualRefresh RAW bypass (30/12/2026)
+
+**Trạng thái: BYPASS CONFIRMED – cần hợp nhất network capture path trước khi refactor hai pha.**
+
+### 24.1 Production adapters
+- `AppContainer` tạo bốn `HttpPrimarySourceAdapter` từ `PrimarySource.ACTIVE_PRIMARY_SOURCES`.
+- Mỗi adapter nhận `ApprovedPrimarySourceHttpClient`, parser và `immutableEvidenceRepository`; không nhận `RawWebsiteCaptureStore` hoặc `RawWebsiteCaptureClient`.
+- `HttpPrimarySourceAdapter.discover()` gọi trực tiếp `http.fetch(source, endpoint)` khi không có persisted exact evidence.
+- `HttpPrimarySourceAdapter.fetch(identity)` cũng gọi trực tiếp `http.fetch`.
+- Hai đường này parse response và trả `PrimarySourceCapture`, không ghi UNPARSED RAW reservoir.
+
+### 24.2 Evidence lookup/reuse and write
+- `persistedTargetCapture()` đọc từ `SourceEvidenceStore` (immutable verified Evidence), lọc theo source + productId + natural Draw ID + slot/date; re-parse raw evidence và kiểm tra normalized payload + SHA-256.
+- `ManualRefreshCoordinator.refreshInternal()` có thể gọi adapter.fetch khi preFetched capture chưa có.
+- ManualRefresh validates source, exact identity, payload schema and digest, then calls `evidenceStore.append()` before TwoOfThreeVerifier and Canonical admission.
+- Do đó direct ManualRefresh path có thể network-fetch và persist Evidence mà không có UNPARSED RAW capture trước đó.
+- Khi Bulk cung cấp preFetchedCaptures đủ, adapter.fetch có thể được bỏ qua cho các source đã prefetched; nhưng adapter path vẫn tồn tại khi thiếu capture / direct refresh call.
+
+### 24.3 Architecture consequence
+Đây là bypass thực tế so với mục tiêu “mọi provider response trước hết phải được lưu vào đúng product RAW reservoir; verification chỉ đọc/replay RAW”.
+- Không thể chỉ sửa Bulk coordinator; phải đưa shared capture writer xuống HTTP fetch boundary.
+- Cần refactor `PrimarySourceHttpFetcher` / `ApprovedPrimarySourceHttpClient` hoặc decorator để mọi successful HTTP response được persist trước parser.
+- Capture metadata phải giữ source, productId, role, requested/final URL, status, headers, retrievedAt, body digest và exact DrawIdentity khi known.
+- Discovery index captures và exact-draw captures phải phân biệt role, không để exact response bị tính nhầm thành discovery index.
+- ManualRefresh phải nhận capture từ RAW replay; không được gọi provider trực tiếp ở verification phase.
+- Existing Evidence reuse remains an immutable verification cache; it must not substitute for raw intake storage.
+
+### 24.4 Guardrails
+- Không đổi active source list (4 sources), endpoint resolver, anti-bot cooldown, request budget, Draw ID mã kỳ, quorum 2/4, parser/schema or Canonical rules.
+- Không xóa/ghi đè existing Evidence.
+- Before change, enumerate every production call to `PrimarySourceHttpFetcher.fetch`, `PrimarySourceAdapter.fetch`, and `PrimarySourceDiscoveryAdapter.discover`.
+- Tests must prove every successful provider HTTP response is persisted to product RAW before parsing/admission, and that replay causes no network request.
+- No provider network fetch was made during this audit. No code changed. No CI run.
+
+### 24.5 Next
+B1.4 repository-wide caller scan for HTTP fetch, RAW append/import/export, Evidence append, ManualRefresh refresh and Canonical writes. Then publish complete read/write matrix and one-flow-per-product design before implementing shared capture boundary.
