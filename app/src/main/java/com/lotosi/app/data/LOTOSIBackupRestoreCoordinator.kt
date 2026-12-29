@@ -112,7 +112,7 @@ class LOTOSIBackupRestoreCoordinator(
         expectedUnparsedCaptureCount: Int,
         expectedUnparsedBodyCount: Int,
         evidenceRepository: FileImmutableEvidenceRepository,
-        rawCaptureRepository: FileRawWebsiteCaptureRepository
+        rawCaptureRepository: RawWebsiteCaptureStore
     ): CanonicalHistoryAppendMergeSummary {
         require(expectedArchiveSha256.matches(SHA256_PATTERN)) {
             "GitHub data-pool SHA-256 is malformed."

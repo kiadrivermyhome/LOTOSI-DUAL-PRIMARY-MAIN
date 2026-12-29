@@ -30,7 +30,7 @@ class LOTOSIDeviceSyncSnapshotExporter(
     private val context: Context,
     private val historyRepository: SqliteCanonicalDrawHistoryRepository,
     private val evidenceRepository: FileImmutableEvidenceRepository,
-    private val rawCaptureRepository: FileRawWebsiteCaptureRepository
+    private val rawCaptureRepository: RawWebsiteCaptureStore
 ) {
     fun createSnapshot(): LOTOSIDeviceSyncSnapshot {
         val stats = historyRepository.storageStats()

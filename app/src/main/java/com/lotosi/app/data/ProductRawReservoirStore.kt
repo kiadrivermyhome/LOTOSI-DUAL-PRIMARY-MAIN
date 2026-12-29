@@ -68,6 +68,50 @@ class FiveProductRawReservoirStore(
         return migrated
     }
 
+    @Synchronized
+    override fun bodyBlobCount(): Int = stores.values.sumOf { it.bodyBlobCount() }
+
+    @Synchronized
+    override fun storageBytes(): Long = stores.values.sumOf { it.storageBytes() }
+
+    @Synchronized
+    override fun exportVerifiedFilesTo(destination: File): Int =
+        stores.values.sumOf { it.exportVerifiedFilesTo(destination) }
+
+    /**
+     * Imports each verified capture through its embedded productId. No capture
+     * is flattened into a shared reservoir; source files remain untouched.
+     */
+    @Synchronized
+    override fun importVerifiedFilesFrom(sourceDirectory: File): Int {
+        require(sourceDirectory.isDirectory) { "Incoming RAW capture directory is missing." }
+        val incoming = FileRawWebsiteCaptureRepository(sourceDirectory, Long.MAX_VALUE)
+        val ids = incoming.listCaptureIds()
+        val sourceFiles = sourceDirectory.listFiles().orEmpty().filter { it.isFile }
+        require(ids.isNotEmpty()) { "Incoming RAW directory has no committed captures." }
+        val captures = ids.map { id ->
+            incoming.read(id) ?: error("Incoming RAW capture failed integrity verification: $id")
+        }
+        val referencedBodies = captures.map { it.sha256 }.toSet()
+        val bodyFiles = sourceFiles.filter { it.name.matches(Regex("[a-f0-9]{64}\\.body\\.gz")) }
+        require(bodyFiles.all { it.name.removeSuffix(".body.gz") in referencedBodies }) {
+            "Incoming RAW archive contains an unassigned orphan body; refusing lossy product routing."
+        }
+        captures.forEach { capture ->
+            val productId = requireNotNull(capture.productId) {
+                "Incoming RAW capture has no product identity."
+            }
+            require(productId in REQUIRED_PRODUCT_IDS) {
+                "Incoming RAW capture belongs to an unsupported product: $productId"
+            }
+            val id = append(capture)
+            check(read(id)?.sha256 == capture.sha256) {
+                "Product RAW import failed read-back verification: $id"
+            }
+        }
+        return captures.size
+    }
+
     fun productCaptureCounts(): Map<String, Int> =
         stores.mapValues { (_, store) -> store.listCaptureIds().size }
 
