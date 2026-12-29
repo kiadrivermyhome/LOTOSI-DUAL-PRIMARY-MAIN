@@ -115,12 +115,24 @@ class SyncDatePlanner {
             availableCount == 0 ->
                 "No latest verified canonical TRUE draw is available yet; continue provider intake."
             !windowComplete ->
-                "Training/Feature input is pending: exactly $requiredCount consecutive TRUE natural Draw IDs are required; the latest contiguous verified suffix has $availableCount. Calendar-day coverage is not used."
+                "Training/Feature input is pending: exactly $requiredCount consecutive TRUE natural Draw IDs are required; " +
+                    "the latest contiguous verified suffix has $availableCount and " +
+                    missingIdsLatestFirst.size + " ID(s) are absent. Calendar-day coverage is not used."
             else ->
                 "The latest $requiredCount consecutive canonical TRUE natural Draw IDs are ready: " +
                     (windowAudit.firstDrawId ?: "—") + " → " + (windowAudit.lastDrawId ?: "—") + "."
         }
-        val missingIdsLatestFirst = emptyList<String>()
+        val canonicalIdSet = canonicalNumericIds.toSet()
+        val missingIdsLatestFirst = if (canonicalIdSet.isEmpty()) {
+            // A quorum anchor without any Canonical row is not enough to issue
+            // date/session-specific backfill requests.
+            emptyList()
+        } else {
+            (0 until requiredCount)
+                .map { newestDrawId.subtract(BigInteger.valueOf(it.toLong())) }
+                .filterNot { it in canonicalIdSet }
+                .map(::formatNaturalId)
+        }
 
         return SyncDatePlan(
             status = status,
