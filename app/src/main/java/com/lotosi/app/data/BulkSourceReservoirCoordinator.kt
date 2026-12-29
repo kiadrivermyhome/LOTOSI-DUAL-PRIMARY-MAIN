@@ -8,6 +8,7 @@ import com.lotosi.app.domain.LOTOSITime
 import com.lotosi.app.domain.LotteryProduct
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceEvidenceStore
+import com.lotosi.app.domain.SourceObservation
 import com.lotosi.app.domain.StoredSourceEvidence
 import com.lotosi.app.domain.TwoOfThreeVerifier
 import com.lotosi.app.domain.VerificationStatus
@@ -821,7 +822,7 @@ class BulkSourceReservoirCoordinator(
                         canonicalStatus = existingCanonical.verificationStatus,
                         canonicalNormalizedResult = existingNormalized,
                         storedObservations = storedObservations
-                    )
+                    ) && independentObservationMetadataQuorum(storedObservations)
                 ) {
                     aggregate = aggregate.include(UpdateAllGamesDisposition.ALREADY_CURRENT)
                     latestVerifiedDrawId = maxDrawId(latestVerifiedDrawId, identity.drawId)
@@ -1236,6 +1237,28 @@ class BulkSourceReservoirCoordinator(
         const val DEFAULT_RECORDS_PER_PRODUCT = 200
     }
 }
+/**
+ * Date/session metadata from persisted observations needs its own quorum.
+ * VietVuDanh is result-only for Lotto and cannot contribute a metadata vote.
+ */
+internal fun independentObservationMetadataQuorum(
+    observations: Collection<SourceObservation>
+): Boolean {
+    val metadataBySource = observations
+        .filter { it.source != PrimarySource.VIETVUDANH_GITHUB }
+        .groupBy { it.source }
+        .mapNotNull { (source, rows) ->
+            val keys = rows.map { observation ->
+                observation.identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() to
+                    observation.identity.drawSlot
+            }.distinct()
+            keys.singleOrNull()?.let { key -> key to source }
+        }
+    return metadataBySource.groupBy({ it.first }, { it.second }).values.any { sources ->
+        sources.distinct().size >= PrimarySource.MINIMUM_PRIMARY_QUORUM
+    }
+}
+
 /**
  * Date/session metadata needs an independent two-source quorum. VietVuDanh
  * can vote on a result but does not publish Lotto session metadata. A source
