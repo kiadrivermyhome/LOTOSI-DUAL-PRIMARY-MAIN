@@ -712,3 +712,39 @@ Không thấy production caller khác của `ManualRefreshCoordinator` trong cá
 5. Không chạy CI giữa các thay đổi; CI chỉ một lượt sau toàn bộ refactor.
 
 Không có code thay đổi trong hạng mục caller audit này. Không thay đổi Draw ID, source list, quorum, algorithm hoặc data.
+
+
+---
+
+## 18. Giai đoạn D – triển khai hợp đồng Five-Product RAW Intake Barrier (29/12/2026)
+
+**Trạng thái: CONTRACT + UNIT TEST ADDED – CHƯA WIRE VÀO PRODUCTION COORDINATOR, CHƯA CHẠY CI.**
+
+### Code mới
+- `app/src/main/java/com/lotosi/app/data/RawIntakeResult.kt`
+  - `RawIntakeResult`: productId, terminal state, capture IDs, per-source outcomes, optional failure reason.
+  - `FiveProductRawIntakeBarrier`: chỉ mở khi có đúng 5 kết quả terminal, đủ 5 product IDs bắt buộc, không thiếu/trùng/unknown product.
+  - Tách rõ terminal intake completion khỏi 200 natural Draw ID continuity. Barrier không suy diễn coverage từ capture count.
+- `app/src/test/java/com/lotosi/app/data/FiveProductRawIntakeBarrierTest.kt`
+  - Kiểm thử mở barrier với đủ 5 sản phẩm distinct/terminal.
+  - Chặn khi một product chưa terminal.
+  - Chặn thiếu, duplicate và unknown product.
+  - Xác nhận terminal completion không đòi hỏi hoặc tự suy diễn 200 draw coverage.
+
+### Commit
+`a21a5dda94f029c77cd846bf4454b9e1a70354cb`
+
+### Phạm vi và giới hạn
+- Đây là hợp đồng dữ liệu + barrier thuần, chưa được nối vào `BulkSourceReservoirCoordinator.run()`.
+- Production vẫn chạy luồng cũ; chưa thể tuyên bố RAW_INTAKE_COMPLETE được enforce runtime.
+- Chưa tách fetch/exact lookup ra khỏi `collectProduct()`.
+- Chưa có orchestration test chứng minh ManualRefresh call count = 0 trước barrier.
+- Không đổi source list, polling gates, cooldown, Draw ID, quorum, Canonical writer hoặc thuật toán.
+- Không chạy CI; giữ yêu cầu chỉ chạy một lượt CI cuối sau khi hoàn tất refactor và tests.
+
+### Bước tiếp theo
+1. Tạo immutable result builder từ kết quả fetch/replay hiện có trong collectProduct.
+2. Tách discovery + VietVuDanh + exact lookup thành RAW intake phase mà không đọc Canonical/ghi Evidence.
+3. Wire `run()` thành intake pass cho đủ 5 products, kiểm tra barrier, rồi mới verification pass.
+4. Chuyển `ManualRefresh` hoàn toàn sang verification pass.
+5. Thêm orchestration tests chứng minh barrier ordering và regression parity.
