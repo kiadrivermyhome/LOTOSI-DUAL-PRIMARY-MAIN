@@ -421,3 +421,34 @@ Files đã xác định:
 - Bước kế tiếp: hoàn thiện các điểm chưa chứng minh ở §10.5, sau đó thiết kế và triển khai Giai đoạn C (RAW intake thống nhất) trước Giai đoạn D (verification barrier).
 
 **Quy tắc Draw ID đã xác nhận:** Draw ID chính là mã kỳ chính thức của trò chơi. Product ID xác định namespace; ngày/giờ/session là metadata. Không sinh mã kỳ từ ngày hoặc số thứ tự bản ghi.
+
+
+---
+
+## 11. Giai đoạn C – sửa lần 1: VietVuDanh phải lưu RAW trước parse (29/12/2026)
+
+**Trạng thái: CODE UPDATED – chưa có CI xác nhận.**
+
+### Vấn đề
+Trong `BulkSourceReservoirCoordinator.collectProduct()`, VietVuDanh NDJSON trước đây gọi trực tiếp `httpFetcher.fetch(source, url)`. Dữ liệu được parse từ HTTP response nhưng không đi qua `RawWebsiteCaptureClient`, vì vậy không được lưu thành UNPARSED RAW capture có provenance và SHA-256 như các nguồn khác.
+
+### Thay đổi
+- Thay đường gọi trực tiếp bằng `fetchSource(source, productId, url, DISCOVERY_INDEX, identity=null)`.
+- Khi production `RawWebsiteCaptureClient` được inject, phản hồi NDJSON được capture và append vào đúng product RAW reservoir trước khi parser đọc body.
+- Capture giữ source = `VIETVUDANH_GITHUB`, productId, role DISCOVERY_INDEX, requested/final URL, retrieval time, HTTP status, content type, response headers, raw body và SHA-256.
+- Không thay đổi URL/provider, parser NDJSON, logic đối chiếu product + Draw ID + date + result, hoặc cách gán session Lotto.
+- Đường fallback `httpFetcher` vẫn tồn tại trong helper khi RawWebsiteCaptureClient không được inject để giữ khả năng chạy test/compatibility; production wiring phải được xác minh trong AppContainer.
+
+### Phạm vi chưa tuyên bố hoàn tất
+- Chưa chứng minh qua test rằng production injection luôn bật cho mọi coordinator instance.
+- Chưa có test end-to-end kiểm tra VietVuDanh capture được lưu rồi replay offline.
+- Chưa tách intake khỏi quorum/Canonical; global five-product RAW barrier vẫn là công việc kế tiếp.
+- Chưa chạy CI.
+
+### Acceptance cho lần sửa này
+1. Production coordinator phải có RawWebsiteCaptureClient được inject.
+2. VietVuDanh NDJSON phải xuất hiện trong đúng product RAW store với role DISCOVERY_INDEX.
+3. RAW bytes/SHA-256 phải read-back đúng.
+4. Parse lại từ capture đã lưu không cần network.
+5. Test phải xác nhận không ghi Evidence/Canonical trong pha RAW intake (sẽ hoàn thành ở Giai đoạn D).
+

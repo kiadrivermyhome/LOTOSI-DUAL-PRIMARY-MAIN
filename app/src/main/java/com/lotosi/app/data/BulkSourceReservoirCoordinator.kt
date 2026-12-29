@@ -533,7 +533,15 @@ class BulkSourceReservoirCoordinator(
             val url = VietVuDanhJsonlParser.urlFor(product.productId)
             indexPagesRequested++
             when (val response = try {
-                httpFetcher.fetch(source, url)
+                // Persist the provider's original NDJSON bytes as an UNPARSED
+                // discovery capture before the parser reads any records.
+                fetchSource(
+                    source = source,
+                    productId = product.productId,
+                    url = url,
+                    role = RawWebsiteCaptureRole.DISCOVERY_INDEX,
+                    identity = null
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
