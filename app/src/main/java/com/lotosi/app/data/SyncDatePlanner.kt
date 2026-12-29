@@ -21,6 +21,8 @@ data class SyncDatePlan(
     val sourceIndexAudit: DrawIdSequenceAudit? = null,
     /** Latest-first natural IDs that still need canonical 2-of-4 admission. */
     val missingDrawIds: List<String> = emptyList(),
+    /** Exact missing-ID count in the latest 161-ID target window, even when IDs cannot yet be backfill targets. */
+    val missingDrawIdCount: Int = missingDrawIds.size,
     val requiredWindowDrawCount: Int = 161,
     val verifiedWindowDrawCount: Int = 0,
     val windowComplete: Boolean = false
@@ -112,15 +114,15 @@ class SyncDatePlanner {
         val windowComplete = availableCount == requiredCount && windowAudit.isContiguous
         val status = if (windowComplete) "ID_SEQUENCE_READY" else "DISCOVER_LATEST_ID"
         val canonicalIdSet = canonicalNumericIds.toSet()
+        val expectedWindowIds = (0 until requiredCount)
+            .map { newestDrawId.subtract(BigInteger.valueOf(it.toLong())) }
+        val missingDrawIdCount = expectedWindowIds.count { it !in canonicalIdSet }
         val missingIdsLatestFirst = if (canonicalIdSet.isEmpty()) {
             // A quorum anchor without any Canonical row is not enough to issue
             // date/session-specific backfill requests.
             emptyList()
         } else {
-            (0 until requiredCount)
-                .map { newestDrawId.subtract(BigInteger.valueOf(it.toLong())) }
-                .filterNot { it in canonicalIdSet }
-                .map(::formatNaturalId)
+            expectedWindowIds.filterNot { it in canonicalIdSet }.map(::formatNaturalId)
         }
         val reason = when {
             availableCount == 0 ->
@@ -128,7 +130,7 @@ class SyncDatePlanner {
             !windowComplete ->
                 "Training/Feature input is pending: exactly $requiredCount consecutive TRUE natural Draw IDs are required; " +
                     "the latest contiguous verified suffix has $availableCount and " +
-                    missingIdsLatestFirst.size + " ID(s) are absent. Calendar-day coverage is not used."
+                    missingDrawIdCount + " ID(s) are absent. Calendar-day coverage is not used."
             else ->
                 "The latest $requiredCount consecutive canonical TRUE natural Draw IDs are ready: " +
                     (windowAudit.firstDrawId ?: "—") + " → " + (windowAudit.lastDrawId ?: "—") + "."
@@ -139,6 +141,7 @@ class SyncDatePlanner {
             sequenceAudit = windowAudit,
             sourceIndexAudit = sourceAudit,
             missingDrawIds = missingIdsLatestFirst,
+            missingDrawIdCount = missingDrawIdCount,
             requiredWindowDrawCount = TrainingHistoryWindowPolicy.INPUT_WINDOW_DRAW_COUNT,
             verifiedWindowDrawCount = windowRecords.size,
             windowComplete = windowComplete
