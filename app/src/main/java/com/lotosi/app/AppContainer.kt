@@ -18,7 +18,6 @@ import com.lotosi.app.data.FileTrainingReceiptRepository
 import com.lotosi.app.data.ApprovedPrimarySourceHttpClient
 import com.lotosi.app.data.RawWebsiteCaptureClient
 import com.lotosi.app.data.RawWebsiteCaptureInventory
-import com.lotosi.app.data.FileRawWebsiteCaptureRepository
 import com.lotosi.app.data.HttpPrimarySourceAdapter
 import com.lotosi.app.data.ManualRefreshCoordinator
 import com.lotosi.app.data.BulkSourceReservoirCoordinator

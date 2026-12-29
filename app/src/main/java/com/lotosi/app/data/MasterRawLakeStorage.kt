@@ -19,9 +19,16 @@ class MasterRawLakeStorage(
     val rootDirectory = File(filesDirectory, ROOT_DIRECTORY_NAME)
     val verifiedEvidenceDirectory = File(rootDirectory, VERIFIED_EVIDENCE_DIRECTORY_NAME)
     val unparsedCaptureDirectory = File(rootDirectory, UNPARSED_CAPTURE_DIRECTORY_NAME)
+    val productRawReservoirDirectories = mapOf(
+        "MEGA_6_45" to File(unparsedCaptureDirectory, "MEGA_6_45"),
+        "POWER_6_55" to File(unparsedCaptureDirectory, "POWER_6_55"),
+        "LOTTO_5_35" to File(unparsedCaptureDirectory, "LOTTO_5_35"),
+        "MAX_3D" to File(unparsedCaptureDirectory, "MAX_3D"),
+        "MAX_3D_PRO" to File(unparsedCaptureDirectory, "MAX_3D_PRO")
+    )
 
     val immutableEvidenceRepository = FileImmutableEvidenceRepository(verifiedEvidenceDirectory)
-    val rawWebsiteCaptureRepository = FileRawWebsiteCaptureRepository(unparsedCaptureDirectory)
+    val rawWebsiteCaptureRepository = FiveProductRawReservoirStore(productRawReservoirDirectories)
 
     init {
         check(filesDirectory.isDirectory || filesDirectory.mkdirs()) {
