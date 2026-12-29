@@ -509,3 +509,89 @@ Test dùng file-backed `FileRawWebsiteCaptureRepository` tạm thời, không g�
 - Mọi capture đọc lại được và SHA-256/body khớp.
 - Replay theo source + product không gọi mạng.
 - CI cuối chưa chạy theo quy tắc chỉ chạy một lượt sau khi hoàn tất toàn bộ sửa đổi.
+
+
+---
+
+## 14. Giai đoạn D – kiểm kê dữ liệu trung gian trước khi tách coordinator (29/12/2026)
+
+**Trạng thái: DATA CONTRACT DISCOVERY – chưa thay đổi code, chưa chạy CI.**
+
+Đã truy vết lại `collectProduct()` tại HEAD `d6e5e0e5c033b88a01ece04ddcbc2f78011b8f3a`.
+
+### 14.1 Dữ liệu/biến trung gian cần bàn giao
+
+| Dữ liệu hiện tại | Nguồn | Consumer | Rủi ro khi tách |
+|---|---|---|---|
+| `UpdateAllGamesTask` | Product catalog | Intake + event reporting | Phải giữ đúng productId và slot scope |
+| `LatestDrawDiscoveryQuery` | Task/product | Endpoint resolver | Lotto phải giữ ALL_SESSIONS |
+| `indexCaptures` | RAW replay + discovery fetch/parser | Candidate selection | Không được chỉ giữ parsed objects; RAW vẫn là nguồn replay chuẩn |
+| `indexOutcomes` | Source polling/fetch/parser | Summary/report | Phải giữ cooldown và trạng thái từng source/product |
+| `indexPagesRequested/Parsed` | Fetch/parser | Session outcome | Metrics phải phân biệt fetch và parse |
+| `identitiesByNumericDrawId` | Parsed captures | Quorum preparation | Key phải là official mã kỳ (Draw ID), không phải date/session |
+| `eligibleCapturesByNumericDrawId` | Source-vote filtering | Evidence/quorum | Một nguồn tối đa một vote/mã kỳ; loại provider conflict |
+| `resolvedIdentityByNumericDrawId` | Metadata quorum | Canonical admission | Date/session là metadata, không thay Draw ID |
+| `selectedNumericDrawIdsLatestFirst` | Sorted distinct natural Draw IDs | RAW 200 inventory + history plan | Phải audit continuity; không coi count đơn thuần là 200 |
+| `rawSequenceAudit/rawReservoirComplete` | DrawIdSequenceAuditor | Readiness/diagnostics | Không để completeness flag bị nhầm với verification readiness |
+| `capturesByIdentity` | Eligible captures + resolved identity | Per-draw verification | Phải được tái tạo deterministic từ RAW/Evidence |
+| `records` | Canonical history read | Incremental duplicate check + planner | Đây là dependency của verification, không nên cần trong pure RAW intake |
+| `initialPlan` | SyncDatePlanner(Canonical) | Event/summary/backfill | Không dùng để quyết định có lưu RAW capture hay không |
+| `aggregate/latestVerifiedDrawId/lastReport` | Verification loop | Session outcome | Thuộc pha verification, không thuộc intake result |
+
+### 14.2 Phát hiện quan trọng bổ sung
+
+Ngay đầu `collectProduct()`, trước khi RAW bootstrap chạy, code đang:
+1. Đọc `Canonical History` qua `readProductHistory(product)`.
+2. Tạo `SyncDatePlanner().plan(query, records, clock.instant())`.
+3. Phát `PlanResolved`.
+
+Điều này chứng minh `collectProduct()` không phải pure RAW intake ngay cả trước khi xét các đoạn Evidence/quorum/ManualRefresh phía sau. Intake mới phải độc lập Canonical; Canonical chỉ được đọc ở verification/daily incremental planning stage nếu cần.
+
+### 14.3 Ranh giới hàm đề xuất (chưa triển khai)
+
+- `collectRawIntake(task): RawIntakeResult`
+  - Product/task scope.
+  - Replay existing product RAW captures.
+  - Fetch only missing/eligible source indexes subject to existing cooldown.
+  - Persist raw captures through RawWebsiteCaptureClient.
+  - Return capture IDs, per-source outcomes, request/parse-independent metrics, and intake completeness audit.
+  - Không đọc Canonical, không append Evidence, không quorum, không gọi ManualRefresh.
+- `verifyProductIntake(result): UpdateAllGamesSessionOutcome`
+  - Đọc lại RAW captures theo capture IDs/product.
+  - Parse deterministically từ persisted RAW.
+  - Append unverified parsed Evidence.
+  - Resolve mã kỳ + metadata quorum.
+  - Validate result quorum 2/4.
+  - Gọi ManualRefresh/Canonical path duy nhất.
+- `run()`
+  - Pha 1: gọi `collectRawIntake` cho cả 5 product tasks.
+  - Chỉ khi có intake completion marker cho tất cả 5 products mới phát `RAW_INTAKE_COMPLETE`.
+  - Pha 2: gọi `verifyProductIntake` cho từng product.
+  - Nếu intake product nào incomplete: không chạy verification/Canonical cho bất kỳ product nào trong lượt đó.
+
+### 14.4 Điều kiện không được làm mất khi tái cấu trúc
+
+- Source cooldown và bootstrap checkpoint theo source + product.
+- Replay persisted captures trước khi network polling.
+- HTTP challenge/throttle capture phải được giữ RAW nhưng không được tính là history index hợp lệ.
+- HTTP Age metadata validation.
+- VietVuDanh NDJSON phải đi qua RAW capture.
+- Exact-result lookup chỉ sau discovery và theo cooldown.
+- Một source chỉ có một result vote cho một mã kỳ.
+- Quorum kết quả và metadata là hai điều kiện khác nhau.
+- Lotto ALL_SESSIONS/session metadata.
+- Canonical existing-row + immutable evidence fast path.
+- Một end-of-run device-sync signal, không schedule sync từng kỳ.
+
+### 14.5 Acceptance cho Giai đoạn D
+
+1. Unit test chứng minh intake không gọi `readProductHistory`, EvidenceStore, ManualRefresh hoặc Canonical writer.
+2. Orchestration test chứng minh tất cả 5 intake outcomes được tạo trước event `RAW_INTAKE_COMPLETE`.
+3. Nếu bất kỳ product intake nào thiếu/failed/incomplete, verification call count = 0 cho toàn run.
+4. Verification chỉ đọc capture IDs đã được commit và read-back.
+5. Không fetch lặp khi capture đã tồn tại hoặc source đang cooldown.
+6. Không thay đổi kết quả quorum/Canonical hiện có đối với cùng một bộ RAW fixture (regression parity).
+7. Lotto 5/35 giữ một task ALL_SESSIONS.
+8. CI cuối chỉ chạy một lần sau khi hoàn tất toàn bộ sửa đổi và test.
+
+**Kết luận:** chưa triển khai code Giai đoạn D vì phải chuyển phần bootstrap/fetch ra khỏi method hiện tại mà vẫn bảo toàn checkpoint/cooldown và replay. Data contract đã được liệt kê đủ để bắt đầu tái cấu trúc có kiểm soát. Không thay đổi nguồn, thuật toán, quorum, Draw ID hoặc dữ liệu.
