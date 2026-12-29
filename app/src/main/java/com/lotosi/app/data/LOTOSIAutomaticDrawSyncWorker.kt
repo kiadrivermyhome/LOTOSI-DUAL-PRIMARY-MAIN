@@ -285,7 +285,7 @@ object LOTOSIAutomaticDrawSyncScheduler {
     fun syncApprovedProvidersNow(context: Context) {
         val contract = workContract()
         val request = OneTimeWorkRequestBuilder<LOTOSIAutomaticDrawSyncWorker>()
-            .setInputData(workDataOf(KEY_SKIP_GITHUB_DATA_POOL to true))
+            .setInputData(workDataOf(LOTOSIAutomaticDrawSyncWorker.KEY_SKIP_GITHUB_DATA_POOL to true))
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(contract.requiredNetworkType)
