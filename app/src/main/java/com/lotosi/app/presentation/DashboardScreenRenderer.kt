@@ -129,6 +129,8 @@ internal class DashboardScreenRenderer(
     private val githubSyncConfigured: Boolean = false,
     private val githubSyncAuthorized: Boolean = false,
     private val onConnectGitHubSync: () -> Unit = {},
+    private val onDownloadGitHubDataPool: () -> Unit = {},
+    private val onFetchApprovedProviders: () -> Unit = {},
     private val onAuditRawWebsiteCaptureInventory: () -> Unit = {}
 ) {
     private enum class Destination { HOME, ARCHIVE, STATISTICS, REPORTS, SETTINGS }
@@ -2321,50 +2323,73 @@ internal class DashboardScreenRenderer(
         addCard(backupCard)
 
         val githubSyncCard = card()
-        githubSyncCard.addView(styledText("ĐỒNG BỘ ĐIỆN THOẠI ↔ GITHUB", 13f, cyanColor, true))
-        val githubSyncMessage = when {
-            !githubSyncConfigured ->
-                "Data Pool LOTOSI hiện được phát hành công khai: có thể tải trực tiếp mà không cần GitHub App. Ghép GitHub App chỉ cần cho đồng bộ dữ liệu từ điện thoại lên kho riêng hoặc khi repository chuyển sang Private."
-            githubSyncAuthorized ->
-                "Đã có phiên GitHub được mã hóa trong Android Keystore. LOTOSI sẽ tải Data Pool mới nhất và đồng bộ dữ liệu thiết bị theo quyền đã cấp."
-            else ->
-                "Có thể tải Data Pool công khai ngay. Liên kết GitHub Device Flow để bật đồng bộ hai chiều của thiết bị."
-        }
+        githubSyncCard.addView(styledText("HAI CHẾ ĐỘ LẤY DỮ LIỆU", 13f, cyanColor, true))
         githubSyncCard.addView(
-            styledText(githubSyncMessage, 11f, secondaryTextColor),
+            styledText(
+                "Chọn một trong hai nguồn. Cả hai đều đi qua cùng quy trình xác minh, quorum 2/4 và Canonical History; không bỏ qua bộ lọc.",
+                11f,
+                secondaryTextColor
+            ),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = dp(8); bottomMargin = dp(10) }
         )
-        val githubSyncButton = Button(context).apply {
-            text = when {
-                !githubSyncConfigured -> "TẢI DATA POOL TỪ GITHUB"
-                githubSyncAuthorized -> "ĐỒNG BỘ GITHUB NGAY"
-                else -> "TẢI DATA POOL / LIÊN KẾT GITHUB"
-            }
+        val githubPullButton = Button(context).apply {
+            text = "1. TẢI DATA POOL TỪ GITHUB"
             isAllCaps = false
-            // Public Data Pool download does not require GitHub App pairing.
-            isEnabled = true
             setTextColor(primaryTextColor)
-            background = roundedGradientDrawable(
-                LOTOSIUiTheme.primaryActionGradient,
-                cyanColor,
-                13
-            )
-            setOnClickListener { onConnectGitHubSync() }
+            background = roundedGradientDrawable(LOTOSIUiTheme.primaryActionGradient, cyanColor, 13)
+            setOnClickListener { onDownloadGitHubDataPool() }
         }
         githubSyncCard.addView(
-            githubSyncButton,
+            githubPullButton,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50))
         )
         githubSyncCard.addView(
             styledText(
-                "Chu kỳ tự đồng bộ: tối đa 15 phút khi có mạng. Gói gửi chỉ gồm SQLite canonical và bằng chứng nguồn; không gửi GitHub token hoặc AI weights.",
+                "Tải bản Data Pool đã phát hành. Repository công khai không cần GitHub App Client ID.",
                 10f,
-                mutedTextColor
+                secondaryTextColor
             ),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { topMargin = dp(8) }
+                .apply { topMargin = dp(5); bottomMargin = dp(10) }
         )
+        val providerPullButton = Button(context).apply {
+            text = "2. LẤY TRỰC TIẾP TỪ NGUỒN"
+            isAllCaps = false
+            setTextColor(primaryTextColor)
+            background = roundedGradientDrawable(LOTOSIUiTheme.primaryActionGradient, sapphireColor, 13)
+            setOnClickListener { onFetchApprovedProviders() }
+        }
+        githubSyncCard.addView(
+            providerPullButton,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50))
+        )
+        githubSyncCard.addView(
+            styledText(
+                "Truy vấn các nhà cung cấp được phê duyệt; tuân thủ cooldown, chỉ lấy mã kỳ còn thiếu và đối chiếu quorum.",
+                10f,
+                secondaryTextColor
+            ),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(5); bottomMargin = dp(10) }
+        )
+        if (githubSyncAuthorized) {
+            githubSyncCard.addView(
+                styledText(
+                    "Thiết bị đã liên kết GitHub. Đồng bộ hai chiều có thể chạy theo quyền đã cấp.",
+                    10f,
+                    successColor
+                )
+            )
+        } else if (githubSyncConfigured) {
+            githubSyncCard.addView(
+                styledText(
+                    "GitHub Device Flow đã được cấu hình; liên kết thiết bị chỉ cần cho đồng bộ hai chiều/repository riêng tư.",
+                    10f,
+                    secondaryTextColor
+                )
+            )
+        }
         addCard(githubSyncCard)
 
         val storageCard = card()
