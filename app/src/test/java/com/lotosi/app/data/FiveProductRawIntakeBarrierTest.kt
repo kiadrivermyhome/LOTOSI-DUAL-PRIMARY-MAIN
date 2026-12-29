@@ -6,9 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FiveProductRawIntakeBarrierTest {
-    private val required = setOf(
+    private val productIds = listOf(
         "MEGA_6_45", "POWER_6_55", "LOTTO_5_35", "MAX_3D", "MAX_3D_PRO"
     )
+    private val required = productIds.toSet()
     private val barrier = FiveProductRawIntakeBarrier(required)
 
     private fun result(productId: String, terminal: Boolean = true) =
@@ -35,13 +36,15 @@ class FiveProductRawIntakeBarrierTest {
 
     @Test
     fun remainsClosedForMissingDuplicateOrUnknownProduct() {
-        val four = required.drop(1).map(::result)
+        val four = productIds.drop(1).map(::result)
         assertFalse(barrier.isOpen(four))
 
-        val duplicate = required.drop(1).map(::result) + result("MEGA_6_45")
+        // Deterministically omit MEGA, then add it twice.
+        val duplicate = productIds.drop(1).map(::result) +
+            result("MEGA_6_45") + result("MEGA_6_45")
         assertFalse(barrier.isOpen(duplicate))
 
-        val unknown = required.drop(1).map(::result) + result("UNKNOWN")
+        val unknown = productIds.drop(1).map(::result) + result("UNKNOWN")
         assertFalse(barrier.isOpen(unknown))
     }
 

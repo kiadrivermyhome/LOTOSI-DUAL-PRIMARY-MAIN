@@ -776,3 +776,27 @@ Không có code thay đổi trong hạng mục caller audit này. Không thay đ
 - Cùng source/identity/result nhưng SHA khác nhau được giữ thành evidence version khác.
 - Cùng SHA nhưng normalized result khác nhau không bị gộp nhầm.
 - Regression parity cho nhánh existing Canonical và ManualRefresh.
+
+
+---
+
+## 20. Kiểm thử theo giai đoạn – lần 1: sửa test fixture barrier (29/12/2026)
+
+**Kết quả kiểm thử có sẵn trên HEAD `5a29fa3fc09023aa82b8482a4611d35f485c957f`: FAIL.**
+
+- LOTOSI Clean Source Guard: PASS.
+- LOTOSI CodeQL: PASS.
+- Android CI: FAIL ở `FiveProductRawIntakeBarrierTest.remainsClosedForMissingDuplicateOrUnknownProduct`.
+- Unit tests: 771 completed, 1 failed, 2 skipped.
+- Compile đã qua; failure xảy ra khi chạy unit test.
+
+### Nguyên nhân
+Test dùng `required.drop(1)` trên `Set`, sau đó giả định phần tử bị loại luôn là `MEGA_6_45`. Set iteration order không phải contract được test đảm bảo, khiến duplicate fixture đôi khi thực chất là đủ năm product ID distinct.
+
+### Sửa
+- Dùng `productIds: List<String>` có thứ tự cố định làm fixture.
+- Dùng `productIds.toSet()` riêng cho expected membership.
+- Tạo duplicate case bằng cách bỏ MEGA khỏi list rồi thêm MEGA hai lần.
+- Giữ nguyên production barrier implementation.
+
+**Trạng thái sau sửa:** code test đã cập nhật; chưa chạy lại targeted test. Chưa tuyên bố PASS. Giai đoạn này chưa chứng minh barrier được wire vào production.
