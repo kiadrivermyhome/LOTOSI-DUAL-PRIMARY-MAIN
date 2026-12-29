@@ -156,6 +156,56 @@ class ManualRefreshCoordinatorTest {
     }
 
     @Test
+    fun lottoResultQuorumCannotUseVietVuDanhAsTheSecondMetadataSource() {
+        val lottoIdentity = DrawIdentity(
+            "LOTTO_5_35", "01041", drawAt, "NIGHT_21"
+        )
+        fun lottoCapture(source: PrimarySource): SourceFetchResult.Found {
+            val payload = LotteryResultPayload.NumberDraw(
+                "LOTTO_5_35", listOf("1", "2", "3", "4", "5"), "12"
+            )
+            val raw = ("lotto:" + source.name).toByteArray()
+            val normalized = "1,2,3,4,5|S:12"
+            val url = if (source == PrimarySource.XSKT_COM_VN) {
+                "https://xskt.com.vn/lotto535"
+            } else {
+                "https://raw.githubusercontent.com/lottery/results.jsonl"
+            }
+            return SourceFetchResult.Found(
+                PrimarySourceCapture(
+                    observation = SourceObservation(
+                        source, lottoIdentity, normalized, retrievedAt,
+                        "manual-lotto-metadata-test-v1", sha256(raw)
+                    ),
+                    sourceUrl = url,
+                    rawEvidence = raw,
+                    payload = payload,
+                    requestedUrl = url,
+                    httpStatusCode = 200,
+                    responseHeaders = mapOf("content-type" to "application/json")
+                )
+            )
+        }
+        val fixture = fixture(
+            responses = mapOf(
+                PrimarySource.XSKT_COM_VN to lottoCapture(PrimarySource.XSKT_COM_VN),
+                PrimarySource.VIETVUDANH_GITHUB to lottoCapture(PrimarySource.VIETVUDANH_GITHUB)
+            ),
+            adapterSources = listOf(
+                PrimarySource.XSKT_COM_VN,
+                PrimarySource.VIETVUDANH_GITHUB
+            )
+        )
+
+        val report = runBlocking { fixture.coordinator.refresh(lottoIdentity) }
+
+        assertEquals(VerificationStatus.TRUE, report.verification?.status)
+        assertEquals(ManualRefreshStatus.PENDING, report.status)
+        assertEquals(0, fixture.history.calls)
+        assertEquals(1, fixture.auditStore.audits.size)
+    }
+
+    @Test
     fun twoMatchingSourcesAndDissentingThirdSourceSaveOnlyTheQuorumPair() {
         val fixture = fixture(
             mapOf(
