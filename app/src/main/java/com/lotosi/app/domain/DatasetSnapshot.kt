@@ -634,7 +634,10 @@ class CreateDatasetSnapshotUseCase(
         observations: Collection<SourceObservation>
     ): Boolean {
         val metadataBySource = observations
-            .filter { it.source != PrimarySource.VIETVUDANH_GITHUB }
+            .filterNot {
+                it.source == PrimarySource.VIETVUDANH_GITHUB &&
+                    it.identity.productId == "LOTTO_5_35"
+            }
             .groupBy { it.source }
             .mapNotNull { (source, rows) ->
                 val keys = rows.map { observation ->
