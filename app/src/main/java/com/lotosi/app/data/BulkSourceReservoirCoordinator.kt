@@ -264,8 +264,12 @@ class BulkSourceReservoirCoordinator(
                     }
                     if (replayableCaptures.isNotEmpty()) {
                         sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
+                        val ageValidCaptures = replayableCaptures.filter {
+                            HttpAgeHeaderValidator.inspect(it.responseHeaders) !is HttpAgeHeaderStatus.Invalid
+                        }
+                        val invalidAgeCaptureCount = replayableCaptures.size - ageValidCaptures.size
                         var replayedCandidates = 0
-                        replayableCaptures.forEach { storedRaw ->
+                        ageValidCaptures.forEach { storedRaw ->
                             val batch = parseDiscoveryIndexCapture(
                                 source = source,
                                 query = query,
@@ -283,8 +287,11 @@ class BulkSourceReservoirCoordinator(
                             }
                         }
                         indexOutcomes[source] =
-                            "STORED_RAW_REPLAYED:" + replayableCaptures.size +
-                                "_captures/" + replayedCandidates + "_candidates"
+                            "STORED_RAW_REPLAYED:" + ageValidCaptures.size +
+                                "_captures/" + replayedCandidates + "_candidates" +
+                                if (invalidAgeCaptureCount > 0) {
+                                    ";INVALID_AGE:" + invalidAgeCaptureCount
+                                } else ""
                         throttleCaptures.maxByOrNull { it.retrievedAt }?.let { latestThrottle ->
                             sourceIndexPollingGate.markSourceThrottled(
                                 source,
