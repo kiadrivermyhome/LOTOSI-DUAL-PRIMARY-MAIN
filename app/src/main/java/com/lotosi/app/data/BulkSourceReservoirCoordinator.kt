@@ -1065,7 +1065,7 @@ class BulkSourceReservoirCoordinator(
             observedProviderDrawIds = drawIdsLatestFirst,
             quorumLatestDrawId = latestVerifiedDrawId
         )
-        val remaining = finalPlan.missingDrawIdCount
+        val remaining = finalPlan.missingDrawIds.size
         val disposition = when {
             aggregate.failed > 0 -> UpdateAllGamesDisposition.FAILED
             aggregate.conflicts > 0 -> UpdateAllGamesDisposition.CONFLICT
@@ -1102,7 +1102,9 @@ class BulkSourceReservoirCoordinator(
             }
             append("Lưu mới " + aggregate.saved + ", đã có " + aggregate.alreadyCurrent + ", chờ " + aggregate.pending + ", ")
             append("mâu thuẫn ${aggregate.conflicts}, lỗi ${aggregate.failed}. ")
-            append("Cửa sổ Canonical: ${finalPlan.verifiedWindowDrawCount}/161; còn thiếu $remaining mã kỳ. ")
+            append("Cửa sổ Canonical: ${finalPlan.verifiedWindowDrawCount}/161; " +
+                "thiếu tổng cộng " + finalPlan.missingDrawIdCount + " mã kỳ, " +
+                "đã có định danh backfill " + remaining + ". ")
             append(finalPlan.reason)
         }
         return UpdateAllGamesSessionOutcome(
