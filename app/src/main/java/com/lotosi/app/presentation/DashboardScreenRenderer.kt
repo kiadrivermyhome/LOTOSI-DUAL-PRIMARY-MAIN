@@ -2324,11 +2324,11 @@ internal class DashboardScreenRenderer(
         githubSyncCard.addView(styledText("ĐỒNG BỘ ĐIỆN THOẠI ↔ GITHUB", 13f, cyanColor, true))
         val githubSyncMessage = when {
             !githubSyncConfigured ->
-                "Chưa cấu hình GitHub App Client ID. Cần đăng ký GitHub App, bật Device Flow và cài app vào repository LOTOSI."
+                "Data Pool LOTOSI hiện được phát hành công khai: có thể tải trực tiếp mà không cần GitHub App. Ghép GitHub App chỉ cần cho đồng bộ dữ liệu từ điện thoại lên kho riêng hoặc khi repository chuyển sang Private."
             githubSyncAuthorized ->
-                "Đã có phiên GitHub được mã hóa trong Android Keystore. Dữ liệu canonical và immutable evidence sẽ tự tải lên kho riêng của LOTOSI."
+                "Đã có phiên GitHub được mã hóa trong Android Keystore. LOTOSI sẽ tải Data Pool mới nhất và đồng bộ dữ liệu thiết bị theo quyền đã cấp."
             else ->
-                "Chưa liên kết thiết bị. Kết nối một lần bằng mã GitHub Device Flow để cho phép đồng bộ tự động."
+                "Có thể tải Data Pool công khai ngay. Liên kết GitHub Device Flow để bật đồng bộ hai chiều của thiết bị."
         }
         githubSyncCard.addView(
             styledText(githubSyncMessage, 11f, secondaryTextColor),
@@ -2337,12 +2337,13 @@ internal class DashboardScreenRenderer(
         )
         val githubSyncButton = Button(context).apply {
             text = when {
-                !githubSyncConfigured -> "CHỜ CẤU HÌNH GITHUB APP"
+                !githubSyncConfigured -> "TẢI DATA POOL TỪ GITHUB"
                 githubSyncAuthorized -> "ĐỒNG BỘ GITHUB NGAY"
-                else -> "LIÊN KẾT ĐIỆN THOẠI VỚI GITHUB"
+                else -> "TẢI DATA POOL / LIÊN KẾT GITHUB"
             }
             isAllCaps = false
-            isEnabled = githubSyncConfigured
+            // Public Data Pool download does not require GitHub App pairing.
+            isEnabled = true
             setTextColor(primaryTextColor)
             background = roundedGradientDrawable(
                 LOTOSIUiTheme.primaryActionGradient,
