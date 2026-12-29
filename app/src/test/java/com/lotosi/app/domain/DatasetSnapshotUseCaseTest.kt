@@ -568,6 +568,29 @@ class DatasetSnapshotUseCaseTest {
     }
 
     @Test
+    fun snapshotCodecRoundTripsEvidenceFromAllFourActivePrimarySources() {
+        val row = powerRow("01430", "2026-12-03T11:00:00Z")
+        val evidence = mapOf(
+            PrimarySource.XSKT_COM_VN.name to sha256("XSKT".toByteArray()),
+            PrimarySource.MINH_CHINH.name to sha256("MINH_CHINH".toByteArray()),
+            PrimarySource.MINH_NGOC_NET_VN.name to sha256("MINH_NGOC".toByteArray()),
+            PrimarySource.VIETVUDANH_GITHUB.name to sha256("VIETVUDANH".toByteArray())
+        )
+        val snapshot = DatasetSnapshotCodec.create(
+            productId = "POWER_6_55",
+            poolId = LotteryDataPool.POWER_POOL.poolId,
+            drawSlot = "EVENING",
+            cutoffAt = cutoff,
+            draws = listOf(DatasetSnapshotDraw(row.identity, row.payload, evidence))
+        )
+
+        val decoded = DatasetSnapshotCodec.decode(DatasetSnapshotCodec.encode(snapshot))
+
+        assertEquals(4, decoded.draws.single().evidenceRecordIdsBySource.size)
+        assertEquals(evidence, decoded.draws.single().evidenceRecordIdsBySource)
+    }
+
+    @Test
     fun snapshotCodecRejectsUnsortedDuplicateAndSubMillisecondCutoffs() {
         val first = powerRow("01430", "2026-12-01T11:00:00Z")
         val second = powerRow("01431", "2026-12-02T11:00:00Z")
