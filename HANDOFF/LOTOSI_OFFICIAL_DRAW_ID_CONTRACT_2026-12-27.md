@@ -32,7 +32,8 @@ They remain mandatory metadata for Canonical admission:
 - Validate the date against the specific product's actual draw schedule.
 - Validate the slot/session independently where a product has multiple draws per day.
 - Reconcile conflicting date/session metadata across approved providers separately from result and Draw ID reconciliation.
-- A source that publishes no session (for example, a date/ID-only JSONL source) may vote on the Draw ID and result, but must not vote on a session it does not publish.
+- Date/session metadata must independently agree across at least two approved sources before Canonical admission; result quorum does not substitute for metadata quorum.
+- A source that publishes no session (for example, a date/ID-only JSONL source) may vote on the Draw ID and result, but must not vote on a session it does not publish. For Lotto 5/35, VietVuDanh is result-only for metadata quorum.
 - For Lotto 5/35, DAY_13 and NIGHT_21 are separate draws because they have different official mã kỳ values; the session is metadata attached to each mã kỳ.
 
 If the Draw ID/result reaches quorum but date/session metadata does not, retain the ID and evidence in RAW/audit, mark metadata pending, and do not create a Canonical TRUE row until metadata is independently resolved.
