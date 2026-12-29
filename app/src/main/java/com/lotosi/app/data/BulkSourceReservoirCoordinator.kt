@@ -245,6 +245,12 @@ class BulkSourceReservoirCoordinator(
         val dailyDatedResultMode = !isInitialBootstrap && dailyTarget != null
 
         if (isInitialBootstrap) {
+            // One inventory read per product avoids rescanning the entire RAW
+            // capture store once for each of the four active sources.
+            val persistedDiscoveryCapturesBySource = rawCaptureClient
+                ?.readDiscoveryCaptures(product.productId)
+                .orEmpty()
+                .groupBy { it.source }
             for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
                 if (source == PrimarySource.VIETVUDANH_GITHUB) {
                     // VietVuDanh is a raw NDJSON dataset, not an HTML history page.
@@ -252,9 +258,7 @@ class BulkSourceReservoirCoordinator(
                 }
                 // Replay ALL persisted discovery captures before consulting the
                 // network cooldown. A cooldown must never hide stored history.
-                val storedRawCaptures = rawCaptureClient
-                    ?.readDiscoveryCaptures(source, product.productId)
-                    .orEmpty()
+                val storedRawCaptures = persistedDiscoveryCapturesBySource[source].orEmpty()
                 if (storedRawCaptures.isNotEmpty()) {
                     val throttleCaptures = storedRawCaptures.filter {
                         isProviderAccessThrottlePage(it.body)
