@@ -976,3 +976,33 @@ No provider fetch made. No source, Draw ID, quorum, algorithm or stored records 
 
 ### 24.5 Next
 B1.4 repository-wide caller scan for HTTP fetch, RAW append/import/export, Evidence append, ManualRefresh refresh and Canonical writes. Then publish complete read/write matrix and one-flow-per-product design before implementing shared capture boundary.
+
+
+---
+
+## 25. Giai đoạn B1.3 – sửa RAW bypass tại PrimarySourceAdapter (30/12/2026)
+
+**Trạng thái: CODE COMMITTED – targeted CI chưa có kết quả tại thời điểm ghi log.**
+
+### Thay đổi production
+- `HttpPrimarySourceAdapter` nhận thêm `RawWebsiteCaptureStore`.
+- Khi `discover()` nhận HTTP 2xx, response được append vào RAW với role `DISCOVERY_INDEX`, productId, requested/final URL, retrievedAt, status, content type, headers, body và SHA-256 trước khi parser chạy.
+- Khi `fetch(identity)` nhận HTTP 2xx, response được append vào RAW với role `DATED_RESULT` và official DrawIdentity (mã kỳ) trước parser.
+- Append được read-back xác minh digest và body; lỗi append/read-back trả `Invalid`, không tiếp tục parser/admission.
+- `AppContainer` truyền cùng `FiveProductRawReservoirStore` đang dùng bởi Bulk RAW client. Không tạo bể mới.
+- Persisted Evidence reuse path vẫn được giữ nguyên; không phát sinh network request khi exact evidence hợp lệ đã tồn tại.
+
+### Tests added
+- `successfulAdapterResponsesArePersistedToRawBeforeParserAdmission`: discovery và exact fetch ghi đúng role/product/identity.
+- `rawPersistenceFailurePreventsParserAdmission`: RAW write failure fail-closed.
+- Test file: `HttpPrimarySourceAdapterTest.kt`.
+
+### Commit
+`9ab492651bcd38f618121e82a6838e456643275c`
+
+### Phạm vi chưa hoàn tất
+- Optional constructor store remains for compatibility/tests; production AppContainer explicitly supplies router.
+- This does not yet prove every HTTP fetcher/caller in every source set uses this adapter.
+- VietVuDanh NDJSON and BulkSourceReservoirCoordinator's separate `httpFetcher.fetch` path still require audit to prove RAW-first persistence.
+- No source list, endpoint, request policy, Draw ID, quorum, parser or forecast algorithm changed.
+- Run targeted adapter unit tests and Kotlin compilation next; record exact CI result before accepting B1.3.
