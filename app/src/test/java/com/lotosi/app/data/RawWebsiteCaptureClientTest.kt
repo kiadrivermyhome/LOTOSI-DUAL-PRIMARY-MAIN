@@ -1,12 +1,52 @@
 package com.lotosi.app.data
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.URI
+import java.security.MessageDigest
+import java.time.Instant
 
 class RawWebsiteCaptureClientTest {
     private val client = RawWebsiteCaptureClient()
+
+    @Test
+    fun replaysEveryStoredDiscoveryCaptureInChronologicalOrderWithoutNetwork() {
+        fun capture(productId: String, at: Instant, token: String): RawWebsiteCapture {
+            val body = token.toByteArray()
+            val digest = MessageDigest.getInstance("SHA-256").digest(body)
+                .joinToString("") { "%02x".format(it) }
+            return RawWebsiteCapture(
+                requestedUrl = "https://xskt.com.vn/xsmega645/200-ngay",
+                finalUrl = "https://xskt.com.vn/xsmega645/200-ngay",
+                retrievedAt = at,
+                httpStatus = 200,
+                contentType = "text/html",
+                responseHeaders = emptyMap(),
+                body = body,
+                sha256 = digest,
+                source = PrimarySource.XSKT_COM_VN,
+                productId = productId,
+                role = RawWebsiteCaptureRole.DISCOVERY_INDEX
+            )
+        }
+        val older = capture("MEGA_6_45", Instant.parse("2026-12-01T00:00:00Z"), "older")
+        val newer = capture("MEGA_6_45", Instant.parse("2026-12-02T00:00:00Z"), "newer")
+        val unrelated = capture("POWER_6_55", Instant.parse("2026-12-03T00:00:00Z"), "other")
+        val stored = mapOf("newer" to newer, "other" to unrelated, "older" to older)
+        val store = object : RawWebsiteCaptureStore {
+            override fun append(capture: RawWebsiteCapture): String = error("read-only")
+            override fun read(captureId: String): RawWebsiteCapture? = stored[captureId]
+            override fun listCaptureIds(): List<String> = listOf("newer", "other", "older")
+        }
+
+        val replayed = RawWebsiteCaptureClient(captureStore = store)
+            .readDiscoveryCaptures(PrimarySource.XSKT_COM_VN, "MEGA_6_45")
+
+        assertEquals(listOf(older.sha256, newer.sha256), replayed.map { it.sha256 })
+        assertTrue(replayed.all { it.role == RawWebsiteCaptureRole.DISCOVERY_INDEX })
+    }
 
     @Test fun rejectsNonPublicIpv4AndIpv6LiteralsBeforeRequest() {
         listOf(
