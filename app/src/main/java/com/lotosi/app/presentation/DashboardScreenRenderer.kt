@@ -2690,7 +2690,7 @@ internal class DashboardScreenRenderer(
             coverage.hasRun -> {
                 coverageCard.addView(
                     styledText(
-                        "CANONICAL TRUE ${coverage.totalCanonicalRecordCount} · THIẾU MÃ ${coverage.totalMissingDrawIdCount} · TRÙNG ${coverage.totalDuplicateDrawIdCount} · MÃ SAI ${coverage.totalInvalidDrawIdCount}",
+                        "CANONICAL TRUE ${coverage.totalCanonicalRecordCount} · BỊ LOẠI ${coverage.totalRejectedCanonicalRowCount} · THIẾU MÃ ${coverage.totalMissingDrawIdCount} · TRÙNG ${coverage.totalDuplicateDrawIdCount} · MÃ SAI ${coverage.totalInvalidDrawIdCount}",
                         11f,
                         primaryTextColor,
                         true
@@ -2761,6 +2761,34 @@ internal class DashboardScreenRenderer(
                         coverageCard.addView(
                             styledText("MÃ KỲ ĐẢO THỨ TỰ: " + slot.outOfOrderTransitions.joinToString(", "), 9f, errorColor)
                         )
+                    }
+                    if (slot.rejectedCanonicalRows.isNotEmpty()) {
+                        coverageCard.addView(
+                            styledText(
+                                "BẢN GHI BỊ CHẶN TẠI CANONICAL: ${slot.rejectedCanonicalRows.size}",
+                                9f,
+                                warningColor,
+                                true
+                            )
+                        )
+                        slot.rejectedCanonicalRows.take(20).forEach { rejected ->
+                            coverageCard.addView(
+                                styledText(
+                                    "#${rejected.drawId} · ${rejected.drawSlot}: ${rejected.reason}",
+                                    8f,
+                                    errorColor
+                                )
+                            )
+                        }
+                        if (slot.rejectedCanonicalRows.size > 20) {
+                            coverageCard.addView(
+                                styledText(
+                                    "Còn ${slot.rejectedCanonicalRows.size - 20} bản ghi bị chặn; xem báo cáo xuất chi tiết.",
+                                    8f,
+                                    mutedTextColor
+                                )
+                            )
+                        }
                     }
                 }
             }
