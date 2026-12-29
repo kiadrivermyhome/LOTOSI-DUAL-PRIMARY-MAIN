@@ -481,3 +481,31 @@ Trong `BulkSourceReservoirCoordinator.collectProduct()`, VietVuDanh NDJSON trư�
 3. Xác nhận VietVuDanh NDJSON parse offline từ capture.
 4. Sau đó chuyển sang Giai đoạn D: tách intake và verification thành hai pha, có global barrier cho đủ 5 sản phẩm.
 5. Không chạy CI cho đến khi hoàn tất toàn bộ sửa đổi liên quan theo yêu cầu một lượt CI cuối.
+
+
+---
+
+## 13. Giai đoạn C – sửa lần 3: kiểm thử RAW persistence/replay 4 nguồn × 5 sản phẩm (29/12/2026)
+
+**Trạng thái: TEST CODE ADDED – chưa chạy CI.**
+
+### Thay đổi
+Bổ sung test `persistsAndReplaysDiscoveryRawForEveryApprovedSourceAndProduct` trong `RawWebsiteCaptureClientTest.kt`.
+
+Test dùng file-backed `FileRawWebsiteCaptureRepository` tạm thời, không gọi website thật:
+- 4 approved sources: XSKT, Minh Chính, Minh Ngọc, VietVuDanh.
+- 5 product streams: Mega 6/45, Power 6/55, Lotto 5/35, Max 3D, Max 3D Pro.
+- Tổng 20 capture fixtures, mỗi fixture có productId/source/role/URL/HTTP metadata/body/SHA-256.
+- Append → read-back → xác nhận body bytes, SHA-256, source, productId, role.
+- Gọi `readDiscoveryCaptures(source, productId)` để xác nhận replay offline tìm được đúng capture.
+- Xác nhận store có đúng 20 capture IDs.
+- Không thực hiện network fetch; không thay đổi nguồn, parser, quorum hoặc dữ liệu production.
+
+### Giới hạn
+Đây là test persistence + offline replay ở cấp RAW repository/client. Nó chưa mô phỏng OkHttp transport thực tế và chưa parse HTML/NDJSON bằng production parser. Cần bổ sung parser replay test riêng ở bước tiếp theo nếu chưa có fixture tương ứng.
+
+### Acceptance
+- Mỗi cặp source/product có capture provenance đầy đủ.
+- Mọi capture đọc lại được và SHA-256/body khớp.
+- Replay theo source + product không gọi mạng.
+- CI cuối chưa chạy theo quy tắc chỉ chạy một lượt sau khi hoàn tất toàn bộ sửa đổi.

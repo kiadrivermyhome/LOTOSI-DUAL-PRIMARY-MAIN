@@ -48,6 +48,65 @@ class RawWebsiteCaptureClientTest {
         assertTrue(replayed.all { it.role == RawWebsiteCaptureRole.DISCOVERY_INDEX })
     }
 
+
+    @Test
+    fun persistsAndReplaysDiscoveryRawForEveryApprovedSourceAndProduct() {
+        val root = java.nio.file.Files.createTempDirectory("lotosi-raw-source-replay").toFile()
+        try {
+            val store = FileRawWebsiteCaptureRepository(root)
+            val clientWithStore = RawWebsiteCaptureClient(captureStore = store)
+            val sourceUrls = mapOf(
+                PrimarySource.XSKT_COM_VN to "https://xskt.com.vn/",
+                PrimarySource.MINH_CHINH to "https://minhchinh.com/",
+                PrimarySource.MINH_NGOC_NET_VN to "https://xosominhngoc.net.vn/",
+                PrimarySource.VIETVUDANH_GITHUB to "https://raw.githubusercontent.com/"
+            )
+            val productIds = FiveProductRawReservoirStore.REQUIRED_PRODUCT_IDS
+
+            sourceUrls.forEach { (source, baseUrl) ->
+                productIds.forEach { productId ->
+                    val body = "fixture|$source|$productId".toByteArray()
+                    val digest = MessageDigest.getInstance("SHA-256").digest(body)
+                        .joinToString("") { "%02x".format(it) }
+                    val capture = RawWebsiteCapture(
+                        requestedUrl = baseUrl,
+                        finalUrl = baseUrl,
+                        retrievedAt = Instant.parse("2026-12-29T00:00:00Z"),
+                        httpStatus = 200,
+                        contentType = if (source == PrimarySource.VIETVUDANH_GITHUB) {
+                            "application/x-ndjson"
+                        } else {
+                            "text/html"
+                        },
+                        responseHeaders = mapOf("age" to "0"),
+                        body = body,
+                        sha256 = digest,
+                        source = source,
+                        productId = productId,
+                        role = RawWebsiteCaptureRole.DISCOVERY_INDEX,
+                        identity = null
+                    )
+                    val captureId = store.append(capture)
+                    val restored = store.read(captureId)
+                    assertTrue("Capture must read back for $source/$productId", restored != null)
+                    assertTrue("RAW bytes must be unchanged for $source/$productId",
+                        capture.body.contentEquals(requireNotNull(restored).body))
+                    assertEquals(capture.sha256, restored.sha256)
+                    assertEquals(source, restored.source)
+                    assertEquals(productId, restored.productId)
+                    assertEquals(RawWebsiteCaptureRole.DISCOVERY_INDEX, restored.role)
+
+                    val replayed = clientWithStore.readDiscoveryCaptures(source, productId)
+                    assertTrue("Offline replay must include $source/$productId",
+                        replayed.any { it.sha256 == digest && it.body.contentEquals(body) })
+                }
+            }
+            assertEquals(sourceUrls.size * productIds.size, store.listCaptureIds().size)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun rejectsNonPublicIpv4AndIpv6LiteralsBeforeRequest() {
         listOf(
             "https://127.0.0.1/",
