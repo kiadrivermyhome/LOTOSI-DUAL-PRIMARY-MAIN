@@ -893,3 +893,46 @@ Inspected: AppContainer, BulkSourceReservoirCoordinator, RawWebsiteCaptureClient
 - B1.5 produce one per-product data-flow diagram and read/write matrix before modifying production code.
 
 No production code changed in this substep. No external provider fetch was made. Draw ID remains official mã kỳ. Source list, quorum, algorithms and stored data unchanged.
+
+
+---
+
+## 23. Giai đoạn B1.2 – Device Sync snapshot/export audit (30/12/2026)
+
+**Trạng thái: FINDINGS RECORDED – phát hiện thiếu transaction barrier; chưa sửa code.**
+
+### 23.1 Snapshot creation
+Class `LOTOSIDeviceSyncSnapshotExporter` is in `app/src/main/java/com/lotosi/app/data/GitHubDeviceSyncUploader.kt`.
+- Reads Canonical stats first.
+- Exports SQLite backup snapshot.
+- Exports immutable Evidence files and checks exported count is at least the Canonical evidence reference count.
+- Exports all RAW capture files via `RawWebsiteCaptureStore.exportVerifiedFilesTo`.
+- Checks exported RAW count equals `rawCaptureRepository.listCaptureIds().size`.
+- Builds archive and fingerprint from database + Evidence + RAW files.
+- The router's export aggregates five product child stores.
+
+### 23.2 Worker and serialization
+`LOTOSIDeviceSyncWorker.doWork()`:
+- Acquires `LOTOSIGitHubDataSyncLock.mutex`.
+- Pulls GitHub Data Pool, reads local Canonical stats, creates snapshot, uploads it.
+- Scheduler uses unique periodic work with KEEP and unique immediate work with REPLACE.
+- This mutex serializes device sync operations; inspected code does not show Bulk RAW intake acquiring the same mutex.
+
+### 23.3 Critical consistency gap
+Snapshot creation reads/copies three independently mutable stores (Canonical SQLite, immutable Evidence, five RAW reservoirs) without a shared cross-store read/write lock or transaction token.
+- The RAW count equality check only compares two inventory reads during RAW export; it does not prove Canonical/Evidence/RAW all represent the same logical intake epoch.
+- Device sync mutex does not, in inspected wiring, block BulkSourceReservoirCoordinator from appending RAW or Evidence / ManualRefresh from writing Canonical.
+- Therefore snapshot can be internally valid file-by-file yet cross-store inconsistent if intake/verification mutates stores during export.
+- Current code has no explicit `RAW_INTAKE_COMPLETE` epoch marker in snapshot manifest (verify manifest fields before proposing schema change).
+
+### 23.4 Safety requirements for future fix
+1. Introduce a shared MasterRawLake/LOTOSI data-plane read/write gate used by Bulk intake, Evidence/Canonical admission, GitHub Data Pool import and Device Sync snapshot.
+2. Snapshot must take a consistent read boundary across all three namespaces, or record a monotonic generation/epoch and retry if any store changes during export.
+3. Do not use the Device Sync mutex alone as a substitute; it only serializes sync workers.
+4. Ensure no deadlock: define lock order and cancellation-safe release.
+5. Test concurrent append during snapshot; snapshot must either block or detect generation change and retry/fail closed.
+6. Keep product reservoir isolation and export all five streams.
+7. Do not block normal reads longer than required; consider read/write lock with snapshot read lock and intake/admission write lock.
+
+### 23.5 Scope
+No provider fetch made. No source, Draw ID, quorum, algorithm or stored records changed. No production code changed in this audit step. No CI run. Next: inspect ManualRefresh direct provider/Evidence writes (B1.3), then complete all write callers before implementing shared lock.
