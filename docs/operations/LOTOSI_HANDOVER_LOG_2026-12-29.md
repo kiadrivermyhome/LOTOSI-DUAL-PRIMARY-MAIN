@@ -836,3 +836,60 @@ Test dùng `required.drop(1)` trên `Set`, sau đó giả định phần tử b�
 
 ### Gate
 Giai đoạn A được nghiệm thu PASS. Chuyển sang Giai đoạn B – full read/write data-flow inventory. CI baseline không thay thế CI cuối sau các thay đổi tiếp theo.
+
+
+---
+
+## 22. Giai đoạn B1 – kiểm kê RAW read/write và các đường nạp dữ liệu (30/12/2026)
+
+**Trạng thái: INITIAL INVENTORY COMPLETE – chưa sửa code, chưa nghiệm thu toàn bộ Giai đoạn B.**
+
+### 22.1 Composition root và production RAW store
+- `AppContainer` tạo một `MasterRawLakeStorage(context.filesDir)`.
+- `MasterRawLakeStorage.rawWebsiteCaptureRepository` là `FiveProductRawReservoirStore`.
+- `RawWebsiteCaptureClient(captureStore = rawWebsiteCaptureRepository)` là HTTP capture client production.
+- `RawWebsiteCaptureInventory(store = rawWebsiteCaptureRepository)` đọc inventory/audit; không fetch và không ghi Evidence/Canonical.
+- `BulkSourceReservoirCoordinator` là updater được wire vào `AppContainer.updateAllGamesCoordinator`; nhận RAW client và Evidence/ManualRefresh/Canonical dependencies.
+- AppContainer cũng inject cùng router vào `GitHubDataPoolBootstrapper` và `LOTOSIDeviceSyncSnapshotExporter`.
+
+### 22.2 RAW store contract
+- `RawWebsiteCaptureStore`: append/read/listCaptureIds/bodyBlobCount/export/import.
+- `FileRawWebsiteCaptureRepository`: file-backed namespace, append/read-back capable, body content-addressed, metadata carries source/productId/role/identity.
+- `FiveProductRawReservoirStore`: routes append by immutable `capture.productId`; read/list aggregate five child stores; body count aggregates five product directories.
+- `migrateLegacySharedDirectory`: imports legacy captures through router, verifies read-back; legacy source is not deleted by the inspected method.
+- `RawWebsiteCaptureClient.fetch`: persists successful HTTP response capture before parser; RAW capture records include source, productId, role and optional official DrawIdentity.
+- `readDiscoveryCaptures(source, productId)`: offline replay filtered by source + productId.
+
+### 22.3 GitHub Data Pool import path
+`GitHubDataPoolBootstrapper → LOTOSIBackupRestoreCoordinator.appendPublicDataPoolFrom → staged UNPARSED capture directory → RawWebsiteCaptureStore.importVerifiedFilesFrom`.
+
+- Archive staging first validates expected capture/body counts and capture metadata.
+- Production destination is `FiveProductRawReservoirStore`, whose import routes each capture by embedded productId and read-back verifies.
+- GitHub Data Pool import therefore lands in product RAW reservoirs through the router; no direct bypass to a single flat production RAW directory was found in this inspected path.
+- The import operation also merges staged immutable Evidence and Canonical snapshot/history through separate typed paths; these are not RAW intake operations and must be considered separately in B2/B3.
+
+### 22.4 Device sync export path
+- AppContainer passes the same five-product router to `LOTOSIDeviceSyncSnapshotExporter`.
+- Export uses the store interface's `exportVerifiedFilesTo`; router aggregates child stores into export directory.
+- Need inspect exact exporter file and worker trigger semantics in next B1 substep to establish snapshot atomicity, concurrency and whether export includes all five products.
+
+### 22.5 Preliminary bypass audit
+Inspected: AppContainer, BulkSourceReservoirCoordinator, RawWebsiteCaptureClient, RawWebsiteCaptureStore, ProductRawReservoirStore, MasterRawLakeStorage, GitHubDataPoolBootstrapper, LOTOSIBackupRestoreCoordinator, RawWebsiteCaptureInventory, Data Pool/Device Sync workers.
+- No alternate production RAW store is instantiated in the inspected AppContainer path.
+- This is not yet a repository-wide proof that no direct `FileRawWebsiteCaptureRepository` or `RawWebsiteCaptureStore` construction exists in other source sets, test helpers, or migration tools.
+- Need complete reference scan for constructors, append/import/export calls, workers and any direct source adapters that write immutable Evidence outside the Bulk flow.
+
+### 22.6 Key architecture risks to resolve
+1. `RawWebsiteCaptureStore.bodyBlobCount()` has default value 0; router overrides it, but any alternate/mock store relying on default may silently report zero. Audit all implementations.
+2. GitHub restore currently stages a flat unparsed namespace then routes into product reservoirs. Validate collision handling and idempotency for same capture ID across products; product-specific isolation must hold.
+3. `RawWebsiteCaptureClient` is optional-store capable; production wiring supplies store, but tests/alternate construction can fetch without persistence. Confirm no production caller constructs it without store.
+4. `PrimarySourceAdapters` used by ManualRefresh are also passed the Evidence repository. This is a distinct exact-refresh path and must not be confused with RAW client path; inspect whether adapters perform direct network fetch and Evidence append outside the five-product RAW reservoir.
+5. `LOTOSIDeviceSyncSnapshotExporter` and worker concurrency must not export partial intake state as a completed pool snapshot.
+
+### 22.7 Next actions
+- B1.2 inspect device exporter and sync worker end-to-end; establish file manifests and transaction boundary.
+- B1.3 inspect all PrimarySourceAdapter/ManualRefresh fetches for RAW bypass.
+- B1.4 complete repository-wide reference scan of all RAW/Evidence/Canonical write entry points.
+- B1.5 produce one per-product data-flow diagram and read/write matrix before modifying production code.
+
+No production code changed in this substep. No external provider fetch was made. Draw ID remains official mã kỳ. Source list, quorum, algorithms and stored data unchanged.
