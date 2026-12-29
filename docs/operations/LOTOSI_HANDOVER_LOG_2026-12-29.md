@@ -1,0 +1,299 @@
+# LOTOSI – Nhật ký công tác và kế hoạch thống nhất luồng dữ liệu
+
+- Ngày lập: 2026-12-29
+- Repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`
+- PR đang làm việc: [#52](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/pull/52)
+- Branch: `fix/draw-sequence-main-six-only`
+- HEAD tại thời điểm lập: `31b58a6fe8ffbc4117de83dbb9a809e85045634a`
+- Trạng thái PR: OPEN, chưa merge.
+- Phạm vi: kiểm toán và thống nhất luồng dữ liệu từ ingestion đến Training; không thay đổi thuật toán dự báo/AI weights.
+
+> Nhật ký này ghi nhận các kết quả đã quan sát trong mã nguồn và GitHub Actions tại thời điểm lập. Các mục được đánh dấu “chưa xác minh” không được xem là PASS hoặc đã hoàn thành.
+
+---
+
+## 1. Mục tiêu và nguyên tắc bất biến
+
+Mục tiêu là có **một luồng dữ liệu duy nhất, có lineage rõ ràng cho từng sản phẩm**, từ nguồn đầu vào đến Training:
+
+`Approved Sources → RAW → Parse/Normalize → Quorum → Canonical → 161 Draw IDs → Snapshot → Feature → Training Admission → Neural Trainer → Checkpoint/Receipt`
+
+Nguyên tắc bắt buộc:
+
+1. Tách riêng luồng của 5 sản phẩm: `MEGA_6_45`, `POWER_6_55`, `LOTTO_5_35`, `MAX_3D`, `MAX_3D_PRO`.
+2. Thu thập và lưu toàn bộ phản hồi RAW của cả 5 sản phẩm trước khi bắt đầu xác minh/quorum hoặc ghi Canonical.
+3. RAW giữ tối đa 200 mã kỳ tự nhiên mới nhất liên tiếp cho mỗi product stream; phải giữ capture gốc, provenance và SHA-256.
+4. Chỉ dữ liệu vượt quorum 2/4 và validation đúng schema mới được ghi vào Canonical History.
+5. Training input là đúng 161 natural Draw IDs liên tiếp mới nhất đã verified và hợp lệ schema cho từng sản phẩm.
+6. Lotto 5/35 là một stream `ALL_SESSIONS`; mỗi kỳ giữ metadata phiên `DAY_13`/`NIGHT_21`, không tách thành hai model stream.
+7. Draw ID là mã kỳ chính thức (mã kỳ), product-scoped. Ngày/phiên là metadata độc lập, không được dùng để thay thế mã kỳ.
+8. Không có universal 365-calendar-day coverage gate.
+9. Không fetch lặp gây anti-bot. Giữ cooldown, checkpoint, giới hạn tần suất và tái sử dụng capture đã lưu.
+10. Không thay đổi nguồn dữ liệu đã duyệt, quy tắc quorum, thuật toán dự báo, AI weights, training algorithm hoặc production pipeline trái với phạm vi được duyệt.
+11. Không xóa raw evidence, immutable captures, Canonical History hoặc legacy source trước khi có migration/backup/read-back audit được duyệt.
+12. Không merge PR #52 hoặc thay đổi main khi chưa có chỉ thị rõ.
+
+## 2. Trạng thái Git và các commit đã ghi nhận
+
+PR #52 vẫn OPEN, chưa merge. Main không được thay đổi trong phạm vi thao tác này.
+
+Các commit đã được ghi nhận trong lịch sử công việc:
+- `11cf95ffd4ccf79266887cda83e84d52a3f9637a` – tạo 5 product RAW reservoirs.
+- `0e9585dcc918ea369015285da8b6e20245a3910a` – bổ sung migration RAW capture cũ vào product reservoirs.
+- `5790897632d0a6eef9a2b29d027800dc4b05699a` – migration legacy capture qua router theo product.
+- `c593fe5ae44655857b11374469f3b36ce5dcfc4d` – chuyển các thành phần đồng bộ/restore/export sang hợp đồng RAW store chung và bổ sung thống kê/import/export tổng hợp.
+- `da0b800bd45596bf7d3d71dea56e630290fb3b76` – duy trì tương thích với test adapter cũ bằng default interface operations.
+- `c76b1809fff7a37852261740bdc946a608d62819` – thêm test cho định tuyến 5 bể và archive round-trip; sửa cách đếm body blob duy nhất.
+- `31b58a6fe8ffbc4117de83dbb9a809e85045634a` – cập nhật test migration để xác nhận legacy RAW source vẫn được giữ lại.
+
+HEAD phải được kiểm tra lại trước mọi lần ghi code tiếp theo; không mặc định SHA trong tài liệu này vẫn là HEAD mới nhất.
+
+## 3. Hiện trạng kho dữ liệu – phân biệt bể RAW và kho logic
+
+### 3.1 Năm bể RAW vật lý
+
+Mã nguồn `MasterRawLakeStorage.kt` tạo 5 thư mục RAW:
+- `master-raw-lake/unparsed-captures/MEGA_6_45`
+- `master-raw-lake/unparsed-captures/POWER_6_55`
+- `master-raw-lake/unparsed-captures/LOTTO_5_35`
+- `master-raw-lake/unparsed-captures/MAX_3D`
+- `master-raw-lake/unparsed-captures/MAX_3D_PRO`
+
+Router: `FiveProductRawReservoirStore`. Việc tách bể ở cấp lưu trữ đã có trong code. Điều này không đồng nghĩa mỗi sản phẩm đã có pipeline độc lập hoàn chỉnh.
+
+### 3.2 Các kho logic trong chuỗi đang rà soát
+
+Có thể nhận diện 12 kho logic/tầng lưu trữ:
+1. Năm RAW product reservoirs.
+2. Immutable Source Evidence repository (một repository dùng chung, phân vùng logic qua product/draw identity).
+3. Canonical Draw History (SQLite dùng chung, product-scoped).
+4. Dataset Snapshot repository.
+5. Feature Artifact repository.
+6. Feature Semantic Catalog repository.
+7. Neural Checkpoint repository.
+8. Training Receipt repository.
+
+Tổng đếm: 5 RAW + 7 kho logic dùng chung = 12 kho logic theo cách phân loại này. Đây không phải số bảng SQLite hoặc số file thực tế. Không cộng các tầng xử lý không phải kho thành “bể dữ liệu”.
+
+### 3.3 Các repository khác cần phân loại riêng
+
+Có thêm các kho audit, checkpoint đồng bộ, backup, forecast/OOS, candidate bank và các báo cáo. Chúng không tự động là một phần của chuỗi đầu vào Training 161 kỳ. Phải kiểm kê riêng và không gộp vào con số 12 trên.
+
+## 4. Các phát hiện đã xác nhận từ mã nguồn
+
+### 4.1 Coordinator đang trộn intake và verification
+
+Trong `BulkSourceReservoirCoordinator.run()`, danh sách 5 tasks được xử lý lần lượt. Mỗi task gọi `collectProduct()`. Bên trong `collectProduct()` thực hiện nhiều giai đoạn:
+- Đọc/replay RAW discovery captures.
+- Fetch discovery indexes.
+- Parse candidate observations.
+- Ghi `StoredSourceEvidence`.
+- Chuẩn hóa và nhóm Draw IDs.
+- Xử lý metadata quorum.
+- Tạo candidate identities.
+- Chạy verifier và exact-ID lookup.
+- Gọi `manualRefresh.refresh()`, là đường ghi Canonical chính.
+
+Do đó, hiện tại sản phẩm thứ nhất có thể bước sang Evidence/Quorum/Canonical trước khi intake của cả 5 sản phẩm hoàn tất. Điều này **không đáp ứng** yêu cầu “lấy toàn bộ dữ liệu về trước, xác minh sau”.
+
+### 4.2 VietVuDanh chưa dùng cùng RAW capture path
+
+Các nguồn HTML được fetch qua `fetchSource()`, sử dụng `RawWebsiteCaptureClient` nếu được inject và lưu vào RAW store trước khi parse.
+
+Riêng `VIETVUDANH_GITHUB` đang được tải trực tiếp bằng `httpFetcher.fetch(source, url)` rồi parse NDJSON. Không đi qua `RawWebsiteCaptureClient`, nên chưa có capture UNPARSED đồng nhất với ba nguồn HTML còn lại. Đây là lỗ hổng intake/provenance cần xử lý.
+
+Lưu ý: VietVuDanh NDJSON không có session cho Lotto; code hiện bind record vào session chỉ khi match chính xác product + Draw ID + date + result với quan sát có metadata phiên. Không được tự suy đoán session.
+
+### 4.3 Evidence được ghi trước quorum, nhưng trong cùng coordinator
+
+Các parsed captures được append vào Immutable Evidence trước bước 2-of-4 để giữ lại bằng chứng chưa verified. Nguyên tắc lưu evidence chưa verified là hợp lý; vấn đề là thao tác này đang nằm trong cùng phương thức thực hiện cả intake lẫn verification và được chạy theo từng sản phẩm. Cần định nghĩa lại rõ ranh giới:
+- RAW capture: trước parse.
+- Parsed/unverified evidence: chỉ sau khi giai đoạn RAW intake toàn hệ thống hoàn tất và parser pass.
+- Canonical: chỉ sau quorum + schema + identity/metadata checks.
+
+Không được đưa unverified evidence vào Canonical hoặc Training.
+
+### 4.4 RAW inventory và cách tính 200
+
+`RawWebsiteCaptureInventory` đọc các capture đã lưu, parse discovery bodies bằng production parser và tính:
+- capture count,
+- parsed candidate count,
+- distinct natural Draw ID count,
+- ambiguous IDs,
+- payload conflicts,
+- contiguous count từ Draw ID mới nhất.
+
+Hàm `contiguousLatestCount` hiện giả định natural Draw IDs là số dương liên tiếp từng đơn vị: từ mã kỳ lớn nhất lùi từng 1 đến khi gặp gap. Đây chỉ đúng nếu hợp đồng mã kỳ chính thức của từng product stream đảm bảo tính liên tiếp đó. Giả định này phải được đối chiếu với dữ liệu nhà cung cấp và test thực tế cho cả 5 sản phẩm; không tự động coi ngày tháng hoặc số lượng capture là số kỳ.
+
+RAW target hiện định nghĩa min/max là 200. 200 capture files, 200 parsed candidates hoặc 200 mã kỳ rời rạc không đồng nghĩa 200 mã kỳ liên tiếp.
+
+### 4.5 Lựa chọn 161 kỳ
+
+`TrainingHistoryWindowPolicy.kt` xác định:
+- `INPUT_WINDOW_DRAW_COUNT = 161` cho cả 5 sản phẩm.
+- Chọn từ natural Draw ID lớn nhất, lùi theo mã kỳ tự nhiên.
+- Không dùng timestamp hoặc số ngày lịch để chọn cửa sổ.
+- Nếu cửa sổ 161 mã kỳ mới nhất có gap thì chặn, không dùng kỳ cũ để lấp gap.
+- Lotto dùng một `ALL_SESSIONS` stream, giữ session ở từng draw row.
+
+Cần kiểm toán thêm xử lý duplicate IDs và 2 session của Lotto: 161 phải là 161 natural mã kỳ, không được đếm một mã kỳ thành hai kỳ do hai phiên hoặc loại nhầm vì metadata session.
+
+### 4.6 Snapshot/Feature/Training
+
+Mã nguồn có:
+- `CreateDatasetSnapshotUseCase` kiểm tra Canonical/evidence và gọi TrainingHistoryWindowPolicy.
+- `CreateSnapshotAndBuildFeatureDatasetUseCase` điều phối Snapshot → Feature dataset.
+- `AdmittedNeuralTrainingPipeline` kiểm tra snapshot identity/integrity, admission, feature lineage, target identity, checkpoint và receipt.
+
+Đây là các lớp kiểm soát có thật trong source code, nhưng chưa có bằng chứng kiểm thử xuyên suốt đủ cho 5 product streams trên cùng một hợp đồng.
+
+### 4.7 Production Neural Trainer chưa được kết nối
+
+Trong `AppContainer.kt`, executor hiện tại trả về `completed=false` với thông báo không có production trainer được wiring. Vì vậy pipeline chưa thực thi huấn luyện production; chỉ có boundary/admission/persistence contract. Không được báo cáo LOTOSI đã huấn luyện thành công cho đến khi adapter thực tế được kết nối và có checkpoint + receipt được xác minh.
+
+## 5. Kết quả GitHub Actions đã kiểm tra
+
+### Workflow run 52530754154
+Job Android:
+- Source fixture SHA-256 extraction: PASS.
+- Operational archive-aware source scan: PASS.
+- Minimum Android platform check: PASS.
+- Kotlin compile: FAIL do constructor type mismatch sau khi AppContainer chuyển sang FiveProductRawReservoirStore trong khi một số consumers còn yêu cầu concrete FileRawWebsiteCaptureRepository.
+- Unit tests/build/instrumentation sau compile: SKIPPED.
+
+Lỗi type mismatch đã được xử lý trong các commit interface/store contract sau đó, nhưng phải kiểm chứng lại trên CI mới.
+
+### Workflow run 52533264358
+Job `android-tests`, job ID `162533305604`:
+- Source checkout/fixture extraction/scans: PASS.
+- Android 11+ platform check: PASS.
+- `:app:compileDebugKotlin`: PASS.
+- `:app:testDebugUnitTest`: FAIL – 766 tests, 1 failed, 2 skipped.
+- Failure: `MasterRawLakeStorageTest.migratesLegacyEvidenceAndUnparsedCapturesLosslesslyIntoTypedNamespaces`, assertion at line 89.
+- Nguyên nhân: test cũ yêu cầu xóa legacy RAW capture directory, trong khi chính sách migration copy + read-back yêu cầu giữ nguyên RAW source.
+- APK build, SQLite instrumentation và Release tasks: SKIPPED do unit test fail.
+
+Test đã được cập nhật ở commit `31b58a6` để xác nhận legacy source directory/capture còn tồn tại và đọc được. **Chưa có CI run mới xác nhận test này PASS.**
+
+Không được dùng kết quả compile PASS của run 52533264358 để kết luận toàn bộ CI PASS.
+
+## 6. Kế hoạch sửa chữa thống nhất – không vá rời rạc
+
+### Giai đoạn A – Freeze và baseline
+1. Fetch PR #52 info và xác nhận HEAD trước mỗi lần cập nhật.
+2. Đóng băng main; không merge PR.
+3. Lập baseline danh sách source files, repository classes, test counts, workflows và commit SHA.
+4. Không thực hiện fetch nguồn xổ số trong quá trình code audit.
+
+Acceptance: có baseline file tree/HEAD chính xác, không có thay đổi ngoài phạm vi.
+
+### Giai đoạn B – Data-flow inventory (read/write map)
+Lập bảng cho từng thành phần:
+- Input sources và transport.
+- RAW store writer/reader.
+- Parser entry point.
+- Evidence store writer/reader.
+- Quorum/metadata verifier.
+- Canonical writer/reader.
+- Snapshot creator/store.
+- Feature builder/store/reader.
+- Training admission.
+- Trainer/checkpoint/receipt.
+
+Mỗi read/write phải ghi file, class, method, product scope, validation gates và test phủ tương ứng.
+
+Acceptance: không còn đường ghi RAW/Evidence/Canonical ngoài đường đã định nghĩa; không có đường bypass.
+
+### Giai đoạn C – Chuẩn hóa RAW intake 5 sản phẩm
+1. Thiết kế một intake contract dùng chung, mỗi product có state/checkpoint độc lập.
+2. Bảo đảm 4 approved sources, gồm VietVuDanh, được lưu RAW với provenance phù hợp trước parse. Với NDJSON phải lưu đúng raw bytes, URL, headers, retrieval time, source, product ID, role, HTTP status, SHA-256.
+3. Không thay source list/domain/route, không fetch lặp. Tái sử dụng RAW capture đã lưu; giữ cooldown/anti-bot.
+4. Thu thập toàn bộ 5 sản phẩm trước bước parser/quorum/Evidence/Canonical.
+5. RAW pool giới hạn latest 200 natural mã kỳ liên tiếp/product, nhưng không xóa raw archive cũ nếu chưa có chính sách retention/backup rõ. Phân biệt archive capture với bounded 200-draw view.
+
+Acceptance: test xác nhận cả 5 bể có intake result/state trước khi verification được gọi; VietVuDanh RAW bytes được persist/read-back; SHA-256/provenance hợp lệ; retry idempotent.
+
+### Giai đoạn D – Tách intake khỏi verification/admission
+1. Tách chức năng hiện nằm trong `collectProduct()` thành:
+   - RAW intake stage – không ghi Evidence hoặc Canonical.
+   - Parse/replay stage – offline parse từ RAW.
+   - Verification/admission stage – chỉ chạy khi intake toàn bộ 5 sản phẩm đã kết thúc.
+2. Persist parsed observations/unverified Evidence sau intake, trước quorum nếu cần giữ bằng chứng.
+3. Chạy result quorum 2/4 và metadata quorum riêng; một source tối đa một vote cho mã kỳ.
+4. Exact-ID lookup chỉ thực hiện theo source-proven date/slot/Draw ID và cooldown, không crawl history một trang/kỳ.
+5. `ManualRefresh` chỉ là đường ghi Canonical duy nhất sau mọi gates.
+
+Acceptance: orchestration test có event barrier/state chứng minh không có bất kỳ quorum hoặc Canonical write trước RAW_INTAKE_COMPLETE cho cả 5 sản phẩm.
+
+### Giai đoạn E – Draw ID, 200 và 161
+1. Xác minh Draw ID continuity theo mã kỳ chính thức từ nguồn; không dùng lịch ngày để suy ra số kỳ.
+2. Test riêng từng product bằng real source fixtures đã duyệt; test missing ID, duplicate numeric IDs/leading zero, conflicting date/session, invalid codes, Lotto dual sessions.
+3. Tách số capture, candidate count, distinct natural IDs, contiguous ID count, verified canonical count thành metrics độc lập.
+4. Chỉ RAW 200/200 nếu chính xác 200 natural Draw IDs liên tiếp trong bounded window.
+5. Canonical/Training 161/161 chỉ khi 161 ID mới nhất liên tiếp, từng payload đúng schema, Canonical TRUE và evidence lineage hợp lệ.
+6. Không áp dụng 365-day gate.
+
+Acceptance: report cho từng product hiển thị oldest/newest Draw ID, missing IDs, duplicate IDs, ambiguity, parse failures, source coverage, verified count và training readiness; không dùng tổng record count để mở khóa.
+
+### Giai đoạn F – Snapshot → Feature → Training
+1. Kiểm tra productId/drawSlot/poolId và source lineage xuyên suốt.
+2. Đảm bảo Snapshot chỉ nhận 161 Canonical verified IDs theo đúng stream.
+3. Đảm bảo Feature Artifact gắn đúng snapshot ID + history fingerprint + schema + catalog.
+4. Training Admission kiểm tra payload, quorum evidence, snapshot và feature target trước khi gọi trainer.
+5. Kết nối production NeuralTrainingExecutor riêng, giữ nguyên thuật toán và weights contract. Không tạo fake success.
+6. Checkpoint phải được read-back/hash verify; receipt gắn runId/productId/snapshot/history fingerprint/model version/feature lineage.
+
+Acceptance: không có trainer call khi bất kỳ điều kiện admission nào fail; khi production trainer chưa nối thì UI/report ghi rõ DISABLED/BLOCKED, không ghi SUCCEEDED.
+
+### Giai đoạn G – Verification và CI cuối
+1. Viết unit và integration tests trước khi bật CI cuối.
+2. Kiểm thử từng product stream và cross-product isolation.
+3. Kiểm thử end-to-end bằng fixtures đã được phê duyệt, không tạo network fetch lặp.
+4. Chạy CI đúng một lượt sau khi hoàn tất mọi thay đổi và test liên quan theo yêu cầu công việc.
+5. Rà soát tất cả jobs: compile, unit, APK build, SQLite instrumentation, release hardening, source guard, CodeQL (nếu workflow yêu cầu).
+6. Lưu build artifacts/test reports và SHA-256 của baseline/ZIP bàn giao nếu có.
+7. Chỉ báo PASS khi tất cả acceptance criteria tương ứng có kết quả thực tế.
+
+## 7. Những việc tuyệt đối không tự ý làm
+
+- Không merge PR #52 hoặc sửa main.
+- Không thay đổi bốn approved primary sources hoặc fallback policy đã duyệt.
+- Không đổi quorum 2/4.
+- Không đổi mã kỳ thành date/time key; ngày/phiên chỉ là metadata.
+- Không thay đổi thuật toán dự báo, neural model, weights, training configuration.
+- Không thay đổi schema/result rules cho Mega 6/45, Power 6/55, Lotto 5/35, Max 3D và Max 3D Pro nếu chưa có audit.
+- Không xóa legacy RAW/evidence/canonical/backups.
+- Không tải lại dữ liệu nguồn đã capture nếu chưa qua cooldown/anti-bot gate.
+- Không đánh dấu 200/200 hoặc 161/161 chỉ dựa trên số bản ghi tổng.
+- Không tự tuyên bố production trainer hoạt động khi executor vẫn disabled.
+
+## 8. Việc tiếp theo ngay sau khi mở chat mới
+
+1. Đọc file nhật ký này từ branch `fix/draw-sequence-main-six-only`.
+2. Fetch PR #52 để lấy HEAD mới nhất; không dựa mã SHA cũ trong log.
+3. Bắt đầu Giai đoạn B: tạo bảng mapping read/write đầy đủ từ AppContainer xuống từng repository và từ ingestion đến Training.
+4. Tiếp tục lần lượt Giai đoạn C → D → E → F.
+5. Không chạy CI giữa các sửa đổi; chỉ chạy một lượt CI cuối sau khi toàn bộ thay đổi và tests hoàn tất.
+6. Báo cáo rõ mỗi phần: CONFIRMED / FAIL / NOT VERIFIED; nêu file, class, method và test evidence.
+
+---
+
+## 9. Trạng thái nghiệm thu tại thời điểm lập
+
+| Hạng mục | Trạng thái |
+|---|---|
+| 5 RAW product directories | IMPLEMENTED – cần kiểm thử đầy đủ |
+| RAW import/export/router contract | IMPLEMENTED – CI sau commit mới chưa xác nhận |
+| Legacy RAW migration preservation test | UPDATED – CI mới chưa xác nhận |
+| VietVuDanh persisted as UNPARSED RAW | NOT IMPLEMENTED / NOT VERIFIED |
+| All-five RAW intake barrier before verification | NOT IMPLEMENTED |
+| Intake/verification coordinator separation | NOT IMPLEMENTED |
+| 200 consecutive RAW IDs for every product | NOT VERIFIED |
+| 2-of-4 result quorum | IMPLEMENTED IN CURRENT COORDINATOR – cần end-to-end audit |
+| 161 verified natural Draw IDs per product | POLICY EXISTS – end-to-end readiness NOT VERIFIED |
+| Snapshot/Feature lineage | CONTRACTS EXIST – end-to-end NOT VERIFIED |
+| Production Neural Trainer | NOT CONNECTED |
+| Final CI after planned architecture changes | NOT RUN |
+| PR #52 merge | NOT AUTHORIZED |
+
+**Kết luận:** Đây là nhật ký bàn giao và kế hoạch chuẩn hóa, không phải báo cáo nghiệm thu PASS. Ưu tiên số một là thống nhất một đường đi dữ liệu duy nhất cho từng trò chơi và chứng minh được lineage từ RAW đến 161 kỳ trước khi huấn luyện.
