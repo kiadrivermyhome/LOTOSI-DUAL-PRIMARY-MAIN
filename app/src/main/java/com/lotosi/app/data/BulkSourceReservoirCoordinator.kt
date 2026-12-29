@@ -35,7 +35,7 @@ import java.time.LocalDate
  * write path. Unverified candidates stay in immutable Raw Evidence + Audit and
  * are never exposed to forecast/training readers.
  */
-private data class OfficialDrawMetadataKey(
+internal data class OfficialDrawMetadataKey(
     val drawDate: LocalDate,
     val drawSlot: String
 )
@@ -249,46 +249,65 @@ class BulkSourceReservoirCoordinator(
                     // VietVuDanh is a raw NDJSON dataset, not an HTML history page.
                     continue
                 }
-                if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
-                    indexOutcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
-                    continue
-                }
-                // Re-parse the newest persisted raw index before considering a
-                // network request. This is the retry-safe resume path.
-                val storedRaw = rawCaptureClient?.readLatestDiscoveryCapture(source, product.productId)
-                if (storedRaw != null && isProviderAccessThrottlePage(storedRaw.body)) {
-                    // Keep the challenge response in UNPARSED, but do not treat
-                    // HTTP 200 as a successful provider index. Respect at least
-                    // 24 hours from its capture before another request is eligible.
-                    indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_PAGE"
-                    val retryNotBefore = storedRaw.retrievedAt.plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS)
-                    if (clock.instant().isBefore(retryNotBefore)) {
-                        sourceIndexPollingGate.markSourceThrottled(
-                            source,
-                            storedRaw.retrievedAt.toEpochMilli()
-                        )
-                        indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_PAGE"
+                // Replay ALL persisted discovery captures before consulting the
+                // network cooldown. A cooldown must never hide stored history.
+                val storedRawCaptures = rawCaptureClient
+                    ?.readDiscoveryCaptures(source, product.productId)
+                    .orEmpty()
+                if (storedRawCaptures.isNotEmpty()) {
+                    val throttleCaptures = storedRawCaptures.filter {
+                        isProviderAccessThrottlePage(it.body)
+                    }
+                    val replayableCaptures = storedRawCaptures.filterNot {
+                        isProviderAccessThrottlePage(it.body)
+                    }
+                    if (replayableCaptures.isNotEmpty()) {
+                        sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
+                        var replayedCandidates = 0
+                        replayableCaptures.forEach { storedRaw ->
+                            val batch = parseDiscoveryIndexCapture(
+                                source = source,
+                                query = query,
+                                requestedUrl = storedRaw.requestedUrl,
+                                finalUrl = storedRaw.finalUrl,
+                                retrievedAt = storedRaw.retrievedAt,
+                                statusCode = storedRaw.httpStatus,
+                                responseHeaders = storedRaw.responseHeaders,
+                                body = storedRaw.body
+                            )
+                            if (batch.isNotEmpty()) {
+                                indexPagesParsed++
+                                replayedCandidates += batch.size
+                                indexCaptures += batch
+                            }
+                        }
+                        indexOutcomes[source] =
+                            "STORED_RAW_REPLAYED:" + replayableCaptures.size +
+                                "_captures/" + replayedCandidates + "_candidates"
+                        throttleCaptures.maxByOrNull { it.retrievedAt }?.let { latestThrottle ->
+                            sourceIndexPollingGate.markSourceThrottled(
+                                source,
+                                latestThrottle.retrievedAt.toEpochMilli()
+                            )
+                        }
                         continue
                     }
-                } else if (storedRaw != null) {
-                    sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
-                    val batch = parseDiscoveryIndexCapture(
-                        source = source,
-                        query = query,
-                        requestedUrl = storedRaw.requestedUrl,
-                        finalUrl = storedRaw.finalUrl,
-                        retrievedAt = storedRaw.retrievedAt,
-                        statusCode = storedRaw.httpStatus,
-                        responseHeaders = storedRaw.responseHeaders,
-                        body = storedRaw.body
-                    )
-                    if (batch.isEmpty()) {
-                        indexOutcomes[source] = "STORED_RAW_REUSED_PARSE_EMPTY"
-                    } else {
-                        indexPagesParsed++
-                        indexCaptures += batch
-                        indexOutcomes[source] = "STORED_RAW_REUSED:${batch.size}"
+                    val latestThrottle = throttleCaptures.maxByOrNull { it.retrievedAt }
+                    if (latestThrottle != null) {
+                        indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_PAGE"
+                        val retryNotBefore = latestThrottle.retrievedAt
+                            .plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS)
+                        if (clock.instant().isBefore(retryNotBefore)) {
+                            sourceIndexPollingGate.markSourceThrottled(
+                                source,
+                                latestThrottle.retrievedAt.toEpochMilli()
+                            )
+                            continue
+                        }
                     }
+                }
+                if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
+                    indexOutcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
                     continue
                 }
 
@@ -750,6 +769,13 @@ class BulkSourceReservoirCoordinator(
             )
         }
 
+        val rawDrawIdsAscending = selectedNumericDrawIdsLatestFirst
+            .sorted()
+            .mapNotNull { DrawIdSequenceAuditor.canonicalDrawId(it.toString()) }
+        val rawSequenceAudit = DrawIdSequenceAuditor.audit(product.productId, rawDrawIdsAscending)
+        val rawReservoirComplete = selectedNumericDrawIdsLatestFirst.size ==
+            RawWebsiteCaptureInventoryPolicy.MAXIMUM_RAW_DRAW_COUNT && rawSequenceAudit.isContiguous
+
         val identities = selectedNumericDrawIdsLatestFirst.mapNotNull { numericDrawId ->
             resolvedIdentityByNumericDrawId[numericDrawId]
         }.distinct()
@@ -775,6 +801,7 @@ class BulkSourceReservoirCoordinator(
         var aggregate = UpdateAllGamesCounts()
         var lastReport: ManualRefreshReport? = null
         var latestVerifiedDrawId: String? = null
+        val metadataQuorumPendingDrawIds = mutableListOf<String>()
         identities.forEachIndexed { index, identity ->
             // Incremental mode: a Canonical TRUE row with two independently
             // persisted, matching immutable source records is complete. Do not
@@ -831,7 +858,9 @@ class BulkSourceReservoirCoordinator(
                 PrimarySource.MINH_NGOC_NET_VN,
                 PrimarySource.VIETVUDANH_GITHUB
             )) {
-                if (verification.status == VerificationStatus.TRUE) break
+                if (verification.status == VerificationStatus.TRUE &&
+                    hasIndependentDrawMetadataQuorum(captures.values)
+                ) break
                 if (source in captures) continue
                 if (source == PrimarySource.VIETVUDANH_GITHUB) {
                     outcomes[source] = "VIETVUDANH_JSONL_ALREADY_CHECKED"
@@ -938,6 +967,14 @@ class BulkSourceReservoirCoordinator(
                 )
             }
 
+            if (!hasIndependentDrawMetadataQuorum(captures.values)) {
+                metadataQuorumPendingDrawIds +=
+                    DrawIdSequenceAuditor.displayDrawId(identity.drawId) ?: identity.drawId
+                aggregate = aggregate.include(UpdateAllGamesDisposition.PENDING)
+                yield()
+                return@forEachIndexed
+            }
+
             val canonicalPayloadAgrees = existingCanonical != null &&
                 verification.status == VerificationStatus.TRUE &&
                 captures.values.filter { it.observation.source in verification.agreeingSources }
@@ -1024,7 +1061,8 @@ class BulkSourceReservoirCoordinator(
         val disposition = when {
             aggregate.failed > 0 -> UpdateAllGamesDisposition.FAILED
             aggregate.conflicts > 0 -> UpdateAllGamesDisposition.CONFLICT
-            aggregate.pending > 0 || !finalPlan.windowComplete -> UpdateAllGamesDisposition.PENDING
+            (isInitialBootstrap && !rawReservoirComplete) ||
+                aggregate.pending > 0 || !finalPlan.windowComplete -> UpdateAllGamesDisposition.PENDING
             aggregate.saved > 0 -> UpdateAllGamesDisposition.SAVED
             aggregate.alreadyCurrent > 0 -> UpdateAllGamesDisposition.ALREADY_CURRENT
             aggregate.noData > 0 -> UpdateAllGamesDisposition.NO_DATA
@@ -1032,7 +1070,12 @@ class BulkSourceReservoirCoordinator(
         }
         val detail = buildString {
             append(if (isInitialBootstrap) "KHỞI TẠO BỂ RAW 200 KỲ: " else "CẬP NHẬT THEO NGÀY: ")
-            append("BỂ RAW RESERVOIR: ")
+            if (isInitialBootstrap) {
+                append("RAW RESERVOIR: " + rawDrawIdsAscending.size + "/200 mã kỳ liên tiếp; ")
+                append(if (rawReservoirComplete) "COMPLETE; " else "PARTIAL; ")
+            } else {
+                append("RAW DAILY INTAKE: " + drawIdsLatestFirst.size + " mã kỳ trong lượt này; ")
+            }
             append(indexPagesParsed)
             append("/")
             append(indexPagesRequested)
@@ -1045,8 +1088,11 @@ class BulkSourceReservoirCoordinator(
             append(" mã kỳ tự nhiên duy nhất; ")
             append(identities.size)
             append(" định danh đã đưa qua bộ lọc 2/4; ")
-            append("mã kỳ mơ hồ bị loại=${ambiguousDrawIdLabels.joinToString(",").ifBlank { "none" }}. ")
-            append("Lưu mới ${aggregate.saved}, đã có ${aggregate.alreadyCurrent}, chờ ${aggregate.pending}, ")
+            append("mã kỳ mơ hồ bị loại=" + ambiguousDrawIdLabels.joinToString(",").ifBlank { "none" } + ". ")
+            if (metadataQuorumPendingDrawIds.isNotEmpty()) {
+                append("metadata quorum chưa đạt tại " + metadataQuorumPendingDrawIds.distinct().joinToString(",") + ". ")
+            }
+            append("Lưu mới " + aggregate.saved + ", đã có " + aggregate.alreadyCurrent + ", chờ " + aggregate.pending + ", ")
             append("mâu thuẫn ${aggregate.conflicts}, lỗi ${aggregate.failed}. ")
             append("Cửa sổ Canonical: ${finalPlan.verifiedWindowDrawCount}/161; còn thiếu $remaining mã kỳ. ")
             append(finalPlan.reason)
@@ -1062,6 +1108,10 @@ class BulkSourceReservoirCoordinator(
             summaryMessage = detail
         )
     }
+
+    private fun hasIndependentDrawMetadataQuorum(
+        captures: Collection<PrimarySourceCapture>
+    ): Boolean = independentDrawMetadataQuorum(captures)
 
     private fun markSourceCooldownForHttpRefusal(source: PrimarySource, reason: String) {
         if (Regex("""HTTP\s*(403|429|503)\b""", RegexOption.IGNORE_CASE).containsMatchIn(reason)) {
@@ -1186,6 +1236,32 @@ class BulkSourceReservoirCoordinator(
         const val DEFAULT_RECORDS_PER_PRODUCT = 200
     }
 }
+/**
+ * Date/session metadata needs an independent two-source quorum. VietVuDanh
+ * can vote on a result but does not publish Lotto session metadata. A source
+ * with internally inconsistent metadata contributes no metadata vote.
+ */
+internal fun independentDrawMetadataQuorum(
+    captures: Collection<PrimarySourceCapture>
+): Boolean {
+    val metadataBySource = captures
+        .filter { it.observation.source != PrimarySource.VIETVUDANH_GITHUB }
+        .groupBy { it.observation.source }
+        .mapNotNull { (source, rows) ->
+            val keys = rows.map { capture ->
+                OfficialDrawMetadataKey(
+                    drawDate = capture.observation.identity.drawAt
+                        .atZone(LOTOSITime.zoneId).toLocalDate(),
+                    drawSlot = capture.observation.identity.drawSlot
+                )
+            }.distinct()
+            keys.singleOrNull()?.let { key -> key to source }
+        }
+    return metadataBySource.groupBy({ it.first }, { it.second }).values.any { sources ->
+        sources.distinct().size >= PrimarySource.MINIMUM_PRIMARY_QUORUM
+    }
+}
+
 /**
  * Recognizes an explicit access-throttling/challenge document returned with
  * HTTP 200. Such a body remains immutable UNPARSED evidence but is not a draw
