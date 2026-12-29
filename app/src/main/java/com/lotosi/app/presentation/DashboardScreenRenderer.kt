@@ -3166,6 +3166,33 @@ internal class DashboardScreenRenderer(
                 )
             )
         }
+        featureStoreInventory.preparationSummary?.let { summary ->
+            p3Card.addView(
+                styledText(summary, 11f, if (summary.contains("ERROR")) errorColor else cyanColor, true),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(10) }
+            )
+            featureStoreInventory.preparationDetails.take(10).forEach { detail ->
+                p3Card.addView(
+                    styledText(detail, 9f, secondaryTextColor),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(3) }
+                )
+            }
+            if (featureStoreInventory.preparationDetails.size > 10) {
+                p3Card.addView(
+                    styledText(
+                        "Hiển thị 10 / ${featureStoreInventory.preparationDetails.size} kết quả Feature Preparation.",
+                        9f,
+                        mutedTextColor
+                    )
+                )
+            }
+        }
         val p3Button = Button(context).apply {
             text = if (featureStoreInventory.isLoading) "ĐANG KIỂM TRA P3..." else "KIỂM TRA FEATURE STORE (P3)"
             isEnabled = !featureStoreInventory.isLoading
