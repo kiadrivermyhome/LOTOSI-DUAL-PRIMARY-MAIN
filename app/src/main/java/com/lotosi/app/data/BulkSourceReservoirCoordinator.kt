@@ -1058,7 +1058,7 @@ class BulkSourceReservoirCoordinator(
             observedProviderDrawIds = drawIdsLatestFirst,
             quorumLatestDrawId = latestVerifiedDrawId
         )
-        val remaining = finalPlan.missingDrawIds.size
+        val remaining = finalPlan.missingDrawIdCount
         val disposition = when {
             aggregate.failed > 0 -> UpdateAllGamesDisposition.FAILED
             aggregate.conflicts > 0 -> UpdateAllGamesDisposition.CONFLICT
