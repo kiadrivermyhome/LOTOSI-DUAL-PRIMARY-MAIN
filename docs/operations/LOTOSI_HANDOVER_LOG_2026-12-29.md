@@ -748,3 +748,31 @@ Không có code thay đổi trong hạng mục caller audit này. Không thay đ
 3. Wire `run()` thành intake pass cho đủ 5 products, kiểm tra barrier, rồi mới verification pass.
 4. Chuyển `ManualRefresh` hoàn toàn sang verification pass.
 5. Thêm orchestration tests chứng minh barrier ordering và regression parity.
+
+
+---
+
+## 19. Giai đoạn D – sửa lần 2: hợp nhất logic ghi Immutable Evidence (29/12/2026)
+
+**Trạng thái: REFACTOR COMMITTED – chưa chạy CI.**
+
+### Thay đổi
+- Trích xuất logic append Evidence lặp tại hai nhánh thành helper duy nhất `persistSourceEvidence(captures)`.
+- Helper áp dụng cùng một khóa dedup: source + exact scheduled identity (product + mã kỳ + schedule metadata) + SHA-256 + normalized result.
+- Giữ nguyên các trường persisted: observation, sourceUrl, rawEvidence, requestedUrl, HTTP status và response headers.
+- Hai call sites cũ được giữ nguyên vị trí và thời điểm gọi; chỉ thay phần implementation lặp bằng helper dùng chung.
+- `onDataChanged()` vẫn chỉ phát khi có evidence record mới được append.
+
+### Ý nghĩa và giới hạn
+- Giảm nguy cơ hai nhánh ghi Evidence áp dụng hai quy tắc dedup khác nhau.
+- Chưa chuyển Evidence append ra khỏi RAW intake; call site đầu tiên vẫn đang nằm trước quorum trong `collectProduct()`.
+- Chưa enforce global five-product barrier; đây là bước refactor trung gian, không được hiểu là đã hoàn thành tách hai pha.
+- Không thay đổi quorum, source list, Draw ID, Canonical path hoặc thuật toán.
+- CI chưa chạy.
+
+### Kiểm thử cần có
+- Cùng capture gọi helper nhiều lần chỉ tạo một record.
+- Hai source khác nhau cùng identity vẫn được giữ riêng.
+- Cùng source/identity/result nhưng SHA khác nhau được giữ thành evidence version khác.
+- Cùng SHA nhưng normalized result khác nhau không bị gộp nhầm.
+- Regression parity cho nhánh existing Canonical và ManualRefresh.

@@ -619,28 +619,7 @@ class BulkSourceReservoirCoordinator(
         // Persist every successfully parsed discovery capture into the existing Raw Evidence
         // store BEFORE the 2-of-4 result and metadata admission gates. This keeps source-proven but unverified draws
         // available for later corroboration without allowing them into Canonical History.
-        var rawEvidenceRecordsAppended = 0
-        indexCaptures.forEach { capture ->
-            val alreadyStored = evidenceStore.findRecords { observation ->
-                observation.source == capture.observation.source &&
-                    observation.identity.identifiesSameScheduledDraw(capture.observation.identity) &&
-                    observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
-                    observation.normalizedResult == capture.observation.normalizedResult
-            }.isNotEmpty()
-            if (!alreadyStored) {
-                evidenceStore.append(
-                    StoredSourceEvidence(
-                        observation = capture.observation,
-                        sourceUrl = capture.sourceUrl,
-                        rawEvidence = capture.rawEvidence,
-                        requestedUrl = capture.requestedUrl,
-                        httpStatusCode = capture.httpStatusCode,
-                        responseHeaders = capture.responseHeaders
-                    )
-                )
-                rawEvidenceRecordsAppended++
-            }
-        }
+        val rawEvidenceRecordsAppended = persistSourceEvidence(indexCaptures)
         if (rawEvidenceRecordsAppended > 0) onDataChanged()
 
         // Draw ID is the official product-scoped mã kỳ. Result votes are
@@ -1006,28 +985,7 @@ class BulkSourceReservoirCoordinator(
                 // only when this source + exact identity + raw SHA-256 + normalized
                 // payload has not already been persisted. Repeated polling of the
                 // same provider response must not create duplicate metadata records.
-                var appendedEvidence = false
-                captures.values.forEach { capture ->
-                    val alreadyStored = evidenceStore.findRecords { observation ->
-                        observation.source == capture.observation.source &&
-                            observation.identity.identifiesSameScheduledDraw(capture.observation.identity) &&
-                            observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
-                            observation.normalizedResult == capture.observation.normalizedResult
-                    }.isNotEmpty()
-                    if (!alreadyStored) {
-                        evidenceStore.append(
-                            StoredSourceEvidence(
-                                observation = capture.observation,
-                                sourceUrl = capture.sourceUrl,
-                                rawEvidence = capture.rawEvidence,
-                                requestedUrl = capture.requestedUrl,
-                                httpStatusCode = capture.httpStatusCode,
-                                responseHeaders = capture.responseHeaders
-                            )
-                        )
-                        appendedEvidence = true
-                    }
-                }
+                val appendedEvidence = persistSourceEvidence(captures.values) > 0
                 if (appendedEvidence) onDataChanged()
                 aggregate = aggregate.include(UpdateAllGamesDisposition.ALREADY_CURRENT)
                 latestVerifiedDrawId = maxDrawId(latestVerifiedDrawId, identity.drawId)
@@ -1169,6 +1127,39 @@ class BulkSourceReservoirCoordinator(
      * Persist every HTTP response in the UNPARSED Raw Lake before parser admission.
      * The legacy fetcher remains the test/fallback transport when no raw client is injected.
      */
+
+    /**
+     * Idempotently persists parsed provider observations as immutable evidence.
+     * This helper deliberately does not perform verification or Canonical writes.
+     * Call-site phase ownership is enforced by the coordinator orchestration.
+     */
+    private fun persistSourceEvidence(captures: Iterable<PrimarySourceCapture>): Int {
+        var appended = 0
+        captures.forEach { capture ->
+            val alreadyStored = evidenceStore.findRecords { observation ->
+                observation.source == capture.observation.source &&
+                    observation.identity.identifiesSameScheduledDraw(capture.observation.identity) &&
+                    observation.sha256.equals(capture.observation.sha256, ignoreCase = true) &&
+                    observation.normalizedResult == capture.observation.normalizedResult
+            }.isNotEmpty()
+            if (!alreadyStored) {
+                evidenceStore.append(
+                    StoredSourceEvidence(
+                        observation = capture.observation,
+                        sourceUrl = capture.sourceUrl,
+                        rawEvidence = capture.rawEvidence,
+                        requestedUrl = capture.requestedUrl,
+                        httpStatusCode = capture.httpStatusCode,
+                        responseHeaders = capture.responseHeaders
+                    )
+                )
+                appended++
+            }
+        }
+        return appended
+    }
+
+
     private suspend fun fetchSource(
         source: PrimarySource,
         productId: String,
