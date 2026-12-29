@@ -452,3 +452,32 @@ Trong `BulkSourceReservoirCoordinator.collectProduct()`, VietVuDanh NDJSON trư�
 4. Parse lại từ capture đã lưu không cần network (chưa có test tích hợp riêng).
 5. Test phải xác nhận không ghi Evidence/Canonical trong pha RAW intake (sẽ hoàn thành ở Giai đoạn D).
 
+
+
+---
+
+## 12. Giai đoạn C – rà soát lần 2: hợp nhất đường fetch production (29/12/2026)
+
+**Trạng thái: SOURCE AUDIT PASS cho điểm vào fetch – RAW persistence integration test còn thiếu.**
+
+### Kết quả rà soát
+Đã quét toàn bộ `BulkSourceReservoirCoordinator.kt` tại HEAD sau commit VietVuDanh:
+- Discovery của XSKT, Minh Chính và Minh Ngọc gọi `fetchSource(..., DISCOVERY_INDEX, null)`.
+- Discovery của VietVuDanh gọi cùng helper `fetchSource(..., DISCOVERY_INDEX, null)` sau sửa lần 1.
+- Exact-result lookup gọi `fetchSource(..., DATED_RESULT, identity)`.
+- Không còn lời gọi trực tiếp `httpFetcher.fetch()` trong nhánh nghiệp vụ của coordinator; chỉ còn một lời gọi fallback bên trong helper `fetchSource()` khi `rawCaptureClient == null`.
+- `AppContainer` tạo `RawWebsiteCaptureClient(captureStore = rawWebsiteCaptureRepository)` và inject vào `BulkSourceReservoirCoordinator`; vì vậy production wiring hiện đi qua RAW store.
+
+### Giới hạn kết luận
+- Đây là xác nhận source-level cho coordinator và AppContainer, không phải runtime proof.
+- Unit test coordinator hiện dùng fake `PrimarySourceHttpFetcher`; chưa chứng minh bytes của từng approved source được persist/read-back qua RAW store.
+- Chưa có replay test parse offline từ persisted captures cho cả 4 nguồn.
+- Các coordinator/test instances không inject RawWebsiteCaptureClient vẫn dùng fallback fetcher; đây là compatibility path, không được dùng trong production wiring.
+- Chưa tách global RAW intake barrier khỏi Evidence/quorum/Canonical.
+
+### Việc tiếp theo
+1. Thêm integration/unit coverage cho RAW capture client/store với bốn approved sources, không gọi mạng thật; dùng response fixtures và transport test seam.
+2. Xác nhận source/product/role/url/body/SHA-256 và read-back cho mỗi product route.
+3. Xác nhận VietVuDanh NDJSON parse offline từ capture.
+4. Sau đó chuyển sang Giai đoạn D: tách intake và verification thành hai pha, có global barrier cho đủ 5 sản phẩm.
+5. Không chạy CI cho đến khi hoàn tất toàn bộ sửa đổi liên quan theo yêu cầu một lượt CI cuối.
