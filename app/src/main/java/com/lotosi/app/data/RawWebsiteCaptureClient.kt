@@ -155,8 +155,12 @@ class RawWebsiteCaptureClient(
      * source/product pair. Reusing this body avoids another provider request
      * when bootstrap is resumed after process death or another source's outage.
      */
-    fun readLatestDiscoveryCapture(source: PrimarySource, productId: String): RawWebsiteCapture? {
-        val store = captureStore ?: return null
+    /**
+     * Replays every integrity-verified UNPARSED discovery capture for a
+     * source/product pair. The caller re-parses immutable bodies offline.
+     */
+    fun readDiscoveryCaptures(source: PrimarySource, productId: String): List<RawWebsiteCapture> {
+        val store = captureStore ?: return emptyList()
         return store.listCaptureIds().asSequence()
             .mapNotNull(store::read)
             .filter {
@@ -165,8 +169,13 @@ class RawWebsiteCaptureClient(
                     it.role == RawWebsiteCaptureRole.DISCOVERY_INDEX &&
                     it.identity == null
             }
-            .maxByOrNull { it.retrievedAt }
+            .sortedBy { it.retrievedAt }
+            .toList()
     }
+
+    /** Backward-compatible latest-capture accessor. */
+    fun readLatestDiscoveryCapture(source: PrimarySource, productId: String): RawWebsiteCapture? =
+        readDiscoveryCaptures(source, productId).lastOrNull()
 
     internal fun isAllowedHttps(url: URL, source: PrimarySource): Boolean {
         val host = url.host.lowercase()
