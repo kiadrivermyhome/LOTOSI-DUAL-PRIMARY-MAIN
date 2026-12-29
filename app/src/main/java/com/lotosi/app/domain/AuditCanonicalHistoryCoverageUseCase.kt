@@ -4,12 +4,20 @@ import java.time.Clock
 import com.lotosi.app.domain.LOTOSITime
 import java.time.Instant
 
+data class CanonicalHistoryRowRejection(
+    val drawId: String,
+    val drawSlot: String,
+    val reason: String
+)
+
 data class CanonicalHistorySlotCoverage(
     val productId: String,
     val displayName: String,
     /** ALL_SESSIONS for Lotto 5/35; otherwise the product's only slot. */
     val drawSlot: String,
     val canonicalRecordCount: Int,
+    /** Rows read from this product pool but excluded from usable Canonical input, with exact reasons. */
+    val rejectedCanonicalRows: List<CanonicalHistoryRowRejection>,
     val firstDrawId: String?,
     val lastDrawId: String?,
     val missingDrawIdCount: Long,
@@ -32,6 +40,7 @@ data class CanonicalHistorySlotCoverage(
 data class CanonicalHistoryCoverageReport(
     val auditedAt: Instant,
     val totalCanonicalRecordCount: Int,
+    val totalRejectedCanonicalRowCount: Int,
     val totalMissingDrawIdCount: Long,
     val totalDuplicateDrawIdCount: Int,
     val totalInvalidDrawIdCount: Int,
@@ -67,20 +76,37 @@ class AuditCanonicalHistoryCoverageUseCase(
                     drawSlot = null
                 )
             )
-            val records = when (read) {
+            val productRows = when (read) {
                 is CanonicalPoolHistoryQueryResult.Success -> read.records
                 is CanonicalPoolHistoryQueryResult.Rejected ->
                     error("Canonical history read rejected for ${product.productId}: ${read.reason}")
-            }.filter { record ->
-                record.identity.productId == product.productId &&
-                    record.verificationStatus == VerificationStatus.TRUE.name &&
-                    CanonicalDrawHistoryIntegrityValidator.validate(
-                        identity = record.identity,
-                        poolId = record.poolId,
-                        payload = record.payload,
-                        verificationStatus = record.verificationStatus,
-                        evidenceSha256BySource = record.evidenceSha256BySource
-                    ) == CanonicalDrawHistoryIntegrity.Valid
+            }.filter { it.identity.productId == product.productId }
+
+            // Do not silently filter bad rows out of the audit. Keep a per-Draw-ID
+            // rejection record so the operator can identify the exact admission gate.
+            val rejectedRows = mutableListOf<CanonicalHistoryRowRejection>()
+            val records = productRows.filter { record ->
+                val integrity = CanonicalDrawHistoryIntegrityValidator.validate(
+                    identity = record.identity,
+                    poolId = record.poolId,
+                    payload = record.payload,
+                    verificationStatus = record.verificationStatus,
+                    evidenceSha256BySource = record.evidenceSha256BySource
+                )
+                if (integrity == CanonicalDrawHistoryIntegrity.Valid) {
+                    true
+                } else {
+                    val reason = when (integrity) {
+                        CanonicalDrawHistoryIntegrity.Valid -> error("Unreachable valid integrity branch.")
+                        is CanonicalDrawHistoryIntegrity.Invalid -> integrity.reason
+                    }
+                    rejectedRows += CanonicalHistoryRowRejection(
+                        drawId = record.identity.drawId,
+                        drawSlot = record.identity.drawSlot,
+                        reason = reason
+                    )
+                    false
+                }
             }.sortedWith { first, second ->
                 val firstValid = DrawIdSequenceAuditor.parseDrawIdInput(first.identity.drawId) != null
                 val secondValid = DrawIdSequenceAuditor.parseDrawIdInput(second.identity.drawId) != null
@@ -136,6 +162,11 @@ class AuditCanonicalHistoryCoverageUseCase(
                 displayName = product.displayName,
                 drawSlot = drawSlot,
                 canonicalRecordCount = records.size,
+                rejectedCanonicalRows = rejectedRows.sortedWith(
+                    compareBy<CanonicalHistoryRowRejection> { it.drawId }
+                        .thenBy { it.drawSlot }
+                        .thenBy { it.reason }
+                ),
                 firstDrawId = audit.firstDrawId,
                 lastDrawId = audit.lastDrawId,
                 missingDrawIdCount = audit.missingDrawIdCount,
@@ -161,6 +192,7 @@ class AuditCanonicalHistoryCoverageUseCase(
         return CanonicalHistoryCoverageReport(
             auditedAt = auditedAt,
             totalCanonicalRecordCount = reports.sumOf { it.canonicalRecordCount },
+            totalRejectedCanonicalRowCount = reports.sumOf { it.rejectedCanonicalRows.size },
             totalMissingDrawIdCount = reports.sumOf { it.missingDrawIdCount },
             totalDuplicateDrawIdCount = reports.sumOf { it.duplicateDrawIds.size },
             totalInvalidDrawIdCount = reports.sumOf { it.invalidDrawIds.size },
