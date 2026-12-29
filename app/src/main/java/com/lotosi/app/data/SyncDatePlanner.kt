@@ -117,12 +117,18 @@ class SyncDatePlanner {
         val expectedWindowIds = (0 until requiredCount)
             .map { newestDrawId.subtract(BigInteger.valueOf(it.toLong())) }
         val missingDrawIdCount = expectedWindowIds.count { it !in canonicalIdSet }
+        val observedNumericIdSet = observedNumericIds.toSet()
         val missingIdsLatestFirst = if (canonicalIdSet.isEmpty()) {
-            // A quorum anchor without any Canonical row is not enough to issue
+            // A quorum anchor without Canonical rows is not enough to issue
             // date/session-specific backfill requests.
             emptyList()
         } else {
-            expectedWindowIds.filterNot { it in canonicalIdSet }.map(::formatNaturalId)
+            // Only IDs actually observed in a provider index are actionable
+            // exact-ID backfill targets. The separate count still reports every
+            // hole in the 161-ID readiness window.
+            expectedWindowIds
+                .filter { it !in canonicalIdSet && it in observedNumericIdSet }
+                .map(::formatNaturalId)
         }
         val reason = when {
             availableCount == 0 ->
