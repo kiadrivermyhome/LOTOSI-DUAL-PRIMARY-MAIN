@@ -41,8 +41,10 @@ If the Draw ID/result reaches quorum but date/session metadata does not, retain 
 ## 4. Sequence and eligibility
 
 - Sequence continuity is checked by numeric official Draw ID within each product, not by calendar-day gaps.
-- Keep the latest 199–200 observed natural Draw IDs in the RAW reservoir according to the established acceptance rule.
-- The latest 161 consecutive IDs with valid product-specific result payloads may be considered for Training admission after the remaining source, provenance, date/session, schema and integrity gates pass.
+- The RAW reservoir target is exactly the latest 200 distinct natural Draw IDs per product stream, consecutive backward from the newest observed ID. If fewer than 200 are available or the latest sequence has a gap, report RAW as PARTIAL; never report bootstrap complete.
+- Replay all already-persisted discovery captures before requesting provider pages again. Do not re-fetch a stored capture merely to repeat parsing.
+- Training input is exactly the latest 161 consecutive Canonical TRUE Draw IDs with valid product-specific result payloads, after independent result and date/session quorum, provenance, schema and integrity checks pass.
+- Lotto 5/35 uses one ALL_SESSIONS training stream; DAY_13 and NIGHT_21 retain their own row metadata and distinct official Draw IDs.
 - Multiple providers' padding differences (e.g. `1437` and `01437`) represent the same official mã kỳ, not two draws.
 - Duplicate observations for the same product-scoped official Draw ID must not be counted as additional draws.
 
