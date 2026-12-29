@@ -312,3 +312,112 @@ Quy tắc áp dụng bắt buộc:
 - Nếu cùng một mã kỳ có nhiều observation/session, phải xử lý theo product-specific contract; tuyệt đối không đếm trùng thành nhiều natural Draw IDs.
 
 Đây là clarification có thẩm quyền từ chủ dự án và được ưu tiên khi rà soát/sửa Draw ID, parser, inventory, quorum, Canonical và Training policy. Không thay đổi nguồn dữ liệu, quorum, thuật toán dự báo hoặc model weights.
+
+
+---
+
+## 10. Nhật ký thực hiện tiếp theo – Giai đoạn B: bản đồ read/write (29/12/2026)
+
+**Trạng thái: MAPPING BASELINE ĐÃ LẬP MỘT PHẦN – chưa phải acceptance hoàn chỉnh.** Việc rà soát dưới đây dựa trên source tree tại HEAD `98dac213909eaf8abc11e712d2455276fba898d2`. Không có code runtime nào được thay đổi trong bước lập bản đồ này.
+
+### 10.1 Composition root và kho dữ liệu
+
+File: `app/src/main/java/com/lotosi/app/AppContainer.kt`
+
+| Thành phần | Khởi tạo/đường dẫn | Vai trò và quan hệ |
+|---|---|---|
+| MasterRawLakeStorage | `MasterRawLakeStorage(context.filesDir)` | Composition root cho RAW + Evidence |
+| RAW router | `masterRawLakeStorage.rawWebsiteCaptureRepository` | `FiveProductRawReservoirStore`, định tuyến 5 product reservoirs |
+| Immutable Evidence | `masterRawLakeStorage.immutableEvidenceRepository` | `FileImmutableEvidenceRepository`, lưu parsed source evidence |
+| Canonical History | `SqliteCanonicalDrawHistoryRepository(context)` | SQLite dùng chung, phân vùng bằng product/draw identity |
+| Dataset Snapshot | `filesDir/dataset-snapshots` | `FileDatasetSnapshotRepository` |
+| Feature Semantic Catalog | `filesDir/feature-catalog` | `FileFeatureSemanticCatalogRepository` |
+| Feature Artifact | `filesDir/feature-store` | `FileFeatureArtifactRepository` |
+| Neural Checkpoint | `filesDir/neural-checkpoints` | `FileNeuralCheckpointRepository` |
+| Training Receipt | `filesDir/training-receipts` | `FileTrainingReceiptRepository` |
+
+AppContainer cũng wiring GitHub Data Pool bootstrap/sync, source reservoir coordinator, snapshot, feature, admission, neural pipeline và P9 audit. Cần đọc tiếp từng constructor và method call để hoàn thiện consumer-level mapping; bảng trên chỉ ghi nhận storage root đã quan sát.
+
+### 10.2 RAW capture
+
+Files:
+- `data/MasterRawLakeStorage.kt`
+- `data/ProductRawReservoirStore.kt`
+- `data/RawWebsiteCaptureStore.kt`
+- `data/RawWebsiteCaptureClient.kt`
+- `data/RawWebsiteCaptureInventory.kt`
+
+Đường ghi:
+- `RawWebsiteCaptureClient.fetch(...)` → tạo `RawWebsiteCapture` có source/product/role/URL/status/headers/body/SHA-256 → `captureStore.append(capture)`.
+- `FiveProductRawReservoirStore.append(capture)` định tuyến theo `capture.productId` tới một trong 5 `FileRawWebsiteCaptureRepository`.
+- `readDiscoveryCaptures(productId)` đọc lại captures, lọc đúng product, role DISCOVERY_INDEX và identity null.
+- `RawWebsiteCaptureInventory` đọc captures đã lưu và parse offline để lập thống kê coverage.
+
+Đường migration:
+- `MasterRawLakeStorage.init` gọi migration legacy shared capture/evidence vào namespace mới.
+- Chính sách migration hiện là copy + read-back; không xóa legacy source.
+
+### 10.3 Source ingestion và điểm ghi RAW/Evidence/Canonical
+
+File chính: `data/BulkSourceReservoirCoordinator.kt`
+
+Đường orchestration:
+- `run()` tạo task list theo product catalog, kiểm tra đủ 5 product scopes, sau đó duyệt tasks.
+- Mỗi task gọi `collectProduct()`.
+- `collectProduct()` đọc/replay RAW discovery captures; nếu cần thì fetch các source index; parse candidates; xử lý VietVuDanh; append parsed records vào Evidence; thực hiện quorum/exact lookup; cuối cùng gọi `manualRefresh.refresh()`.
+
+Các điểm ghi/đọc đã xác nhận:
+- RAW: các fetch HTML đi qua `fetchSource(...)` và RawWebsiteCaptureClient nếu client được inject.
+- VietVuDanh: hiện fetch bằng `httpFetcher.fetch(source, url)` trong `collectProduct()`, sau đó parse NDJSON; không đi qua RawWebsiteCaptureClient nên không có capture UNPARSED cùng hợp đồng như các nguồn HTML.
+- Evidence: append trong `collectProduct()` sau parse, trước quorum.
+- Canonical: `manualRefresh.refresh()` là đường ghi được coordinator chú thích là sole Canonical History write path.
+
+**Ranh giới hiện tại bị sai so với yêu cầu:** `run()` gọi `collectProduct()` cho từng sản phẩm; `collectProduct()` vừa intake vừa Evidence/quorum/Canonical. Do đó chưa có global barrier “RAW intake complete cho cả 5 sản phẩm” trước khi verification bắt đầu.
+
+### 10.4 Canonical → Snapshot → Feature → Training
+
+Files đã xác định:
+- `data/SqliteCanonicalDrawHistoryRepository.kt`
+- `domain/TrainingHistoryWindowPolicy.kt`
+- `domain/DatasetSnapshot.kt`
+- `data/FileDatasetSnapshotRepository.kt`
+- `domain/CreateSnapshotAndBuildFeatureDatasetUseCase.kt`
+- `domain/BuildPersistFeatureDatasetUseCase.kt`
+- `data/FileFeatureArtifactRepository.kt`
+- `data/FileFeatureSemanticCatalogRepository.kt`
+- `domain/EvaluateStoredTrainingAdmissionUseCase.kt`
+- `domain/AdmittedNeuralTrainingPipeline.kt`
+- `data/FileNeuralCheckpointRepository.kt`
+- `data/FileTrainingReceiptRepository.kt`
+
+Đường lưu trữ:
+- Canonical: SQLite table `canonical_draws`, có `product_id` và `draw_id` trong khóa định danh; repository đồng thời triển khai reader/writer và các audit interfaces.
+- Snapshot: append-only file repository, validate codec và fingerprint khi save/read.
+- Feature artifact: append-only file repository, kiểm tra payload FeatureDataset và lineage snapshot.
+- Feature semantic catalog: append-only catalog repository, tách khỏi generated feature vectors.
+- Checkpoint: append-only, content-addressed, hash + read-back.
+- Receipt: append-only journal keyed by run ID.
+- Admission/Pipeline: `AdmittedNeuralTrainingPipeline` kiểm tra admission và liên hệ snapshot/feature/checkpoint/receipt; AppContainer wiring hiện phải được xem cùng executor implementation để kết luận có trainer thật hay không.
+
+### 10.5 Các đường chưa được chứng minh – bắt buộc truy vết tiếp
+
+1. Mọi caller của `RawWebsiteCaptureClient` và mọi đường fetch thay thế.
+2. GitHub Data Pool archive → RAW router: xác nhận archive import không ghi thẳng Canonical/Evidence ngoài contract.
+3. VietVuDanh NDJSON raw persistence và replay offline.
+4. Product-level 200 natural mã kỳ: nguồn mã kỳ, quy tắc continuity, gap/duplicate/ambiguous handling.
+5. Mọi caller của `manualRefresh.refresh()` và bảo đảm đây là đường Canonical writer duy nhất trong production.
+6. Product isolation trong tất cả query Snapshot/Feature/Training và mọi report.
+7. Lotto 5/35 ALL_SESSIONS: 161 natural mã kỳ không bị nhân đôi theo 2 sessions.
+8. Trainer executor production: trạng thái thực tế, không chấp nhận completed=false giả thành success.
+
+### 10.6 Kết luận Giai đoạn B
+
+- Đã lập được storage-root map và source-level data-flow map ban đầu.
+- Đã xác nhận intake/verification đang trộn trong `collectProduct()`.
+- Đã xác nhận VietVuDanh không được persist vào RAW UNPARSED qua RawWebsiteCaptureClient.
+- Chưa hoàn thành toàn bộ caller/read/write map; chưa sửa code.
+- Không chạy CI trong bước audit.
+- Không thay đổi nguồn, quorum, Draw ID, thuật toán hoặc dữ liệu.
+- Bước kế tiếp: hoàn thiện các điểm chưa chứng minh ở §10.5, sau đó thiết kế và triển khai Giai đoạn C (RAW intake thống nhất) trước Giai đoạn D (verification barrier).
+
+**Quy tắc Draw ID đã xác nhận:** Draw ID chính là mã kỳ chính thức của trò chơi. Product ID xác định namespace; ngày/giờ/session là metadata. Không sinh mã kỳ từ ngày hoặc số thứ tự bản ghi.
