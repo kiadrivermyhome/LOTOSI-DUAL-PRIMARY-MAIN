@@ -2783,7 +2783,7 @@ internal class DashboardScreenRenderer(
                         if (slot.rejectedCanonicalRows.size > 20) {
                             coverageCard.addView(
                                 styledText(
-                                    "Còn ${slot.rejectedCanonicalRows.size - 20} bản ghi bị chặn; xem báo cáo xuất chi tiết.",
+                                    "Còn ${slot.rejectedCanonicalRows.size - 20} bản ghi bị chặn; màn hình hiển thị 20 bản ghi đầu.",
                                     8f,
                                     mutedTextColor
                                 )
