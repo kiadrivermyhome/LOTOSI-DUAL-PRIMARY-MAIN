@@ -800,3 +800,39 @@ Test dùng `required.drop(1)` trên `Set`, sau đó giả định phần tử b�
 - Giữ nguyên production barrier implementation.
 
 **Trạng thái sau sửa:** code test đã cập nhật; chưa chạy lại targeted test. Chưa tuyên bố PASS. Giai đoạn này chưa chứng minh barrier được wire vào production.
+
+
+---
+
+## 21. Giai đoạn A – Freeze/Baseline và CI baseline hoàn tất (29/12/2026)
+
+**Trạng thái: PASS – baseline được đóng băng tại HEAD `1c354e724db907d5eaf4ab91b5b40cf9dfedc75e`.**
+
+### Git baseline
+- Repository: `kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN`
+- PR: #52, branch `fix/draw-sequence-main-six-only`
+- Base SHA: `f59d98ec681d0c3afb22c7dc6279d79e6640c859`
+- HEAD tại thời điểm baseline: `1c354e724db907d5eaf4ab91b5b40cf9dfedc75e`
+- PR state: OPEN, merged=false.
+- Source tree: 441 entries; 265 Kotlin files (141 main, 112 unit-test, 12 androidTest).
+- Main branch không được sửa; không merge PR.
+
+### CI baseline tại HEAD
+- Run 52554517628 – LOTOSI Clean Source Guard: SUCCESS.
+- Run 52554517633 – LOTOSI CodeQL: SUCCESS.
+- Run 52554517656 – LOTOSI Android CI: SUCCESS.
+  - `find-live-provider-capture`: SUCCESS.
+  - `android-tests`: SUCCESS.
+  - `capture-live-provider-index`: SKIPPED (workflow policy/condition; không tính là test failure).
+  - `publish-production-release`: SKIPPED (không phát hành trong PR).
+- Android CI đã hoàn tất thành công; không có job failure.
+
+### Freeze rules
+- Không fetch lottery providers trong audit/code changes.
+- Không đổi source providers/domains/routes, official Draw ID (mã kỳ), quorum 2/4, forecast algorithm, AI weights hoặc training policy.
+- Không xóa/ghi đè RAW, immutable Evidence hoặc Canonical History.
+- Không merge PR #52 hoặc sửa main nếu chưa có chỉ thị rõ.
+- Mọi sửa đổi tiếp theo phải commit trên PR branch, kèm test và log bàn giao.
+
+### Gate
+Giai đoạn A được nghiệm thu PASS. Chuyển sang Giai đoạn B – full read/write data-flow inventory. CI baseline không thay thế CI cuối sau các thay đổi tiếp theo.
