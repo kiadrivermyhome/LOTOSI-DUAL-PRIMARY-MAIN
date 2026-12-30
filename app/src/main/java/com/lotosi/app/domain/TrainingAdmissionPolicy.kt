@@ -87,7 +87,10 @@ class TrainingAdmissionPolicy {
         val matching = request.observations.filter {
             it.identity == request.expectedIdentity &&
                 it.source in agreeing &&
-                it.normalizedResult == request.expectedNormalizedResult
+                LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                    request.expectedIdentity.productId,
+                    it.normalizedResult
+                ) == request.expectedNormalizedResult
         }.groupBy { it.source }
 
         val rejected = linkedSetOf<PrimarySource>()
@@ -143,12 +146,8 @@ class TrainingAdmissionPolicy {
         )
     }
 
-    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
-        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
-            (payload.specialNumber?.let { "|S:$it" } ?: "")
-        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
-            .entries.joinToString("|") { (prize, values) -> "${prize}:${values.joinToString(",")}" }
-    }
+    private fun canonicalResult(payload: LotteryResultPayload): String =
+        LotteryResultPayloadCanonicalizer.normalizedResult(payload)
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256")

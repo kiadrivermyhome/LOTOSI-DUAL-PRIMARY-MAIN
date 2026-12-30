@@ -393,7 +393,9 @@ object DatasetSnapshotCodec {
             else -> error("Unknown dataset snapshot payload kind.")
         }
         val evidenceCount = input.readInt()
-        require(evidenceCount in 2..3) { "Snapshot evidence-source count is invalid." }
+        require(evidenceCount in PrimarySource.MINIMUM_PRIMARY_QUORUM..PrimarySource.ACTIVE_PRIMARY_SOURCES.size) {
+            "Snapshot evidence-source count is invalid."
+        }
         val evidence = linkedMapOf<String, String>()
         repeat(evidenceCount) {
             val source = input.readUTF()
@@ -494,9 +496,22 @@ class CreateDatasetSnapshotUseCase(
             return rejected("No verified canonical draws exist at or below the requested draw-ID boundary.")
         }
         val candidateDraws = boundedProductRows.map { row ->
+            // Mega and Power have no bonus field in LOTOSI's training contract.
+            // Legacy Power snapshots may contain Jackpot-2 in specialNumber;
+            // strip it from the training projection without mutating Canonical History.
+            val trainingPayload = when (val payload = row.payload) {
+                is LotteryResultPayload.NumberDraw -> if (
+                    product.productId == "MEGA_6_45" || product.productId == "POWER_6_55"
+                ) {
+                    payload.copy(specialNumber = null)
+                } else {
+                    payload
+                }
+                is LotteryResultPayload.ThreeDigitDraw -> payload
+            }
             DatasetSnapshotDraw(
                 identity = row.identity,
-                payload = row.payload,
+                payload = trainingPayload,
                 evidenceRecordIdsBySource = row.evidenceSha256BySource.toSortedMap()
             )
         }
@@ -542,7 +557,10 @@ class CreateDatasetSnapshotUseCase(
                 val observation = stored.observation
                 if (observation.source != source ||
                     observation.identity != row.identity ||
-                    observation.normalizedResult != expectedResult
+                    LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                        row.identity.productId,
+                        observation.normalizedResult
+                    ) != expectedResult
                 ) {
                     return rejected("Snapshot evidence metadata does not match its canonical draw.")
                 }
@@ -588,12 +606,8 @@ class CreateDatasetSnapshotUseCase(
         }
     }
 
-    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
-        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
-            (payload.specialNumber?.let { "|S:$it" } ?: "")
-        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
-            .entries.joinToString("|") { (prize, values) -> "$prize:${values.joinToString(",")}" }
-    }
+    private fun canonicalResult(payload: LotteryResultPayload): String =
+        LotteryResultPayloadCanonicalizer.normalizedResult(payload)
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes)

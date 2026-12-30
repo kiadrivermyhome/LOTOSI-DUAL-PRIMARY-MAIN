@@ -135,8 +135,8 @@ class ForecastReceiptRepositoryTest {
             com.lotosi.app.domain.ForecastCandidatePayloadValidator.validate(candidate)
         )
         assertTrue(
-            com.lotosi.app.domain.LotteryResultPayloadValidator.validate(candidate) is
-                com.lotosi.app.domain.PayloadValidation.Invalid
+            com.lotosi.app.domain.LotteryResultPayloadValidator.validate(candidate) ==
+                com.lotosi.app.domain.PayloadValidation.Valid
         )
         assertEquals(
             ForecastReceiptWriteResult.INSERTED,

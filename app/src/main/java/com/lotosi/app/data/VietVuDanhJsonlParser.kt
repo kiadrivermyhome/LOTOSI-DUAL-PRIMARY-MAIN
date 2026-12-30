@@ -1,7 +1,10 @@
 package com.lotosi.app.data
 
+import com.lotosi.app.domain.LotteryResultPayloadCanonicalizer
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.LotteryResultPayload
+import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.LOTOSITime
 import com.lotosi.app.domain.SourceObservation
 import org.json.JSONArray
 import org.json.JSONObject
@@ -64,8 +67,8 @@ object VietVuDanhJsonlParser {
             } catch (error: Exception) {
                 throw IllegalArgumentException("VietVuDanh line ${index + 1} has an invalid ISO date.", error)
             }
-            require(seen.add("$drawId|$date")) {
-                "VietVuDanh repeats draw identity $drawId on $date."
+            require(seen.add(drawId)) {
+                "VietVuDanh repeats natural Draw ID $drawId, even if the supplied date differs."
             }
             val result = json.opt("result")
             val payload = when (productId) {
@@ -87,10 +90,70 @@ object VietVuDanhJsonlParser {
         return records.sortedBy { it.drawId.toLong() }.takeLast(200)
     }
 
-    fun toCapture(record: Record, identity: DrawIdentity, retrievedAt: Instant): PrimarySourceCapture {
+    /**
+     * Bind a date/Draw-ID-only JSONL record to an exact product identity already
+     * observed by an independent provider. Single-slot products may use their
+     * configured slot anchor when no such identity is available; Lotto must
+     * never guess DAY_13 versus NIGHT_21.
+     *
+     * Result payload agreement is intentionally not used to choose identity:
+     * a conflicting result must remain visible as a dissenting source vote.
+     */
+    fun bindToKnownIdentity(
+        record: Record,
+        knownIdentities: List<DrawIdentity>,
+        retrievedAt: Instant,
+        sourceUrl: String = urlFor(record.productId),
+        requestedUrl: String = sourceUrl,
+        httpStatusCode: Int = 200,
+        responseHeaders: Map<String, String> = mapOf("content-type" to "application/x-ndjson")
+    ): PrimarySourceCapture? {
+        val sameNaturalId = knownIdentities.filter {
+            it.productId == record.productId && it.drawId == record.drawId
+        }.distinct()
+        // One provider's conflicting date/session identities for a natural Draw
+        // ID must not be resolved by choosing whichever one matches this JSONL date.
+        val identity = when {
+            sameNaturalId.size == 1 -> sameNaturalId.single().takeIf {
+                it.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() == record.drawDate
+            } ?: return null
+            sameNaturalId.isNotEmpty() -> return null
+            else -> {
+                val product = LotteryProduct.entries.singleOrNull {
+                    it.productId == record.productId
+                } ?: return null
+                val slot = product.drawSlots.singleOrNull() ?: return null
+                DrawIdentity(
+                    productId = record.productId,
+                    drawId = record.drawId,
+                    drawAt = record.drawDate.atTime(slot.windowStart)
+                        .atZone(LOTOSITime.zoneId).toInstant(),
+                    drawSlot = slot.slotId
+                )
+            }
+        }
+        return toCapture(
+            record = record,
+            identity = identity,
+            retrievedAt = retrievedAt,
+            sourceUrl = sourceUrl,
+            requestedUrl = requestedUrl,
+            httpStatusCode = httpStatusCode,
+            responseHeaders = responseHeaders
+        )
+    }
+
+    fun toCapture(
+        record: Record,
+        identity: DrawIdentity,
+        retrievedAt: Instant,
+        sourceUrl: String = urlFor(record.productId),
+        requestedUrl: String = sourceUrl,
+        httpStatusCode: Int = 200,
+        responseHeaders: Map<String, String> = mapOf("content-type" to "application/x-ndjson")
+    ): PrimarySourceCapture {
         require(identity.productId == record.productId && identity.drawId == record.drawId)
         require(identity.drawAt.atZone(com.lotosi.app.domain.LOTOSITime.zoneId).toLocalDate() == record.drawDate)
-        val sourceUrl = urlFor(record.productId)
         val digest = sha256(record.rawLine)
         return PrimarySourceCapture(
             observation = SourceObservation(
@@ -104,9 +167,9 @@ object VietVuDanhJsonlParser {
             sourceUrl = sourceUrl,
             rawEvidence = record.rawLine,
             payload = record.payload,
-            requestedUrl = sourceUrl,
-            httpStatusCode = 200,
-            responseHeaders = mapOf("content-type" to "application/x-ndjson"),
+            requestedUrl = requestedUrl,
+            httpStatusCode = httpStatusCode,
+            responseHeaders = responseHeaders.toMap(),
             visibleDrawIds = listOf(record.drawId)
         )
     }
@@ -123,8 +186,10 @@ object VietVuDanhJsonlParser {
             "LOTTO_5_35" -> 5
             else -> error("Unsupported number product.")
         }
-        require(numbers.size == mainCount || (productId == "POWER_6_55" && numbers.size == 7) ||
-            (productId == "LOTTO_5_35" && numbers.size == 6)) {
+        require(numbers.size == mainCount ||
+            (productId == "POWER_6_55" && numbers.size == 7) ||
+            (productId == "LOTTO_5_35" && numbers.size == 6)
+        ) {
             "$productId result has an invalid number of values."
         }
         val main = numbers.take(mainCount)
@@ -136,10 +201,11 @@ object VietVuDanhJsonlParser {
         require(main == main.sorted() && main.toSet().size == main.size && main.all { it in 1..max }) {
             "$productId main numbers must be unique, sorted and in range."
         }
-        val special = if (numbers.size == mainCount + 1) numbers.last() else null
+        // Power's seventh value is Jackpot 2 and is never ingested as part
+        // of the six-number result. Lotto's sixth value is optional bonus metadata.
+        val special = if (productId == "LOTTO_5_35" && numbers.size == 6) numbers.last() else null
         if (special != null) {
-            val specialMax = if (productId == "LOTTO_5_35") 12 else 55
-            require(special in 1..specialMax) { "$productId special number is out of range." }
+            require(special in 1..12) { "LOTTO_5_35 bonus number is out of range." }
         }
         return LotteryResultPayload.NumberDraw(
             productId = productId,
@@ -176,12 +242,8 @@ object VietVuDanhJsonlParser {
         return LotteryResultPayload.ThreeDigitDraw(productId, groups)
     }
 
-    private fun canonicalResult(payload: LotteryResultPayload): String = when (payload) {
-        is LotteryResultPayload.NumberDraw -> payload.mainNumbers.joinToString(",") +
-            (payload.specialNumber?.let { "|S:$it" } ?: "")
-        is LotteryResultPayload.ThreeDigitDraw -> payload.prizeGroups.toSortedMap()
-            .entries.joinToString("|") { (group, values) -> "$group:${values.joinToString(",")}" }
-    }
+    private fun canonicalResult(payload: LotteryResultPayload): String =
+        LotteryResultPayloadCanonicalizer.normalizedResult(payload)
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes)

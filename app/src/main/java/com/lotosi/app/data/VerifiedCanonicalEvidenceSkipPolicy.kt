@@ -3,6 +3,7 @@ package com.lotosi.app.data
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.SourceObservation
 import com.lotosi.app.domain.VerificationStatus
+import com.lotosi.app.domain.LotteryResultPayloadCanonicalizer
 
 /**
  * Avoids repeated historical provider requests after a draw has been admitted.
@@ -26,7 +27,12 @@ internal object VerifiedCanonicalEvidenceSkipPolicy {
         val agreeingSources = storedObservations.asSequence()
             .filter { it.identity == identity }
             .filter { it.source in PrimarySource.ACTIVE_PRIMARY_SOURCES }
-            .filter { it.normalizedResult == canonicalNormalizedResult }
+            .filter {
+                LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                    identity.productId,
+                    it.normalizedResult
+                ) == canonicalNormalizedResult
+            }
             .map { it.source }
             .distinct()
             .count()

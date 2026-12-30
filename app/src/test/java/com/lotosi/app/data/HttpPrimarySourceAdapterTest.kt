@@ -192,8 +192,12 @@ class HttpPrimarySourceAdapterTest {
             )
         )
 
-        assertTrue("Conflicting stored evidence must be rejected.", result is SourceFetchResult.Invalid)
-        assertTrue("Conflicting evidence must not trigger a blind network overwrite.", fetcher.requests.isEmpty())
+        assertTrue(
+            "A malformed duplicate must be quarantined without discarding the valid capture: $result",
+            result is SourceFetchResult.Found
+        )
+        assertProvenance((result as SourceFetchResult.Found).capture)
+        assertTrue("Valid persisted evidence must be reused without a network overwrite.", fetcher.requests.isEmpty())
     }
 
     @Test
@@ -247,4 +251,5 @@ class HttpPrimarySourceAdapterTest {
             fetcher.requests.map { it.second }
         )
     }
+
 }

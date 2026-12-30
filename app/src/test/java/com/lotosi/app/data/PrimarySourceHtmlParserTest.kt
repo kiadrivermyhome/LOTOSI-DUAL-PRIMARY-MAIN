@@ -238,6 +238,72 @@ class PrimarySourceHtmlParserTest {
         assertEquals(2, captures.map { it.observation.normalizedResult }.distinct().size)
     }
 
+    @Test fun lottoFiveMainNumbersParseWhenBonusIsMissing() {
+        val noBonusHtml = xsktFixture.replace("<span>07</span>", "")
+        val result = parser.parse(
+            PrimarySource.XSKT_COM_VN,
+            DrawIdentity("LOTTO_5_35", "01033", Instant.parse("2026-11-27T06:00:00Z"), "DAY_13"),
+            sourceUrl(PrimarySource.XSKT_COM_VN),
+            noBonusHtml.toByteArray(Charsets.UTF_8),
+            retrievedAt
+        )
+        assertTrue(result is SourceFetchResult.Found)
+        val payload = (result as SourceFetchResult.Found).capture.payload as LotteryResultPayload.NumberDraw
+        assertEquals(5, payload.mainNumbers.size)
+        assertEquals(null, payload.specialNumber)
+    }
+
+    @Test fun lottoBonusIsOptionalAcrossAllHtmlProviders() {
+        val identities = listOf(
+            PrimarySource.XSKT_COM_VN to xsktFixture.replace("<span>07</span>", ""),
+            PrimarySource.MINH_CHINH to minhChinhFixture.replace(
+                """<span class="ball ball_lotto_2">07</span>""", ""
+            ),
+            PrimarySource.MINH_NGOC_NET_VN to minhNgocFixture.replace(
+                """<li class="db">07</li>""", ""
+            )
+        )
+        identities.forEach { (source, html) ->
+            val result = parser.parse(
+                source,
+                cases[2].identity(),
+                sourceUrl(source),
+                html.toByteArray(Charsets.UTF_8),
+                retrievedAt
+            )
+            assertTrue("$source must accept five Lotto main numbers without a bonus: $result",
+                result is SourceFetchResult.Found)
+            val capture = (result as SourceFetchResult.Found).capture
+            val payload = capture.payload as LotteryResultPayload.NumberDraw
+            assertEquals(5, payload.mainNumbers.size)
+            assertEquals(null, payload.specialNumber)
+            assertEquals("3,12,18,28,33", capture.observation.normalizedResult)
+        }
+    }
+
+    @Test fun powerIgnoresJackpot2AcrossAllHtmlProviders() {
+        val fixtures = listOf(
+            PrimarySource.XSKT_COM_VN to xsktFixture,
+            PrimarySource.MINH_CHINH to minhChinhFixture,
+            PrimarySource.MINH_NGOC_NET_VN to minhNgocFixture
+        )
+        fixtures.forEach { (source, html) ->
+            val result = parser.parse(
+                source,
+                cases[1].identity(),
+                sourceUrl(source),
+                html.toByteArray(Charsets.UTF_8),
+                retrievedAt
+            )
+            assertTrue("$source Power six-number result should parse: $result", result is SourceFetchResult.Found)
+            val capture = (result as SourceFetchResult.Found).capture
+            val payload = capture.payload as LotteryResultPayload.NumberDraw
+            assertEquals(6, payload.mainNumbers.size)
+            assertEquals(null, payload.specialNumber)
+            assertEquals("4,27,37,39,42,49", capture.observation.normalizedResult)
+        }
+    }
+
     @Test fun everyActiveProviderParsesAllFiveProductsAndBothLottoSlots() {
         val fixtures = mapOf(
             PrimarySource.XSKT_COM_VN to xsktFixture,
@@ -848,9 +914,9 @@ class PrimarySourceHtmlParserTest {
 
         fun expectedResult(): String = when (productId + "|" + drawSlot) {
             "MEGA_6_45|EVENING" -> "5,23,27,35,38,45"
-            "POWER_6_55|EVENING" -> "4,27,37,39,42,49|S:23"
-            "LOTTO_5_35|DAY_13" -> "3,12,18,28,33|S:7"
-            "LOTTO_5_35|NIGHT_21" -> "2,13,23,32,33|S:8"
+            "POWER_6_55|EVENING" -> "4,27,37,39,42,49"
+            "LOTTO_5_35|DAY_13" -> "3,12,18,28,33"
+            "LOTTO_5_35|NIGHT_21" -> "2,13,23,32,33"
             "MAX_3D|EVENING" ->
                 "FIRST:298,445,542,998|SECOND:007,093,139,176,207,526|SPECIAL:827,953|THIRD:151,189,276,378,560,658,733,844"
             "MAX_3D_PRO|EVENING" ->

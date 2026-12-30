@@ -76,22 +76,42 @@ class TwoOfThreeVerifier { // Compatibility name; this verifier implements the 2
         val matchingIdentity = activeObservations.filter { it.identity == expectedIdentity }
         val groupedBySource = matchingIdentity.groupBy { it.source }
 
-        val unusable = groupedBySource
-            .filterValues { rows -> rows.map { it.normalizedResult }.distinct().size > 1 }
+        // Stored observations may contain legacy optional metadata (Power Jackpot 2
+        // or Lotto bonus). Normalize that metadata for quorum comparison without
+        // rewriting the immutable observation or its evidence digest.
+        val normalizedKeysBySource = groupedBySource.mapValues { (_, rows) ->
+            rows.map { row ->
+                LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
+                    expectedIdentity.productId,
+                    row.normalizedResult
+                )
+            }
+        }
+        // Malformed rows are quarantined individually and do not erase a
+        // valid observation from the same provider. A provider is unusable only
+        // when its remaining valid rows contain multiple distinct result keys.
+        val unusable = normalizedKeysBySource
+            .filterValues { keys -> keys.filterNotNull().distinct().size > 1 }
             .keys
 
-        val usableBySource = groupedBySource
+        val normalizedResultBySource = normalizedKeysBySource
             .filterKeys { it !in unusable }
-            .mapValues { (_, rows) -> rows.first() }
+            .mapNotNull { (source, keys) ->
+                keys.filterNotNull().firstOrNull()?.let { source to it }
+            }
+            .toMap()
 
-        val resultGroups = usableBySource.values.groupBy { it.normalizedResult }
-        val quorum = resultGroups.values
-            .filter { it.map(SourceObservation::source).distinct().size >= PrimarySource.MINIMUM_PRIMARY_QUORUM }
-            .maxByOrNull { it.map(SourceObservation::source).distinct().size }
+        val resultGroups = normalizedResultBySource.entries.groupBy { it.value }
+        // A 2–2 split is not a valid quorum: two incompatible pairs do not
+        // establish one unambiguous result. Accept only a unique result group.
+        val quorumCandidates = resultGroups.values.filter {
+            it.map { entry -> entry.key }.distinct().size >= PrimarySource.MINIMUM_PRIMARY_QUORUM
+        }
+        val quorum = quorumCandidates.singleOrNull()
 
         if (quorum != null) {
-            val agreeing = quorum.map(SourceObservation::source).toSet()
-            val dissenting = usableBySource.keys - agreeing
+            val agreeing = quorum.map { it.key }.toSet()
+            val dissenting = normalizedResultBySource.keys - agreeing
             return VerificationDecision(
                 status = VerificationStatus.TRUE,
                 trainingEligible = false,
@@ -102,7 +122,7 @@ class TwoOfThreeVerifier { // Compatibility name; this verifier implements the 2
             )
         }
 
-        val distinctResults = usableBySource.values.map { it.normalizedResult }.distinct()
+        val distinctResults = normalizedResultBySource.values.distinct()
         val status = if (distinctResults.size >= 2) {
             VerificationStatus.CONFLICT
         } else {
