@@ -886,13 +886,19 @@ class BulkSourceReservoirCoordinatorTest {
                     val captureId = store.append(capture)
                     val persisted = store.read(captureId)
                         ?: return RawWebsiteFetchResult.Failure("Fake RAW read-back verification failed.")
-                    if (persisted.sha256 != capture.sha256 ||
+                    if (persisted.requestedUrl != capture.requestedUrl ||
+                        persisted.finalUrl != capture.finalUrl ||
+                        persisted.retrievedAt != capture.retrievedAt ||
+                        persisted.httpStatus != capture.httpStatus ||
+                        persisted.contentType != capture.contentType ||
+                        persisted.responseHeaders != capture.responseHeaders ||
+                        persisted.sha256 != capture.sha256 ||
                         !persisted.body.contentEquals(capture.body) ||
                         persisted.source != source ||
                         persisted.productId != productId ||
                         persisted.role != role ||
                         persisted.identity != identity
-                    ) return RawWebsiteFetchResult.Failure("Fake RAW read-back mismatch.")
+                    ) return RawWebsiteFetchResult.Failure("Fake RAW read-back metadata, provenance or content mismatch.")
                     RawWebsiteFetchResult.Success(persisted)
                 }
             }
