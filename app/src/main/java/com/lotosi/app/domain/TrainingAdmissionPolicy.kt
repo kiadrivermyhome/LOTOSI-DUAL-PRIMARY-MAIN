@@ -89,8 +89,9 @@ class TrainingAdmissionPolicy {
         }
 
         val agreeing = request.verification.agreeingSources
-        // Result quorum uses product + official mã kỳ. Schedule metadata is
-        // an independent gate; conflicting variants from one source cannot vote.
+        // Metadata quorum is independent from result quorum. A source with
+        // conflicting metadata abstains only from metadata voting; it does not
+        // invalidate its otherwise consistent result vote.
         val sameOfficialDraw = canonicalObservations.filter {
             it.identity.hasSameOfficialDrawId(canonicalTarget)
         }
@@ -98,27 +99,18 @@ class TrainingAdmissionPolicy {
             .mapValues { (_, rows) ->
                 rows.map { row -> row.identity.drawAt to row.identity.drawSlot }.distinct()
             }
-        val conflictingMetadataSources = agreeing.filter { source ->
-            metadataVariantsBySource[source].orEmpty().size != 1
-        }.toSet()
-        if (conflictingMetadataSources.isNotEmpty()) {
+        val metadataAgreeingSources = metadataVariantsBySource.filterValues { variants ->
+            variants.size == 1 && variants.single().first == canonicalTarget.drawAt &&
+                variants.single().second == canonicalTarget.drawSlot
+        }.keys
+        if (metadataAgreeingSources.size < PrimarySource.MINIMUM_PRIMARY_QUORUM) {
             return reject(
-                "Training blocked: an agreeing source has conflicting or unresolved date/session metadata for the official mã kỳ.",
-                conflictingMetadataSources
-            )
-        }
-        val metadataMismatchSources = agreeing.filter { source ->
-            val rows = sameOfficialDraw.filter { it.source == source }
-            rows.isEmpty() || rows.any { !it.identity.hasSameScheduleMetadata(canonicalTarget) }
-        }.toSet()
-        if (metadataMismatchSources.isNotEmpty()) {
-            return reject(
-                "Training blocked: result quorum is TRUE, but independent date/session metadata does not match the canonical target.",
-                metadataMismatchSources
+                "Training blocked: independent date/session metadata quorum is below two-of-four.",
+                agreeing - metadataAgreeingSources
             )
         }
         val matching = request.observations.filter {
-            it.identity.identifiesSameScheduledDraw(canonicalTarget) &&
+            it.identity.hasSameOfficialDrawId(canonicalTarget) &&
                 it.source in agreeing &&
                 it.normalizedResult == request.expectedNormalizedResult
         }.groupBy { it.source }
