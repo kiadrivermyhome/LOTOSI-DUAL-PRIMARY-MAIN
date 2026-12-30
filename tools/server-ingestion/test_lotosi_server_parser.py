@@ -400,7 +400,7 @@ class ServerParserSchemaTests(unittest.TestCase):
         rows = []
         for source, day, slot in (
             ("XSKT_COM_VN", "2026-12-15", "DAY_13"),
-            ("MINH_CHINH", "2026-12-16", "NIGHT_21"),
+            ("MINH_CHINH", "2026-12-15", "NIGHT_21"),
         ):
             item, candidate, body = capture(source, "LOTTO_5_35", draw_date=day, slot=slot)
             rows.append(parser.build_observation(item, candidate, body))
