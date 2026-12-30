@@ -18,9 +18,11 @@ class RawWebsiteCaptureClientTest {
         val dnsLookups = AtomicInteger(0)
         val noStoreClient = RawWebsiteCaptureClient(
             captureStore = null,
-            dns = okhttp3.Dns { hostname ->
-                dnsLookups.incrementAndGet()
-                error("DNS must not be consulted without RAW persistence: $hostname")
+            dns = object : okhttp3.Dns {
+                override fun lookup(hostname: String): List<InetAddress> {
+                    dnsLookups.incrementAndGet()
+                    error("DNS must not be consulted without RAW persistence: $hostname")
+                }
             }
         )
 
