@@ -96,10 +96,7 @@ class TrainingAdmissionPolicy {
         }
         val metadataVariantsBySource = sameOfficialDraw.groupBy { it.source }
             .mapValues { (_, rows) ->
-                rows.map { row ->
-                    row.identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() to
-                        row.identity.drawSlot
-                }.distinct()
+                rows.map { row -> row.identity.drawAt to row.identity.drawSlot }.distinct()
             }
         val conflictingMetadataSources = agreeing.filter { source ->
             metadataVariantsBySource[source].orEmpty().size != 1
