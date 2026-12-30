@@ -61,13 +61,9 @@ object LotteryResultPayloadValidator {
                 }
             }
             LotteryProduct.POWER_6_55.productId -> {
-                // Actual historical results must retain the published Jackpot 2.
-                // Forecast candidates use ForecastCandidatePayloadValidator and
-                // may intentionally contain only six predicted main numbers.
-                val jackpotTwo = payload.specialNumber
-                    ?: return PayloadValidation.Invalid("POWER_6_55 actual result requires Jackpot 2.")
-                if (!isCanonicalInteger(jackpotTwo, 1, 55)) {
-                    return PayloadValidation.Invalid("POWER_6_55 Jackpot 2 metadata is out of range.")
+                // LOTOSI Power contract contains exactly six main numbers; no Jackpot 2 field.
+                if (payload.specialNumber != null) {
+                    return PayloadValidation.Invalid("POWER_6_55 accepts exactly six main numbers and no Jackpot 2.")
                 }
             }
             LotteryProduct.LOTTO_5_35.productId -> {
