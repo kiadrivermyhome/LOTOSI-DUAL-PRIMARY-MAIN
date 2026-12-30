@@ -472,7 +472,7 @@ def select_canonical_history(
 
         verified_by_id: dict[str, parser.DrawAudit] = {}
         for draw_id, variants in by_id_variants.items():
-            verified_variants = [item for item in variants if item.status == "TRUE"]
+            verified_variants = [item for item in variants if item.status == "TRUE" and item.metadata_status == "TRUE"]
             if len(verified_variants) > 1:
                 raise CanonicalBuildBlocked(
                     f"{scope}: natural Draw ID {draw_id} has multiple TRUE date/session identities."
