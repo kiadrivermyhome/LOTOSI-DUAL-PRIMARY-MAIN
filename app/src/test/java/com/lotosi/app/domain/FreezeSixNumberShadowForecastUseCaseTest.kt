@@ -45,7 +45,7 @@ class FreezeSixNumberShadowForecastUseCaseTest {
                 payload = LotteryResultPayload.NumberDraw(
                     product.productId,
                     mainNumbers,
-                    if (product == LotteryProduct.POWER_6_55) "55" else null
+                    null
                 ),
                 evidenceRecordIdsBySource = mapOf(
                     "XSKT_COM_VN" to sha("xskt:$id"),
@@ -149,7 +149,7 @@ class FreezeSixNumberShadowForecastUseCaseTest {
                 PayloadValidation.Valid,
                 ForecastCandidatePayloadValidator.validate(predicted)
             )
-            assertTrue(LotteryResultPayloadValidator.validate(predicted) is PayloadValidation.Invalid)
+            assertEquals(PayloadValidation.Valid, LotteryResultPayloadValidator.validate(predicted))
         }
         assertEquals(receipt.receiptSha256, store.read(receipt.forecastRunId)?.receiptSha256)
     }
