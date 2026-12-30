@@ -214,7 +214,7 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
             database.setForeignKeyConstraintsEnabled(true)
             createSchema(database)
             insertRows(database, draws)
-            database.execSQL("PRAGMA user_version = 3")
+            database.execSQL("PRAGMA user_version = 4")
         }
     }
 
