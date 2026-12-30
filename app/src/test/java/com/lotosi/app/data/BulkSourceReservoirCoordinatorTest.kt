@@ -862,6 +862,9 @@ class BulkSourceReservoirCoordinatorTest {
             }
             return when (val fetched = fetcher.fetch(source, url)) {
                 is PrimarySourceHttpResult.Unavailable -> RawWebsiteFetchResult.Failure(fetched.reason)
+                is PrimarySourceHttpResult.NotPublished ->
+                    RawWebsiteFetchResult.Failure("Provider has not published this response.")
+                is PrimarySourceHttpResult.Invalid -> RawWebsiteFetchResult.Failure(fetched.reason)
                 is PrimarySourceHttpResult.Success -> {
                     val response = fetched.response
                     val digest = MessageDigest.getInstance("SHA-256").digest(response.body)
