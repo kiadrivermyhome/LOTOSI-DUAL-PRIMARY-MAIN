@@ -132,8 +132,6 @@ def _payload_is_valid(product: str, kind: str, raw: str) -> bool:
                 return False
             if any(not isinstance(value, str) or not re.fullmatch(r"\d{3}", value) for value in values):
                 return False
-            if values != sorted(values):
-                return False
         return True
     return False
 
