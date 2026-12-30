@@ -30,14 +30,14 @@ class ForecastEvaluationUseCaseTest {
         listOf("1", "7", "13", "19", "25", "31")
     )
 
-    private fun forecast() = ForecastReceiptCodec.create(
+    private fun forecast(targetDrawId: String = identity.drawId) = ForecastReceiptCodec.create(
         ForecastReceiptRequest(
             forecastRunId = "mega-forecast-20261205-001",
             forecastCreatedAt = Instant.parse("2026-12-05T12:00:00Z"),
             productId = "MEGA_6_45",
             drawSlot = "EVENING",
             targetDrawDate = LocalDate.of(2026, 12, 6),
-            targetDrawId = identity.drawId,
+            targetDrawId = targetDrawId,
             targetDrawAt = targetAt,
             inputCutoffAt = Instant.parse("2026-12-05T11:30:00Z"),
             inputSnapshotId = sha("snapshot"),
@@ -98,6 +98,38 @@ class ForecastEvaluationUseCaseTest {
         assertEquals(36.0 / 45.0, receipt.baseline!!.expectedHits, 0.0)
         assertEquals(1.0, receipt.baseline!!.probabilitiesByHitCount.values.sum(), 1e-12)
         assertEquals(receipt.actualIdentity, identity)
+    }
+
+    @Test
+    fun invalidCanonicalActualMãKỳReturnsRejectedWithoutThrowing() {
+        val invalidActual = actual(drawIdentity = identity.copy(drawId = "not-an-official-id"))
+
+        val result = EvaluateForecastAgainstCanonicalDrawUseCase().execute(
+            forecast(),
+            invalidActual,
+            "oos-eval-v1",
+            Instant.parse("2026-12-06T13:00:00Z")
+        )
+
+        assertTrue(result is ForecastEvaluationResult.REJECTED)
+        assertTrue((result as ForecastEvaluationResult.REJECTED).reason.contains("official mã kỳ"))
+    }
+
+    @Test
+    fun forecastWithDisplayedMãKỳResolvesCanonicalActualWithDifferentPadding() {
+        val displayedForecast = forecast("#01597")
+        val rawActualIdentity = identity.copy(drawId = "1597")
+
+        val result = EvaluateForecastAgainstCanonicalDrawUseCase().execute(
+            displayedForecast,
+            actual(drawIdentity = rawActualIdentity),
+            "oos-eval-v1",
+            Instant.parse("2026-12-06T13:00:00Z")
+        )
+
+        assertTrue(result is ForecastEvaluationResult.SCORED)
+        assertEquals("01597", displayedForecast.targetDrawId)
+        assertEquals("01597", (result as ForecastEvaluationResult.SCORED).receipt.actualIdentity.drawId)
     }
 
     @Test

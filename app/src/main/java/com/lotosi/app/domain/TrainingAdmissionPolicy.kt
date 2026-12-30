@@ -37,8 +37,13 @@ class TrainingAdmissionPolicy {
         fun reject(reason: String, rejected: Set<PrimarySource> = emptySet()) =
             TrainingAdmissionDecision(false, emptySet(), rejected, reason)
 
-        if (!DrawIdSequenceAuditor.isNaturalDrawId(request.expectedIdentity.drawId)) {
-            return reject("Training blocked: draw ID must be a positive natural-number code.")
+        val targetCode = DrawIdSequenceAuditor.parseDrawIdInput(request.expectedIdentity.drawId)
+            ?: return reject("Training blocked: target must be an official positive mã kỳ in #xxxxx form.")
+        val canonicalTarget = request.expectedIdentity.copy(drawId = targetCode)
+        val canonicalObservations = request.observations.map { observation ->
+            val sourceCode = DrawIdSequenceAuditor.parseDrawIdInput(observation.identity.drawId)
+                ?: return reject("Training blocked: a source observation has an invalid official mã kỳ.", setOf(observation.source))
+            observation.copy(identity = observation.identity.copy(drawId = sourceCode))
         }
 
         if (request.verification.agreeingSources.any {
@@ -50,8 +55,8 @@ class TrainingAdmissionPolicy {
         // Never trust a caller-supplied quorum decision. Recompute it from every
         // observation so conflicting duplicates and forged source sets fail closed.
         val recomputedVerification = TwoOfThreeVerifier().verify(
-            request.expectedIdentity,
-            request.observations
+            canonicalTarget,
+            canonicalObservations
         )
         if (recomputedVerification.status != request.verification.status ||
             recomputedVerification.agreeingSources != request.verification.agreeingSources ||
@@ -85,7 +90,7 @@ class TrainingAdmissionPolicy {
 
         val agreeing = request.verification.agreeingSources
         val matching = request.observations.filter {
-            it.identity == request.expectedIdentity &&
+            it.identity.identifiesSameScheduledDraw(canonicalTarget) &&
                 it.source in agreeing &&
                 it.normalizedResult == request.expectedNormalizedResult
         }.groupBy { it.source }
@@ -114,7 +119,7 @@ class TrainingAdmissionPolicy {
                 host == it || host.endsWith(".$it")
             }
             val digest = sha256(proof.rawEvidence)
-            val chronologyValid = !observation.retrievedAt.isBefore(request.expectedIdentity.drawAt) &&
+            val chronologyValid = !observation.retrievedAt.isBefore(canonicalTarget.drawAt) &&
                 !observation.retrievedAt.isAfter(request.evaluatedAt)
             val metadataValid = observation.parserVersion.isNotBlank() &&
                 observation.sha256.equals(digest, ignoreCase = true)

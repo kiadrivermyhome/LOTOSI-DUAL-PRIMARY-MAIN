@@ -33,11 +33,12 @@ ACTIVE_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN", "VIETVUDANH_G
 DISCOVERY_INDEX_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN"}
 PRODUCTS = {"MEGA_6_45", "POWER_6_55", "LOTTO_5_35", "MAX_3D", "MAX_3D_PRO"}
 STREAMS = {
-    "POWER_6_55::EVENING": ("POWER_6_55", {"EVENING"}),
-    "MAX_3D_PRO::EVENING": ("MAX_3D_PRO", {"EVENING"}),
-    "MEGA_6_45::EVENING": ("MEGA_6_45", {"EVENING"}),
-    "MAX_3D::EVENING": ("MAX_3D", {"EVENING"}),
-    "LOTTO_5_35::ALL_SESSIONS": ("LOTTO_5_35", {"DAY_13", "NIGHT_21"}),
+    "POWER_6_55": ("POWER_6_55", {"EVENING"}),
+    "MAX_3D_PRO": ("MAX_3D_PRO", {"EVENING"}),
+    "MEGA_6_45": ("MEGA_6_45", {"EVENING"}),
+    "MAX_3D": ("MAX_3D", {"EVENING"}),
+    # Both daily sessions remain metadata in the single Lotto product stream.
+    "LOTTO_5_35": ("LOTTO_5_35", {"DAY_13", "NIGHT_21"}),
 }
 SOURCE_HOSTS = {
     "XSKT_COM_VN": {"xskt.com.vn"},

@@ -3,6 +3,7 @@ package com.lotosi.app.data
 import kotlinx.coroutines.CancellationException
 import com.lotosi.app.domain.VerifiedPoolRecordCreator
 import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.LotteryResultPayloadValidator
 import com.lotosi.app.domain.PayloadValidation
@@ -55,7 +56,7 @@ class ManualRefreshCoordinator(
     private val adapters = adapters.toList()
 
     suspend fun refresh(identity: DrawIdentity): ManualRefreshReport =
-        refreshInternal(identity, preFetchedCaptures = null, preFetchedOutcomes = emptyMap())
+        refreshInternal(identity, preFetchedCapturesInput = null, preFetchedOutcomes = emptyMap())
 
     /**
      * Admits captures already downloaded by discovery. Reusing those exact raw
@@ -70,10 +71,24 @@ class ManualRefreshCoordinator(
         refreshInternal(identity, preFetchedCaptures, preFetchedOutcomes)
 
     private suspend fun refreshInternal(
-        identity: DrawIdentity,
-        preFetchedCaptures: List<PrimarySourceCapture>?,
+        identityInput: DrawIdentity,
+        preFetchedCapturesInput: List<PrimarySourceCapture>?,
         preFetchedOutcomes: Map<PrimarySource, String>
     ): ManualRefreshReport {
+        val requestedCode = DrawIdSequenceAuditor.parseDrawIdInput(identityInput.drawId)
+            ?: return report(
+                identityInput, ManualRefreshStatus.INVALID_CAPTURE, null, emptyMap(), emptyMap(),
+                "Requested target must be an official positive mã kỳ in #xxxxx form."
+            )
+        val identity = identityInput.copy(drawId = requestedCode)
+        val preFetchedCaptures = preFetchedCapturesInput?.map { capture ->
+            val observationCode = DrawIdSequenceAuditor.parseDrawIdInput(capture.observation.identity.drawId)
+            if (observationCode == null) capture else capture.copy(
+                observation = capture.observation.copy(
+                    identity = capture.observation.identity.copy(drawId = observationCode)
+                )
+            )
+        }
         val expectedSources = PrimarySource.ACTIVE_PRIMARY_SOURCES
         val configuredSources = adapters.map { it.source }
         if (configuredSources.size < PrimarySource.MINIMUM_PRIMARY_QUORUM ||
@@ -138,7 +153,19 @@ class ManualRefreshCoordinator(
                 is SourceFetchResult.Invalid ->
                     outcomes[adapter.source] = "INVALID: ${result.reason}"
                 is SourceFetchResult.Found -> {
-                    val capture = result.capture
+                    val sourceCapture = result.capture
+                    val sourceDrawCode = DrawIdSequenceAuditor.parseDrawIdInput(
+                        sourceCapture.observation.identity.drawId
+                    )
+                    if (sourceDrawCode == null) {
+                        outcomes[adapter.source] = "INVALID: provider did not supply a natural official mã kỳ."
+                        return@forEach
+                    }
+                    val capture = sourceCapture.copy(
+                        observation = sourceCapture.observation.copy(
+                            identity = sourceCapture.observation.identity.copy(drawId = sourceDrawCode)
+                        )
+                    )
                     val observation = capture.observation
                     if (HttpAgeHeaderValidator.inspect(capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
                         outcomes[adapter.source] =
@@ -146,7 +173,7 @@ class ManualRefreshCoordinator(
                         return@forEach
                     }
                     if (observation.source != adapter.source ||
-                        observation.identity != identity ||
+                        !observation.identity.identifiesSameScheduledDraw(identity) ||
                         capture.payload.productId != identity.productId ||
                         capture.rawEvidence.isEmpty() ||
                         capture.rawEvidence.size > MAX_RAW_EVIDENCE_BYTES ||
@@ -205,6 +232,14 @@ class ManualRefreshCoordinator(
             return report(
                 identity, status, verification, outcomes, evidenceIds,
                 verification.reason + " No canonical history row was written.",
+                auditId
+            )
+        }
+
+        if (!independentObservationMetadataQuorum(observations)) {
+            return report(
+                identity, ManualRefreshStatus.PENDING, verification, outcomes, evidenceIds,
+                "Result quorum was evaluated, but independent date/session metadata quorum was not reached. No canonical history row was written.",
                 auditId
             )
         }

@@ -56,6 +56,7 @@ import com.lotosi.app.domain.InspectFeatureStoreInventoryUseCase
 import com.lotosi.app.domain.SeedStandardFeatureCatalogsUseCase
 import com.lotosi.app.domain.InspectFeedbackReplayDatasetUseCase
 import com.lotosi.app.domain.AuditCanonicalHistoryCoverageUseCase
+import com.lotosi.app.domain.PrepareAutomaticFeatureDatasetsUseCase
 import com.lotosi.app.domain.LOTOSITime
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
@@ -94,7 +95,8 @@ class DashboardViewModel(
     private val auditCanonicalHistoryCoverageUseCase: AuditCanonicalHistoryCoverageUseCase? = null,
     private val runLottoFiveThirtyFiveShadowDiagnosticUseCase: RunLottoFiveThirtyFiveShadowDiagnosticUseCase? = null,
     private val freezeLottoFiveThirtyFiveShadowForecastUseCase: FreezeLottoFiveThirtyFiveShadowForecastUseCase? = null,
-    private val rawWebsiteCaptureInventory: com.lotosi.app.data.RawWebsiteCaptureInventory? = null
+    private val rawWebsiteCaptureInventory: com.lotosi.app.data.RawWebsiteCaptureInventory? = null,
+    private val prepareAutomaticFeatureDatasetsUseCase: PrepareAutomaticFeatureDatasetsUseCase? = null
 ) : ViewModel() {
     private val stateReducer = DashboardUiStateReducer(getProductCatalog(), clock)
     private val _uiState = MutableStateFlow(stateReducer.initialState())
@@ -1113,8 +1115,46 @@ class DashboardViewModel(
         _uiState.value = stateReducer.canonicalHistoryCoverageLoading(_uiState.value)
         viewModelScope.launch {
             try {
-                val report = withContext(Dispatchers.IO) { useCase.execute() }
+                val (report, preparationResult) = withContext(Dispatchers.IO) {
+                    val coverage = useCase.execute()
+                    val preparation = prepareAutomaticFeatureDatasetsUseCase?.let { preparer ->
+                        runCatching { preparer.execute(coverage) }
+                    }
+                    coverage to preparation
+                }
                 _uiState.value = stateReducer.canonicalHistoryCoverageLoaded(_uiState.value, report)
+                val preparationSummary: String
+                val preparationDetails: List<String>
+                when {
+                    preparationResult == null -> {
+                        preparationSummary = "Feature preparation chưa được nối vào ứng dụng."
+                        preparationDetails = emptyList()
+                    }
+                    preparationResult.isFailure -> {
+                        val error = preparationResult.exceptionOrNull()
+                        preparationSummary = "FEATURE PREPARATION ERROR: " +
+                            (error?.message ?: error?.javaClass?.simpleName ?: "Unknown error")
+                        preparationDetails = emptyList()
+                    }
+                    else -> {
+                        val prepared = preparationResult.getOrThrow()
+                        preparationSummary =
+                            "FEATURE PREPARATION · BUILT ${prepared.builtCount} · " +
+                            "CURRENT ${prepared.alreadyCurrentCount} · " +
+                            "WAITING ${prepared.waitingHistoryCount} · " +
+                            "REJECTED ${prepared.rejectedCount}"
+                        preparationDetails = prepared.entries.map { entry ->
+                            "${entry.productId}/${entry.drawSlot}: ${entry.status}" +
+                                (entry.reason?.let { " · $it" } ?: entry.artifactId?.let { " · Artifact $it" }.orEmpty())
+                        }
+                    }
+                }
+                _uiState.value = _uiState.value.copy(
+                    featureStoreInventory = _uiState.value.featureStoreInventory.copy(
+                        preparationSummary = preparationSummary,
+                        preparationDetails = preparationDetails
+                    )
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

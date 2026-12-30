@@ -117,14 +117,27 @@ class EvaluateMaturedForecastReceiptsUseCase(
                 continue
             }
 
+            val targetDrawCode = if (forecast.targetDrawId == null) {
+                null
+            } else {
+                val parsed = DrawIdSequenceAuditor.parseDrawIdInput(forecast.targetDrawId)
+                if (parsed == null) {
+                    historyRejected++
+                    issues += MaturedForecastEvaluationIssue(
+                        forecast.forecastRunId,
+                        "Frozen forecast target is not a valid official mã kỳ."
+                    )
+                    continue
+                }
+                parsed
+            }
             val matchingExisting = validEvaluations.filter { receipt ->
                 receipt.forecastRunId == forecast.forecastRunId &&
                     receipt.actualIdentity.productId == forecast.productId &&
                     receipt.actualIdentity.drawSlot == forecast.drawSlot &&
                     receipt.actualIdentity.drawAt == forecast.targetDrawAt &&
                     receipt.evaluationVersion == evaluationVersion &&
-                    (forecast.targetDrawId == null ||
-                        receipt.actualIdentity.drawId == forecast.targetDrawId)
+                    (targetDrawCode == null || receipt.actualIdentity.officialDrawCode == targetDrawCode)
             }
             if (matchingExisting.size > 1) {
                 writeRejected++
@@ -161,8 +174,7 @@ class EvaluateMaturedForecastReceiptsUseCase(
                     actual.identity.productId == forecast.productId &&
                         actual.identity.drawSlot == forecast.drawSlot &&
                         actual.identity.drawAt == forecast.targetDrawAt &&
-                        (forecast.targetDrawId == null ||
-                            actual.identity.drawId == forecast.targetDrawId) &&
+                        (targetDrawCode == null || actual.identity.officialDrawCode == targetDrawCode) &&
                         actual.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate() ==
                             forecast.targetDrawDate
                 }

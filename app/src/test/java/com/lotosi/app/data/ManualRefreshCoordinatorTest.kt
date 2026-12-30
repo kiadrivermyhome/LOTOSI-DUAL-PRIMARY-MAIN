@@ -156,6 +156,108 @@ class ManualRefreshCoordinatorTest {
     }
 
     @Test
+    fun lottoResultQuorumCannotUseVietVuDanhAsTheSecondMetadataSource() {
+        val lottoIdentity = DrawIdentity(
+            "LOTTO_5_35", "01041", drawAt, "NIGHT_21"
+        )
+        fun lottoCapture(source: PrimarySource): SourceFetchResult.Found {
+            val payload = LotteryResultPayload.NumberDraw(
+                "LOTTO_5_35", listOf("1", "2", "3", "4", "5"), "12"
+            )
+            val raw = ("lotto:" + source.name).toByteArray()
+            val normalized = "1,2,3,4,5|S:12"
+            val url = if (source == PrimarySource.XSKT_COM_VN) {
+                "https://xskt.com.vn/lotto535"
+            } else {
+                "https://raw.githubusercontent.com/lottery/results.jsonl"
+            }
+            return SourceFetchResult.Found(
+                PrimarySourceCapture(
+                    observation = SourceObservation(
+                        source, lottoIdentity, normalized, retrievedAt,
+                        "manual-lotto-metadata-test-v1", sha256(raw)
+                    ),
+                    sourceUrl = url,
+                    rawEvidence = raw,
+                    payload = payload,
+                    requestedUrl = url,
+                    httpStatusCode = 200,
+                    responseHeaders = mapOf("content-type" to "application/json")
+                )
+            )
+        }
+        val fixture = fixture(
+            responses = mapOf(
+                PrimarySource.XSKT_COM_VN to lottoCapture(PrimarySource.XSKT_COM_VN),
+                PrimarySource.VIETVUDANH_GITHUB to lottoCapture(PrimarySource.VIETVUDANH_GITHUB)
+            ),
+            adapterSources = listOf(
+                PrimarySource.XSKT_COM_VN,
+                PrimarySource.VIETVUDANH_GITHUB
+            )
+        )
+
+        val report = runBlocking { fixture.coordinator.refresh(lottoIdentity) }
+
+        assertEquals(VerificationStatus.TRUE, report.verification?.status)
+        assertEquals(ManualRefreshStatus.PENDING, report.status)
+        assertEquals(0, fixture.history.calls)
+        assertEquals(1, fixture.auditStore.audits.size)
+    }
+
+    @Test
+    fun megaResultQuorumAllowsVietVuDanhAndOneIndependentMetadataSource() {
+        val megaIdentity = identity.copy(drawId = "01595")
+        val vietVuDanhRaw = "vietvudanh:mega:01595".toByteArray()
+        val vietVuDanhUrl = "https://raw.githubusercontent.com/lottery/mega.jsonl"
+        val vietVuDanhPayload = LotteryResultPayload.NumberDraw(
+            "MEGA_6_45", matchingNumbers
+        )
+        val vietVuDanhCapture = SourceFetchResult.Found(
+            PrimarySourceCapture(
+                observation = SourceObservation(
+                    source = PrimarySource.VIETVUDANH_GITHUB,
+                    identity = megaIdentity,
+                    normalizedResult = matchingNumbers.joinToString(","),
+                    retrievedAt = retrievedAt,
+                    parserVersion = "manual-vietvudanh-metadata-test-v1",
+                    sha256 = sha256(vietVuDanhRaw)
+                ),
+                sourceUrl = vietVuDanhUrl,
+                rawEvidence = vietVuDanhRaw,
+                payload = vietVuDanhPayload,
+                requestedUrl = vietVuDanhUrl,
+                httpStatusCode = 200,
+                responseHeaders = mapOf("content-type" to "application/x-ndjson")
+            )
+        )
+        val fixture = fixture(
+            responses = mapOf(
+                PrimarySource.XSKT_COM_VN to found(
+                    PrimarySource.XSKT_COM_VN,
+                    captureIdentity = megaIdentity
+                ),
+                PrimarySource.VIETVUDANH_GITHUB to vietVuDanhCapture
+            ),
+            adapterSources = listOf(
+                PrimarySource.XSKT_COM_VN,
+                PrimarySource.VIETVUDANH_GITHUB
+            )
+        )
+
+        val report = runBlocking { fixture.coordinator.refresh(megaIdentity) }
+
+        assertEquals(VerificationStatus.TRUE, report.verification?.status)
+        assertEquals(ManualRefreshStatus.SAVED, report.status)
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.VIETVUDANH_GITHUB),
+            report.verification?.agreeingSources
+        )
+        assertEquals(1, fixture.history.calls)
+        assertEquals(1, fixture.auditStore.audits.size)
+    }
+
+    @Test
     fun twoMatchingSourcesAndDissentingThirdSourceSaveOnlyTheQuorumPair() {
         val fixture = fixture(
             mapOf(
@@ -493,7 +595,7 @@ class ManualRefreshCoordinatorTest {
 
     @Test
     fun wrongDrawIdentityCaptureIsRejectedAndCannotCompleteQuorum() {
-        val otherIdentity = identity.copy(drawId = "different-draw")
+        val otherIdentity = identity.copy(drawId = "01598")
         val fixture = fixture(
             mapOf(
                 PrimarySource.XSKT_COM_VN to found(

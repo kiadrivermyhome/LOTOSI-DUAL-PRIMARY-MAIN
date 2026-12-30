@@ -1,6 +1,7 @@
 package com.lotosi.app.data
 
 import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.DrawIdSequenceAuditor
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceObservation
 import org.json.JSONArray
@@ -12,9 +13,9 @@ import java.time.LocalDate
 /**
  * Strict reader for VietVuDanh's published NDJSON history files.
  *
- * It parses source facts only. A row becomes a source observation only after
- * the app binds it to an exact identity (including the actual Lotto session)
- * independently observed in another approved provider index.
+ * It parses source facts only. A row's Draw ID is the official mã kỳ. A row
+ * becomes a source observation only after its date and, for Lotto, its actual
+ * session are bound to independently observed metadata from another provider.
  */
 object VietVuDanhJsonlParser {
     const val SOURCE_URL_BASE =
@@ -64,8 +65,8 @@ object VietVuDanhJsonlParser {
             } catch (error: Exception) {
                 throw IllegalArgumentException("VietVuDanh line ${index + 1} has an invalid ISO date.", error)
             }
-            require(seen.add("$drawId|$date")) {
-                "VietVuDanh repeats draw identity $drawId on $date."
+            require(seen.add(drawId)) {
+                "VietVuDanh repeats the official natural Draw ID $drawId, even if its date differs."
             }
             val result = json.opt("result")
             val payload = when (productId) {
@@ -88,14 +89,20 @@ object VietVuDanhJsonlParser {
     }
 
     fun toCapture(record: Record, identity: DrawIdentity, retrievedAt: Instant): PrimarySourceCapture {
-        require(identity.productId == record.productId && identity.drawId == record.drawId)
-        require(identity.drawAt.atZone(com.lotosi.app.domain.LOTOSITime.zoneId).toLocalDate() == record.drawDate)
+        require(identity.productId == record.productId)
+        require(identity.officialDrawCode == DrawIdSequenceAuditor.canonicalDrawId(record.drawId)) {
+            "VietVuDanh record does not match the official product-scoped mã kỳ."
+        }
+        require(identity.drawAt.atZone(com.lotosi.app.domain.LOTOSITime.zoneId).toLocalDate() == record.drawDate) {
+            "VietVuDanh date metadata does not match the independently resolved draw date."
+        }
+        val boundIdentity = identity.copy(drawId = requireNotNull(identity.officialDrawCode))
         val sourceUrl = urlFor(record.productId)
         val digest = sha256(record.rawLine)
         return PrimarySourceCapture(
             observation = SourceObservation(
                 source = PrimarySource.VIETVUDANH_GITHUB,
-                identity = identity,
+                identity = boundIdentity,
                 normalizedResult = record.normalizedResult,
                 retrievedAt = retrievedAt,
                 parserVersion = "vietvudanh-ndjson-v1",

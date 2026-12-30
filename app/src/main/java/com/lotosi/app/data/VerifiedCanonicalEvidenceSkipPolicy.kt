@@ -24,7 +24,7 @@ internal object VerifiedCanonicalEvidenceSkipPolicy {
         ) return false
 
         val agreeingSources = storedObservations.asSequence()
-            .filter { it.identity == identity }
+            .filter { it.identity.identifiesSameScheduledDraw(identity) }
             .filter { it.source in PrimarySource.ACTIVE_PRIMARY_SOURCES }
             .filter { it.normalizedResult == canonicalNormalizedResult }
             .map { it.source }

@@ -287,6 +287,7 @@ class DashboardUiStateReducer(
             hasRun = true,
             auditedAt = report.auditedAt.toString(),
             totalCanonicalRecordCount = report.totalCanonicalRecordCount,
+            totalRejectedCanonicalRowCount = report.totalRejectedCanonicalRowCount,
             totalMissingDrawIdCount = report.totalMissingDrawIdCount,
             totalDuplicateDrawIdCount = report.totalDuplicateDrawIdCount,
             totalInvalidDrawIdCount = report.totalInvalidDrawIdCount,
@@ -297,6 +298,13 @@ class DashboardUiStateReducer(
                     displayName = slot.displayName,
                     drawSlot = slot.drawSlot,
                     canonicalRecordCount = slot.canonicalRecordCount,
+                    rejectedCanonicalRows = slot.rejectedCanonicalRows.map { rejected ->
+                        CanonicalHistoryRejectedRowUiState(
+                            drawId = rejected.drawId,
+                            drawSlot = rejected.drawSlot,
+                            reason = rejected.reason
+                        )
+                    },
                     firstDrawId = slot.firstDrawId,
                     lastDrawId = slot.lastDrawId,
                     missingDrawIdCount = slot.missingDrawIdCount,
@@ -395,6 +403,8 @@ class DashboardUiStateReducer(
             invalidArtifactCount = report.invalidArtifactCount,
             registeredCalculatorCount = report.registeredCalculatorCount,
             duplicateCalculatorIdentityCount = report.duplicateCalculatorIdentityCount,
+            preparationSummary = state.featureStoreInventory.preparationSummary,
+            preparationDetails = state.featureStoreInventory.preparationDetails,
             catalogs = report.catalogs.map {
                 FeatureCatalogInventoryUiState(
                     catalogId = it.catalogId,

@@ -121,6 +121,7 @@ class PrepareAutomaticFeatureDatasetsUseCaseTest {
         displayName = productId,
         drawSlot = drawSlot,
         canonicalRecordCount = 120,
+        rejectedCanonicalRows = emptyList(),
         firstDrawId = "01594",
         lastDrawId = "01713",
         missingDrawIdCount = missingIds.size.toLong(),
@@ -144,6 +145,7 @@ class PrepareAutomaticFeatureDatasetsUseCaseTest {
         CanonicalHistoryCoverageReport(
             auditedAt = Instant.parse("2026-12-04T11:00:00Z"),
             totalCanonicalRecordCount = slots.sumOf { it.canonicalRecordCount },
+            totalRejectedCanonicalRowCount = slots.sumOf { it.rejectedCanonicalRows.size },
             totalMissingDrawIdCount = slots.sumOf { it.missingDrawIdCount },
             totalDuplicateDrawIdCount = slots.sumOf { it.duplicateDrawIds.size },
             totalInvalidDrawIdCount = slots.sumOf { it.invalidDrawIds.size },

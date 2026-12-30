@@ -207,11 +207,26 @@ class HttpPrimarySourceAdapterTest {
             responseHeaders = headers
         )
         val fetcher = RecordingFetcher(response)
+        val rawRecords = linkedMapOf<String, RawWebsiteCapture>()
+        val rawStore = object : RawWebsiteCaptureStore {
+            private var nextId = 0
+
+            override fun append(capture: RawWebsiteCapture): String {
+                val id = "capture-${++nextId}"
+                rawRecords[id] = capture
+                return id
+            }
+
+            override fun read(captureId: String): RawWebsiteCapture? = rawRecords[captureId]
+
+            override fun listCaptureIds(): List<String> = rawRecords.keys.toList()
+        }
         val adapter = HttpPrimarySourceAdapter(
             source = PrimarySource.XSKT_COM_VN,
             http = fetcher,
             parser = PrimarySourceHtmlParser(),
-            clock = { retrievedAt }
+            clock = { retrievedAt },
+            rawCaptureStore = rawStore
         )
 
         val fetched = adapter.fetch(identity)
@@ -247,4 +262,82 @@ class HttpPrimarySourceAdapterTest {
             fetcher.requests.map { it.second }
         )
     }
+    @Test
+    fun successfulAdapterResponsesArePersistedToRawBeforeParserAdmission() = runBlocking {
+        val directory = kotlin.io.path.createTempDirectory("adapter-raw-first").toFile()
+        try {
+            val store = FileRawWebsiteCaptureRepository(directory)
+            val fetcher = RecordingFetcher(
+                PrimarySourceHttpResponse(
+                    requestedUrl = requestedUrl,
+                    finalUrl = finalUrl,
+                    statusCode = 200,
+                    contentType = "text/html; charset=UTF-8",
+                    body = body,
+                    responseHeaders = headers
+                )
+            )
+            val adapter = HttpPrimarySourceAdapter(
+                source = PrimarySource.XSKT_COM_VN,
+                http = fetcher,
+                parser = PrimarySourceHtmlParser(),
+                clock = { retrievedAt },
+                rawCaptureStore = store
+            )
+
+            val discovered = adapter.discover(
+                PrimarySourceDiscoveryQuery(
+                    productId = "MEGA_6_45",
+                    localDate = LocalDate.of(2026, 12, 2),
+                    drawSlot = "EVENING"
+                )
+            )
+            assertTrue("Discovery failed: $discovered", discovered is SourceFetchResult.Found)
+            val discoveryCapture = store.listCaptureIds().mapNotNull(store::read).single()
+            assertEquals(RawWebsiteCaptureRole.DISCOVERY_INDEX, discoveryCapture.role)
+            assertEquals("MEGA_6_45", discoveryCapture.productId)
+            assertEquals(null, discoveryCapture.identity)
+            assertArrayEquals(body, discoveryCapture.body)
+
+            val fetched = adapter.fetch(identity)
+            assertTrue("Exact fetch failed: $fetched", fetched is SourceFetchResult.Found)
+            val all = store.listCaptureIds().mapNotNull(store::read)
+            val exactCapture = all.single { it.role == RawWebsiteCaptureRole.DATED_RESULT }
+            assertEquals(identity, exactCapture.identity)
+            assertEquals(identity.drawId, exactCapture.identity?.drawId)
+            assertEquals(2, all.size)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rawPersistenceFailurePreventsParserAdmission() = runBlocking {
+        val failingStore = object : RawWebsiteCaptureStore {
+            override fun append(capture: RawWebsiteCapture): String =
+                error("simulated RAW persistence failure")
+            override fun read(captureId: String): RawWebsiteCapture? = null
+            override fun listCaptureIds(): List<String> = emptyList()
+        }
+        val fetcher = RecordingFetcher(
+            PrimarySourceHttpResponse(
+                requestedUrl = requestedUrl,
+                finalUrl = finalUrl,
+                statusCode = 200,
+                contentType = "text/html; charset=UTF-8",
+                body = body,
+                responseHeaders = headers
+            )
+        )
+        val adapter = HttpPrimarySourceAdapter(
+            source = PrimarySource.XSKT_COM_VN,
+            http = fetcher,
+            parser = PrimarySourceHtmlParser(),
+            clock = { retrievedAt },
+            rawCaptureStore = failingStore
+        )
+        val result = adapter.fetch(identity)
+        assertTrue("Failed RAW persistence must fail closed: $result", result is SourceFetchResult.Invalid)
+    }
+
 }

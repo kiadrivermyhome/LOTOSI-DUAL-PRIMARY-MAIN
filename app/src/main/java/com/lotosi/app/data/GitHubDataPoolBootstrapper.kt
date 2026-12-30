@@ -163,7 +163,7 @@ class GitHubDataPoolBootstrapper(
     private val context: Context,
     private val historyRepository: SqliteCanonicalDrawHistoryRepository,
     private val evidenceRepository: FileImmutableEvidenceRepository,
-    private val rawCaptureRepository: FileRawWebsiteCaptureRepository,
+    private val rawCaptureRepository: RawWebsiteCaptureStore,
     private val restoreCoordinator: LOTOSIBackupRestoreCoordinator,
     private val httpClient: GitHubAuthenticatedHttpClient = GitHubAuthenticatedHttpClient()
 ) {
@@ -193,9 +193,9 @@ class GitHubDataPoolBootstrapper(
         val release = try {
             fetchCurrentRelease(accessToken)
         } catch (error: java.io.IOException) {
-            if (error.message.orEmpty().contains("HTTP 404")) {
-                return GitHubDataPoolInstallResult.NoPublishedPool
-            }
+            // GitHub deliberately returns 404 for private resources when the
+            // caller is anonymous or lacks repository access. Never collapse
+            // that authorization failure into "no published Data Pool".
             throw explainGitHubAccessFailure(error, accessToken)
         }
 
@@ -203,7 +203,11 @@ class GitHubDataPoolBootstrapper(
         require(manifestAsset.size in 1..MAX_MANIFEST_BYTES.toLong()) {
             "GitHub data-pool manifest asset has an invalid size."
         }
-        val manifestBytes = fetchReleaseAssetBytes(manifestAsset.id, accessToken, MAX_MANIFEST_BYTES)
+        val manifestBytes = try {
+            fetchReleaseAssetBytes(manifestAsset.id, accessToken, MAX_MANIFEST_BYTES)
+        } catch (error: java.io.IOException) {
+            throw explainGitHubAccessFailure(error, accessToken)
+        }
         val manifest = GitHubDataPoolManifest.parse(
             JSONObject(manifestBytes.toString(Charsets.UTF_8))
         )

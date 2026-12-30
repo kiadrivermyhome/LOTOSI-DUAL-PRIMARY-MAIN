@@ -1,0 +1,54 @@
+name: LOTOSI B1.7 Single Stream Per Product
+
+on:
+  push:
+    branches:
+      - b17-single-stream-per-product
+    paths:
+      - 'tools/data-pool/**'
+      - 'tools/server-ingestion/**'
+      - '.github/workflows/b1-7-single-stream.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lotosi-b17-single-stream
+  cancel-in-progress: false
+
+jobs:
+  offline-contract-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout isolated B1.7 branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install parser dependencies
+        run: python -m pip install --disable-pip-version-check -r tools/source-audit/requirements.txt
+      - name: Compile data-pool and ingestion modules
+        run: python -m compileall -q tools/data-pool tools/server-ingestion
+      - name: Run Data Pool tests
+        run: python -m unittest discover -s tools/data-pool -p 'test_*.py' -v
+      - name: Run server-ingestion tests
+        run: python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
+      - name: Assert exactly five product stream keys
+        shell: python
+        run: |
+          import sys
+          sys.path.insert(0, "tools/data-pool")
+          import build_data_pool
+          import verify_canonical_staging_report
+          expected = {"MEGA_6_45", "POWER_6_55", "LOTTO_5_35", "MAX_3D", "MAX_3D_PRO"}
+          assert set(build_data_pool.STREAMS) == expected
+          assert verify_canonical_staging_report.EXPECTED_STREAMS == expected
+          assert build_data_pool._stream_scope("LOTTO_5_35", "DAY_13") == "LOTTO_5_35"
+          assert build_data_pool._stream_scope("LOTTO_5_35", "NIGHT_21") == "LOTTO_5_35"
+          for product in expected - {"LOTTO_5_35"}:
+              assert build_data_pool._stream_scope(product, "EVENING") == product
+          print("B1.7_SINGLE_PRODUCT_STREAM_CONTRACT_PASS")

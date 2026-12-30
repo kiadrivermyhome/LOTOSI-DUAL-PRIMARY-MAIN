@@ -167,7 +167,7 @@ def make_vietvudanh_parsed_row(product: str, draw_id: int, day: str, slot: str, 
 
 
 class CanonicalSqliteBuilderTests(unittest.TestCase):
-    def test_sqlite_v3_admits_only_true_pair_and_keeps_pending_conflict_and_dissent_in_audit(self):
+    def test_sqlite_v4_admits_only_true_pair_and_keeps_pending_conflict_and_dissent_in_audit(self):
         records = []
         true_day = "2026-12-15"
         for source, variant in (("XSKT_COM_VN", 0), ("MINH_CHINH", 0), ("MINH_NGOC_NET_VN", 1)):
@@ -192,7 +192,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
 
             db = sqlite3.connect(database)
             try:
-                self.assertEqual(3, db.execute("PRAGMA user_version").fetchone()[0])
+                self.assertEqual(4, db.execute("PRAGMA user_version").fetchone()[0])
                 self.assertEqual(1, db.execute("SELECT COUNT(*) FROM canonical_draws").fetchone()[0])
                 canonical_sources = {
                     row[0] for row in db.execute("SELECT source_id FROM canonical_draw_evidence")
@@ -284,11 +284,11 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             output_dir = root / "canonical-staging"
             incomplete_streams = {
                 name: {
-                    "latestObservedDrawId": "00162" if name == "LOTTO_5_35::ALL_SESSIONS" else "00161",
+                    "latestObservedDrawId": "00162" if name == "LOTTO_5_35" else "00161",
                     "latestTrueDrawId": "00161",
-                    "latestContiguousTrueDrawCount": 0 if name == "LOTTO_5_35::ALL_SESSIONS" else 161,
+                    "latestContiguousTrueDrawCount": 0 if name == "LOTTO_5_35" else 161,
                     "minimumRequired": 161,
-                    "quorumWindowReady": name != "LOTTO_5_35::ALL_SESSIONS",
+                    "quorumWindowReady": name != "LOTTO_5_35",
                 }
                 for name in parser.STREAMS
             }
@@ -350,31 +350,31 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                     "latestContiguousTrueDrawCount": 161,
                     "quorumWindowReady": False,
                     "unclassifiedLatestObservedDrawIds": (
-                        ["00162"] if name == "LOTTO_5_35::ALL_SESSIONS" else []
+                        ["00162"] if name == "LOTTO_5_35" else []
                     ),
                 }
                 for name in parser.STREAMS
             },
         }
         blockers = builder.source_window_blockers(source_report)
-        self.assertTrue(any("LOTTO_5_35::ALL_SESSIONS" in item and "no reliable date/session" in item for item in blockers))
+        self.assertTrue(any("LOTTO_5_35" in item and "no reliable date/session" in item for item in blockers))
 
     def test_latest_observed_anchor_blocks_stale_true_window(self):
         source_report = {
             "sourceQuorumWindowReady": False,
             "streams": {
                 name: {
-                    "latestObservedDrawId": "00162" if name == "LOTTO_5_35::ALL_SESSIONS" else "00161",
+                    "latestObservedDrawId": "00162" if name == "LOTTO_5_35" else "00161",
                     "latestTrueDrawId": "00161",
-                    "latestContiguousTrueDrawCount": 0 if name == "LOTTO_5_35::ALL_SESSIONS" else 161,
-                    "quorumWindowReady": name != "LOTTO_5_35::ALL_SESSIONS",
+                    "latestContiguousTrueDrawCount": 0 if name == "LOTTO_5_35" else 161,
+                    "quorumWindowReady": name != "LOTTO_5_35",
                 }
                 for name in parser.STREAMS
             },
         }
         blockers = builder.source_window_blockers(source_report)
         self.assertTrue(blockers)
-        self.assertTrue(any("LOTTO_5_35::ALL_SESSIONS" in item for item in blockers))
+        self.assertTrue(any("LOTTO_5_35" in item for item in blockers))
         self.assertTrue(any("00162" in item for item in blockers))
 
     def test_stored_admission_accepts_matching_captures_without_double_voting(self):
@@ -600,9 +600,9 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             if audit.product_id == "MEGA_6_45" and audit.draw_id == "00158"
         ]
         self.assertEqual(["PENDING", "TRUE"], sorted(audit.status for audit in mega_aliases))
-        self.assertEqual(161, windows["MEGA_6_45::EVENING"]["canonicalHistoryDrawCount"])
-        self.assertEqual(162, windows["MEGA_6_45::EVENING"]["canonicalAuditIdentityCount"])
-        self.assertEqual(161, windows["MEGA_6_45::EVENING"]["trainingWindowDraws"])
+        self.assertEqual(161, windows["MEGA_6_45"]["canonicalHistoryDrawCount"])
+        self.assertEqual(162, windows["MEGA_6_45"]["canonicalAuditIdentityCount"])
+        self.assertEqual(161, windows["MEGA_6_45"]["trainingWindowDraws"])
 
     def test_latest_200_raw_and_latest_161_canonical_windows_are_independent_for_five_products(self):
         products = ["POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"]

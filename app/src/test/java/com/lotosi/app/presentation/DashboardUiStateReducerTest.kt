@@ -458,7 +458,7 @@ class DashboardUiStateReducerTest {
             )
         )
         val actual = CanonicalDrawHistoryRecord(
-            identity = DrawIdentity(product.productId, "$runToken-actual", targetAt, slot.slotId),
+            identity = DrawIdentity(product.productId, targetDate.dayOfYear.toString().padStart(5, '0'), targetAt, slot.slotId),
             poolId = LotteryDataPool.MEGA_POOL.poolId,
             payload = LotteryResultPayload.NumberDraw(
                 product.productId,
@@ -1179,6 +1179,7 @@ class DashboardUiStateReducerTest {
             displayName = LotteryProduct.MEGA_6_45.displayName,
             drawSlot = "EVENING",
             canonicalRecordCount = 3,
+            rejectedCanonicalRows = emptyList(),
             firstDrawId = "01594",
             lastDrawId = "01596",
             missingDrawIdCount = 1L,
@@ -1198,6 +1199,7 @@ class DashboardUiStateReducerTest {
         val report = CanonicalHistoryCoverageReport(
             auditedAt = Instant.parse("2026-12-11T12:00:00Z"),
             totalCanonicalRecordCount = 3,
+            totalRejectedCanonicalRowCount = 0,
             totalMissingDrawIdCount = 1L,
             totalDuplicateDrawIdCount = 0,
             totalInvalidDrawIdCount = 0,

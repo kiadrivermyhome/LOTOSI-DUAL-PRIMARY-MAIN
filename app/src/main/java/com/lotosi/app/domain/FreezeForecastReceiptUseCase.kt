@@ -59,10 +59,16 @@ class FreezeForecastReceiptUseCase(
         val latestInputId = snapshot.draws.lastOrNull()?.identity?.drawId
             ?: return rejected("Forecast input snapshot contains no source Draw ID.")
         val expectedTargetId = DrawIdSequenceAuditor.nextNaturalDrawId(latestInputId)
-        if (request.targetDrawId != null &&
-            (!DrawIdSequenceAuditor.isNaturalDrawId(request.targetDrawId) ||
-                DrawIdSequenceAuditor.compareNaturalDrawIds(request.targetDrawId, expectedTargetId) != 0)
-        ) return rejected("Forecast target Draw ID must be the immediate next natural ID: $expectedTargetId.")
+        val suppliedTargetId = request.targetDrawId?.let {
+            DrawIdSequenceAuditor.parseDrawIdInput(it)
+                ?: return rejected("Forecast target must be an official mã kỳ in #xxxxx form.")
+        }
+        if (suppliedTargetId != null &&
+            DrawIdSequenceAuditor.compareNaturalDrawIds(suppliedTargetId, expectedTargetId) != 0
+        ) return rejected(
+            "Forecast target mã kỳ must be the immediate next ID: " +
+                (DrawIdSequenceAuditor.displayDrawId(expectedTargetId) ?: expectedTargetId) + "."
+        )
         if (snapshot.draws.any { draw ->
                 draw.identity.productId != request.productId ||
                     !DatasetSnapshotScope.acceptsDrawSlot(

@@ -27,7 +27,7 @@ DATABASE_PATH = "database/lotosi-canonical-history.db"
 EVIDENCE_PREFIX = "app_files/master-raw-lake/verified-source-evidence/"
 LEGACY_EVIDENCE_PREFIX = "app_files/immutable-source-evidence/"
 RAW_CAPTURE_PREFIX = "app_files/master-raw-lake/unparsed-captures/"
-DATABASE_VERSION = 3
+DATABASE_VERSION = 4
 DATA_POOL_FORMAT_VERSION = 3
 MAX_DRAWS_PER_STREAM = 200
 CANONICAL_DRAWS_PER_STREAM = 161
@@ -38,12 +38,12 @@ MAX_TOTAL_CONTENT_BYTES = 512 * 1024 * 1024
 MAX_CONTENT_FILES = 4096
 ACTIVE_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN", "VIETVUDANH_GITHUB"}
 STREAMS = {
-    "POWER_6_55::EVENING": ("POWER_6_55", "EVENING"),
-    "MAX_3D_PRO::EVENING": ("MAX_3D_PRO", "EVENING"),
-    "MEGA_6_45::EVENING": ("MEGA_6_45", "EVENING"),
-    "MAX_3D::EVENING": ("MAX_3D", "EVENING"),
-    # The two daily Lotto sessions are one chronological product-wide stream.
-    "LOTTO_5_35::ALL_SESSIONS": ("LOTTO_5_35", "ALL_SESSIONS"),
+    "POWER_6_55": ("POWER_6_55", {"EVENING"}),
+    "MAX_3D_PRO": ("MAX_3D_PRO", {"EVENING"}),
+    "MEGA_6_45": ("MEGA_6_45", {"EVENING"}),
+    "MAX_3D": ("MAX_3D", {"EVENING"}),
+    # DAY_13 and NIGHT_21 are metadata in one product-wide Lotto stream.
+    "LOTTO_5_35": ("LOTTO_5_35", {"DAY_13", "NIGHT_21"}),
 }
 SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 DRAW_ID_RE = re.compile(r"^[0-9]+$")
@@ -82,11 +82,10 @@ def _safe_archive_path(path: str) -> None:
 
 
 def _stream_scope(product: str, slot: str) -> str:
-    if product == "LOTTO_5_35":
-        require(slot in {"DAY_13", "NIGHT_21"},
-                f"Invalid Lotto 5/35 session slot: {slot}")
-        return "LOTTO_5_35::ALL_SESSIONS"
-    return f"{product}::{slot}"
+    require(product in STREAMS, f"Unknown LOTOSI product stream: {product}")
+    allowed_slots = STREAMS[product][1]
+    require(slot in allowed_slots, f"Invalid {product} metadata slot: {slot}")
+    return product
 
 
 def _payload_is_valid(product: str, kind: str, raw: str) -> bool:

@@ -176,6 +176,31 @@ class AuditCanonicalHistoryCoverageUseCaseTest {
         assertEquals(0L, lotto.missingDrawIdCount)
     }
 
+
+    @Test
+    fun reportsCanonicalRowsRejectedByIntegrityGateWithExactDrawIDAndReason() {
+        val invalid = megaRecord("01595", "2026-11-29T11:00:00Z").copy(
+            verificationStatus = VerificationStatus.PENDING.name
+        )
+        val report = audit(
+            listOf(
+                megaRecord("01594", "2026-11-27T11:00:00Z"),
+                invalid,
+                megaRecord("01596", "2026-12-02T11:00:00Z")
+            )
+        )
+
+        val mega = report.slots.single { it.productId == "MEGA_6_45" }
+        assertEquals(2, mega.canonicalRecordCount)
+        assertEquals(1, mega.rejectedCanonicalRows.size)
+        assertEquals("01595", mega.rejectedCanonicalRows.single().drawId)
+        assertTrue(mega.rejectedCanonicalRows.single().reason.contains("not source-verified TRUE"))
+        assertEquals(1, report.totalRejectedCanonicalRowCount)
+        // Rejected rows are visible in diagnostics, but never silently included
+        // in the accepted training sequence.
+        assertFalse(mega.automaticTrainingEligible)
+    }
+
     @Test
     fun emptyProductHistoryIsNotReportedAsACompleteSequence() {
         val report = audit()

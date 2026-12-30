@@ -78,11 +78,18 @@ data class RawWebsiteCaptureInventoryUiState(
     val error: String? = null
 )
 
+data class CanonicalHistoryRejectedRowUiState(
+    val drawId: String,
+    val drawSlot: String,
+    val reason: String
+)
+
 data class CanonicalHistoryCoverageSlotUiState(
     val productId: String,
     val displayName: String,
     val drawSlot: String,
     val canonicalRecordCount: Int,
+    val rejectedCanonicalRows: List<CanonicalHistoryRejectedRowUiState> = emptyList(),
     val firstDrawId: String?,
     val lastDrawId: String?,
     val missingDrawIdCount: Long,
@@ -105,6 +112,7 @@ data class CanonicalHistoryCoverageUiState(
     val hasRun: Boolean = false,
     val auditedAt: String? = null,
     val totalCanonicalRecordCount: Int = 0,
+    val totalRejectedCanonicalRowCount: Int = 0,
     val totalMissingDrawIdCount: Long = 0L,
     val totalDuplicateDrawIdCount: Int = 0,
     val totalInvalidDrawIdCount: Int = 0,
@@ -180,6 +188,8 @@ data class FeatureStoreInventoryUiState(
     val duplicateCalculatorIdentityCount: Int = 0,
     val catalogs: List<FeatureCatalogInventoryUiState> = emptyList(),
     val artifacts: List<FeatureArtifactInventoryUiState> = emptyList(),
+    val preparationSummary: String? = null,
+    val preparationDetails: List<String> = emptyList(),
     val error: String? = null
 )
 

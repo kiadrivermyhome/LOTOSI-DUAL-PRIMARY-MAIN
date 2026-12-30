@@ -115,6 +115,8 @@ class SyncDatePlannerTest {
         assertFalse(plan.windowComplete)
         assertEquals(161, plan.requiredWindowDrawCount)
         assertEquals(160, plan.verifiedWindowDrawCount)
+        assertTrue(plan.missingDrawIds.isEmpty())
+        assertEquals(1, plan.missingDrawIdCount)
         assertTrue(plan.reason.contains("exactly 161 consecutive TRUE natural Draw IDs"))
     }
 
@@ -140,6 +142,7 @@ class SyncDatePlannerTest {
         assertEquals(161, plan.requiredWindowDrawCount)
         assertEquals(1, plan.verifiedWindowDrawCount)
         assertTrue(plan.missingDrawIds.isEmpty())
+        assertEquals(1, plan.missingDrawIdCount)
         assertTrue(plan.sequenceAudit?.isContiguous == true)
         assertTrue(plan.reason.contains("exactly 161 consecutive TRUE natural Draw IDs"))
         assertTrue(plan.reason.contains("suffix has 1"))
@@ -152,12 +155,13 @@ class SyncDatePlannerTest {
             query,
             emptyList(),
             now,
-            observedProviderDrawIds = listOf("01430", "01432", "01430")
+            observedProviderDrawIds = listOf("#01430", "01432", "1430")
         )
 
         assertEquals("DISCOVER_LATEST_ID", plan.status)
         assertEquals(0, plan.verifiedWindowDrawCount)
         assertTrue(plan.missingDrawIds.isEmpty())
+        assertEquals(0, plan.missingDrawIdCount)
         assertFalse(plan.windowComplete)
         assertEquals(1L, plan.sourceIndexAudit?.missingDrawIdCount)
         assertTrue(plan.reason.contains("cannot anchor"))
@@ -170,8 +174,8 @@ class SyncDatePlannerTest {
             query,
             emptyList(),
             now,
-            observedProviderDrawIds = listOf("01430", "01432", "01430"),
-            quorumLatestDrawId = "01432"
+            observedProviderDrawIds = listOf("#01430", "01432", "1430"),
+            quorumLatestDrawId = "#01432"
         )
 
         assertEquals("DISCOVER_LATEST_ID", plan.status)

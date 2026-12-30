@@ -102,7 +102,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 payload_data TEXT NOT NULL,
                 verification_status TEXT NOT NULL CHECK (verification_status = 'TRUE'),
                 saved_at_epoch_ms INTEGER,
-                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                PRIMARY KEY (product_id, draw_id)
             )
             """.trimIndent()
         )
@@ -115,9 +115,9 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 draw_slot TEXT NOT NULL,
                 source_id TEXT NOT NULL,
                 evidence_sha256 TEXT NOT NULL CHECK (length(evidence_sha256) = 64),
-                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id),
-                FOREIGN KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
-                    REFERENCES canonical_draws(product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                PRIMARY KEY (product_id, draw_id, source_id),
+                FOREIGN KEY (product_id, draw_id)
+                    REFERENCES canonical_draws(product_id, draw_id)
                     ON DELETE RESTRICT
             )
             """.trimIndent()
@@ -139,6 +139,97 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
             // Legacy rows keep NULL: their original save time was never recorded.
             db.execSQL("ALTER TABLE canonical_draws ADD COLUMN saved_at_epoch_ms INTEGER")
         }
+        if (oldVersion < 4) migrateCanonicalIdentityToProductDrawId(db)
+    }
+
+    /**
+     * Rebuild the Canonical tables so natural provider mã kỳ is the only
+     * identity key. Date and slot remain row metadata and are retained.
+     *
+     * Ambiguous legacy databases are rejected before any table is replaced;
+     * this migration never chooses between conflicting metadata/payload rows.
+     */
+    private fun migrateCanonicalIdentityToProductDrawId(db: SQLiteDatabase) {
+        db.rawQuery(
+            """
+            SELECT COUNT(*) FROM (
+                SELECT product_id, ltrim(draw_id, '0') AS natural_id
+                FROM canonical_draws
+                GROUP BY product_id, ltrim(draw_id, '0')
+                HAVING COUNT(*) > 1
+            )
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+            check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                "Canonical migration blocked: legacy database contains duplicate natural Draw IDs; manual reconciliation is required."
+            }
+        }
+
+        db.execSQL(
+            """
+            CREATE TABLE canonical_draws_v4 (
+                product_id TEXT NOT NULL,
+                draw_id TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL,
+                pool_id TEXT NOT NULL,
+                payload_kind TEXT NOT NULL,
+                payload_data TEXT NOT NULL,
+                verification_status TEXT NOT NULL CHECK (verification_status = 'TRUE'),
+                saved_at_epoch_ms INTEGER,
+                PRIMARY KEY (product_id, draw_id)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE canonical_draw_evidence_v4 (
+                product_id TEXT NOT NULL,
+                draw_id TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                evidence_sha256 TEXT NOT NULL CHECK (length(evidence_sha256) = 64),
+                PRIMARY KEY (product_id, draw_id, source_id),
+                FOREIGN KEY (product_id, draw_id)
+                    REFERENCES canonical_draws_v4(product_id, draw_id)
+                    ON DELETE RESTRICT
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO canonical_draws_v4 (
+                product_id, draw_id, draw_at_epoch_ms, draw_slot, pool_id,
+                payload_kind, payload_data, verification_status, saved_at_epoch_ms
+            )
+            SELECT product_id, printf('%05d', CAST(draw_id AS INTEGER)),
+                   draw_at_epoch_ms, draw_slot, pool_id, payload_kind,
+                   payload_data, verification_status, saved_at_epoch_ms
+            FROM canonical_draws
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO canonical_draw_evidence_v4 (
+                product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id, evidence_sha256
+            )
+            SELECT product_id, printf('%05d', CAST(draw_id AS INTEGER)),
+                   draw_at_epoch_ms, draw_slot, source_id, evidence_sha256
+            FROM canonical_draw_evidence
+            """.trimIndent()
+        )
+        db.execSQL("DROP TABLE canonical_draw_evidence")
+        db.execSQL("DROP TABLE canonical_draws")
+        db.execSQL("ALTER TABLE canonical_draws_v4 RENAME TO canonical_draws")
+        db.execSQL("ALTER TABLE canonical_draw_evidence_v4 RENAME TO canonical_draw_evidence")
+        db.execSQL(
+            "CREATE INDEX idx_canonical_draws_product_time ON canonical_draws(product_id, draw_at_epoch_ms DESC)"
+        )
+        db.execSQL(
+            "CREATE INDEX idx_canonical_draws_pool_time ON canonical_draws(pool_id, draw_at_epoch_ms DESC)"
+        )
     }
 
     private fun createReconciliationAuditTables(db: SQLiteDatabase) {
@@ -186,7 +277,8 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
     }
 
     override fun save(record: VerifiedPoolRecord): CanonicalDrawWriteResult {
-        val identity = record.identity
+        val identity = runCatching { record.identity.canonicalized() }.getOrNull()
+            ?: return CanonicalDrawWriteResult.CONFLICT_REJECTED
         val payloadKind = when (record.payload) {
             is LotteryResultPayload.NumberDraw -> "NUMBER_DRAW"
             is LotteryResultPayload.ThreeDigitDraw -> "THREE_DIGIT_DRAW"
@@ -217,8 +309,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 )
             }
             if (sameNumericIdMetadata != null &&
-                (sameNumericIdMetadata.first != identity.drawId ||
-                    sameNumericIdMetadata.second != identity.drawAt.toEpochMilli() ||
+                (sameNumericIdMetadata.second != identity.drawAt.toEpochMilli() ||
                     sameNumericIdMetadata.third != identity.drawSlot)
             ) {
                 return CanonicalDrawWriteResult.CONFLICT_REJECTED
@@ -228,7 +319,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 """
                 SELECT pool_id, payload_kind, payload_data, verification_status
                 FROM canonical_draws
-                WHERE product_id = ? AND draw_id = ? AND draw_at_epoch_ms = ? AND draw_slot = ?
+                WHERE product_id = ? AND ltrim(draw_id, '0') = ltrim(?, '0') AND draw_at_epoch_ms = ? AND draw_slot = ?
                 """.trimIndent(),
                 key
             ).use { cursor ->
@@ -330,7 +421,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                         drawId = cursor.getString(1),
                         drawAt = java.time.Instant.ofEpochMilli(cursor.getLong(2)),
                         drawSlot = cursor.getString(3)
-                    )
+                    ).canonicalized()
                     val payload = decodePayload(identity.productId, cursor.getString(5), cursor.getString(6))
                     val poolId = cursor.getString(4)
                     val verificationStatus = cursor.getString(7)
@@ -451,43 +542,49 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
      * of whether a canonical draw was admitted.
      */
     override fun append(audit: SourceReconciliationAudit): String {
+        val canonicalAudit = audit.copy(
+            identity = audit.identity.canonicalized(),
+            observationsBySource = audit.observationsBySource.mapValues { (_, observation) ->
+                observation.copy(identity = observation.identity.canonicalized())
+            }
+        )
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val existing = readReconciliationAudit(db, audit.attemptId)
+            val existing = readReconciliationAudit(db, canonicalAudit.attemptId)
             if (existing != null) {
-                require(existing == audit) {
+                require(existing == canonicalAudit) {
                     "Reconciliation attempt ID already exists with different content."
                 }
                 db.setTransactionSuccessful()
-                return audit.attemptId
+                return canonicalAudit.attemptId
             }
 
-            val decision = audit.verification
+            val decision = canonicalAudit.verification
             val values = ContentValues().apply {
-                put("attempt_id", audit.attemptId)
-                put("product_id", audit.identity.productId)
-                put("draw_id", audit.identity.drawId)
-                put("draw_at_epoch_ms", audit.identity.drawAt.toEpochMilli())
-                put("draw_slot", audit.identity.drawSlot)
-                put("evaluated_at_iso", audit.evaluatedAt.toString())
+                put("attempt_id", canonicalAudit.attemptId)
+                put("product_id", canonicalAudit.identity.productId)
+                put("draw_id", canonicalAudit.identity.canonicalized().drawId)
+                put("draw_at_epoch_ms", canonicalAudit.identity.drawAt.toEpochMilli())
+                put("draw_slot", canonicalAudit.identity.drawSlot)
+                put("evaluated_at_iso", canonicalAudit.evaluatedAt.toString())
                 put("verification_status", decision?.status?.name)
                 put("training_eligible", if (decision?.trainingEligible == true) 1 else 0)
                 put("agreeing_sources", encodeSourceSet(decision?.agreeingSources.orEmpty()))
                 put("dissenting_sources", encodeSourceSet(decision?.dissentingSources.orEmpty()))
                 put("unusable_sources", encodeSourceSet(decision?.unusableSources.orEmpty()))
                 put("verification_reason", decision?.reason.orEmpty())
-                put("detail", audit.detail)
+                put("detail", canonicalAudit.detail)
             }
             db.insertOrThrow("source_reconciliation_audits", null, values)
 
-            audit.sourceOutcomes.entries.sortedBy { it.key.name }.forEach { (source, outcome) ->
-                val observation = audit.observationsBySource[source]
+            canonicalAudit.sourceOutcomes.entries.sortedBy { it.key.name }.forEach { (source, outcome) ->
+                val observation = canonicalAudit.observationsBySource[source]
                 val evidence = ContentValues().apply {
-                    put("attempt_id", audit.attemptId)
+                    put("attempt_id", canonicalAudit.attemptId)
                     put("source_id", source.name)
                     put("outcome", outcome)
-                    put("evidence_record_id", audit.evidenceRecordIdsBySource[source])
+                    put("evidence_record_id", canonicalAudit.evidenceRecordIdsBySource[source])
                     put("normalized_result", observation?.normalizedResult)
                     put("retrieved_at_iso", observation?.retrievedAt?.toString())
                     put("parser_version", observation?.parserVersion)
@@ -496,7 +593,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 db.insertOrThrow("source_reconciliation_source_audits", null, evidence)
             }
             db.setTransactionSuccessful()
-            return audit.attemptId
+            return canonicalAudit.attemptId
         } finally {
             db.endTransaction()
         }
@@ -505,18 +602,19 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
     override fun readForIdentity(
         identity: com.lotosi.app.domain.DrawIdentity
     ): List<SourceReconciliationAudit> {
+        val canonicalIdentity = runCatching { identity.canonicalized() }.getOrNull() ?: return emptyList()
         val db = readableDatabase
         val attemptIds = db.rawQuery(
             """
             SELECT attempt_id FROM source_reconciliation_audits
-            WHERE product_id = ? AND draw_id = ? AND draw_at_epoch_ms = ? AND draw_slot = ?
+            WHERE product_id = ? AND ltrim(draw_id, '0') = ltrim(?, '0') AND draw_at_epoch_ms = ? AND draw_slot = ?
             ORDER BY evaluated_at_iso ASC, attempt_id ASC
             """.trimIndent(),
             arrayOf(
-                identity.productId,
-                identity.drawId,
-                identity.drawAt.toEpochMilli().toString(),
-                identity.drawSlot
+                canonicalIdentity.productId,
+                canonicalIdentity.drawId,
+                canonicalIdentity.drawAt.toEpochMilli().toString(),
+                canonicalIdentity.drawSlot
             )
         ).use { cursor ->
             buildList {
@@ -546,7 +644,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     cursor.getString(1),
                     java.time.Instant.ofEpochMilli(cursor.getLong(2)),
                     cursor.getString(3)
-                )
+                ).canonicalized()
                 val verification = cursor.getString(5)?.let { status ->
                     VerificationDecision(
                         status = VerificationStatus.valueOf(status),
@@ -703,7 +801,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
             db.rawQuery(
                 """
                 SELECT source_id, evidence_sha256 FROM canonical_draw_evidence
-                WHERE product_id = ? AND draw_id = ? AND draw_at_epoch_ms = ? AND draw_slot = ?
+                WHERE product_id = ? AND ltrim(draw_id, '0') = ltrim(?, '0') AND draw_at_epoch_ms = ? AND draw_slot = ?
                 """.trimIndent(),
                 key
             ).use { cursor ->
@@ -758,8 +856,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     JOIN incoming_pool.canonical_draws AS incoming
                       ON local.product_id = incoming.product_id
                      AND ltrim(local.draw_id, '0') = ltrim(incoming.draw_id, '0')
-                    WHERE local.draw_id IS NOT incoming.draw_id
-                       OR local.draw_at_epoch_ms IS NOT incoming.draw_at_epoch_ms
+                    WHERE local.draw_at_epoch_ms IS NOT incoming.draw_at_epoch_ms
                        OR local.draw_slot IS NOT incoming.draw_slot
                     """.trimIndent()
                 )) {
@@ -772,7 +869,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     FROM main.canonical_draws AS local
                     JOIN incoming_pool.canonical_draws AS incoming
                       ON local.product_id = incoming.product_id
-                     AND local.draw_id = incoming.draw_id
+                     AND ltrim(local.draw_id, '0') = ltrim(incoming.draw_id, '0')
                      AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
                      AND local.draw_slot = incoming.draw_slot
                     WHERE local.pool_id IS NOT incoming.pool_id
@@ -790,7 +887,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     FROM main.canonical_draw_evidence AS local
                     JOIN incoming_pool.canonical_draw_evidence AS incoming
                       ON local.product_id = incoming.product_id
-                     AND local.draw_id = incoming.draw_id
+                     AND ltrim(local.draw_id, '0') = ltrim(incoming.draw_id, '0')
                      AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
                      AND local.draw_slot = incoming.draw_slot
                      AND local.source_id = incoming.source_id
@@ -807,7 +904,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     JOIN incoming_pool.source_reconciliation_audits AS incoming
                       ON local.attempt_id = incoming.attempt_id
                     WHERE local.product_id IS NOT incoming.product_id
-                       OR local.draw_id IS NOT incoming.draw_id
+                       OR ltrim(local.draw_id, '0') != ltrim(incoming.draw_id, '0')
                        OR local.draw_at_epoch_ms IS NOT incoming.draw_at_epoch_ms
                        OR local.draw_slot IS NOT incoming.draw_slot
                        OR local.evaluated_at_iso IS NOT incoming.evaluated_at_iso
@@ -857,7 +954,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                         product_id, draw_id, draw_at_epoch_ms, draw_slot, pool_id,
                         payload_kind, payload_data, verification_status, saved_at_epoch_ms
                     )
-                    SELECT incoming.product_id, incoming.draw_id, incoming.draw_at_epoch_ms,
+                    SELECT incoming.product_id, printf('%05d', CAST(incoming.draw_id AS INTEGER)), incoming.draw_at_epoch_ms,
                            incoming.draw_slot, incoming.pool_id, incoming.payload_kind,
                            incoming.payload_data, incoming.verification_status,
                            incoming.saved_at_epoch_ms
@@ -865,7 +962,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     WHERE NOT EXISTS (
                         SELECT 1 FROM main.canonical_draws AS local
                         WHERE local.product_id = incoming.product_id
-                          AND local.draw_id = incoming.draw_id
+                          AND ltrim(local.draw_id, '0') = ltrim(incoming.draw_id, '0')
                           AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
                           AND local.draw_slot = incoming.draw_slot
                     )
@@ -876,13 +973,13 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     INSERT INTO main.canonical_draw_evidence (
                         product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id, evidence_sha256
                     )
-                    SELECT incoming.product_id, incoming.draw_id, incoming.draw_at_epoch_ms,
+                    SELECT incoming.product_id, printf('%05d', CAST(incoming.draw_id AS INTEGER)), incoming.draw_at_epoch_ms,
                            incoming.draw_slot, incoming.source_id, incoming.evidence_sha256
                     FROM incoming_pool.canonical_draw_evidence AS incoming
                     WHERE NOT EXISTS (
                         SELECT 1 FROM main.canonical_draw_evidence AS local
                         WHERE local.product_id = incoming.product_id
-                          AND local.draw_id = incoming.draw_id
+                          AND ltrim(local.draw_id, '0') = ltrim(incoming.draw_id, '0')
                           AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
                           AND local.draw_slot = incoming.draw_slot
                           AND local.source_id = incoming.source_id
@@ -897,7 +994,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                         agreeing_sources, dissenting_sources, unusable_sources,
                         verification_reason, detail
                     )
-                    SELECT incoming.attempt_id, incoming.product_id, incoming.draw_id,
+                    SELECT incoming.attempt_id, incoming.product_id, printf('%05d', CAST(incoming.draw_id AS INTEGER)),
                            incoming.draw_at_epoch_ms, incoming.draw_slot,
                            incoming.evaluated_at_iso, incoming.verification_status,
                            incoming.training_eligible, incoming.agreeing_sources,
@@ -990,6 +1087,43 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
             incoming.rawQuery("PRAGMA foreign_key_check", null).use { cursor ->
                 check(!cursor.moveToFirst()) {
                     "Append-only Data Pool snapshot contains foreign-key violations."
+                }
+            }
+            incoming.rawQuery(
+                """
+                SELECT COUNT(*) FROM canonical_draws
+                WHERE draw_id GLOB '*[^0-9]*' OR CAST(draw_id AS INTEGER) <= 0
+                """.trimIndent(),
+                null
+            ).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                    "Append-only Data Pool contains a nonnumeric or nonpositive official mã kỳ."
+                }
+            }
+            incoming.rawQuery(
+                """
+                SELECT COUNT(*) FROM source_reconciliation_audits
+                WHERE draw_id GLOB '*[^0-9]*' OR CAST(draw_id AS INTEGER) <= 0
+                """.trimIndent(),
+                null
+            ).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                    "Append-only reconciliation audit contains a nonnumeric or nonpositive official mã kỳ."
+                }
+            }
+            incoming.rawQuery(
+                """
+                SELECT COUNT(*) FROM (
+                    SELECT product_id, ltrim(draw_id, '0') AS official_draw_id
+                    FROM canonical_draws
+                    GROUP BY product_id, ltrim(draw_id, '0')
+                    HAVING COUNT(*) > 1
+                )
+                """.trimIndent(),
+                null
+            ).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getInt(0) == 0) {
+                    "Append-only Data Pool contains duplicated numeric official mã kỳ values."
                 }
             }
             incoming.rawQuery(
@@ -1213,6 +1347,6 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "lotosi-canonical-history.db"
-        private const val DATABASE_VERSION = 3
+        private const val DATABASE_VERSION = 4
     }
 }

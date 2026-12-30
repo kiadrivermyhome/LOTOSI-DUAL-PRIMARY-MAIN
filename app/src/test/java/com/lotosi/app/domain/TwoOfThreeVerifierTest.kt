@@ -39,6 +39,29 @@ class TwoOfThreeVerifierTest {
         assertEquals(2, decision.agreeingSources.size)
     }
 
+    @Test fun verifierAcceptsDisplayedAndUnpaddedOfficialMãKỳRepresentations() {
+        val displayedTarget = identity.copy(drawId = "#01597")
+        val unpaddedObservation = identity.copy(drawId = "1597")
+        val decision = verifier.verify(
+            displayedTarget,
+            listOf(
+                observation(
+                    PrimarySource.XSKT_COM_VN,
+                    "01,02,03",
+                    unpaddedObservation
+                ),
+                observation(
+                    PrimarySource.MINH_CHINH,
+                    "01,02,03",
+                    displayedTarget
+                )
+            )
+        )
+
+        assertEquals(VerificationStatus.TRUE, decision.status)
+        assertEquals(2, decision.agreeingSources.size)
+    }
+
     @Test fun twoMatchingSourcesRemainTrueWithDissentButNotTrainingEligible() {
         val decision = verifier.verify(identity, listOf(
             observation(PrimarySource.XSKT_COM_VN, "01,02,03"),

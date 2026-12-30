@@ -86,7 +86,11 @@ class MasterRawLakeStorageTest {
             assertTrue(master.verifiedEvidenceDirectory.isDirectory)
             assertTrue(master.unparsedCaptureDirectory.isDirectory)
             assertFalse(legacyEvidenceDirectory.exists())
-            assertFalse(legacyCaptureDirectory.exists())
+            // RAW migration is copy + read-back only. Keep the legacy source
+            // until a separately audited cleanup is explicitly approved.
+            assertTrue(legacyCaptureDirectory.isDirectory)
+            assertNotNull(legacyCapture.read(captureId))
+            assertTrue(File(legacyCaptureDirectory, "$captureId.capture").isFile)
         } finally {
             filesDirectory.deleteRecursively()
         }

@@ -103,7 +103,8 @@ class MainActivity : ComponentActivity() {
                 app.container.auditCanonicalHistoryCoverage,
                 app.container.runLottoFiveThirtyFiveShadowDiagnostic,
                 app.container.freezeLottoFiveThirtyFiveShadowForecast,
-                app.container.rawWebsiteCaptureInventory
+                app.container.rawWebsiteCaptureInventory,
+                app.container.prepareAutomaticFeatureDatasets
             )
         )[DashboardViewModel::class.java]
 
@@ -151,6 +152,15 @@ class MainActivity : ComponentActivity() {
             githubSyncConfigured = app.container.githubDeviceAuthRepository.isConfigured,
             githubSyncAuthorized = app.container.githubDeviceAuthRepository.isAuthorized(),
             onConnectGitHubSync = { connectGitHubSync() },
+            onDownloadGitHubDataPool = { requestGitHubDataPoolDownload() },
+            onFetchApprovedProviders = {
+                com.lotosi.app.data.LOTOSIAutomaticDrawSyncScheduler.syncApprovedProvidersNow(this)
+                Toast.makeText(
+                    this,
+                    "Đã yêu cầu lấy dữ liệu trực tiếp từ các nguồn được phê duyệt. LOTOSI sẽ xác minh quorum trước khi ghi Canonical.",
+                    Toast.LENGTH_LONG
+                ).show()
+            },
             onAuditRawWebsiteCaptureInventory = {
                 viewModel.onEvent(DashboardUiEvent.AuditRawWebsiteCaptureInventory)
             }
@@ -180,13 +190,27 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
 
+    private fun requestGitHubDataPoolDownload() {
+        com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.syncNow(this)
+        Toast.makeText(
+            this,
+            "Đã yêu cầu tải Data Pool từ GitHub. Dữ liệu sẽ được kiểm tra manifest, SHA-256 và tính hợp lệ trước khi nhập.",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
     private fun connectGitHubSync() {
         val application = application as LOTOSIApplication
         val auth = application.container.githubDeviceAuthRepository
         if (!auth.isConfigured) {
+            // The LOTOSI repository and current Data Pool Release are public.
+            // Device Flow is only required for private-repository access and device uploads.
+            // Keep public Data Pool download actionable even when no GitHub App Client ID
+            // was embedded in this APK.
+            com.lotosi.app.data.LOTOSIDataPoolBootstrapScheduler.retryAfterAuthorization(this)
             Toast.makeText(
                 this,
-                "Chưa cấu hình LOTOSI_GITHUB_APP_CLIENT_ID trong bản build. Xem docs/GITHUB_DEVICE_SYNC_SETUP.md.",
+                "Đã yêu cầu tải Data Pool công khai từ GitHub. Theo dõi trạng thái đồng bộ trong LOTOSI.",
                 Toast.LENGTH_LONG
             ).show()
             return

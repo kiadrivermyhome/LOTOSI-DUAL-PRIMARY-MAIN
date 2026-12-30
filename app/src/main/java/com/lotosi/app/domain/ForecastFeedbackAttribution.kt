@@ -128,13 +128,18 @@ class BuildForecastFeedbackAttributionUseCase(
         val latestInputId = snapshot.draws.lastOrNull()?.identity?.drawId
             ?: return "Feedback input snapshot contains no source Draw ID."
         val expectedTargetId = DrawIdSequenceAuditor.nextNaturalDrawId(latestInputId)
-        if (!DrawIdSequenceAuditor.isNaturalDrawId(actual.identity.drawId) ||
-            DrawIdSequenceAuditor.compareNaturalDrawIds(actual.identity.drawId, expectedTargetId) != 0
-        ) return "Canonical actual Draw ID is not the immediate next ID after the frozen input window."
-        if (forecast.targetDrawId != null &&
-            (!DrawIdSequenceAuditor.isNaturalDrawId(forecast.targetDrawId) ||
-                DrawIdSequenceAuditor.compareNaturalDrawIds(actual.identity.drawId, forecast.targetDrawId) != 0)
-        ) return "Canonical actual Draw ID differs from the frozen forecast target ID."
+        val actualDrawCode = actual.identity.officialDrawCode
+            ?: return "Canonical actual does not contain a valid official mã kỳ."
+        if (actualDrawCode != expectedTargetId) {
+            return "Canonical actual mã kỳ is not the immediate next ID after the frozen input window."
+        }
+        val frozenTargetCode = forecast.targetDrawId?.let { supplied ->
+            DrawIdSequenceAuditor.parseDrawIdInput(supplied)
+                ?: return "Frozen forecast target is not a valid official mã kỳ."
+        }
+        if (frozenTargetCode != null && actualDrawCode != frozenTargetCode) {
+            return "Canonical actual mã kỳ differs from the frozen forecast target ID."
+        }
 
         if (snapshot.draws.any { draw ->
                 draw.identity.productId != forecast.productId ||
@@ -147,11 +152,13 @@ class BuildForecastFeedbackAttributionUseCase(
 
         if (evaluation.forecastRunId != forecast.forecastRunId ||
             evaluation.forecastReceiptSha256 != forecast.receiptSha256 ||
-            evaluation.actualIdentity != actual.identity ||
+            !evaluation.actualIdentity.identifiesSameScheduledDraw(actual.identity) ||
             evaluation.actualPayload != actual.payload ||
             evaluation.actualEvidenceSha256BySource != actual.evidenceSha256BySource ||
             actual.identity.productId != forecast.productId ||
             actual.identity.drawSlot != forecast.drawSlot ||
+            actual.identity.drawAt != forecast.targetDrawAt ||
+            actual.identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() != forecast.targetDrawDate ||
             evaluation.evaluatedAt.isBefore(forecast.targetDrawAt)
         ) return "Feedback evaluation and canonical actual do not match the exact frozen forecast target ID."
 

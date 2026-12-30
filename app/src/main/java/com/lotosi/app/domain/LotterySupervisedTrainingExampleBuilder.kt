@@ -125,21 +125,27 @@ object LotterySupervisedTrainingExampleBuilder {
                 it.schema.schemaId == dataset.schema.schemaId
         } ?: return rejected("Feature Catalog does not match the exact registered product/scope.")
 
-        val targetDraw = snapshot.draws.singleOrNull {
-            it.identity == request.targetIdentity
-        } ?: return rejected("Exact target draw is absent or ambiguous in the source snapshot.")
+        val targetMatches = snapshot.draws.filter {
+            it.identity.identifiesSameScheduledDraw(request.targetIdentity)
+        }
+        val targetDraw = targetMatches.singleOrNull()
+            ?: return rejected("Exact target official mã kỳ/date/slot is absent or ambiguous in the source snapshot.")
         if (request.targetIdentity.productId != model.productId) {
             return rejected("Target identity belongs to another product.")
         }
-        if (dataset.samples.none { it.targetIdentity == request.targetIdentity }) {
-            return rejected("Target has no corresponding pre-target FeatureSample.")
+        if (dataset.samples.count {
+                it.targetIdentity.identifiesSameScheduledDraw(request.targetIdentity)
+            } != 1
+        ) {
+            return rejected("Target has no unique corresponding pre-target FeatureSample.")
         }
+        val canonicalTargetIdentity = targetDraw.identity.canonicalized()
 
         val tensorResult = LotteryFeatureSequenceTensorBuilder.build(
             dataset,
             BuildLotteryFeatureSequenceTensorRequest(
                 modelId = request.modelId,
-                targetIdentity = request.targetIdentity,
+                targetIdentity = canonicalTargetIdentity,
                 windowLength = request.windowLength,
                 expectedSchemaId = request.expectedSchemaId,
                 expectedCatalogId = request.expectedCatalogId
@@ -179,7 +185,7 @@ object LotterySupervisedTrainingExampleBuilder {
             LotterySupervisedSequenceTrainingExample(
                 modelId = model.modelId,
                 productId = model.productId,
-                targetIdentity = request.targetIdentity,
+                targetIdentity = canonicalTargetIdentity,
                 sequenceTensor = tensor,
                 target = target,
                 sourceSnapshotId = snapshot.snapshotId,

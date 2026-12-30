@@ -38,10 +38,10 @@ data class VerifiedPoolRecord internal constructor(
             require(evidenceRecordIds.values.all { it.matches(Regex("[a-f0-9]{64}")) }) {
                 "Every source evidence reference must be a SHA-256 content ID."
             }
-            require(DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId)) {
-                "Provider draw ID must be a positive natural-number code."
+            val canonicalIdentity = runCatching { identity.canonicalized() }.getOrElse {
+                error("Draw ID must be an official positive mã kỳ.")
             }
-            require(payload.productId == identity.productId) {
+            require(payload.productId == canonicalIdentity.productId) {
                 "Payload product does not match draw identity."
             }
             require(LotteryResultPayloadValidator.validate(payload) == PayloadValidation.Valid) {
@@ -52,7 +52,7 @@ data class VerifiedPoolRecord internal constructor(
             }
             return VerifiedPoolRecord(
                 pool = pool,
-                identity = identity,
+                identity = canonicalIdentity,
                 payload = payload,
                 verification = verification,
                 evidenceRecordIds = evidenceRecordIds.toMap()

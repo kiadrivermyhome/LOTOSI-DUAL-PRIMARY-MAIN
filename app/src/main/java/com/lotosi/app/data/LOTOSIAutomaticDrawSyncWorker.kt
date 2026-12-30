@@ -35,6 +35,9 @@ class LOTOSIAutomaticDrawSyncWorker(
     appContext: Context,
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
+    companion object {
+        const val KEY_SKIP_GITHUB_DATA_POOL = "skip_github_data_pool"
+    }
 
     override suspend fun doWork(): Result {
         val application = applicationContext.applicationContext as? LOTOSIApplication
@@ -49,21 +52,23 @@ class LOTOSIAutomaticDrawSyncWorker(
             // Prefer a verified GitHub pool when available. If no pool is published
             // or GitHub is unreachable, continue with the local checkpoint and approved
             // provider intake. GitHub sync must never block local source reconciliation.
-            try {
-                withContext(Dispatchers.IO) {
-                    val mutex = LOTOSIGitHubDataSyncLock.mutex
-                    mutex.lock()
-                    try {
-                        val token = container.githubDeviceAuthRepository.getValidAccessToken()
-                        container.githubDataPoolBootstrapper.synchronizeLatestFromGitHub(token)
-                    } finally {
-                        mutex.unlock()
+            if (!inputData.getBoolean(KEY_SKIP_GITHUB_DATA_POOL, false)) {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val mutex = LOTOSIGitHubDataSyncLock.mutex
+                        mutex.lock()
+                        try {
+                            val token = container.githubDeviceAuthRepository.getValidAccessToken()
+                            container.githubDataPoolBootstrapper.synchronizeLatestFromGitHub(token)
+                        } finally {
+                            mutex.unlock()
+                        }
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // GitHub network/auth problems must not block the approved 2-of-4 intake.
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // GitHub network/auth problems must not block the approved 2-of-4 intake.
             }
             when (container.updateAllGamesCoordinator.run()) {
                 is UpdateAllGamesRunResult.Completed -> {
@@ -196,6 +201,7 @@ internal data class LOTOSIAutomaticDrawSyncWorkContract(
  * Lotto 5/35 once in each DAY_13/NIGHT_21 window.
  */
 object LOTOSIAutomaticDrawSyncScheduler {
+    const val MANUAL_PROVIDER_SYNC_WORK_NAME = "lotosi-manual-provider-sync-v1"
     const val LEGACY_UNIQUE_WORK_NAME = "lotosi-automatic-draw-sync-v1"
     const val UNIQUE_WORK_NAME = "lotosi-automatic-draw-sync-daily-v2"
     const val WORK_TAG = "lotosi-automatic-draw-sync-daily"
@@ -273,6 +279,30 @@ object LOTOSIAutomaticDrawSyncScheduler {
             )
             .addTag(contract.tag)
             .build()
+    }
+
+    /** Runs approved provider intake immediately without attempting GitHub Data Pool. */
+    fun syncApprovedProvidersNow(context: Context) {
+        val contract = workContract()
+        val request = OneTimeWorkRequestBuilder<LOTOSIAutomaticDrawSyncWorker>()
+            .setInputData(workDataOf(LOTOSIAutomaticDrawSyncWorker.KEY_SKIP_GITHUB_DATA_POOL to true))
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(contract.requiredNetworkType)
+                    .build()
+            )
+            .setBackoffCriteria(
+                contract.backoffPolicy,
+                contract.backoffDelayMinutes,
+                TimeUnit.MINUTES
+            )
+            .addTag(contract.tag)
+            .build()
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            MANUAL_PROVIDER_SYNC_WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
     }
 
     /** Called by the running worker to append exactly one next daily time slot. */

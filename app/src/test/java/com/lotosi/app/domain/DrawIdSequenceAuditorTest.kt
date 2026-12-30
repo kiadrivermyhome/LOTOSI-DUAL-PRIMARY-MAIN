@@ -51,13 +51,109 @@ class DrawIdSequenceAuditorTest {
     }
 
     @Test
-    fun rejectsZeroNonnumericAndWhitespaceCodes() {
+    fun officialDrawIdIsTheFiveDigitMãKỳAndHashIsDisplayOnly() {
+        assertEquals("01437", DrawIdSequenceAuditor.canonicalDrawId("1437"))
+        assertEquals("01437", DrawIdSequenceAuditor.canonicalDrawId("01437"))
+        assertEquals("#01437", DrawIdSequenceAuditor.displayDrawId("1437"))
+        assertEquals("POWER_6_55#01437", DrawIdSequenceAuditor.officialDrawKey("POWER_6_55", "1437"))
+        assertEquals(null, DrawIdSequenceAuditor.officialDrawKey("", "1437"))
+        assertEquals(null, DrawIdSequenceAuditor.canonicalDrawId("#01437"))
+    }
+
+    @Test
+    fun drawIdentityExposesOfficialMãKỳAndDisplayLabelSeparatelyFromScheduleMetadata() {
+        val draw = DrawIdentity(
+            productId = "POWER_6_55",
+            drawId = "1437",
+            drawAt = java.time.Instant.parse("2026-12-25T11:00:00Z"),
+            drawSlot = "EVENING"
+        )
+        assertEquals("01437", draw.officialDrawCode)
+        assertEquals("#01437", draw.officialDrawIdLabel)
+
+        val sameOfficialCodeDifferentPadding = draw.copy(drawId = "01437")
+        assertTrue(draw.identifiesSameScheduledDraw(sameOfficialCodeDifferentPadding))
+
+        val sameOfficialCodeDifferentDate = draw.copy(
+            drawId = "01437",
+            drawAt = java.time.Instant.parse("2026-12-27T11:00:00Z")
+        )
+        assertTrue(draw.hasSameOfficialDrawId(sameOfficialCodeDifferentDate))
+        assertFalse(draw.hasSameScheduleMetadata(sameOfficialCodeDifferentDate))
+        assertFalse(draw.identifiesSameScheduledDraw(sameOfficialCodeDifferentDate))
+    }
+
+    @Test
+    fun acceptsDisplayHashButStoresOnlyCanonicalOfficialMãKỳDigits() {
+        assertEquals("01437", DrawIdSequenceAuditor.parseDrawIdInput("#01437"))
+        assertEquals("01437", DrawIdSequenceAuditor.parseDrawIdInput("1437"))
+        assertEquals("01437", DrawIdSequenceAuditor.parseDrawIdInput("  #1437  "))
+        assertEquals("#01437", DrawIdSequenceAuditor.displayDrawId("#1437"))
+        assertEquals("POWER_6_55#01437", DrawIdSequenceAuditor.officialDrawKey("POWER_6_55", "#1437"))
+        assertEquals(null, DrawIdSequenceAuditor.parseDrawIdInput("##01437"))
+        assertEquals(null, DrawIdSequenceAuditor.parseDrawIdInput("#0"))
+    }
+
+    @Test
+    fun drawIdentityCanonicalizedKeepsScheduleMetadataAndUsesProductScopedOfficialKey() {
+        val original = DrawIdentity(
+            productId = "LOTTO_5_35",
+            drawId = "1437",
+            drawAt = java.time.Instant.parse("2026-12-25T06:00:00Z"),
+            drawSlot = "DAY_13"
+        )
+        val canonical = original.canonicalized()
+
+        assertEquals("01437", canonical.drawId)
+        assertEquals("LOTTO_5_35#01437", canonical.officialDrawKey)
+        assertEquals(original.drawAt, canonical.drawAt)
+        assertEquals(original.drawSlot, canonical.drawSlot)
+        assertEquals("#01437", canonical.officialDrawIdLabel)
+    }
+
+    @Test
+    fun canonicalMãKỳDoesNotTreatProviderPaddingAsDifferentDrawIds() {
+        val audit = DrawIdSequenceAuditor.audit(
+            "POWER_6_55",
+            listOf("01436", "1437", "01438")
+        )
+        assertTrue(audit.isContiguous)
+        assertEquals("01436", audit.firstDrawId)
+        assertEquals("01438", audit.lastDrawId)
+        assertEquals(0L, audit.missingDrawIdCount)
+        assertTrue(audit.duplicateDrawIds.isEmpty())
+    }
+
+    @Test
+    fun sequenceAuditNormalizesDisplayPrefixAndProviderPaddingBeforeCountingDraws() {
+        val contiguous = DrawIdSequenceAuditor.audit(
+            "MEGA_6_45",
+            listOf("#01437", "1438", "01439")
+        )
+        assertTrue(contiguous.isContiguous)
+        assertEquals("01437", contiguous.firstDrawId)
+        assertEquals("01439", contiguous.lastDrawId)
+        assertTrue(contiguous.invalidDrawIds.isEmpty())
+
+        val duplicate = DrawIdSequenceAuditor.audit(
+            "MEGA_6_45",
+            listOf("#01437", "1437")
+        )
+        assertFalse(duplicate.isContiguous)
+        assertEquals(listOf("01437"), duplicate.duplicateDrawIds)
+    }
+
+    @Test
+    fun rejectsZeroAndNonnumericCodesButTrimsBoundaryWhitespace() {
         val audit = DrawIdSequenceAuditor.audit(
             "MAX_3D_PRO",
-            listOf("00000", "00811", "08A12", " 00813")
+            listOf("00000", "00811", "08A12", " 00813 ")
         )
         assertFalse(audit.isContiguous)
-        assertEquals(listOf(" 00813", "00000", "08A12"), audit.invalidDrawIds)
+        assertEquals(listOf("00000", "08A12"), audit.invalidDrawIds)
+        assertEquals(listOf("00812"), audit.missingDrawIdPreview)
+        assertEquals("00811", audit.firstDrawId)
+        assertEquals("00813", audit.lastDrawId)
     }
 
     @Test

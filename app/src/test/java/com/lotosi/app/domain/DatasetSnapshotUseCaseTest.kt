@@ -221,6 +221,55 @@ class DatasetSnapshotUseCaseTest {
     }
 
     @Test
+    fun trainingSnapshotRejectsResultQuorumThatHasOnlyOneMetadataSource() {
+        val cutoffDate = cutoff.atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate()
+        val rows = completeLottoHistory(cutoffDate).map { row ->
+            val id = row.identity.drawId
+            row.copy(
+                evidenceSha256BySource = mapOf(
+                    PrimarySource.XSKT_COM_VN.name to sha256("XSKT:$id".toByteArray()),
+                    PrimarySource.VIETVUDANH_GITHUB.name to sha256("VIETVUDANH:$id".toByteArray())
+                )
+            )
+        }
+        val store = MemoryStore()
+        val result = useCase(rows = rows, store = store).execute(
+            CreateDatasetSnapshotRequest("LOTTO_5_35", cutoff)
+        )
+
+        assertTrue(result is DatasetSnapshotCreateResult.REJECTED)
+        assertTrue((result as DatasetSnapshotCreateResult.REJECTED).reason.contains("date/session metadata"))
+        assertTrue(store.allSnapshots().isEmpty())
+    }
+
+    @Test
+    fun snapshotTrainingSelectionRebindsUnpaddedCanonicalRowsToCanonicalMãKỳWindow() {
+        val rawRows = completePowerHistory().map { row ->
+            row.copy(
+                identity = row.identity.copy(
+                    drawId = row.identity.drawId.toInt().toString()
+                )
+            )
+        }
+        val reader = FakeReader(rawRows)
+        val result = useCase(
+            rows = rawRows,
+            reader = reader
+        ).execute(CreateDatasetSnapshotRequest("POWER_6_55", cutoff))
+
+        assertTrue("Unpadded provider mã kỳ must resolve to one canonical training window: $result",
+            result is DatasetSnapshotCreateResult.CREATED)
+        val snapshot = (result as DatasetSnapshotCreateResult.CREATED).snapshot
+        assertEquals(161, snapshot.draws.size)
+        assertEquals("01430", snapshot.draws.first().identity.drawId)
+        assertEquals("01590", snapshot.draws.last().identity.drawId)
+        assertTrue(snapshot.draws.all {
+            it.identity.drawId == it.identity.officialDrawCode
+        })
+        assertEquals(null, DatasetSnapshotCodec.validate(snapshot))
+    }
+
+    @Test
     fun throughDrawIdSelectsSnapshotBoundaryEvenWhenSourceTimestampsAreOutOfOrder() {
         val rows = (0 until 161).map { index ->
             val drawAt = when (index) {
@@ -509,6 +558,58 @@ class DatasetSnapshotUseCaseTest {
             evidenceStore = mismatchedStore
         ).execute(CreateDatasetSnapshotRequest("POWER_6_55", cutoff))
         assertTrue(result is DatasetSnapshotCreateResult.REJECTED)
+    }
+
+    @Test
+    fun newTrainingSnapshotStoresOfficialDrawIdAsCanonicalFiveDigitMãKỳ() {
+        val snapshot = DatasetSnapshotCodec.create(
+            productId = "POWER_6_55",
+            poolId = LotteryDataPool.POWER_POOL.poolId,
+            drawSlot = "EVENING",
+            cutoffAt = cutoff,
+            draws = listOf(
+                DatasetSnapshotDraw(
+                    identity = DrawIdentity(
+                        "POWER_6_55", "#1437",
+                        Instant.parse("2026-12-03T11:00:00Z"), "EVENING"
+                    ),
+                    payload = LotteryResultPayload.NumberDraw(
+                        "POWER_6_55", listOf("1", "2", "3", "4", "5", "6"), "30"
+                    ),
+                    evidenceRecordIdsBySource = mapOf(
+                        PrimarySource.XSKT_COM_VN.name to sha256("XSKT:1437".toByteArray()),
+                        PrimarySource.MINH_CHINH.name to sha256("MINH_CHINH:1437".toByteArray())
+                    )
+                )
+            )
+        )
+
+        assertEquals("01437", snapshot.draws.single().identity.drawId)
+        assertEquals("#01437", snapshot.draws.single().identity.officialDrawIdLabel)
+        assertEquals(snapshot, DatasetSnapshotCodec.decode(DatasetSnapshotCodec.encode(snapshot)))
+    }
+
+    @Test
+    fun snapshotCodecRoundTripsEvidenceFromAllFourActivePrimarySources() {
+        val row = powerRow("01430", "2026-12-03T11:00:00Z")
+        val evidence = mapOf(
+            PrimarySource.XSKT_COM_VN.name to sha256("XSKT".toByteArray()),
+            PrimarySource.MINH_CHINH.name to sha256("MINH_CHINH".toByteArray()),
+            PrimarySource.MINH_NGOC_NET_VN.name to sha256("MINH_NGOC".toByteArray()),
+            PrimarySource.VIETVUDANH_GITHUB.name to sha256("VIETVUDANH".toByteArray())
+        )
+        val snapshot = DatasetSnapshotCodec.create(
+            productId = "POWER_6_55",
+            poolId = LotteryDataPool.POWER_POOL.poolId,
+            drawSlot = "EVENING",
+            cutoffAt = cutoff,
+            draws = listOf(DatasetSnapshotDraw(row.identity, row.payload, evidence))
+        )
+
+        val decoded = DatasetSnapshotCodec.decode(DatasetSnapshotCodec.encode(snapshot))
+
+        assertEquals(4, decoded.draws.single().evidenceRecordIdsBySource.size)
+        assertEquals(evidence, decoded.draws.single().evidenceRecordIdsBySource)
     }
 
     @Test

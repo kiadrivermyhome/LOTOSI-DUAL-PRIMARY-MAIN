@@ -41,6 +41,41 @@ sealed interface RawWebsiteFetchResult {
     data class Failure(val reason: String) : RawWebsiteFetchResult
 }
 
+
+/** Shared RAW-capture boundary for production and JVM tests. */
+interface RawWebsiteCaptureRunner {
+    suspend fun fetch(
+        url: String,
+        source: PrimarySource,
+        productId: String,
+        role: RawWebsiteCaptureRole,
+        identity: DrawIdentity? = null
+    ): RawWebsiteFetchResult
+
+    fun readDiscoveryCaptures(productId: String): List<RawWebsiteCapture>
+
+    /** Replays persisted exact dated-result responses without issuing another provider request. */
+    fun readDatedResultCaptures(productId: String): List<RawWebsiteCapture> = emptyList()
+}
+
+class RawWebsiteCaptureClientRunner(
+    private val client: RawWebsiteCaptureClient
+) : RawWebsiteCaptureRunner {
+    override suspend fun fetch(
+        url: String,
+        source: PrimarySource,
+        productId: String,
+        role: RawWebsiteCaptureRole,
+        identity: DrawIdentity?
+    ): RawWebsiteFetchResult = client.fetch(url, source, productId, role, identity)
+
+    override fun readDiscoveryCaptures(productId: String): List<RawWebsiteCapture> =
+        client.readDiscoveryCaptures(productId)
+
+    override fun readDatedResultCaptures(productId: String): List<RawWebsiteCapture> =
+        client.readDatedResultCaptures(productId)
+}
+
 /**
  * Captures unparsed HTTPS responses only from the three active approved providers.
  * DNS answers are pinned by PublicOnlyDns; redirects remain within the originating
@@ -76,6 +111,11 @@ class RawWebsiteCaptureClient(
     ): RawWebsiteFetchResult = withContext(Dispatchers.IO) {
         if (!isValidRawCaptureProvenance(source, productId, role, identity)) {
             return@withContext RawWebsiteFetchResult.Failure("Raw capture provenance is incomplete or inconsistent.")
+        }
+        if (captureStore == null) {
+            return@withContext RawWebsiteFetchResult.Failure(
+                "RAW persistence is required; refusing an unpersisted provider response."
+            )
         }
         capture(url, source, productId, role, identity)
     }
@@ -140,8 +180,21 @@ class RawWebsiteCaptureClient(
                         role = role,
                         identity = identity
                     )
-                    captureStore?.append(capture)
-                    return RawWebsiteFetchResult.Success(capture)
+                    val store = captureStore
+                        ?: return RawWebsiteFetchResult.Failure("RAW persistence is required.")
+                    val captureId = store.append(capture)
+                    val persisted = store.read(captureId)
+                        ?: return RawWebsiteFetchResult.Failure("RAW read-back verification failed.")
+                    if (persisted.sha256 != capture.sha256 ||
+                        !persisted.body.contentEquals(capture.body) ||
+                        persisted.productId != productId ||
+                        persisted.source != source ||
+                        persisted.role != role ||
+                        persisted.identity != identity
+                    ) {
+                        return RawWebsiteFetchResult.Failure("RAW read-back provenance or content mismatch.")
+                    }
+                    return RawWebsiteFetchResult.Success(persisted)
                 }
             } catch (error: Exception) {
                 return RawWebsiteFetchResult.Failure("Tải dữ liệu thô thất bại: ${error.message ?: error.javaClass.simpleName}")
@@ -155,18 +208,44 @@ class RawWebsiteCaptureClient(
      * source/product pair. Reusing this body avoids another provider request
      * when bootstrap is resumed after process death or another source's outage.
      */
-    fun readLatestDiscoveryCapture(source: PrimarySource, productId: String): RawWebsiteCapture? {
-        val store = captureStore ?: return null
+    /**
+     * Replays every integrity-verified UNPARSED discovery capture for a
+     * source/product pair. The caller re-parses immutable bodies offline.
+     */
+    /** Reads a product's discovery history once; callers can group it by source. */
+    fun readDiscoveryCaptures(productId: String): List<RawWebsiteCapture> {
+        val store = captureStore ?: return emptyList()
         return store.listCaptureIds().asSequence()
             .mapNotNull(store::read)
             .filter {
-                it.source == source &&
-                    it.productId == productId &&
+                it.productId == productId &&
                     it.role == RawWebsiteCaptureRole.DISCOVERY_INDEX &&
                     it.identity == null
             }
-            .maxByOrNull { it.retrievedAt }
+            .sortedBy { it.retrievedAt }
+            .toList()
     }
+
+    fun readDiscoveryCaptures(source: PrimarySource, productId: String): List<RawWebsiteCapture> =
+        readDiscoveryCaptures(productId).filter { it.source == source }
+
+    /** Reads integrity-verified exact dated-result captures for offline replay. */
+    fun readDatedResultCaptures(productId: String): List<RawWebsiteCapture> {
+        val store = captureStore ?: return emptyList()
+        return store.listCaptureIds().asSequence()
+            .mapNotNull(store::read)
+            .filter {
+                it.productId == productId &&
+                    it.role == RawWebsiteCaptureRole.DATED_RESULT &&
+                    it.identity != null
+            }
+            .sortedBy { it.retrievedAt }
+            .toList()
+    }
+
+    /** Backward-compatible latest-capture accessor. */
+    fun readLatestDiscoveryCapture(source: PrimarySource, productId: String): RawWebsiteCapture? =
+        readDiscoveryCaptures(source, productId).lastOrNull()
 
     internal fun isAllowedHttps(url: URL, source: PrimarySource): Boolean {
         val host = url.host.lowercase()

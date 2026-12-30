@@ -246,6 +246,36 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     }
 
     @Test
+    fun sqliteStoresOneCanonicalRowForDifferentRepresentationsOfTheSameOfficialMãKỳ() {
+        val drawAt = "2026-12-03T11:00:00Z"
+        val payload = LotteryResultPayload.NumberDraw(
+            "MEGA_6_45",
+            listOf("4", "15", "29", "36", "39", "40")
+        )
+        val unpadded = verifiedRecord(
+            identity("MEGA_6_45", "1437", "EVENING", drawAt),
+            payload,
+            evidenceRevision = "unpadded"
+        )
+        val displayed = verifiedRecord(
+            identity("MEGA_6_45", "#01437", "EVENING", drawAt),
+            payload,
+            evidenceRevision = "display"
+        )
+
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(unpadded))
+        assertEquals(
+            CanonicalDrawWriteResult.ALREADY_CURRENT_EVIDENCE_REFRESHED,
+            repository.save(displayed)
+        )
+        val rows = repository.readHistory(productId = "MEGA_6_45", drawSlot = "EVENING")
+        assertEquals(1, rows.size)
+        assertEquals("01437", rows.single().identity.drawId)
+        assertEquals("#01437", rows.single().identity.officialDrawIdLabel)
+        assertEquals(1, repository.storageStats().recordsByProduct["MEGA_6_45"])
+    }
+
+    @Test
     fun sameCanonicalResultWithFreshEvidenceIsIdempotentAndPreservesOriginalEvidenceLinks() {
         val identity = identity("MEGA_6_45", "00005", "EVENING", "2026-12-03T11:00:00Z")
         val payload = LotteryResultPayload.NumberDraw(

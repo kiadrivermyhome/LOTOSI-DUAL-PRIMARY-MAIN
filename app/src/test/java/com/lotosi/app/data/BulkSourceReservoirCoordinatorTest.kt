@@ -11,6 +11,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.MessageDigest
@@ -29,7 +30,7 @@ class BulkSourceReservoirCoordinatorTest {
         val body = "<html><body>fixture</body></html>".toByteArray()
         val coordinator = BulkSourceReservoirCoordinator(
             getProductCatalog = GetProductCatalogUseCase(),
-            httpFetcher = object : PrimarySourceHttpFetcher {
+            rawCaptureRunner = FakeRawWebsiteCaptureRunner(object : PrimarySourceHttpFetcher {
                 override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
                     enteredFetch.complete(Unit)
                     releaseFetch.await()
@@ -44,7 +45,7 @@ class BulkSourceReservoirCoordinatorTest {
                         )
                     )
                 }
-            },
+            }),
             parser = object : PrimarySourceBatchParser {
                 override fun parseDiscoveryBatch(
                     source: PrimarySource,
@@ -168,7 +169,7 @@ class BulkSourceReservoirCoordinatorTest {
         val evidenceStore = RecordingEvidenceStore()
         val coordinator = BulkSourceReservoirCoordinator(
             getProductCatalog = GetProductCatalogUseCase(),
-            httpFetcher = fetcher,
+            rawCaptureRunner = FakeRawWebsiteCaptureRunner(fetcher),
             parser = batchParser,
             evidenceStore = evidenceStore,
             manualRefresh = manual,
@@ -358,7 +359,7 @@ class BulkSourceReservoirCoordinatorTest {
         }
         val coordinator = BulkSourceReservoirCoordinator(
             getProductCatalog = GetProductCatalogUseCase(),
-            httpFetcher = fetcher,
+            rawCaptureRunner = FakeRawWebsiteCaptureRunner(fetcher),
             parser = parser,
             evidenceStore = evidenceStore,
             manualRefresh = manual,
@@ -443,18 +444,50 @@ class BulkSourceReservoirCoordinatorTest {
     }
 
     @Test
-    fun excludesAndReportsNaturalDrawIdWhenApprovedIndexesDisagreeOnExactDate() = runBlocking {
+    fun resolvesNaturalDrawIdWithTwoOfFourAndExcludesInternallyConflictingProvider() = runBlocking {
         val requests = mutableListOf<Pair<PrimarySource, String>>()
         val fetcher = object : PrimarySourceHttpFetcher {
             override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
                 requests += source to requestedUrl
+                val isVietVuDanh = source == PrimarySource.VIETVUDANH_GITHUB
+                val productId = when {
+                    requestedUrl.endsWith("power645.jsonl") -> "MEGA_6_45"
+                    requestedUrl.endsWith("power655.jsonl") -> "POWER_6_55"
+                    requestedUrl.endsWith("power535.jsonl") -> "LOTTO_5_35"
+                    requestedUrl.endsWith("3d_pro.jsonl") -> "MAX_3D_PRO"
+                    requestedUrl.endsWith("3d.jsonl") -> "MAX_3D"
+                    else -> null
+                }
+                val body = if (isVietVuDanh && productId != null) {
+                    val drawIds = if (productId == "LOTTO_5_35") {
+                        listOf("01040", "01041")
+                    } else {
+                        listOf(idFor(productId))
+                    }
+                    drawIds.joinToString("\n") { drawId ->
+                        val resultJson = when (val result = payload(productId)) {
+                            is LotteryResultPayload.NumberDraw ->
+                                (result.mainNumbers + listOfNotNull(result.specialNumber))
+                                    .joinToString(",", prefix = "[", postfix = "]") { it }
+                            is LotteryResultPayload.ThreeDigitDraw ->
+                                result.prizeGroups.toSortedMap().entries.joinToString(
+                                    ",", prefix = "{", postfix = "}"
+                                ) { (prize, values) ->
+                                    "\"$prize\":[${values.joinToString(",") { value -> "\"$value\"" }}]"
+                                }
+                        }
+                        """{"id":"${drawId.trimStart('0')}","date":"2026-12-11","result":$resultJson}"""
+                    }.toByteArray(Charsets.UTF_8)
+                } else {
+                    "<html>raw index</html>".toByteArray()
+                }
                 return PrimarySourceHttpResult.Success(
                     PrimarySourceHttpResponse(
                         requestedUrl = requestedUrl,
                         finalUrl = requestedUrl,
                         statusCode = 200,
-                        contentType = "text/html",
-                        body = "<html>raw index</html>".toByteArray(),
+                        contentType = if (isVietVuDanh) "application/x-ndjson" else "text/html",
+                        body = body,
                         responseHeaders = mapOf("age" to "0")
                     )
                 )
@@ -478,17 +511,40 @@ class BulkSourceReservoirCoordinatorTest {
                     )
                     else -> listOf(identity(query.productId, idFor(query.productId), "EVENING"))
                 }
-                return candidates.map { base ->
-                    val draw = if (
+                return candidates.flatMap { base ->
+                    val draw = when {
                         query.productId == "MEGA_6_45" &&
-                        source == PrimarySource.MINH_CHINH
-                    ) {
-                        base.copy(drawAt = base.drawAt.minusSeconds(24 * 60 * 60L))
-                    } else base
-                    capture(
+                            source == PrimarySource.XSKT_COM_VN ->
+                            // Provider/UI-style hash prefix is accepted as the
+                            // same official mã kỳ; raw evidence remains untouched.
+                            base.copy(drawId = "#${base.drawId}")
+                        query.productId == "MEGA_6_45" &&
+                            source == PrimarySource.MINH_CHINH ->
+                            base.copy(drawAt = base.drawAt.minusSeconds(24 * 60 * 60L))
+                        else -> base
+                    }
+                    val primary = capture(
                         source, draw, sourceUrl, rawEvidence, retrievedAt,
                         requestedUrl, httpStatusCode, responseHeaders
                     )
+                    if (
+                        query.productId == "MEGA_6_45" &&
+                        source == PrimarySource.MINH_NGOC_NET_VN
+                    ) {
+                        // Same provider publishes conflicting payloads for one
+                        // natural ID. It must lose its vote and stay excluded
+                        // from the exact captures passed to Manual Refresh.
+                        listOf(
+                            primary,
+                            primary.copy(
+                                observation = primary.observation.copy(
+                                    normalizedResult = "6,5,4,3,2,1"
+                                )
+                            )
+                        )
+                    } else {
+                        listOf(primary)
+                    }
                 }
             }
 
@@ -509,13 +565,41 @@ class BulkSourceReservoirCoordinatorTest {
         val completedSessions = mutableListOf<Pair<String, String?>>()
         val coordinator = BulkSourceReservoirCoordinator(
             getProductCatalog = GetProductCatalogUseCase(),
-            httpFetcher = fetcher,
+            rawCaptureRunner = FakeRawWebsiteCaptureRunner(fetcher),
             parser = batchParser,
             evidenceStore = RecordingEvidenceStore(),
             manualRefresh = manual,
             historyReader = EmptyCanonicalHistoryReader(),
             clock = clock,
-            maxRecordsPerProduct = 200
+            maxRecordsPerProduct = 200,
+            // This coordinator test runs on the plain JVM, where Android's
+            // platform org.json stubs intentionally return null. The actual
+            // JSONL parser is covered by androidTest; inject equivalent typed
+            // records here so this test focuses on source quorum and ID binding.
+            vietVuDanhRecordsReader = { productId, body ->
+                val drawIds = if (productId == "LOTTO_5_35") {
+                    listOf("01040", "01041")
+                } else {
+                    listOf(idFor(productId))
+                }
+                val rawLines = body.toString(Charsets.UTF_8).lineSequence()
+                    .filter { it.isNotBlank() }
+                    .toList()
+                require(rawLines.size == drawIds.size) {
+                    "Test JSONL fixture row count does not match the selected product draws."
+                }
+                drawIds.mapIndexed { index, drawId ->
+                    val rowPayload = payload(productId)
+                    VietVuDanhJsonlParser.Record(
+                        productId = productId,
+                        drawId = drawId,
+                        drawDate = java.time.LocalDate.parse("2026-12-11"),
+                        payload = rowPayload,
+                        normalizedResult = normalized(rowPayload),
+                        rawLine = rawLines[index].toByteArray(Charsets.UTF_8)
+                    )
+                }
+            }
         )
 
         val result = coordinator.run { event ->
@@ -526,12 +610,34 @@ class BulkSourceReservoirCoordinatorTest {
         val summary = (result as UpdateAllGamesRunResult.Completed).summary
 
         assertEquals(5, summary.completedTasks)
-        assertEquals(1, summary.counts.failed)
-        // MEGA's conflicted identity is excluded; the other four products
-        // contribute five draw identities because Lotto retains both sessions.
-        assertEquals(5, summary.counts.saved)
-        assertEquals(5, manual.calls.size)
-        assertTrue(manual.calls.none { it.identity.productId == "MEGA_6_45" })
+        assertEquals(0, summary.counts.failed)
+        // Two independent providers agree on MEGA's exact date/slot. One
+        // provider has an identity outlier and another has internally conflicting
+        // payloads; neither may vote or leak into Manual Refresh.
+        val diagnostic = manual.calls.joinToString("; ") { call ->
+            val observations = call.captures.map { it.observation }
+            val decision = TwoOfThreeVerifier().verify(call.identity, observations)
+            "${call.identity.productId}#${call.identity.officialDrawIdLabel}@" +
+                "${call.identity.drawSlot}: sources=${observations.map { it.source.name }.distinct().sorted()}," +
+                " keys=${observations.map { it.normalizedResult }.distinct()}," +
+                " status=${decision.status}, agreeing=${decision.agreeingSources.map { it.name }.sorted()}," +
+                " unusable=${decision.unusableSources.map { it.name }.sorted()}," +
+                " outcomes=${call.outcomes.entries.sortedBy { it.key.name }.associate { it.key.name to it.value }}"
+        }
+        assertEquals(
+            "saved=${summary.counts.saved}; pending=${summary.counts.pending}; conflicts=${summary.counts.conflicts}; " +
+                "failed=${summary.counts.failed}; calls=${manual.calls.size}; perDraw=[$diagnostic]; " +
+                "requests=${requests.joinToString { "${it.first.name}:${it.second}" }}; " +
+                "sessions=${completedSessions.joinToString(" || ") { "${it.first}=${it.second}" }}",
+            6,
+            summary.counts.saved
+        )
+        assertEquals(diagnostic, 6, manual.calls.size)
+        val megaCall = manual.calls.single { it.identity.productId == "MEGA_6_45" }
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.VIETVUDANH_GITHUB),
+            megaCall.captures.map { it.observation.source }.toSet()
+        )
         // Four active providers are queried once for each of the five product streams.
         assertEquals(20, requests.size)
         assertEquals(
@@ -541,8 +647,56 @@ class BulkSourceReservoirCoordinatorTest {
             }
         )
         val megaSummary = completedSessions.single { it.first == "MEGA_6_45" }.second.orEmpty()
-        assertTrue(megaSummary.contains("mã kỳ mơ hồ bị loại"))
-        assertTrue(megaSummary.contains(idFor("MEGA_6_45")))
+        assertTrue(megaSummary.contains("định danh đã đưa qua bộ lọc 2/4"))
+        assertTrue(!megaSummary.contains("mã kỳ mơ hồ bị loại=01595"))
+    }
+
+    @Test
+    fun lottoMetadataQuorumExcludesVietVuDanhAndRequiresTwoIndependentMetadataSources() {
+        val draw = identity("LOTTO_5_35", "01041", "NIGHT_21")
+        val raw = "metadata-quorum".toByteArray()
+        val xskt = capture(
+            PrimarySource.XSKT_COM_VN, draw,
+            "https://xskt.com.vn/xslotto535", raw, now,
+            "https://xskt.com.vn/xslotto535", 200, emptyMap()
+        )
+        val vietVuDanh = capture(
+            PrimarySource.VIETVUDANH_GITHUB, draw,
+            "https://raw.githubusercontent.com/lottery.jsonl", raw, now,
+            "https://raw.githubusercontent.com/lottery.jsonl", 200, emptyMap()
+        )
+        val minhChinh = capture(
+            PrimarySource.MINH_CHINH, draw,
+            "https://minhchinh.com/lotto535", raw, now,
+            "https://minhchinh.com/lotto535", 200, emptyMap()
+        )
+
+        assertFalse(independentDrawMetadataQuorum(listOf(xskt, vietVuDanh)))
+        assertTrue(independentDrawMetadataQuorum(listOf(xskt, minhChinh, vietVuDanh)))
+
+        val megaDraw = identity("MEGA_6_45", "01595", "EVENING")
+        val megaXskt = capture(
+            PrimarySource.XSKT_COM_VN, megaDraw,
+            "https://xskt.com.vn/xsmega645", raw, now,
+            "https://xskt.com.vn/xsmega645", 200, emptyMap()
+        )
+        val megaVietVuDanh = capture(
+            PrimarySource.VIETVUDANH_GITHUB, megaDraw,
+            "https://raw.githubusercontent.com/lottery/mega.jsonl", raw, now,
+            "https://raw.githubusercontent.com/lottery/mega.jsonl", 200, emptyMap()
+        )
+        assertTrue(
+            "VietVuDanh may contribute independent metadata for Mega 6/45.",
+            independentDrawMetadataQuorum(listOf(megaXskt, megaVietVuDanh))
+        )
+        assertFalse(independentDrawMetadataQuorum(listOf(
+            xskt,
+            capture(
+                PrimarySource.MINH_CHINH, draw.copy(drawAt = draw.drawAt.plusSeconds(8 * 3600)),
+                "https://minhchinh.com/lotto535", raw, now,
+                "https://minhchinh.com/lotto535", 200, emptyMap()
+            )
+        )))
     }
 
     private fun idFor(productId: String): String = when (productId) {
@@ -618,7 +772,8 @@ class BulkSourceReservoirCoordinatorTest {
 
     private data class RecordedCall(
         val identity: DrawIdentity,
-        val captures: List<PrimarySourceCapture>
+        val captures: List<PrimarySourceCapture>,
+        val outcomes: Map<PrimarySource, String>
     )
 
     private class RecordingManualRefreshRunner : ManualRefreshRunner {
@@ -628,7 +783,7 @@ class BulkSourceReservoirCoordinatorTest {
             preFetchedCaptures: List<PrimarySourceCapture>,
             preFetchedOutcomes: Map<PrimarySource, String>
         ): ManualRefreshReport {
-            calls += RecordedCall(identity, preFetchedCaptures)
+            calls += RecordedCall(identity, preFetchedCaptures, preFetchedOutcomes)
             val verification = TwoOfThreeVerifier().verify(identity, preFetchedCaptures.map { it.observation })
             return ManualRefreshReport(
                 identity = identity,
@@ -676,4 +831,100 @@ class BulkSourceReservoirCoordinatorTest {
             it.identity.productId == productId && it.identity.drawSlot == drawSlot
         }
     }
+
+    @Test
+    fun rawCaptureRunnerFailsClosedWhenRawStoreIsMissing() = runBlocking {
+        val runner = RawWebsiteCaptureClientRunner(RawWebsiteCaptureClient(captureStore = null))
+        val result = runner.fetch(
+            url = "https://xskt.com.vn/xsmega645",
+            source = PrimarySource.XSKT_COM_VN,
+            productId = "MEGA_6_45",
+            role = RawWebsiteCaptureRole.DISCOVERY_INDEX
+        )
+        assertTrue(result is RawWebsiteFetchResult.Failure)
+        assertTrue((result as RawWebsiteFetchResult.Failure).reason.contains("RAW persistence is required"))
+    }
+
+    private class FakeRawWebsiteCaptureRunner(
+        private val fetcher: PrimarySourceHttpFetcher
+    ) : RawWebsiteCaptureRunner {
+        private val store = InMemoryRawWebsiteCaptureStore()
+
+        override suspend fun fetch(
+            url: String,
+            source: PrimarySource,
+            productId: String,
+            role: RawWebsiteCaptureRole,
+            identity: DrawIdentity?
+        ): RawWebsiteFetchResult {
+            if (!isValidRawCaptureProvenance(source, productId, role, identity)) {
+                return RawWebsiteFetchResult.Failure("Invalid fake RAW capture provenance.")
+            }
+            return when (val fetched = fetcher.fetch(source, url)) {
+                is PrimarySourceHttpResult.Unavailable -> RawWebsiteFetchResult.Failure(fetched.reason)
+                is PrimarySourceHttpResult.NotPublished ->
+                    RawWebsiteFetchResult.Failure("Provider has not published this response.")
+                is PrimarySourceHttpResult.Invalid -> RawWebsiteFetchResult.Failure(fetched.reason)
+                is PrimarySourceHttpResult.Success -> {
+                    val response = fetched.response
+                    val digest = MessageDigest.getInstance("SHA-256").digest(response.body)
+                        .joinToString("") { "%02x".format(it) }
+                    val capture = RawWebsiteCapture(
+                        requestedUrl = response.requestedUrl,
+                        finalUrl = response.finalUrl,
+                        retrievedAt = Instant.now(),
+                        httpStatus = response.statusCode,
+                        contentType = response.contentType,
+                        responseHeaders = response.responseHeaders,
+                        body = response.body.copyOf(),
+                        sha256 = digest,
+                        source = source,
+                        productId = productId,
+                        role = role,
+                        identity = identity
+                    )
+                    val captureId = store.append(capture)
+                    val persisted = store.read(captureId)
+                        ?: return RawWebsiteFetchResult.Failure("Fake RAW read-back verification failed.")
+                    if (persisted.requestedUrl != capture.requestedUrl ||
+                        persisted.finalUrl != capture.finalUrl ||
+                        persisted.retrievedAt != capture.retrievedAt ||
+                        persisted.httpStatus != capture.httpStatus ||
+                        persisted.contentType != capture.contentType ||
+                        persisted.responseHeaders != capture.responseHeaders ||
+                        persisted.sha256 != capture.sha256 ||
+                        !persisted.body.contentEquals(capture.body) ||
+                        persisted.source != source ||
+                        persisted.productId != productId ||
+                        persisted.role != role ||
+                        persisted.identity != identity
+                    ) return RawWebsiteFetchResult.Failure("Fake RAW read-back metadata, provenance or content mismatch.")
+                    RawWebsiteFetchResult.Success(persisted)
+                }
+            }
+        }
+
+        override fun readDiscoveryCaptures(productId: String): List<RawWebsiteCapture> =
+            store.listCaptureIds().mapNotNull(store::read).filter {
+                it.productId == productId && it.role == RawWebsiteCaptureRole.DISCOVERY_INDEX && it.identity == null
+            }.sortedBy { it.retrievedAt }
+    }
+
+    private class InMemoryRawWebsiteCaptureStore : RawWebsiteCaptureStore {
+        private val records = linkedMapOf<String, RawWebsiteCapture>()
+        private var nextId = 0
+
+        override fun append(capture: RawWebsiteCapture): String {
+            val id = "fake-raw-${++nextId}"
+            records[id] = capture.copy(body = capture.body.copyOf())
+            return id
+        }
+
+        override fun read(captureId: String): RawWebsiteCapture? =
+            records[captureId]?.let { it.copy(body = it.body.copyOf()) }
+
+        override fun listCaptureIds(): List<String> = records.keys.toList()
+    }
+
+
 }

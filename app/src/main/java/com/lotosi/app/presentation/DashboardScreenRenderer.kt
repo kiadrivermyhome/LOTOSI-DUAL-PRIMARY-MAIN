@@ -129,6 +129,8 @@ internal class DashboardScreenRenderer(
     private val githubSyncConfigured: Boolean = false,
     private val githubSyncAuthorized: Boolean = false,
     private val onConnectGitHubSync: () -> Unit = {},
+    private val onDownloadGitHubDataPool: () -> Unit = {},
+    private val onFetchApprovedProviders: () -> Unit = {},
     private val onAuditRawWebsiteCaptureInventory: () -> Unit = {}
 ) {
     private enum class Destination { HOME, ARCHIVE, STATISTICS, REPORTS, SETTINGS }
@@ -2321,49 +2323,73 @@ internal class DashboardScreenRenderer(
         addCard(backupCard)
 
         val githubSyncCard = card()
-        githubSyncCard.addView(styledText("ĐỒNG BỘ ĐIỆN THOẠI ↔ GITHUB", 13f, cyanColor, true))
-        val githubSyncMessage = when {
-            !githubSyncConfigured ->
-                "Chưa cấu hình GitHub App Client ID. Cần đăng ký GitHub App, bật Device Flow và cài app vào repository LOTOSI."
-            githubSyncAuthorized ->
-                "Đã có phiên GitHub được mã hóa trong Android Keystore. Dữ liệu canonical và immutable evidence sẽ tự tải lên kho riêng của LOTOSI."
-            else ->
-                "Chưa liên kết thiết bị. Kết nối một lần bằng mã GitHub Device Flow để cho phép đồng bộ tự động."
-        }
+        githubSyncCard.addView(styledText("HAI CHẾ ĐỘ LẤY DỮ LIỆU", 13f, cyanColor, true))
         githubSyncCard.addView(
-            styledText(githubSyncMessage, 11f, secondaryTextColor),
+            styledText(
+                "Chọn một trong hai nguồn. Cả hai đều đi qua cùng quy trình xác minh, quorum 2/4 và Canonical History; không bỏ qua bộ lọc.",
+                11f,
+                secondaryTextColor
+            ),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = dp(8); bottomMargin = dp(10) }
         )
-        val githubSyncButton = Button(context).apply {
-            text = when {
-                !githubSyncConfigured -> "CHỜ CẤU HÌNH GITHUB APP"
-                githubSyncAuthorized -> "ĐỒNG BỘ GITHUB NGAY"
-                else -> "LIÊN KẾT ĐIỆN THOẠI VỚI GITHUB"
-            }
+        val githubPullButton = Button(context).apply {
+            text = "1. TẢI DATA POOL TỪ GITHUB"
             isAllCaps = false
-            isEnabled = githubSyncConfigured
             setTextColor(primaryTextColor)
-            background = roundedGradientDrawable(
-                LOTOSIUiTheme.primaryActionGradient,
-                cyanColor,
-                13
-            )
-            setOnClickListener { onConnectGitHubSync() }
+            background = roundedGradientDrawable(LOTOSIUiTheme.primaryActionGradient, cyanColor, 13)
+            setOnClickListener { onDownloadGitHubDataPool() }
         }
         githubSyncCard.addView(
-            githubSyncButton,
+            githubPullButton,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50))
         )
         githubSyncCard.addView(
             styledText(
-                "Chu kỳ tự đồng bộ: tối đa 15 phút khi có mạng. Gói gửi chỉ gồm SQLite canonical và bằng chứng nguồn; không gửi GitHub token hoặc AI weights.",
+                "Tải bản Data Pool đã phát hành. Repository công khai không cần GitHub App Client ID.",
                 10f,
-                mutedTextColor
+                secondaryTextColor
             ),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { topMargin = dp(8) }
+                .apply { topMargin = dp(5); bottomMargin = dp(10) }
         )
+        val providerPullButton = Button(context).apply {
+            text = "2. LẤY TRỰC TIẾP TỪ NGUỒN"
+            isAllCaps = false
+            setTextColor(primaryTextColor)
+            background = roundedGradientDrawable(LOTOSIUiTheme.primaryActionGradient, sapphireColor, 13)
+            setOnClickListener { onFetchApprovedProviders() }
+        }
+        githubSyncCard.addView(
+            providerPullButton,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50))
+        )
+        githubSyncCard.addView(
+            styledText(
+                "Truy vấn các nhà cung cấp được phê duyệt; tuân thủ cooldown, chỉ lấy mã kỳ còn thiếu và đối chiếu quorum.",
+                10f,
+                secondaryTextColor
+            ),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(5); bottomMargin = dp(10) }
+        )
+        if (githubSyncAuthorized) {
+            githubSyncCard.addView(
+                styledText(
+                    "Thiết bị đã liên kết GitHub. Đồng bộ hai chiều có thể chạy theo quyền đã cấp.",
+                    10f,
+                    successColor
+                )
+            )
+        } else if (githubSyncConfigured) {
+            githubSyncCard.addView(
+                styledText(
+                    "GitHub Device Flow đã được cấu hình; liên kết thiết bị chỉ cần cho đồng bộ hai chiều/repository riêng tư.",
+                    10f,
+                    secondaryTextColor
+                )
+            )
+        }
         addCard(githubSyncCard)
 
         val storageCard = card()
@@ -2690,7 +2716,7 @@ internal class DashboardScreenRenderer(
             coverage.hasRun -> {
                 coverageCard.addView(
                     styledText(
-                        "CANONICAL TRUE ${coverage.totalCanonicalRecordCount} · THIẾU MÃ ${coverage.totalMissingDrawIdCount} · TRÙNG ${coverage.totalDuplicateDrawIdCount} · MÃ SAI ${coverage.totalInvalidDrawIdCount}",
+                        "CANONICAL TRUE ${coverage.totalCanonicalRecordCount} · BỊ LOẠI ${coverage.totalRejectedCanonicalRowCount} · THIẾU MÃ ${coverage.totalMissingDrawIdCount} · TRÙNG ${coverage.totalDuplicateDrawIdCount} · MÃ SAI ${coverage.totalInvalidDrawIdCount}",
                         11f,
                         primaryTextColor,
                         true
@@ -2761,6 +2787,34 @@ internal class DashboardScreenRenderer(
                         coverageCard.addView(
                             styledText("MÃ KỲ ĐẢO THỨ TỰ: " + slot.outOfOrderTransitions.joinToString(", "), 9f, errorColor)
                         )
+                    }
+                    if (slot.rejectedCanonicalRows.isNotEmpty()) {
+                        coverageCard.addView(
+                            styledText(
+                                "BẢN GHI BỊ CHẶN TẠI CANONICAL: ${slot.rejectedCanonicalRows.size}",
+                                9f,
+                                warningColor,
+                                true
+                            )
+                        )
+                        slot.rejectedCanonicalRows.take(20).forEach { rejected ->
+                            coverageCard.addView(
+                                styledText(
+                                    "#${rejected.drawId} · ${rejected.drawSlot}: ${rejected.reason}",
+                                    8f,
+                                    errorColor
+                                )
+                            )
+                        }
+                        if (slot.rejectedCanonicalRows.size > 20) {
+                            coverageCard.addView(
+                                styledText(
+                                    "Còn ${slot.rejectedCanonicalRows.size - 20} bản ghi bị chặn; màn hình hiển thị 20 bản ghi đầu.",
+                                    8f,
+                                    mutedTextColor
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -3137,6 +3191,33 @@ internal class DashboardScreenRenderer(
                     secondaryTextColor
                 )
             )
+        }
+        featureStoreInventory.preparationSummary?.let { summary ->
+            p3Card.addView(
+                styledText(summary, 11f, if (summary.contains("ERROR")) errorColor else cyanColor, true),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(10) }
+            )
+            featureStoreInventory.preparationDetails.take(10).forEach { detail ->
+                p3Card.addView(
+                    styledText(detail, 9f, secondaryTextColor),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(3) }
+                )
+            }
+            if (featureStoreInventory.preparationDetails.size > 10) {
+                p3Card.addView(
+                    styledText(
+                        "Hiển thị 10 / ${featureStoreInventory.preparationDetails.size} kết quả Feature Preparation.",
+                        9f,
+                        mutedTextColor
+                    )
+                )
+            }
         }
         val p3Button = Button(context).apply {
             text = if (featureStoreInventory.isLoading) "ĐANG KIỂM TRA P3..." else "KIỂM TRA FEATURE STORE (P3)"

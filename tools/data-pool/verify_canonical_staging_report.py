@@ -12,11 +12,11 @@ from typing import Any
 
 MINIMUM_DRAWS = 161
 EXPECTED_STREAMS = {
-    "POWER_6_55::EVENING",
-    "MAX_3D_PRO::EVENING",
-    "MEGA_6_45::EVENING",
-    "MAX_3D::EVENING",
-    "LOTTO_5_35::ALL_SESSIONS",
+    "POWER_6_55",
+    "MAX_3D_PRO",
+    "MEGA_6_45",
+    "MAX_3D",
+    "LOTTO_5_35",
 }
 SHA256 = re.compile(r"^[a-f0-9]{64}$")
 GIT_SHA = re.compile(r"^[a-f0-9]{40}$")

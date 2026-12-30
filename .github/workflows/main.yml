@@ -161,6 +161,9 @@ jobs:
       - name: Verify Android 11+ minimum platform
         run: gradle --no-daemon :app:verifyMinimumAndroidPlatform
 
+      - name: Run isolated BulkSourceReservoirCoordinatorTest
+        run: gradle --no-daemon :app:testDebugUnitTest --tests 'com.lotosi.app.data.BulkSourceReservoirCoordinatorTest'
+
       - name: Verify Kotlin compilation
         run: gradle --no-daemon :app:compileDebugKotlin
 
@@ -173,11 +176,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          echo "available=false" >> "$GITHUB_OUTPUT"
           run_id="$EXISTING_CAPTURE_RUN_ID"
           if [[ -z "$run_id" ]]; then
             if [[ "$CAPTURE_JOB_RESULT" != "success" ]]; then
-              echo "::error::No unexpired approved-provider live capture exists and this event is not allowed to create one."
-              exit 1
+              # Pull requests are intentionally not allowed to create new live
+              # provider captures. Absence of an optional live fixture must not
+              # block deterministic compile/unit tests or trigger provider fetches.
+              echo "::notice::No reusable live Discovery Index capture is available; live-only fixture checks will be skipped."
+              exit 0
             fi
             # Reusable workflow jobs publish their artifact on the caller run.
             run_id="$GITHUB_RUN_ID"
@@ -185,13 +192,15 @@ jobs:
           artifacts_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100")"
           artifact_id="$(jq -r '.artifacts[]? | select(.name == "LOTOSI-Live-Discovery-Index-Capture" and .expired == false) | .id' <<<"$artifacts_json" | head -n 1)"
           if [[ -z "$artifact_id" ]]; then
-            echo "::error::The selected run does not contain an unexpired LOTOSI-Live-Discovery-Index-Capture artifact."
-            exit 1
+            echo "::notice::The selected run has no unexpired live Discovery Index artifact; live-only fixture checks will be skipped."
+            exit 0
           fi
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "available=true" >> "$GITHUB_OUTPUT"
           echo "Using approved-provider live capture artifact $artifact_id from run $run_id."
 
       - name: Download the reused live Discovery Index artifact
+        if: steps.live_capture.outputs.available == 'true'
         uses: actions/download-artifact@v4
         with:
           name: LOTOSI-Live-Discovery-Index-Capture
@@ -201,12 +210,15 @@ jobs:
           path: live-index-capture
 
       - name: Build SHA-256-verified live Discovery Index test fixtures
+        if: steps.live_capture.outputs.available == 'true'
         run: python tools/source-audit/extract_live_index_fixtures.py live-index-capture app/src/test/resources/provider-fixtures/LOTOSI_Live_Discovery_Index_Fixtures.bin
 
       - name: Scan extracted live Discovery Index fixture and admission paths
+        if: steps.live_capture.outputs.available == 'true'
         run: python tools/source-audit/scan_operational_sources.py --extra-path app/src/test/resources/provider-fixtures/LOTOSI_Live_Discovery_Index_Fixtures.bin
 
       - name: Parse and reconcile exact captured provider HTML on GitHub
+        if: steps.live_capture.outputs.available == 'true'
         env:
           LOTOSI_LIVE_INDEX_FIXTURE: app/src/test/resources/provider-fixtures/LOTOSI_Live_Discovery_Index_Fixtures.bin
         run: |

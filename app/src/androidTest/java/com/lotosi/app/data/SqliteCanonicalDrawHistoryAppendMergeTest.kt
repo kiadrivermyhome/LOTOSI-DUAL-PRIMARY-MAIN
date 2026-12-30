@@ -62,6 +62,36 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
 
 
     @Test
+    fun appendMergeCanonicalizesLegacyUnpaddedDrawIdsAndEvidenceLinks() {
+        createSnapshot(listOf(draw("1437", 1_800_000_000_000L)))
+
+        val merged = repository.appendOnlyMergeFromSnapshot(snapshot)
+
+        assertEquals(1, merged.canonicalRecordsAdded)
+        assertEquals(2, merged.evidenceReferencesAdded)
+        assertEquals("01437", repository.readHistory().single().identity.drawId)
+
+        val storedDrawIds = repository.writableDatabase.rawQuery(
+            "SELECT draw_id FROM canonical_draws",
+            null
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.getString(0))
+            }
+        }
+        val storedEvidenceIds = repository.writableDatabase.rawQuery(
+            "SELECT DISTINCT draw_id FROM canonical_draw_evidence",
+            null
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.getString(0))
+            }
+        }
+        assertEquals(listOf("01437"), storedDrawIds)
+        assertEquals(listOf("01437"), storedEvidenceIds)
+    }
+
+    @Test
     fun appendsGitHubSupersetToExistingLocalHistoryWithoutReplacingOlderRows() {
         val existing = draw("01600", 1_800_000_000_000L)
         insertRows(repository.writableDatabase, listOf(existing))
@@ -184,7 +214,7 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
             database.setForeignKeyConstraintsEnabled(true)
             createSchema(database)
             insertRows(database, draws)
-            database.execSQL("PRAGMA user_version = 3")
+            database.execSQL("PRAGMA user_version = 4")
         }
     }
 

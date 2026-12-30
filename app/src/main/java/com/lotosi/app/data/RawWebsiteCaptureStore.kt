@@ -17,6 +17,12 @@ interface RawWebsiteCaptureStore {
     fun append(capture: RawWebsiteCapture): String
     fun read(captureId: String): RawWebsiteCapture?
     fun listCaptureIds(): List<String>
+    fun bodyBlobCount(): Int = 0
+    fun storageBytes(): Long = 0L
+    fun exportVerifiedFilesTo(destination: File): Int =
+        throw UnsupportedOperationException("This RAW store does not support file export.")
+    fun importVerifiedFilesFrom(sourceDirectory: File): Int =
+        throw UnsupportedOperationException("This RAW store does not support file import.")
 }
 
 class FileRawWebsiteCaptureRepository(
@@ -192,13 +198,13 @@ class FileRawWebsiteCaptureRepository(
 
     /** Physical bytes of capture metadata plus unique compressed bodies. */
     @Synchronized
-    fun storageBytes(): Long = directory.listFiles().orEmpty()
+    override fun storageBytes(): Long = directory.listFiles().orEmpty()
         .filter { it.isFile && (it.name.matches(CAPTURE_FILE) || it.name.matches(BODY_FILE)) }
         .sumOf { it.length() }
 
     /** Number of unique content-addressed compressed UNPARSED body blobs. */
     @Synchronized
-    fun bodyBlobCount(): Int = directory.listFiles().orEmpty()
+    override fun bodyBlobCount(): Int = directory.listFiles().orEmpty()
         .count { it.isFile && it.name.matches(BODY_FILE) }
 
     private fun hasBodyReference(digest: String): Boolean =
@@ -317,7 +323,7 @@ class FileRawWebsiteCaptureRepository(
 
     /** Exports every committed capture and its content-addressed body without re-encoding bytes. */
     @Synchronized
-    fun exportVerifiedFilesTo(destination: File): Int {
+    override fun exportVerifiedFilesTo(destination: File): Int {
         require(destination.isDirectory || destination.mkdirs()) {
             "Cannot create raw-capture export directory."
         }
@@ -350,7 +356,7 @@ class FileRawWebsiteCaptureRepository(
      * captures to Canonical History; IDs, metadata bytes and body bytes remain immutable.
      */
     @Synchronized
-    fun importVerifiedFilesFrom(sourceDirectory: File): Int {
+    override fun importVerifiedFilesFrom(sourceDirectory: File): Int {
         require(sourceDirectory.isDirectory) { "Incoming raw-capture directory is missing." }
         val incoming = FileRawWebsiteCaptureRepository(sourceDirectory, Long.MAX_VALUE)
         val incomingIds = incoming.listCaptureIds()

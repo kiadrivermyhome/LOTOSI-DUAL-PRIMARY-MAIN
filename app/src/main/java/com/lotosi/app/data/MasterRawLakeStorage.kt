@@ -19,9 +19,16 @@ class MasterRawLakeStorage(
     val rootDirectory = File(filesDirectory, ROOT_DIRECTORY_NAME)
     val verifiedEvidenceDirectory = File(rootDirectory, VERIFIED_EVIDENCE_DIRECTORY_NAME)
     val unparsedCaptureDirectory = File(rootDirectory, UNPARSED_CAPTURE_DIRECTORY_NAME)
+    val productRawReservoirDirectories = mapOf(
+        "MEGA_6_45" to File(unparsedCaptureDirectory, "MEGA_6_45"),
+        "POWER_6_55" to File(unparsedCaptureDirectory, "POWER_6_55"),
+        "LOTTO_5_35" to File(unparsedCaptureDirectory, "LOTTO_5_35"),
+        "MAX_3D" to File(unparsedCaptureDirectory, "MAX_3D"),
+        "MAX_3D_PRO" to File(unparsedCaptureDirectory, "MAX_3D_PRO")
+    )
 
     val immutableEvidenceRepository = FileImmutableEvidenceRepository(verifiedEvidenceDirectory)
-    val rawWebsiteCaptureRepository = FileRawWebsiteCaptureRepository(unparsedCaptureDirectory)
+    val rawWebsiteCaptureRepository = FiveProductRawReservoirStore(productRawReservoirDirectories)
 
     init {
         check(filesDirectory.isDirectory || filesDirectory.mkdirs()) {
@@ -30,6 +37,7 @@ class MasterRawLakeStorage(
         check(rootDirectory.isDirectory || rootDirectory.mkdirs()) {
             "Cannot create Master Raw Lake directory."
         }
+        rawWebsiteCaptureRepository.migrateLegacySharedDirectory(unparsedCaptureDirectory)
         migrateLegacyEvidenceDirectory(File(filesDirectory, LEGACY_EVIDENCE_DIRECTORY_NAME))
         migrateLegacyCaptureDirectory(File(filesDirectory, LEGACY_CAPTURE_DIRECTORY_NAME))
     }
@@ -61,26 +69,21 @@ class MasterRawLakeStorage(
 
     private fun migrateLegacyCaptureDirectory(legacy: File) {
         if (!legacy.isDirectory) return
-        val candidates = legacy.listFiles().orEmpty().filter { file ->
-            file.isFile && (
-                file.name.matches(Regex("[a-f0-9]{64}\\.capture")) ||
-                    file.name.matches(Regex("[a-f0-9]{64}\\.body\\.gz"))
-                )
+        val captureFiles = legacy.listFiles().orEmpty().filter { file ->
+            file.isFile && file.name.matches(Regex("[a-f0-9]{64}\\.capture"))
         }
-        if (candidates.isEmpty()) return
+        if (captureFiles.isEmpty()) return
 
-        rawWebsiteCaptureRepository.importVerifiedFilesFrom(legacy)
-        candidates.forEach { source ->
-            val target = File(unparsedCaptureDirectory, source.name)
-            check(target.isFile && equivalentCaptureFile(source, target)) {
-                "Legacy UNPARSED capture failed Master Raw Lake migration read-back: ${source.name}"
+        // Route each verified legacy capture by its embedded productId into the
+        // isolated product reservoir. Keep the legacy source untouched so a
+        // failed/partial migration can be retried without data loss.
+        rawWebsiteCaptureRepository.migrateLegacySharedDirectory(legacy)
+        captureFiles.forEach { source ->
+            val captureId = source.name.removeSuffix(".capture")
+            check(rawWebsiteCaptureRepository.read(captureId) != null) {
+                "Legacy UNPARSED capture failed product-reservoir read-back: ${source.name}"
             }
         }
-        // Delete only individually verified files. Unknown/temp files remain for recovery.
-        candidates.forEach { source ->
-            check(source.delete()) { "Cannot remove migrated legacy UNPARSED capture: ${source.name}" }
-        }
-        legacy.delete()
     }
 
     private fun equivalentEvidenceFile(left: File, right: File): Boolean = when {

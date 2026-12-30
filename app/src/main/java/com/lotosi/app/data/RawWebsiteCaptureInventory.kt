@@ -29,7 +29,7 @@ data class RawWebsiteCaptureInventoryRow(
 )
 
 object RawWebsiteCaptureInventoryPolicy {
-    const val MINIMUM_ACCEPTED_RAW_DRAW_COUNT = 199
+    const val MINIMUM_ACCEPTED_RAW_DRAW_COUNT = 200
     const val MAXIMUM_RAW_DRAW_COUNT = 200
 }
 
@@ -165,7 +165,6 @@ class RawWebsiteCaptureInventory(
             )
         }
 
-        val fileStore = store as? FileRawWebsiteCaptureRepository
         return RawWebsiteCaptureInventoryReport(
             totalStoredCaptureFiles = ids.size,
             readableCaptureCount = captures.size,
@@ -173,8 +172,8 @@ class RawWebsiteCaptureInventory(
             discoveryCaptureCount = discovery.size,
             datedResultCaptureCount = dated,
             legacyOrMissingProvenanceCount = legacy,
-            rawBodyBlobCount = fileStore?.bodyBlobCount() ?: 0,
-            rawStorageBytes = fileStore?.storageBytes() ?: 0L,
+            rawBodyBlobCount = store.bodyBlobCount(),
+            rawStorageBytes = store.storageBytes(),
             rows = rows,
             products = productCoverage
         )
