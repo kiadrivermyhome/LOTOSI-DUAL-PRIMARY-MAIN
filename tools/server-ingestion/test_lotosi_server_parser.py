@@ -352,10 +352,14 @@ class ServerParserSchemaTests(unittest.TestCase):
     def test_number_product_schema_matches_kotlin_contract(self):
         mega = parser.number_result("MEGA_6_45", ["01", "05", "10", "14", "35", "45"], None)
         self.assertEqual({"mainNumbers": ["1", "5", "10", "14", "35", "45"], "specialNumber": None}, mega)
-        power = parser.number_result("POWER_6_55", ["02", "08", "09", "11", "28", "37"], "55")
-        self.assertEqual("55", power["specialNumber"])
-        with self.assertRaises(parser.ParseError):
-            parser.number_result("POWER_6_55", ["02", "08", "09", "11", "28", "37"], "37")
+        power = parser.number_result("POWER_6_55", ["02", "08", "09", "11", "28", "37"], None)
+        self.assertEqual(
+            {"mainNumbers": ["2", "8", "9", "11", "28", "37"], "specialNumber": None},
+            power,
+        )
+        # Legacy/provider Jackpot 2 metadata is ignored, never stored in Power payload.
+        legacy_power = parser.number_result("POWER_6_55", ["02", "08", "09", "11", "28", "37"], "55")
+        self.assertEqual(power, legacy_power)
         lotto = parser.number_result("LOTTO_5_35", ["05", "07", "26", "28", "35"], "05")
         self.assertEqual("5", lotto["specialNumber"])  # Lotto bonus may overlap a main number.
         with self.assertRaises(parser.ParseError):
