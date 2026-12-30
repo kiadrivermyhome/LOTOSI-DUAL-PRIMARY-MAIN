@@ -925,14 +925,14 @@ class BulkSourceReservoirCoordinator(
                     capture.identity.productId == product.productId
             }
             .groupBy { requireNotNull(it.identity).canonicalized() }
-        identities.forEach { identity ->
-            val destination = capturesByIdentity[identity] ?: return@forEach
+        identities.forEach identityLoop@ { identity ->
+            val destination = capturesByIdentity[identity] ?: return@identityLoop
             val storedExact = persistedExactByIdentity[identity.canonicalized()].orEmpty()
-            storedExact.forEach { stored ->
-                val source = stored.source ?: return@forEach
-                if (source in destination) return@forEach
+            storedExact.forEach captureLoop@ { stored ->
+                val source = stored.source ?: return@captureLoop
+                if (source !in PrimarySource.ACTIVE_PRIMARY_SOURCES || source in destination) return@captureLoop
                 if (HttpAgeHeaderValidator.inspect(stored.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
-                    return@forEach
+                    return@captureLoop
                 }
                 val parsed = parser.parseDiscovery(
                     source = source,
