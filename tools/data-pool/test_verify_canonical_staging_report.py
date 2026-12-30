@@ -92,19 +92,19 @@ class CanonicalStagingProvenanceTests(unittest.TestCase):
 
     def test_rejects_missing_or_extra_stream(self):
         report = ready_report()
-        report["streams"].pop("LOTTO_5_35::ALL_SESSIONS")
+        report["streams"].pop("LOTTO_5_35")
         with self.assertRaisesRegex(validator.StagingReportRejected, "coverage mismatch"):
             self.verify(report)
 
     def test_rejects_latest_true_id_older_than_latest_observed_id(self):
         report = ready_report()
-        report["streams"]["LOTTO_5_35::ALL_SESSIONS"]["latestTrueDrawId"] = "00160"
+        report["streams"]["LOTTO_5_35"]["latestTrueDrawId"] = "00160"
         with self.assertRaisesRegex(validator.StagingReportRejected, "does not equal"):
             self.verify(report)
 
     def test_rejects_stale_160_true_window(self):
         report = ready_report()
-        row = report["streams"]["MEGA_6_45::EVENING"]
+        row = report["streams"]["MEGA_6_45"]
         row["latestContiguousTrueDrawCount"] = 160
         row["quorumWindowReady"] = False
         with self.assertRaisesRegex(validator.StagingReportRejected, "fewer than 161"):
