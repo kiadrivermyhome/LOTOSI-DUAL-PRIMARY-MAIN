@@ -398,7 +398,6 @@ Files đã xác định:
 - Checkpoint: append-only, content-addressed, hash + read-back.
 - Receipt: append-only journal keyed by run ID.
 - Admission/Pipeline: `AdmittedNeuralTrainingPipeline` kiểm tra admission và liên hệ snapshot/feature/checkpoint/receipt; AppContainer wiring hiện phải được xem cùng executor implementation để kết luận có trainer thật hay không.
-
 ### 10.5 Các đường chưa được chứng minh – bắt buộc truy vết tiếp
 
 1. Mọi caller của `RawWebsiteCaptureClient` và mọi đường fetch thay thế.
@@ -798,7 +797,6 @@ Test dùng `required.drop(1)` trên `Set`, sau đó giả định phần tử b�
 - Dùng `productIds.toSet()` riêng cho expected membership.
 - Tạo duplicate case bằng cách bỏ MEGA khỏi list rồi thêm MEGA hai lần.
 - Giữ nguyên production barrier implementation.
-
 **Trạng thái sau sửa:** code test đã cập nhật; chưa chạy lại targeted test. Chưa tuyên bố PASS. Giai đoạn này chưa chứng minh barrier được wire vào production.
 
 
@@ -1156,3 +1154,45 @@ Exact dated-result response đã được lưu vào RAW với role `DATED_RESULT
 - Không refetch capture đã lưu; không thay đổi cooldown/one-shot gate.
 - Không chạy test/CI; không merge PR52; không sửa main.
 - Chưa có bằng chứng runtime/test xác nhận hành vi mới; trạng thái là CODE UPDATED / NOT TESTED.
+
+---
+
+## 31. PR52 – audit sequencing exact RAW và trạng thái Git (30/12/2026)
+
+**Trạng thái: BLOCKER CONFIRMED – chưa sửa runtime; không chạy test/CI.**
+
+### 31.1 Trạng thái PR tại lần kiểm tra này
+- PR #52: OPEN, `merged=false`.
+- HEAD: `93af10857ba1a2eca4beff05109c0dcae26a22af`.
+- GitHub hiện báo `mergeable=true`; trạng thái trước đó `mergeable=false` đã thay đổi. Đây chỉ là metadata mergeability của GitHub, không phải nghiệm thu kỹ thuật.
+- Main không được sửa; PR không được merge.
+
+### 31.2 Vị trí sequencing defect đã xác nhận
+Đọc lại `BulkSourceReservoirCoordinator.kt` tại HEAD trên:
+- `run()` chỉ có global barrier cho `collectRawIntake()` discovery captures.
+- Sau barrier, `collectProduct()` được gọi lần lượt từng product.
+- Trong `collectProduct()`, candidate identity được tạo từ discovery captures và persisted exact RAW được replay offline trước vòng identity.
+- Tuy nhiên, bên trong vòng `identities.forEachIndexed`, code gọi `TwoOfThreeVerifier().verify(...)` trước; nếu chưa đủ quorum mới chạy vòng exact lookup và `fetchSource(..., DATED_RESULT, identity)`.
+- Do đó, product hiện tại có thể vào result quorum trong khi exact dated-result RAW của product tiếp theo chưa được intake. Exact response vẫn được persist trước parser nhờ RAW runner, nhưng thứ tự toàn cục RAW-before-Quorum chưa được bảo đảm.
+
+### 31.3 Điều kiện kỹ thuật trước khi sửa
+Không chuyển nguyên vòng exact lookup lên đầu một cách máy móc: danh sách exact lookup phụ thuộc vào identity đã được chuẩn hóa từ discovery captures và metadata date/slot đã chọn duy nhất. Cần tách logic hiện có thành hàm thuần/plan builder dùng chung để tránh hai implementation metadata-resolution khác nhau.
+
+Thiết kế triển khai:
+1. Tách bước discovery replay + candidate normalization + source vote + unique date/slot selection thành `buildExactRawLookupPlan(task, persistedDiscoveryRaw)`; bước này chỉ parse RAW cục bộ, không ghi Evidence, không gọi verifier, không gọi ManualRefresh.
+2. Tạo request plan toàn cục cho đủ 5 product streams. Mỗi item phải giữ productId, canonical natural Draw ID, resolved date/slot, source và lý do eligibility.
+3. Chạy exact RAW intake toàn cục trên plan, dùng lại persisted DATED_RESULT RAW trước; giữ nguyên exact one-shot gate, cooldown, daily limit, historical suppression và endpoint resolver. Mọi network response phải đi qua `RawWebsiteCaptureRunner.fetch(..., DATED_RESULT, identity)`.
+4. Ghi terminal receipt cho mọi planned request, phân biệt `PERSISTED`, `REUSED`, `SUPPRESSED`, `COOLDOWN`, `ROUTE_REJECTED`, `UNAVAILABLE`, `INVALID`, `FAILED`. Không coi trạng thái terminal là capture thành công.
+5. Chỉ khi cả 5 product có exact-stage terminal receipts mới gọi `collectProduct()` ở chế độ replay-only. Tắt network exact lookup bên trong `collectProduct()`; mọi verifier và Evidence/Canonical admission chỉ chạy sau barrier.
+6. Không thay đổi logic metadata vote, source independence, result quorum 2/4, session handling Lotto hoặc Canonical admission.
+
+### 31.4 Rủi ro và kiểm soát
+- Phải giữ nguyên semantics của `ExactDrawLookupGate`: không mở lại request đã attempted.
+- Phải xử lý product không có candidate identity như stage terminal với 0 planned exact requests; không để barrier treo.
+- Exact RAW parse/replay phải xác nhận product + natural Draw ID + date + slot; không bind metadata bằng phỏng đoán.
+- VietVuDanh NDJSON hiện được replay từ DISCOVERY_INDEX; không tạo exact request cho nguồn này nếu logic hiện tại quy định nó đã được kiểm tra.
+- Không append parsed Evidence trong plan/intake stage.
+- Không gọi `TwoOfThreeVerifier` hoặc `ManualRefreshRunner.refresh()` trước global exact barrier.
+- Không chạy test/CI, không fetch provider data, không merge PR52, không sửa main.
+
+**Kết luận:** đã xác nhận chính xác điểm gọi verifier nằm trước exact lookup trong mỗi product loop. Đây là sequencing defect còn mở; mục 31 chỉ ghi nhận audit và thiết kế refactor, không tuyên bố đã sửa hoặc PASS.
