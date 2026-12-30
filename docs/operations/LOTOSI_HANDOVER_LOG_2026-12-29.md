@@ -1071,3 +1071,59 @@ B1.4 repository-wide caller scan for HTTP fetch, RAW append/import/export, Evide
 - Commit: 5caf85256ed3e36d3adcd556045a702a82fd4df3.
 - Chưa chạy test/CI theo chỉ đạo. Cần kiểm tra các test/fixture khởi tạo adapter không có store và xác nhận production wiring; không đánh dấu PASS.
 - Không thay đổi provider, endpoint, Draw ID, quorum, thuật toán, AI weights hoặc Canonical data.
+
+---
+
+## 29. PR52 – xác minh RAW wiring và phân tích barrier exact-result (30/12/2026)
+
+**Trạng thái: AUDIT CONFIRMED – sequencing defect còn mở; chưa có code runtime mới trong mục này.**
+
+### 29.1 Production RAW store wiring
+
+Đã đọc `app/src/main/java/com/lotosi/app/AppContainer.kt` tại branch `fix/draw-sequence-main-six-only`.
+
+- `masterRawLakeStorage.rawWebsiteCaptureRepository` là RAW repository dùng chung.
+- `RawWebsiteCaptureClient(captureStore = rawWebsiteCaptureRepository)` được tạo từ repository này.
+- `HttpPrimarySourceAdapter(..., rawCaptureStore = rawWebsiteCaptureRepository)` nhận cùng repository.
+- `BulkSourceReservoirCoordinator` nhận `RawWebsiteCaptureClientRunner(rawWebsiteCaptureClient)`.
+
+Kết luận giới hạn: **production wiring có inject RAW store vào các đường trên**. Điều này không chứng minh mọi caller/fetch đều đã đi qua RAW-first; từng call path vẫn phải audit riêng.
+
+### 29.2 Barrier hiện tại chưa bao phủ exact dated-result fetch
+
+Đã đọc `BulkSourceReservoirCoordinator.kt` tại HEAD `4672b142db8b3a76fea3bce37906a2e7f3831875`.
+
+- `run()` thực hiện discovery RAW intake cho 5 product tasks và kiểm tra `FiveProductRawIntakeBarrier`.
+- Sau barrier, `run()` gọi `collectProduct()` tuần tự theo từng sản phẩm.
+- Bên trong `collectProduct()`, discovery RAW được replay/parse; sau đó từng identity được đưa vào `TwoOfThreeVerifier().verify(...)`.
+- Nếu chưa đạt quorum, exact dated-result request có thể được thực hiện ngay trong vòng identity của sản phẩm hiện tại qua `fetchSource(..., DATED_RESULT, identity)`.
+- Vì thế, quorum của sản phẩm trước có thể chạy trước khi exact RAW fetch của sản phẩm sau hoàn tất. Barrier hiện tại chỉ chứng minh terminal discovery-intake outcomes cho 5 product streams, không chứng minh global exact-RAW completion.
+
+### 29.3 Thiết kế sửa bắt buộc trước khi triển khai
+
+Không thêm một barrier giả hoặc chỉ đổi tên Phase 2. Cần tách state/stage có dữ liệu rõ ràng:
+
+1. `DiscoveryIntakeStage`: chỉ persist/reuse discovery RAW cho cả 5 product streams.
+2. `DiscoveryReplayPlanStage`: replay RAW offline, xác định candidate natural Draw IDs và source-proven date/slot; không gọi Quorum, Evidence admission hoặc Canonical.
+3. `ExactRawIntakeStage`: gom các exact lookup requests hợp lệ từ toàn bộ 5 sản phẩm; áp dụng nguyên vẹn `ExactDrawLookupGate`, source cooldown, historical suppression và daily limit; persist mọi response vào RAW trước parser.
+4. `VerificationAdmissionStage`: chỉ sau khi exact RAW stage terminal cho toàn bộ 5 sản phẩm mới parse exact responses, chạy result quorum và metadata quorum, persist Evidence và gọi ManualRefresh.
+
+Mỗi stage cần receipt theo product/source/request identity, phân biệt:
+- fetched and persisted;
+- reused persisted RAW;
+- intentionally suppressed by policy/cooldown;
+- route rejected;
+- unavailable/invalid;
+- stage failure.
+
+Không được coi cooldown/unavailable là một capture thành công; barrier chỉ xác nhận stage đã có terminal receipt, còn completeness/eligibility phải báo cáo riêng.
+
+### 29.4 Guardrails
+
+- Không đổi 4 approved sources, quorum 2/4, endpoint policy, Draw ID contract hoặc payload schema.
+- Không refetch RAW đã tồn tại; giữ anti-bot/cooldown và exact lookup one-shot semantics.
+- Không ghi Evidence/Canonical trong Discovery Replay hoặc Exact RAW intake stages.
+- Không chạy test/CI theo chỉ đạo hiện tại; không merge PR52; không sửa main.
+- Sau refactor, bổ sung test chứng minh không có Quorum/ManualRefresh call trước global exact-RAW barrier; chỉ chạy khi chủ dự án cho phép.
+
+**Kết luận:** AppContainer RAW store wiring đã được xác nhận. Global exact-RAW-before-quorum chưa đạt. Đây là blocker kế tiếp của PR52 và phải được sửa bằng staged orchestration thực, không được báo PASS dựa trên discovery barrier hiện tại.
