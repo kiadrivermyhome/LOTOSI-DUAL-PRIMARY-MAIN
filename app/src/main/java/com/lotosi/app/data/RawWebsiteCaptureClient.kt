@@ -77,6 +77,11 @@ class RawWebsiteCaptureClient(
         if (!isValidRawCaptureProvenance(source, productId, role, identity)) {
             return@withContext RawWebsiteFetchResult.Failure("Raw capture provenance is incomplete or inconsistent.")
         }
+        if (captureStore == null) {
+            return@withContext RawWebsiteFetchResult.Failure(
+                "RAW persistence is required; refusing an unpersisted provider response."
+            )
+        }
         capture(url, source, productId, role, identity)
     }
 
@@ -140,8 +145,21 @@ class RawWebsiteCaptureClient(
                         role = role,
                         identity = identity
                     )
-                    captureStore?.append(capture)
-                    return RawWebsiteFetchResult.Success(capture)
+                    val store = captureStore
+                        ?: return RawWebsiteFetchResult.Failure("RAW persistence is required.")
+                    val captureId = store.append(capture)
+                    val persisted = store.read(captureId)
+                        ?: return RawWebsiteFetchResult.Failure("RAW read-back verification failed.")
+                    if (persisted.sha256 != capture.sha256 ||
+                        !persisted.body.contentEquals(capture.body) ||
+                        persisted.productId != productId ||
+                        persisted.source != source ||
+                        persisted.role != role ||
+                        persisted.identity != identity
+                    ) {
+                        return RawWebsiteFetchResult.Failure("RAW read-back provenance or content mismatch.")
+                    }
+                    return RawWebsiteFetchResult.Success(persisted)
                 }
             } catch (error: Exception) {
                 return RawWebsiteFetchResult.Failure("Tải dữ liệu thô thất bại: ${error.message ?: error.javaClass.simpleName}")

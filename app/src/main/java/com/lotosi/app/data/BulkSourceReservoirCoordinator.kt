@@ -1168,7 +1168,9 @@ class BulkSourceReservoirCoordinator(
         identity: com.lotosi.app.domain.DrawIdentity?
     ): PrimarySourceHttpResult {
         val rawClient = rawCaptureClient
-            ?: return httpFetcher.fetch(source, url)
+            ?: return PrimarySourceHttpResult.Unavailable(
+                "RAW capture client is required; direct HTTP fallback is disabled."
+            )
         return when (val raw = rawClient.fetch(url, source, productId, role, identity)) {
             is RawWebsiteFetchResult.Success -> PrimarySourceHttpResult.Success(
                 PrimarySourceHttpResponse(
