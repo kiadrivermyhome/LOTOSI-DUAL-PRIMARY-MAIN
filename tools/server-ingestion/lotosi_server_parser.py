@@ -828,7 +828,7 @@ def _audit_from_receipt(value: dict[str, Any]) -> DrawAudit:
                 for source, ids in row.get("evidence_record_ids_by_source", {}).items()
             },
             detail=row.get("detail", ""),
-            metadata_status=row.get("metadata_status", "PENDING"),
+            metadata_status=row.get("metadata_status", "TRUE"),
             metadata_agreeing_sources=tuple(row.get("metadata_agreeing_sources", [])),
             metadata_unusable_sources=tuple(row.get("metadata_unusable_sources", [])),
         )
