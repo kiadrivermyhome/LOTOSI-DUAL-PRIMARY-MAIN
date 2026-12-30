@@ -67,6 +67,29 @@ class TrainingAdmissionPolicyTest {
         assertFalse(decision.eligible)
     }
 
+    @Test fun conflictingMetadataForSameOfficialDrawIdBlocksAdmission() {
+        val conflicting = observation(PrimarySource.XSKT_COM_VN).copy(
+            identity = identity.copy(drawAt = Instant.parse("2026-12-03T11:00:00Z"))
+        )
+        val decision = policy.evaluate(request(observations = listOf(
+            observation(PrimarySource.XSKT_COM_VN), conflicting,
+            observation(PrimarySource.MINH_CHINH)
+        )))
+        assertFalse(decision.eligible)
+        assertEquals(setOf(PrimarySource.XSKT_COM_VN), decision.rejectedSources)
+    }
+
+    @Test fun resultQuorumDoesNotOverrideMetadataMismatch() {
+        val mismatched = observation(PrimarySource.XSKT_COM_VN).copy(
+            identity = identity.copy(drawSlot = "DAY_13")
+        )
+        val decision = policy.evaluate(request(observations = listOf(
+            mismatched, observation(PrimarySource.MINH_CHINH)
+        )))
+        assertFalse(decision.eligible)
+        assertEquals(setOf(PrimarySource.XSKT_COM_VN), decision.rejectedSources)
+    }
+
     @Test fun schemaFailureBlocksAdmission() {
         val decision = policy.evaluate(request(payload = LotteryResultPayload.NumberDraw(
             "MEGA_6_45", listOf("1", "2", "3", "4", "5")
