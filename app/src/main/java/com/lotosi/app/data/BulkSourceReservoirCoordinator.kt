@@ -105,6 +105,21 @@ class BulkSourceReservoirCoordinator(
 
             val startedAt = clock.instant()
             publishEvent(UpdateAllGamesEvent.RunStarted(tasks, startedAt))
+            // Phase 1: persist RAW responses for all five products before any parsing/admission.
+            val intakeResults = tasks.mapIndexed { index, task ->
+                publishEvent(UpdateAllGamesEvent.SessionStarted(task, index + 1, tasks.size))
+                withContext(Dispatchers.IO) { collectRawIntake(task) }
+                    .also { result -> if (result.captureIds.isNotEmpty()) dataChangedDuringRun = true }
+            }
+            val intakeBarrier = FiveProductRawIntakeBarrier(tasks.map { it.rowId }.toSet())
+            if (!intakeBarrier.isOpen(intakeResults)) {
+                val missing = intakeBarrier.missingProductIds(intakeResults).sorted()
+                val reason = "RAW_INTAKE_BARRIER_CLOSED: missing/non-terminal products=" + missing.joinToString()
+                publishEvent(UpdateAllGamesEvent.Rejected(reason))
+                return UpdateAllGamesRunResult.Rejected(reason)
+            }
+
+            // Phase 2: replay persisted RAW captures, then parse/reconcile/admit.
             var allCounts = UpdateAllGamesCounts()
             var completed = 0
             var allRemaining = 0
@@ -201,6 +216,97 @@ class BulkSourceReservoirCoordinator(
             )
             else -> current
         }
+    }
+
+    /**
+     * Phase-one RAW-only intake. No parsing, Evidence persistence, quorum or
+     * Canonical write is allowed in this method. Existing captures are reused.
+     */
+    private suspend fun collectRawIntake(task: UpdateAllGamesTask): RawIntakeResult {
+        val product = LotteryProduct.entries.singleOrNull { it.productId == task.productId }
+            ?: return RawIntakeResult(task.productId, true, emptySet(), emptyMap(), "Unknown product")
+        val querySlot = if (product.productId == "LOTTO_5_35") {
+            DatasetSnapshotScope.ALL_SESSIONS
+        } else task.drawSlot
+        val outcomes = linkedMapOf<String, String>()
+        val captureIds = linkedSetOf<String>()
+        val persisted = try {
+            rawCaptureRunner.readDiscoveryCaptures(product.productId)
+        } catch (error: Exception) {
+            return RawIntakeResult(
+                productId = product.productId,
+                terminal = true,
+                captureIds = emptySet(),
+                sourceOutcomes = mapOf("RAW_STORE" to "READ_FAILED"),
+                failureReason = error.message ?: error.javaClass.simpleName
+            )
+        }
+        val existingBySource = persisted.groupBy { it.source }
+        for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
+            val existing = existingBySource[source].orEmpty()
+            if (existing.isNotEmpty()) {
+                existing.forEach { captureIds += it.captureId }
+                outcomes[source.name] = "REUSED_RAW:${existing.size}"
+                if (source != PrimarySource.VIETVUDANH_GITHUB) {
+                    sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
+                }
+                continue
+            }
+            if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
+                outcomes[source.name] = "COOLDOWN_NO_FETCH"
+                continue
+            }
+            if (!sourceIndexPollingGate.tryBeginInitialBootstrap(product.productId, source, clock.millis())) {
+                outcomes[source.name] = "BOOTSTRAP_ALREADY_CLAIMED"
+                continue
+            }
+            val route = if (source == PrimarySource.VIETVUDANH_GITHUB) {
+                PrimarySourceEndpointResolution.Resolved(VietVuDanhJsonlParser.urlFor(product.productId))
+            } else {
+                PrimarySourceEndpointResolver.resolveDiscovery(
+                    source = source,
+                    productId = product.productId,
+                    localDate = null,
+                    drawSlot = querySlot
+                )
+            }
+            when (route) {
+                is PrimarySourceEndpointResolution.Rejected ->
+                    outcomes[source.name] = "ROUTE_REJECTED:${route.reason}"
+                is PrimarySourceEndpointResolution.Resolved -> {
+                    val result = try {
+                        rawCaptureRunner.fetch(
+                            url = route.url,
+                            source = source,
+                            productId = product.productId,
+                            role = RawWebsiteCaptureRole.DISCOVERY_INDEX,
+                            identity = null
+                        )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        RawWebsiteFetchResult.Failure(error.message ?: error.javaClass.simpleName)
+                    }
+                    when (result) {
+                        is RawWebsiteFetchResult.Success -> {
+                            captureIds += result.capture.captureId
+                            outcomes[source.name] = "RAW_CAPTURED"
+                            sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
+                        }
+                        is RawWebsiteFetchResult.Failure -> {
+                            outcomes[source.name] = "RAW_INTAKE_UNAVAILABLE:${result.reason}"
+                            sourceIndexPollingGate.markSourceThrottled(source, clock.millis())
+                        }
+                    }
+                }
+            }
+        }
+        return RawIntakeResult(
+            productId = product.productId,
+            terminal = true,
+            captureIds = captureIds,
+            sourceOutcomes = outcomes
+        )
     }
 
     private suspend fun collectProduct(
