@@ -580,7 +580,7 @@ class CreateDatasetSnapshotUseCase(
                     ?: return rejected("Snapshot evidence is missing or failed immutable-store integrity verification.")
                 val observation = stored.observation
                 if (observation.source != source ||
-                    !observation.identity.identifiesSameScheduledDraw(row.identity) ||
+                    !observation.identity.hasSameOfficialDrawId(row.identity) ||
                     observation.normalizedResult != expectedResult
                 ) {
                     return rejected("Snapshot evidence metadata does not match its canonical draw.")
