@@ -704,61 +704,87 @@ def representative_source_observation(rows: list[ParsedDraw]) -> ParsedDraw:
 
 
 def verify_reconciliation(records: list[ParsedDraw]) -> list[DrawAudit]:
-    by_key: dict[tuple[str, str, str, str], list[ParsedDraw]] = defaultdict(list)
+    # Result votes are grouped by the official product-scoped mã kỳ only.
+    # Date/session metadata is reconciled independently and never splits result quorum.
+    by_draw: dict[tuple[str, str], list[ParsedDraw]] = defaultdict(list)
     for row in records:
         if row.source not in ACTIVE_SOURCES:
             raise ParseError(f"Inactive source in parsed observations: {row.source}")
-        by_key[row.key].append(row)
+        by_draw[(row.product_id, row.draw_id)].append(row)
     audits: list[DrawAudit] = []
-    for key in sorted(by_key):
-        rows = by_key[key]
+    for key in sorted(by_draw):
+        rows = by_draw[key]
         by_source: dict[str, list[ParsedDraw]] = defaultdict(list)
         for row in rows:
             by_source[row.source].append(row)
+
+        # A source may cast one result vote only when all of its repeated
+        # observations for this official Draw ID agree on the normalized payload.
         unusable = {
             source for source, source_rows in by_source.items()
             if len({r.normalized_result for r in source_rows}) > 1
         }
         usable = {
-            source: representative_source_observation(rows_for_source)
-            for source, rows_for_source in by_source.items()
-            if source not in unusable
+            source: representative_source_observation(source_rows)
+            for source, source_rows in by_source.items() if source not in unusable
         }
         result_groups: dict[str, list[str]] = defaultdict(list)
         for source, row in usable.items():
             result_groups[row.normalized_result].append(source)
         quorum_groups = [sources for sources in result_groups.values() if len(set(sources)) >= 2]
         if quorum_groups:
-            agreeing_sources = set(max(quorum_groups, key=lambda items: len(set(items))))
-            dissenting_sources = set(usable) - agreeing_sources
-            selected = next(row for row in usable.values() if row.normalized_result == next(
-                norm for norm, sources in result_groups.items() if set(sources) == agreeing_sources
-            ))
-            status = "TRUE"
-            result = selected.result
-            detail = "Exact identity + normalized payload matched by at least two active approved sources; training remains separately gated."
+            winning_sources = set(max(quorum_groups, key=lambda items: len(set(items))))
+            agreeing_sources = winning_sources
+            dissenting_sources = set(usable) - winning_sources
+            winning_result = next(norm for norm, sources in result_groups.items() if set(sources) == winning_sources)
+            selected = next(row for row in usable.values() if row.normalized_result == winning_result)
+            status, result = "TRUE", selected.result
+            detail = "Result quorum: product + official Draw ID + normalized payload matched by at least two active approved sources."
         else:
-            distinct_results = {r.normalized_result for r in usable.values()}
+            distinct_results = {row.normalized_result for row in usable.values()}
             if len(distinct_results) >= 2:
-                # Match the Kotlin TwoOfThreeVerifier: without a matching pair,
-                # no source is labelled dissenting because no majority exists.
                 status, agreeing_sources, dissenting_sources, result = "CONFLICT", set(), set(), None
-                detail = "No matching pair among available active approved sources."
+                detail = "No matching result pair for this official product-scoped Draw ID."
             else:
                 status, agreeing_sources, dissenting_sources, result = "PENDING", set(), set(), None
-                detail = "Fewer than two matching active approved sources are available."
+                detail = "Fewer than two matching active approved sources are available for this official Draw ID."
+
+        # Metadata votes are independent from result votes. A source with
+        # multiple date/session variants is unusable for metadata only.
+        metadata_by_source = {
+            source: {(row.draw_date, row.draw_slot) for row in source_rows}
+            for source, source_rows in by_source.items()
+        }
+        metadata_unusable = {source for source, variants in metadata_by_source.items() if len(variants) != 1}
+        metadata_groups: dict[tuple[str, str], set[str]] = defaultdict(set)
+        for source, variants in metadata_by_source.items():
+            if source not in metadata_unusable:
+                metadata_groups[next(iter(variants))].add(source)
+        metadata_winners = [variant for variant, sources in metadata_groups.items() if len(sources) >= 2]
+        if len(metadata_winners) == 1:
+            selected_date, selected_slot = metadata_winners[0]
+            metadata_status = "TRUE"
+            metadata_agreeing = tuple(sorted(metadata_groups[metadata_winners[0]]))
+        elif len(metadata_winners) > 1:
+            selected_date, selected_slot = "", ""
+            metadata_status, metadata_agreeing = "CONFLICT", ()
+        else:
+            selected_date, selected_slot = "", ""
+            metadata_status, metadata_agreeing = "PENDING", ()
+
         record_ids = {
-            source: tuple(sorted({r.evidence_record_id for r in source_rows}))
+            source: tuple(sorted({row.evidence_record_id for row in source_rows}))
             for source, source_rows in by_source.items()
         }
         audits.append(DrawAudit(
-            product_id=key[0], draw_id=key[1], draw_date=key[2], draw_slot=key[3], status=status,
-            agreeing_sources=tuple(sorted(agreeing_sources)), dissenting_sources=tuple(sorted(dissenting_sources)),
-            unusable_sources=tuple(sorted(unusable)), observed_sources=tuple(sorted(by_source)),
-            result=result, evidence_record_ids_by_source=record_ids, detail=detail,
+            product_id=key[0], draw_id=key[1], draw_date=selected_date, draw_slot=selected_slot,
+            status=status, agreeing_sources=tuple(sorted(agreeing_sources)),
+            dissenting_sources=tuple(sorted(dissenting_sources)), unusable_sources=tuple(sorted(unusable)),
+            observed_sources=tuple(sorted(by_source)), result=result,
+            evidence_record_ids_by_source=record_ids,
+            detail=detail + f" Metadata quorum={metadata_status}; metadata-conflicting sources={sorted(metadata_unusable)}.",
         ))
     return audits
-
 
 
 def _audit_identity_key(audit: DrawAudit) -> str:
