@@ -111,7 +111,7 @@ class BulkSourceReservoirCoordinator(
                 withContext(Dispatchers.IO) { collectRawIntake(task) }
                     .also { result -> if (result.captureIds.isNotEmpty() && result.sourceOutcomes.values.any { it == "RAW_CAPTURED" }) dataChangedDuringRun = true }
             }
-            val intakeBarrier = FiveProductRawIntakeBarrier(tasks.map { it.rowId }.toSet())
+            val intakeBarrier = FiveProductRawIntakeBarrier(tasks.map { it.productId }.toSet())
             if (!intakeBarrier.isOpen(intakeResults)) {
                 val missing = intakeBarrier.missingProductIds(intakeResults).sorted()
                 val reason = "RAW_INTAKE_BARRIER_CLOSED: missing/non-terminal products=" + missing.joinToString()
