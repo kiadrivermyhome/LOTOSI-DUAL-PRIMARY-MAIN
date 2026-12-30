@@ -112,6 +112,9 @@ class DrawAudit:
     result: dict[str, Any] | None
     evidence_record_ids_by_source: dict[str, tuple[str, ...]]
     detail: str
+    metadata_status: str = "PENDING"
+    metadata_agreeing_sources: tuple[str, ...] = ()
+    metadata_unusable_sources: tuple[str, ...] = ()
 
 
 def sha256(data: bytes) -> str:
@@ -783,6 +786,9 @@ def verify_reconciliation(records: list[ParsedDraw]) -> list[DrawAudit]:
             observed_sources=tuple(sorted(by_source)), result=result,
             evidence_record_ids_by_source=record_ids,
             detail=detail + f" Metadata quorum={metadata_status}; metadata-conflicting sources={sorted(metadata_unusable)}.",
+            metadata_status=metadata_status,
+            metadata_agreeing_sources=metadata_agreeing,
+            metadata_unusable_sources=tuple(sorted(metadata_unusable)),
         ))
     return audits
 
@@ -822,6 +828,9 @@ def _audit_from_receipt(value: dict[str, Any]) -> DrawAudit:
                 for source, ids in row.get("evidence_record_ids_by_source", {}).items()
             },
             detail=row.get("detail", ""),
+            metadata_status=row.get("metadata_status", "PENDING"),
+            metadata_agreeing_sources=tuple(row.get("metadata_agreeing_sources", [])),
+            metadata_unusable_sources=tuple(row.get("metadata_unusable_sources", [])),
         )
     except (KeyError, TypeError, AttributeError) as exc:
         raise ParseError("Persisted reconciliation receipt has an invalid audit schema.") from exc
