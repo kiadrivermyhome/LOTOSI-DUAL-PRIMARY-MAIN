@@ -94,15 +94,12 @@ class TwoOfThreeVerifier { // Compatibility name; this verifier implements the 2
             .filterValues { keys -> keys.filterNotNull().distinct().size > 1 }
             .keys
 
-        val usableBySource = groupedBySource.filterKeys { it !in unusable }
-        val normalizedResultBySource = usableBySource.mapValues { (_, rows) ->
-            requireNotNull(
-                LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
-                    expectedIdentity.productId,
-                    rows.first().normalizedResult
-                )
-            )
-        }
+        val normalizedResultBySource = normalizedKeysBySource
+            .filterKeys { it !in unusable }
+            .mapNotNull { (source, keys) ->
+                keys.filterNotNull().firstOrNull()?.let { source to it }
+            }
+            .toMap()
 
         val resultGroups = normalizedResultBySource.entries.groupBy { it.value }
         // A 2–2 split is not a valid quorum: two incompatible pairs do not
