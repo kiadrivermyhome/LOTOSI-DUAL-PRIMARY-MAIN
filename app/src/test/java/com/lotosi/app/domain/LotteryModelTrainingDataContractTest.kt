@@ -29,15 +29,12 @@ class LotteryModelTrainingDataContractTest {
 
         val power = LotteryModelTrainingTargetEncoder.encodeNumber(
             LotteryResultPayload.NumberDraw(
-                "POWER_6_55", listOf("1", "2", "3", "4", "5", "6"), "7"
+                "POWER_6_55", listOf("1", "2", "3", "4", "5", "6")
             )
         )
         assertEquals(55, power.main.candidateMax)
         assertEquals(6, power.main.values.sum())
-        assertEquals("SPECIAL", power.special?.channelId)
-        assertEquals(55, power.special?.candidateMax)
-        assertEquals(1, power.special?.values?.sum())
-        assertEquals(1, power.special?.values?.get(6))
+        assertEquals(null, power.special)
 
         // LOTTO BONUS is a separate channel and is allowed to repeat MAIN.
         val lotto = LotteryModelTrainingTargetEncoder.encodeNumber(
@@ -117,7 +114,7 @@ class LotteryModelTrainingDataContractTest {
                 productId, (1..6).map { (it + index * 6).toString() }
             )
             "POWER_6_55" -> LotteryResultPayload.NumberDraw(
-                productId, (1..6).map { it.toString() }, "55"
+                productId, (1..6).map { it.toString() }
             )
             "LOTTO_5_35" -> LotteryResultPayload.NumberDraw(
                 productId, listOf("1", "8", "15", "22", "29"), "1"
