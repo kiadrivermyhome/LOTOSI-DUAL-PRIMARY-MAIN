@@ -429,6 +429,9 @@ class DataPoolBuilderTest(unittest.TestCase):
         }
         self.assertEqual(20, sum(len(values) for values in payload.values()))
         self.assertTrue(pool._payload_is_valid("MAX_3D", "THREE_DIGIT_DRAW", json.dumps(payload)))
+        ordered_payload = {key: list(values) for key, values in payload.items()}
+        ordered_payload["SPECIAL"] = ["002", "001"]
+        self.assertTrue(pool._payload_is_valid("MAX_3D", "THREE_DIGIT_DRAW", json.dumps(ordered_payload)))
 
     def test_three_digit_draw_rejects_any_count_other_than_twenty_lots(self):
         payload = {
