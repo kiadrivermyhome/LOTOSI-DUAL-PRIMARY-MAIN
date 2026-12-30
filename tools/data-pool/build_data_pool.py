@@ -38,12 +38,12 @@ MAX_TOTAL_CONTENT_BYTES = 512 * 1024 * 1024
 MAX_CONTENT_FILES = 4096
 ACTIVE_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN", "VIETVUDANH_GITHUB"}
 STREAMS = {
-    "POWER_6_55::EVENING": ("POWER_6_55", "EVENING"),
-    "MAX_3D_PRO::EVENING": ("MAX_3D_PRO", "EVENING"),
-    "MEGA_6_45::EVENING": ("MEGA_6_45", "EVENING"),
-    "MAX_3D::EVENING": ("MAX_3D", "EVENING"),
-    # The two daily Lotto sessions are one chronological product-wide stream.
-    "LOTTO_5_35::ALL_SESSIONS": ("LOTTO_5_35", "ALL_SESSIONS"),
+    "POWER_6_55": ("POWER_6_55", {"EVENING"}),
+    "MAX_3D_PRO": ("MAX_3D_PRO", {"EVENING"}),
+    "MEGA_6_45": ("MEGA_6_45", {"EVENING"}),
+    "MAX_3D": ("MAX_3D", {"EVENING"}),
+    # DAY_13 and NIGHT_21 are metadata in one product-wide Lotto stream.
+    "LOTTO_5_35": ("LOTTO_5_35", {"DAY_13", "NIGHT_21"}),
 }
 SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 DRAW_ID_RE = re.compile(r"^[0-9]+$")
@@ -82,11 +82,10 @@ def _safe_archive_path(path: str) -> None:
 
 
 def _stream_scope(product: str, slot: str) -> str:
-    if product == "LOTTO_5_35":
-        require(slot in {"DAY_13", "NIGHT_21"},
-                f"Invalid Lotto 5/35 session slot: {slot}")
-        return "LOTTO_5_35::ALL_SESSIONS"
-    return f"{product}::{slot}"
+    require(product in STREAMS, f"Unknown LOTOSI product stream: {product}")
+    allowed_slots = STREAMS[product][1]
+    require(slot in allowed_slots, f"Invalid {product} metadata slot: {slot}")
+    return product
 
 
 def _payload_is_valid(product: str, kind: str, raw: str) -> bool:
@@ -215,7 +214,7 @@ def _parse_evidence_metadata(data: bytes) -> tuple[str, str, str, int, str, str,
     raw_length = struct.unpack_from(">i", data, offset)[0]
     offset += 4
     require(source in ACTIVE_SOURCES, f"Evidence metadata uses an inactive provider: {source}")
-    require(product in {item[0] for item in STREAMS.values()}, f"Evidence metadata uses an unknown LOTOSI product: {product}")
+    require(product in {item[0] for item in STREAMS.values(), f"Evidence metadata uses an unknown LOTOSI product: {product}")
     require(DRAW_ID_RE.fullmatch(draw_id) is not None and int(draw_id) > 0, "Evidence metadata draw ID is invalid.")
     require(SHA256_RE.fullmatch(raw_sha) is not None, "Evidence metadata raw SHA-256 is invalid.")
     require(http_status == 200 and raw_length > 0, "Evidence metadata is not a successful parsed HTTP response.")
