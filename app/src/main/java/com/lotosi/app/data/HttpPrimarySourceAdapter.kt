@@ -89,23 +89,23 @@ class HttpPrimarySourceAdapter(
         }
 
         if (matches.isEmpty()) return null
-        val canonicalEvidence = matches.map { stored ->
+        // Quarantine malformed persisted rows individually. They are not votes
+        // and must not invalidate a separate schema-valid capture from this source.
+        val validMatches = matches.mapNotNull { stored ->
             LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
                 query.productId,
                 stored.observation.normalizedResult
-            )?.let { normalizedKey -> stored.observation.identity to normalizedKey }
+            )?.let { normalizedKey -> stored to normalizedKey }
         }
-        // Do not silently discard malformed persisted observations: an invalid
-        // duplicate beside a valid record is still conflicting evidence.
-        if (canonicalEvidence.any { it == null } ||
-            canonicalEvidence.filterNotNull().distinct().size != 1
-        ) {
+        if (validMatches.isEmpty()) return null
+        if (validMatches.map { it.second }.distinct().size != 1) {
             return SourceFetchResult.Invalid(
-                "Persisted source evidence contains conflicting identities or payloads for this exact draw ID."
+                "Persisted source evidence contains conflicting valid payloads for this exact draw ID."
             )
         }
 
-        val stored = matches.maxByOrNull { it.observation.retrievedAt } ?: return null
+        val stored = validMatches.maxByOrNull { it.first.observation.retrievedAt }
+            ?.first ?: return null
         return when (val parsed = parser.parse(
             source = source,
             identity = stored.observation.identity,
