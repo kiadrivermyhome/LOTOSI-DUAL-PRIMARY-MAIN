@@ -30,7 +30,7 @@ object LotteryResultPayloadCanonicalizer {
             stored, expectedCount = 6, maximum = 45, optionalSpecialMaximum = null
         )
         "POWER_6_55" -> canonicalizeMainNumberKey(
-            stored, expectedCount = 6, maximum = 55, optionalSpecialMaximum = 55
+            stored, expectedCount = 6, maximum = 55, optionalSpecialMaximum = null
         )
         "LOTTO_5_35" -> canonicalizeMainNumberKey(
             stored, expectedCount = 5, maximum = 35, optionalSpecialMaximum = 12
