@@ -99,7 +99,7 @@ def _payload_is_valid(product: str, kind: str, raw: str) -> bool:
             return False
         expected_count, maximum, special_max = {
             "MEGA_6_45": (6, 45, None),
-            "POWER_6_55": (6, 55, 55),
+            "POWER_6_55": (6, 55, None),
             "LOTTO_5_35": (5, 35, 12),
         }[product]
         main = payload.get("mainNumbers")
