@@ -231,7 +231,7 @@ def canonical_number(raw_value: str, maximum: int) -> str:
 def number_result(product: str, raw_main: list[str], raw_special: str | None) -> dict[str, Any]:
     expected = {
         "MEGA_6_45": (6, 45, None),
-        "POWER_6_55": (6, 55, 55),
+        "POWER_6_55": (6, 55, None),
         "LOTTO_5_35": (5, 35, 12),
     }
     if product not in expected:
@@ -356,11 +356,8 @@ def parse_xskt_page(
             if product == "MEGA_6_45":
                 result = number_result(product, main, None)
             else:
-                special_cell = table.select_one("tr.jp2 td.megaresult")
-                specials = TWO_DIGIT_RE.findall(compact(special_cell))
-                if len(specials) != 1:
-                    raise ParseError("XSKT Power requires exactly one separate special number.")
-                result = number_result(product, main, specials[0])
+                # Power payload contains six main numbers only; ignore Jackpot 2 markup.
+                result = number_result(product, main, None)
         else:
             result = three_digit_result(product, parse_3d_rows(table, "XSKT_COM_VN", product))
         records.append({"product_id": product, "draw_id": did, "draw_date": day, "draw_slot": slot, "result": result})
@@ -437,10 +434,8 @@ def parse_minh_chinh_page(
                 result = number_result(product, main, None)
             elif product == "POWER_6_55":
                 main = [n.get_text(strip=True) for n in box.select("span.ball_power")]
-                special = [n.get_text(strip=True) for n in box.select("span.ball_power2")]
-                if len(special) != 1:
-                    raise ParseError("Minh Chính Power requires one special number.")
-                result = number_result(product, main, special[0])
+                # Ignore provider Jackpot 2; it is not part of LOTOSI Power payload.
+                result = number_result(product, main, None)
             elif product == "LOTTO_5_35":
                 main = [n.get_text(strip=True) for n in box.select("span.ball_lotto")]
                 special = [n.get_text(strip=True) for n in box.select("span.ball_lotto_2")]
@@ -538,13 +533,20 @@ def parse_minh_ngoc_page(
                 if special_values:
                     raise ParseError("Minh Ngọc Mega history card must not contain a special number.")
                 result = number_result(product, values, None)
-            elif product in {"POWER_6_55", "LOTTO_5_35"}:
+            elif product == "POWER_6_55":
+                main = [
+                    node.get_text(strip=True)
+                    for node in balls if "db" not in (node.get("class") or [])
+                ]
+                # Ignore provider Jackpot 2; canonical Power payload is six numbers.
+                result = number_result(product, main, None)
+            elif product == "LOTTO_5_35":
                 main = [
                     node.get_text(strip=True)
                     for node in balls if "db" not in (node.get("class") or [])
                 ]
                 if len(special_values) != 1:
-                    raise ParseError(f"Minh Ngọc {product} history card requires one labelled special number.")
+                    raise ParseError("Minh Ngọc LOTTO_5_35 history card requires one labelled bonus number.")
                 result = number_result(product, main, special_values[0])
             else:
                 group_map = {
@@ -1176,7 +1178,8 @@ def _vietvudanh_result(product: str, value: Any) -> dict[str, Any]:
         if product == "MEGA_6_45":
             return number_result(product, values, None)
         if product == "POWER_6_55":
-            return number_result(product, values[:6], values[6])
+            # Provider JSONL may append Jackpot 2 as a seventh value; ignore it.
+            return number_result(product, values[:6], None)
         return number_result(product, values[:5], values[5])
 
     if not isinstance(value, dict):
