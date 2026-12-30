@@ -544,33 +544,34 @@ def stored_evidence_admission_blockers(
         for row in manifest.get("captures", [])
         if row.get("captureId")
     }
-    rows_by_identity = _group_records(records)
+    rows_by_draw: dict[tuple[str, str], dict[str, list[parser.ParsedDraw]]] = defaultdict(lambda: defaultdict(list))
+    for row in records:
+        rows_by_draw[(row.product_id, row.draw_id)][row.source].append(row)
 
     recomputed = parser.verify_reconciliation(records)
-    recomputed_by_key = {
-        (row.product_id, row.draw_id, row.draw_date, row.draw_slot): row
-        for row in recomputed
-    }
+    recomputed_by_key = {(row.product_id, row.draw_id): row for row in recomputed}
     for audit in audits:
         if audit.status != "TRUE":
             continue
-        key = (audit.product_id, audit.draw_id, audit.draw_date, audit.draw_slot)
+        key = (audit.product_id, audit.draw_id)
         verified_again = recomputed_by_key.get(key)
         if (
             verified_again is None
             or verified_again.status != "TRUE"
+            or verified_again.metadata_status != "TRUE"
+            or audit.metadata_status != "TRUE"
+            or verified_again.draw_date != audit.draw_date
+            or verified_again.draw_slot != audit.draw_slot
             or verified_again.agreeing_sources != audit.agreeing_sources
             or verified_again.dissenting_sources != audit.dissenting_sources
             or verified_again.unusable_sources != audit.unusable_sources
             or verified_again.result != audit.result
         ):
-            blockers.append(f"{key}: source quorum does not reproduce exactly from stored observations.")
+            blockers.append(f"{key}: result quorum or independent metadata quorum does not reproduce exactly from stored observations.")
             continue
 
-        by_source = rows_by_identity.get(key, {})
-        selected_rows = [
-            row for source_rows in by_source.values() for row in source_rows
-        ]
+        by_source = rows_by_draw.get(key, {})
+        selected_rows = [row for source_rows in by_source.values() for row in source_rows]
         if not selected_rows:
             blockers.append(f"{key}: no source observations are available for stored-evidence admission.")
             continue
