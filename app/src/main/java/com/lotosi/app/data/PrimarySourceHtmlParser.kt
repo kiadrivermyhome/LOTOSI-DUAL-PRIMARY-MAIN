@@ -742,8 +742,9 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                 val mainCell = table.select("td.megaresult")
                     .firstOrNull { it.parent()?.hasClass("jp2") != true }
                     ?: reject("XSKT Power main-number cell is missing.")
-                // Jackpot 2 is outside the six-number result contract and is ignored.
-                numberPayload(product, twoDigitTokens(mainCell.text()), null)
+                val jackpotTwo = table.selectFirst("tr.jp2 td.megaresult")
+                    ?.let { twoDigitTokens(it.text()).singleOrNull() }
+                numberPayload(product, twoDigitTokens(mainCell.text()), jackpotTwo)
             }
             "MAX_3D", "MAX_3D_PRO" ->
                 threeDigitPayload(product, parseXsktThreeDigitGroups(table, product))
@@ -827,8 +828,9 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
             )
             "POWER_6_55" -> {
                 val main = content.select(".box_ketqua span.ball_power").map { it.text() }
-                // Do not extract Jackpot 2; LOTOSI's 6/55 contract is six main numbers.
-                numberPayload(product, main, null)
+                val jackpotTwo = content.select(".box_ketqua span.ball_power_2")
+                    .map { it.text() }.singleOrNull()
+                numberPayload(product, main, jackpotTwo)
             }
             "LOTTO_5_35" -> {
                 val main = content.select(".box_ketqua span.ball_lotto").map { it.text() }
