@@ -377,6 +377,11 @@ class ServerParserSchemaTests(unittest.TestCase):
         result = parser.three_digit_result("MAX_3D", groups)
         self.assertEqual(["001", "001"], result["prizeGroups"]["SPECIAL"])
         self.assertEqual("001", result["prizeGroups"]["SPECIAL"][0])
+        ordered = dict(groups)
+        ordered["FIRST"] = ["005", "002", "004", "003"]
+        ordered_result = parser.three_digit_result("MAX_3D", ordered)
+        self.assertEqual(["005", "002", "004", "003"], ordered_result["prizeGroups"]["FIRST"])
+        self.assertEqual(20, sum(len(values) for values in ordered_result["prizeGroups"].values()))
         bad = dict(groups)
         bad["THIRD"] = bad["THIRD"][:-1]
         with self.assertRaises(parser.ParseError):
