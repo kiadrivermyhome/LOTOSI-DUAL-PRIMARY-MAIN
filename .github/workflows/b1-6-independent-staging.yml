@@ -1,0 +1,152 @@
+name: LOTOSI B1.6 Independent Canonical Staging
+
+on:
+  push:
+    branches:
+      - b16-independent-staging-f0b6e034
+    paths:
+      - '.github/workflows/b1-6-independent-staging.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lotosi-b16-independent-staging
+  cancel-in-progress: false
+
+jobs:
+  build-read-only-staging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout exact independent test commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Verify source commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          [[ "$actual" == "$GITHUB_SHA" ]]
+          echo "Exact staging source commit: $actual" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install existing parser dependency
+        run: python -m pip install --disable-pip-version-check -r tools/source-audit/requirements.txt
+
+      - name: Compile and run offline Data Pool and ingestion tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m compileall -q tools/data-pool tools/server-ingestion
+          python -m unittest discover -s tools/data-pool -p 'test_*.py' -v
+          python -m unittest discover -s tools/server-ingestion -p 'test_*.py' -v
+
+      - name: Download existing durable RAW Lake without contacting providers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/lotosi-b16-raw"
+          mkdir -p "$dir"
+          gh release download raw-evidence-lake-current --repo "$GITHUB_REPOSITORY" \
+            --pattern 'LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json' --dir "$dir"
+          archive="$(jq -er '.archiveName' "$dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json")"
+          [[ "$archive" =~ ^LOTOSI_RAW_EVIDENCE_LAKE_[a-f0-9]{16}\.zip$ ]]
+          gh release download raw-evidence-lake-current --repo "$GITHUB_REPOSITORY" \
+            --pattern "$archive" --dir "$dir"
+          expected="$(jq -er '.archiveSha256' "$dir/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json")"
+          actual="$(sha256sum "$dir/$archive" | awk '{print $1}')"
+          [[ "$actual" == "$expected" ]]
+          unzip -t "$dir/$archive"
+          echo "RAW_ARCHIVE=$dir/$archive" >> "$GITHUB_ENV"
+          echo "RAW_ARCHIVE_SHA256=$actual" >> "$GITHUB_ENV"
+          echo "Read-only RAW input SHA-256: $actual" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Reconcile stored captures and reuse persisted 2-of-4 receipts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/server-ingestion/lotosi_server_parser.py \
+            --base-archive "$RAW_ARCHIVE" \
+            --output-dir "$RUNNER_TEMP/lotosi-b16-reconciliation" \
+            --checkpoint-output-dir "$RUNNER_TEMP/lotosi-b16-checkpoint"
+          test -s "$RUNNER_TEMP/lotosi-b16-reconciliation/LOTOSI_SOURCE_RECONCILIATION_REPORT.json"
+          test -s "$RUNNER_TEMP/lotosi-b16-checkpoint/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
+
+      - name: Build Canonical SQLite from stored RAW evidence only
+        id: canonical
+        shell: bash
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          checkpoint_manifest="$RUNNER_TEMP/lotosi-b16-checkpoint/LOTOSI_RAW_EVIDENCE_LAKE_MANIFEST.json"
+          checkpoint_archive="$RUNNER_TEMP/lotosi-b16-checkpoint/$(jq -er '.archiveName' "$checkpoint_manifest")"
+          test -s "$checkpoint_archive"
+          python tools/server-ingestion/lotosi_canonical_sqlite_builder.py \
+            --base-archive "$checkpoint_archive" \
+            --output-dir "$RUNNER_TEMP/lotosi-b16-canonical" \
+            --source-commit "$GITHUB_SHA"
+          report="$RUNNER_TEMP/lotosi-b16-canonical/LOTOSI_CANONICAL_BUILD_REPORT.json"
+          test -s "$report"
+          ready="$(jq -er '.dataPoolReady' "$report")"
+          echo "data_pool_ready=$ready" >> "$GITHUB_OUTPUT"
+          {
+            echo "## B1.6 independent staging"
+            echo
+            echo "- Source commit: $GITHUB_SHA"
+            echo "- RAW archive SHA-256: $RAW_ARCHIVE_SHA256"
+            echo "- Canonical status: $(jq -r '.status' "$report")"
+            echo "- Canonical rows: $(jq -r '.canonicalRowsCreated' "$report")"
+            echo "- Canonical DB ready: $(jq -r '.canonicalDatabaseReady' "$report")"
+            echo "- Data Pool ready: $ready"
+            echo "- Training eligible: $(jq -r '.trainingEligible' "$report")"
+            echo
+            echo "### Per-stream latest-161 readiness"
+            jq -r '(.canonicalWindowSelection // {}) | to_entries[] | "- \(.key): count=\(.value.trainingWindowDraws // 0), oldest=\(.value.trainingOldestDrawId // "n/a"), latest=\(.value.trainingLatestDrawId // "n/a")"' "$report"
+            echo
+            jq -r '.blockingReasons[]? | "- BLOCKED: " + .' "$report"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload diagnostic reports even when readiness is blocked
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LOTOSI-B1.6-Independent-Diagnostics-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/lotosi-b16-reconciliation/LOTOSI_SOURCE_RECONCILIATION_REPORT.json
+            ${{ runner.temp }}/lotosi-b16-reconciliation/LOTOSI_SOURCE_RECONCILIATION_MANIFEST.json
+            ${{ runner.temp }}/lotosi-b16-canonical/LOTOSI_CANONICAL_BUILD_REPORT.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload verified Canonical staging artifact only when all gates pass
+        if: success() && steps.canonical.outputs.data_pool_ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: LOTOSI-Canonical-Data-Pool-Staging-B1.6-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/lotosi-b16-canonical/database/lotosi-canonical-history.db
+            ${{ runner.temp }}/lotosi-b16-canonical/app_files/master-raw-lake/verified-source-evidence/**
+            ${{ runner.temp }}/lotosi-b16-canonical/LOTOSI_CANONICAL_BUILD_REPORT.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Explicitly assert no production publication
+        if: always()
+        run: |
+          {
+            echo
+            echo '- Production Data Pool Release: NOT PUBLISHED.'
+            echo '- RAW Lake Release: NOT MODIFIED.'
+            echo '- Canonical main: NOT MODIFIED.'
+            echo '- APK / AI Training: NOT MODIFIED.'
+          } >> "$GITHUB_STEP_SUMMARY"
