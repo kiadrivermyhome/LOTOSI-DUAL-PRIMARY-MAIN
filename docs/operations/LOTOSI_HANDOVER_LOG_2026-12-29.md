@@ -1127,3 +1127,32 @@ Không được coi cooldown/unavailable là một capture thành công; barrier
 - Sau refactor, bổ sung test chứng minh không có Quorum/ManualRefresh call trước global exact-RAW barrier; chỉ chạy khi chủ dự án cho phép.
 
 **Kết luận:** AppContainer RAW store wiring đã được xác nhận. Global exact-RAW-before-quorum chưa đạt. Đây là blocker kế tiếp của PR52 và phải được sửa bằng staged orchestration thực, không được báo PASS dựa trên discovery barrier hiện tại.
+
+---
+
+## 30. PR52 – replay exact dated-result RAW đã persist (30/12/2026)
+
+**Trạng thái: CODE UPDATED – chưa chạy test/CI theo chỉ đạo.**
+
+### Vấn đề được xử lý
+
+Exact dated-result response đã được lưu vào RAW với role `DATED_RESULT`, nhưng `RawWebsiteCaptureRunner` trước đây chỉ công khai `readDiscoveryCaptures()`. Ở lượt đồng bộ sau, `ExactDrawLookupGate` có thể từ chối request lặp, trong khi coordinator không đọc lại được exact RAW đã lưu để dựng source evidence. Điều này làm mất khả năng replay offline sau one-shot lookup/process restart.
+
+### Thay đổi
+
+- `RawWebsiteCaptureRunner` bổ sung `readDatedResultCaptures(productId)` với default empty list để giữ tương thích các fake/legacy runner chưa triển khai API.
+- `RawWebsiteCaptureClientRunner` delegate sang `RawWebsiteCaptureClient`.
+- `RawWebsiteCaptureClient.readDatedResultCaptures()` chỉ đọc captures có đúng productId, role `DATED_RESULT` và identity khác null từ RAW store; không gọi network.
+- `BulkSourceReservoirCoordinator` đọc exact RAW đã persist, nhóm theo canonicalized `DrawIdentity`, kiểm tra source thuộc active approved sources và kiểm tra HTTP Age metadata; sau đó parse offline bằng exact product/date/slot/Draw ID và chỉ thêm capture khi parsed identity khớp scheduled identity.
+- Exact RAW replay diễn ra trước vòng `TwoOfThreeVerifier` và trước khi kiểm tra/cấp phép exact lookup mới; provider request one-shot/cooldown hiện hữu không bị nới lỏng.
+
+### Giới hạn còn lại
+
+Đây là sửa lỗi replay/persistence visibility, **không hoàn tất global exact-RAW barrier**. `collectProduct()` vẫn có thể chạy Quorum của một product trước khi exact fetch của product tiếp theo được thực hiện. Cần refactor stage toàn cục riêng cho Discovery Replay Plan và Exact RAW Intake trước khi kết luận RAW-before-Quorum đã đạt đầy đủ.
+
+### Guardrails và xác minh
+
+- Không thay đổi nguồn, endpoint policy, quorum, Draw ID, payload schema, thuật toán, weights hoặc Canonical policy.
+- Không refetch capture đã lưu; không thay đổi cooldown/one-shot gate.
+- Không chạy test/CI; không merge PR52; không sửa main.
+- Chưa có bằng chứng runtime/test xác nhận hành vi mới; trạng thái là CODE UPDATED / NOT TESTED.
