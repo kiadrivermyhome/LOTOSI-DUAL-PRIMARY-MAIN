@@ -452,6 +452,27 @@ class ServerParserSchemaTests(unittest.TestCase):
     def test_vietvudanh_plus_xskt_reaches_two_of_four_true(self):
         self._assert_vietvudanh_pair_is_true("XSKT_COM_VN")
 
+    def test_receipt_is_draw_id_scoped_and_fingerprints_metadata_variants(self):
+        rows = []
+        for source, day, slot in (
+            ("XSKT_COM_VN", "2026-12-15", "DAY_13"),
+            ("MINH_CHINH", "2026-12-16", "NIGHT_21"),
+        ):
+            item, candidate, body = capture(source, "LOTTO_5_35", draw_date=day, slot=slot)
+            rows.append(parser.build_observation(item, candidate, body))
+        manifest = raw_lake.empty_manifest()
+        audits, stats = parser.verify_with_persisted_receipts(rows, manifest)
+        self.assertEqual(1, len(audits))
+        self.assertEqual("TRUE", audits[0].status)
+        self.assertEqual("PENDING", audits[0].metadata_status)
+        self.assertEqual(1, len(manifest["verificationReceipts"]))
+        receipt = next(iter(manifest["verificationReceipts"].values()))
+        self.assertEqual({"XSKT_COM_VN", "MINH_CHINH"}, set(receipt["evidenceFingerprint"]))
+        replayed, replay_stats = parser.verify_with_persisted_receipts(rows, manifest)
+        self.assertEqual(1, len(replayed))
+        self.assertEqual("PENDING", replayed[0].metadata_status)
+        self.assertEqual(1, replay_stats["receiptReused"])
+
     def test_vietvudanh_plus_minh_chinh_reaches_two_of_four_true(self):
         self._assert_vietvudanh_pair_is_true("MINH_CHINH")
 
