@@ -362,7 +362,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
                     }
                 }
             }
-            database.execSQL("PRAGMA user_version = 3")
+            database.execSQL("PRAGMA user_version = 4")
         }
 
         val exportedEvidence = File(root, "exported-evidence")
