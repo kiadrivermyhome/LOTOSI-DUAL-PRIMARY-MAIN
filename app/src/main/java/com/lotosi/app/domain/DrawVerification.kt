@@ -114,7 +114,7 @@ class TwoOfThreeVerifier { // Compatibility name; this verifier implements the 2
             it.source in PrimarySource.ACTIVE_PRIMARY_SOURCES
         }
         val matchingIdentity = activeObservations.filter {
-            it.identity.identifiesSameScheduledDraw(canonicalExpectedIdentity)
+            it.identity.hasSameOfficialDrawId(canonicalExpectedIdentity)
         }
         val groupedBySource = matchingIdentity.groupBy { it.source }
 
