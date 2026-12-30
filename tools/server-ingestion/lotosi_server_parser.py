@@ -943,7 +943,7 @@ def verify_with_persisted_receipts(
             receipt_key for receipt_key, audit in validated_receipts.items()
             if (audit.product_id, audit.draw_id) == draw_key
         ]
-        if legacy_keys:
+        if legacy_keys and any(validated_receipts[key].status == "TRUE" for key in legacy_keys):
             current_fingerprint = _evidence_fingerprint(rows)
             for receipt_key in legacy_keys:
                 receipt = receipts[receipt_key]
@@ -959,6 +959,8 @@ def verify_with_persisted_receipts(
                 reused_audits.append(audit)
                 receipt_reused += 1
             continue
+        # PENDING/CONFLICT receipts remain updateable. Reconcile the complete
+        # Draw ID group so newly arrived providers can establish result and metadata quorum.
         rows_to_verify.extend(rows)
         identities_to_verify += 1
 
