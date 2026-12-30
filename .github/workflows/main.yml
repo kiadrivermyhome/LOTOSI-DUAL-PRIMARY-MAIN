@@ -59,7 +59,7 @@ jobs:
 
   capture-live-provider-index:
     needs: find-live-provider-capture
-    if: needs.find-live-provider-capture.outputs.run_id == '' && github.event_name != 'pull_request'
+    if: needs.find-live-provider-capture.outputs.run_id == ''
     uses: ./.github/workflows/source-raw-capture.yml
 
   android-tests:
