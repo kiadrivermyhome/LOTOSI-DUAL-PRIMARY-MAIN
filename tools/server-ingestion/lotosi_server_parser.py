@@ -262,7 +262,7 @@ def three_digit_result(product: str, groups: dict[str, list[str]]) -> dict[str, 
         values = groups[name]
         if len(values) != count or any(not re.fullmatch(r"\d{3}", value) for value in values):
             raise ParseError(f"{product} {name} requires exactly {count} three-digit strings.")
-        normalized[name] = sorted(values)
+        normalized[name] = list(values)
     return {"prizeGroups": normalized}
 
 def normalized_result(product: str, result: dict[str, Any]) -> str:
