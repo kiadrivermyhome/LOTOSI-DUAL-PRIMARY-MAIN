@@ -626,21 +626,39 @@ class BulkSourceReservoirCoordinator(
             val source = PrimarySource.VIETVUDANH_GITHUB
             val url = VietVuDanhJsonlParser.urlFor(product.productId)
             indexPagesRequested++
-            when (val response = try {
-                // Persist the provider's original NDJSON bytes as an UNPARSED
-                // discovery capture before the parser reads any records.
-                fetchSource(
-                    source = source,
-                    productId = product.productId,
-                    url = url,
-                    role = RawWebsiteCaptureRole.DISCOVERY_INDEX,
-                    identity = null
+            // Phase one already captured this source for all products. Replay
+            // the persisted NDJSON bytes here; never issue a second request in
+            // the verification phase when a RAW capture is available.
+            val storedVietVuDanh = rawCaptureRunner.readDiscoveryCaptures(product.productId)
+                .filter { it.source == source }
+                .maxByOrNull { it.retrievedAt }
+            val vietVuResponse = if (storedVietVuDanh != null) {
+                PrimarySourceHttpResult.Success(
+                    PrimarySourceHttpResponse(
+                        requestedUrl = storedVietVuDanh.requestedUrl,
+                        finalUrl = storedVietVuDanh.finalUrl,
+                        statusCode = storedVietVuDanh.httpStatus,
+                        contentType = storedVietVuDanh.contentType,
+                        body = storedVietVuDanh.body,
+                        responseHeaders = storedVietVuDanh.responseHeaders
+                    )
                 )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                PrimarySourceHttpResult.Unavailable(error.message ?: error.javaClass.simpleName)
-            }) {
+            } else {
+                try {
+                    fetchSource(
+                        source = source,
+                        productId = product.productId,
+                        url = url,
+                        role = RawWebsiteCaptureRole.DISCOVERY_INDEX,
+                        identity = null
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    PrimarySourceHttpResult.Unavailable(error.message ?: error.javaClass.simpleName)
+                }
+            }
+            when (val response = vietVuResponse) {
                 is PrimarySourceHttpResult.Success -> {
                     if (HttpAgeHeaderValidator.inspect(response.response.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
                         indexOutcomes[source] = "VIETVUDANH_INVALID_AGE_METADATA"
