@@ -1006,3 +1006,27 @@ B1.4 repository-wide caller scan for HTTP fetch, RAW append/import/export, Evide
 - VietVuDanh NDJSON and BulkSourceReservoirCoordinator's separate `httpFetcher.fetch` path still require audit to prove RAW-first persistence.
 - No source list, endpoint, request policy, Draw ID, quorum, parser or forecast algorithm changed.
 - Run targeted adapter unit tests and Kotlin compilation next; record exact CI result before accepting B1.3.
+
+
+---
+
+## 26. B1.4 – fail-closed RAW persistence guard (30/12/2026)
+
+**Status: CODE COMMITTED; targeted tests pending.**
+
+### Changes
+- `RawWebsiteCaptureClient.fetch()` now rejects requests when no `RawWebsiteCaptureStore` is configured. A successful HTTP response can no longer be returned as RAW success without persistence.
+- After append, the client reads the capture back and verifies SHA-256, body bytes, productId, source, role and DrawIdentity.
+- `BulkSourceReservoirCoordinator.fetchSource()` no longer falls back to `httpFetcher.fetch()` when the RAW client is absent. It returns `Unavailable` and fails closed.
+- The existing HTTP transport remains in the class for constructor compatibility but is not invoked by the missing-RAW-client fallback.
+
+### Commit
+`4a05007300257d80747e8e54f06498bf575c9e33`
+
+### Validation pending
+- Run `BulkSourceReservoirCoordinatorTest` and `RawWebsiteCaptureClientTest` targeted suites.
+- Run Kotlin compilation.
+- Check legacy tests/fixtures that intentionally construct a client without a store; update fixtures to provide an in-memory store where necessary.
+- Confirm production AppContainer supplies the five-product router.
+- This change does not yet introduce the proposed `RawWebsiteCaptureRunner` interface; that abstraction remains deferred until caller/test migration is proven.
+- No provider fetch was made. No source, Draw ID, quorum, algorithm, or stored data changed.
