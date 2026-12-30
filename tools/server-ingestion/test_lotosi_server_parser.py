@@ -1019,7 +1019,7 @@ class ServerParserSchemaTests(unittest.TestCase):
                 records=[], invalid=[], audits=audits, metadata=metadata,
                 output_dir=Path(temp), now_utc=before_publication,
             )
-        stream = report["streams"]["MAX_3D::EVENING"]
+        stream = report["streams"]["MAX_3D"]
         self.assertEqual("01001", stream["latestObservedDrawId"])
         self.assertEqual("01000", stream["latestDueDrawId"])
         self.assertEqual("01000", stream["latestTrueDrawId"])
@@ -1033,7 +1033,7 @@ class ServerParserSchemaTests(unittest.TestCase):
                 records=[], invalid=[], audits=audits, metadata=metadata,
                 output_dir=Path(temp), now_utc=after_publication,
             )
-        due_stream = due_report["streams"]["MAX_3D::EVENING"]
+        due_stream = due_report["streams"]["MAX_3D"]
         self.assertEqual("01001", due_stream["latestDueDrawId"])
         self.assertEqual("PENDING", due_stream["latestDueStatus"])
         self.assertEqual(0, due_stream["latestContiguousTrueDrawCount"])
@@ -1082,7 +1082,7 @@ class ServerParserSchemaTests(unittest.TestCase):
                 records=[], invalid=[], audits=audits, metadata=metadata,
                 output_dir=Path(temp), now_utc=before_publication,
             )
-        stream = report["streams"]["LOTTO_5_35::ALL_SESSIONS"]
+        stream = report["streams"]["LOTTO_5_35"]
         self.assertEqual("01001", stream["latestObservedDrawId"])
         self.assertEqual("01000", stream["latestDueDrawId"])
         self.assertEqual(161, stream["latestContiguousTrueDrawCount"])
@@ -1095,7 +1095,7 @@ class ServerParserSchemaTests(unittest.TestCase):
                 records=[], invalid=[], audits=audits, metadata=metadata,
                 output_dir=Path(temp), now_utc=after_publication,
             )
-        due_stream = due_report["streams"]["LOTTO_5_35::ALL_SESSIONS"]
+        due_stream = due_report["streams"]["LOTTO_5_35"]
         self.assertEqual("01001", due_stream["latestDueDrawId"])
         self.assertEqual("PENDING", due_stream["latestDueStatus"])
         self.assertEqual(0, due_stream["latestContiguousTrueDrawCount"])
@@ -1194,7 +1194,7 @@ class ServerParserSchemaTests(unittest.TestCase):
                 metadata={"observedDrawIdsByProduct": {"LOTTO_5_35": ["01001"]}},
                 output_dir=Path(temp),
             )
-        stream = report["streams"]["LOTTO_5_35::ALL_SESSIONS"]
+        stream = report["streams"]["LOTTO_5_35"]
         self.assertEqual(161, stream["trueDrawCount"])
         self.assertEqual("01001", stream["latestObservedDrawId"])
         self.assertEqual("01000", stream["latestDueDrawId"])
@@ -1233,7 +1233,7 @@ class ServerParserSchemaTests(unittest.TestCase):
                 records=[], invalid=rejected, audits=audits,
                 metadata={"observedDrawIdsByProduct": {}}, output_dir=Path(temp),
             )
-        stream = report["streams"]["LOTTO_5_35::ALL_SESSIONS"]
+        stream = report["streams"]["LOTTO_5_35"]
         self.assertEqual("01001", stream["latestObservedDrawId"])
         self.assertEqual("01000", stream["latestDueDrawId"])
         self.assertEqual(161, stream["latestContiguousTrueDrawCount"])
