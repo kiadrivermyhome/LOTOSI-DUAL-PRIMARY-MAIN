@@ -167,7 +167,7 @@ def make_vietvudanh_parsed_row(product: str, draw_id: int, day: str, slot: str, 
 
 
 class CanonicalSqliteBuilderTests(unittest.TestCase):
-    def test_sqlite_v3_admits_only_true_pair_and_keeps_pending_conflict_and_dissent_in_audit(self):
+    def test_sqlite_v4_admits_only_true_pair_and_keeps_pending_conflict_and_dissent_in_audit(self):
         records = []
         true_day = "2026-12-15"
         for source, variant in (("XSKT_COM_VN", 0), ("MINH_CHINH", 0), ("MINH_NGOC_NET_VN", 1)):
@@ -192,7 +192,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
 
             db = sqlite3.connect(database)
             try:
-                self.assertEqual(3, db.execute("PRAGMA user_version").fetchone()[0])
+                self.assertEqual(4, db.execute("PRAGMA user_version").fetchone()[0])
                 self.assertEqual(1, db.execute("SELECT COUNT(*) FROM canonical_draws").fetchone()[0])
                 canonical_sources = {
                     row[0] for row in db.execute("SELECT source_id FROM canonical_draw_evidence")
