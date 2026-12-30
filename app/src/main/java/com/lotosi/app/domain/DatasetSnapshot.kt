@@ -657,6 +657,7 @@ internal fun hasIndependentDrawMetadataQuorum(
     observations: Collection<SourceObservation>
 ): Boolean {
     val metadataBySource = observations
+        .filter { it.source in PrimarySource.ACTIVE_PRIMARY_SOURCES }
         .filterNot {
             it.source == PrimarySource.VIETVUDANH_GITHUB &&
                 it.identity.productId == "LOTTO_5_35"
