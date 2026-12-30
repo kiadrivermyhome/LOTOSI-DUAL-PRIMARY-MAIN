@@ -7,9 +7,83 @@ import org.junit.Test
 import java.net.URI
 import java.security.MessageDigest
 import java.time.Instant
+import java.net.InetAddress
+import java.util.concurrent.atomic.AtomicInteger
 
 class RawWebsiteCaptureClientTest {
     private val client = RawWebsiteCaptureClient()
+
+    @Test
+    fun missingRawStoreFailsBeforeAnyDnsOrNetworkAttempt() {
+        val dnsLookups = AtomicInteger(0)
+        val noStoreClient = RawWebsiteCaptureClient(
+            captureStore = null,
+            dns = okhttp3.Dns { hostname ->
+                dnsLookups.incrementAndGet()
+                error("DNS must not be consulted without RAW persistence: $hostname")
+            }
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            noStoreClient.fetch(
+                url = "https://xskt.com.vn/xsmega645",
+                source = PrimarySource.XSKT_COM_VN,
+                productId = "MEGA_6_45",
+                role = RawWebsiteCaptureRole.DISCOVERY_INDEX
+            )
+        }
+
+        assertTrue(result is RawWebsiteFetchResult.Failure)
+        assertTrue((result as RawWebsiteFetchResult.Failure).reason.contains("RAW persistence is required"))
+        assertEquals("No DNS lookup or HTTP request may occur when RAW persistence is absent.", 0, dnsLookups.get())
+    }
+
+    @Test
+    fun productionRunnerReplaysStoredDiscoveryCapturesUnchangedWithoutNetwork() {
+        val root = java.nio.file.Files.createTempDirectory("lotosi-runner-replay").toFile()
+        try {
+            val store = FileRawWebsiteCaptureRepository(root)
+            val body = "persisted-unparsed-provider-response".toByteArray()
+            val digest = MessageDigest.getInstance("SHA-256").digest(body)
+                .joinToString("") { "%02x".format(it) }
+            val expected = RawWebsiteCapture(
+                requestedUrl = "https://xskt.com.vn/xsmega645/200-ngay",
+                finalUrl = "https://www.xskt.com.vn/xsmega645/200-ngay",
+                retrievedAt = Instant.parse("2026-12-29T10:00:00Z"),
+                httpStatus = 200,
+                contentType = "text/html; charset=UTF-8",
+                responseHeaders = mapOf("age" to "0", "cache-control" to "public"),
+                body = body,
+                sha256 = digest,
+                source = PrimarySource.XSKT_COM_VN,
+                productId = "MEGA_6_45",
+                role = RawWebsiteCaptureRole.DISCOVERY_INDEX,
+                identity = null
+            )
+            store.append(expected)
+
+            val clientWithStore = RawWebsiteCaptureClient(captureStore = store)
+            val runner = RawWebsiteCaptureClientRunner(clientWithStore)
+            val replayed = runner.readDiscoveryCaptures("MEGA_6_45")
+
+            assertEquals(1, replayed.size)
+            val actual = replayed.single()
+            assertEquals(expected.requestedUrl, actual.requestedUrl)
+            assertEquals(expected.finalUrl, actual.finalUrl)
+            assertEquals(expected.retrievedAt, actual.retrievedAt)
+            assertEquals(expected.httpStatus, actual.httpStatus)
+            assertEquals(expected.contentType, actual.contentType)
+            assertEquals(expected.responseHeaders, actual.responseHeaders)
+            assertTrue(expected.body.contentEquals(actual.body))
+            assertEquals(expected.sha256, actual.sha256)
+            assertEquals(expected.source, actual.source)
+            assertEquals(expected.productId, actual.productId)
+            assertEquals(expected.role, actual.role)
+            assertEquals(expected.identity, actual.identity)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 
     @Test
     fun replaysEveryStoredDiscoveryCaptureInChronologicalOrderWithoutNetwork() {
