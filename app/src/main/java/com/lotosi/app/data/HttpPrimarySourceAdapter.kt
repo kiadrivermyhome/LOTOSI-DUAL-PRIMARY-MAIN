@@ -142,21 +142,7 @@ class HttpPrimarySourceAdapter(
         role: RawWebsiteCaptureRole,
         identity: DrawIdentity?
     ): RawWebsiteCapture? {
-        val store = rawCaptureStore ?: return RawWebsiteCapture(
-            requestedUrl = response.requestedUrl,
-            finalUrl = response.finalUrl,
-            retrievedAt = clock(),
-            httpStatus = response.statusCode,
-            contentType = response.contentType,
-            responseHeaders = response.responseHeaders,
-            body = response.body,
-            sha256 = java.security.MessageDigest.getInstance("SHA-256")
-                .digest(response.body).joinToString("") { "%02x".format(it) },
-            source = source,
-            productId = productId,
-            role = role,
-            identity = identity
-        )
+        val store = rawCaptureStore ?: return null
         return runCatching {
             val capture = RawWebsiteCapture(
                 requestedUrl = response.requestedUrl,
