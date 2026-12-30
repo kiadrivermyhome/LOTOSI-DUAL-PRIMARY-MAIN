@@ -111,7 +111,7 @@ class TwoOfThreeVerifier { // Compatibility name; this verifier implements the 2
 
         if (quorum != null) {
             val agreeing = quorum.map { it.key }.toSet()
-            val dissenting = usableBySource.keys - agreeing
+            val dissenting = normalizedResultBySource.keys - agreeing
             return VerificationDecision(
                 status = VerificationStatus.TRUE,
                 trainingEligible = false,
