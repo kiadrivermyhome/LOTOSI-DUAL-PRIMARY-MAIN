@@ -245,7 +245,7 @@ class BulkSourceReservoirCoordinator(
         for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
             val existing = existingBySource[source].orEmpty()
             if (existing.isNotEmpty()) {
-                existing.forEach { captureIds += it.captureId }
+                existing.forEach { captureIds += it.sha256 }
                 outcomes[source.name] = "REUSED_RAW:${existing.size}"
                 if (source != PrimarySource.VIETVUDANH_GITHUB) {
                     sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
@@ -289,7 +289,7 @@ class BulkSourceReservoirCoordinator(
                     }
                     when (result) {
                         is RawWebsiteFetchResult.Success -> {
-                            captureIds += result.capture.captureId
+                            captureIds += result.capture.sha256
                             outcomes[source.name] = "RAW_CAPTURED"
                             sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
                         }
