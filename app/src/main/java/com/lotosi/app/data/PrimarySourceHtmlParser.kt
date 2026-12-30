@@ -742,9 +742,8 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
                 val mainCell = table.select("td.megaresult")
                     .firstOrNull { it.parent()?.hasClass("jp2") != true }
                     ?: reject("XSKT Power main-number cell is missing.")
-                val jackpotTwo = table.selectFirst("tr.jp2 td.megaresult")
-                    ?.let { twoDigitTokens(it.text()).singleOrNull() }
-                numberPayload(product, twoDigitTokens(mainCell.text()), jackpotTwo)
+                // LOTOSI Power payload is exactly six main numbers; Jackpot 2 is not ingested.
+                numberPayload(product, twoDigitTokens(mainCell.text()), null)
             }
             "MAX_3D", "MAX_3D_PRO" ->
                 threeDigitPayload(product, parseXsktThreeDigitGroups(table, product))
@@ -828,9 +827,8 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
             )
             "POWER_6_55" -> {
                 val main = content.select(".box_ketqua span.ball_power").map { it.text() }
-                val jackpotTwo = content.select(".box_ketqua span.ball_power_2")
-                    .map { it.text() }.singleOrNull()
-                numberPayload(product, main, jackpotTwo)
+                // LOTOSI Power payload is exactly six main numbers; Jackpot 2 is not ingested.
+                numberPayload(product, main, null)
             }
             "LOTTO_5_35" -> {
                 val main = content.select(".box_ketqua span.ball_lotto").map { it.text() }
@@ -1084,16 +1082,7 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
     }
 
     private fun canonicalResult(payload: LotteryResultPayload): String =
-        when (payload) {
-            is LotteryResultPayload.NumberDraw -> {
-                val mainKey = LotteryResultPayloadCanonicalizer.normalizedResult(
-                    payload.copy(specialNumber = null)
-                )
-                payload.specialNumber?.let { "$mainKey|S:$it" } ?: mainKey
-            }
-            is LotteryResultPayload.ThreeDigitDraw ->
-                LotteryResultPayloadCanonicalizer.normalizedResult(payload)
-        }
+        LotteryResultPayloadCanonicalizer.normalizedResult(payload)
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
