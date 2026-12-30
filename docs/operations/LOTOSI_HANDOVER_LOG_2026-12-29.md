@@ -1059,3 +1059,15 @@ B1.4 repository-wide caller scan for HTTP fetch, RAW append/import/export, Evide
 - Cần tiếp tục kiểm tra daily dated-result intake: hiện discovery RAW barrier được nối trước verification, nhưng exact dated-result fetch có thể vẫn xảy ra trong `collectProduct()` theo từng product. Muốn bảo đảm tuyệt đối mọi HTTP response của lượt daily cũng intake đủ 5 product trước quorum, phải tách tiếp exact-ID fetch thành pha RAW riêng.
 - Cần rà soát cooldown scope product/source và concurrency để bảo đảm một source failure của product này không vô tình khóa source đó cho product khác.
 - Chưa xác nhận compile hoặc test; không được đánh dấu PASS.
+
+
+## 28. B1.3 – HttpPrimarySourceAdapter fail-closed khi thiếu RAW store (30/12/2026)
+
+**Trạng thái: CODE COMMITTED – CHƯA CHẠY TEST/CI.**
+
+- Phát hiện persistRawResponse() vẫn có nhánh compatibility tạo RawWebsiteCapture trực tiếp khi rawCaptureStore == null. Nhánh này cho phép parser tiếp tục dù response chưa được lưu vào RAW reservoir, trái với nguyên tắc RAW-first.
+- Đã sửa: thiếu RawWebsiteCaptureStore thì trả null; caller trả SourceFetchResult.Invalid và dừng trước parser/admission.
+- Production AppContainer vẫn phải inject FiveProductRawReservoirStore; thay đổi này không tạo store mới và không ảnh hưởng dữ liệu đã lưu.
+- Commit: 5caf85256ed3e36d3adcd556045a702a82fd4df3.
+- Chưa chạy test/CI theo chỉ đạo. Cần kiểm tra các test/fixture khởi tạo adapter không có store và xác nhận production wiring; không đánh dấu PASS.
+- Không thay đổi provider, endpoint, Draw ID, quorum, thuật toán, AI weights hoặc Canonical data.
