@@ -109,7 +109,7 @@ class BulkSourceReservoirCoordinator(
             val intakeResults = tasks.mapIndexed { index, task ->
                 publishEvent(UpdateAllGamesEvent.SessionStarted(task, index + 1, tasks.size))
                 withContext(Dispatchers.IO) { collectRawIntake(task) }
-                    .also { result -> if (result.captureIds.isNotEmpty()) dataChangedDuringRun = true }
+                    .also { result -> if (result.sourceOutcomes.values.any { it == "RAW_CAPTURED" }) dataChangedDuringRun = true }
             }
             val intakeBarrier = FiveProductRawIntakeBarrier(tasks.map { it.rowId }.toSet())
             if (!intakeBarrier.isOpen(intakeResults)) {
@@ -245,7 +245,6 @@ class BulkSourceReservoirCoordinator(
         for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
             val existing = existingBySource[source].orEmpty()
             if (existing.isNotEmpty()) {
-                existing.forEach { captureIds += it.sha256 }
                 outcomes[source.name] = "REUSED_RAW:${existing.size}"
                 if (source != PrimarySource.VIETVUDANH_GITHUB) {
                     sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
@@ -289,7 +288,6 @@ class BulkSourceReservoirCoordinator(
                     }
                     when (result) {
                         is RawWebsiteFetchResult.Success -> {
-                            captureIds += result.capture.sha256
                             outcomes[source.name] = "RAW_CAPTURED"
                             sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
                         }
