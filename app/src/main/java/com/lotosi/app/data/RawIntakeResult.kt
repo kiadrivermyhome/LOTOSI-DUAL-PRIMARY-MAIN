@@ -44,10 +44,18 @@ class FiveProductRawIntakeBarrier(
 
     fun isOpen(results: List<RawIntakeResult>): Boolean {
         if (results.size != required.size) return false
-        if (results.any { !it.terminal }) return false
+        if (results.any { !it.terminal || it.failureReason != null }) return false
         val ids = results.map { it.productId }
         if (ids.toSet().size != ids.size) return false
-        return ids.toSet() == required
+        if (ids.toSet() != required) return false
+
+        // A terminal product receipt must account for every approved source.
+        // A provider may be unavailable/cooling down, but that outcome must be
+        // explicit; a missing source entry is an incomplete intake plan.
+        val requiredSources = PrimarySource.ACTIVE_PRIMARY_SOURCES.map { it.name }.toSet()
+        return results.all { result ->
+            result.sourceOutcomes.keys == requiredSources
+        }
     }
 
     fun missingProductIds(results: List<RawIntakeResult>): Set<String> =
