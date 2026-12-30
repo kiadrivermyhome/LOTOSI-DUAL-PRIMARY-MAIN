@@ -87,10 +87,11 @@ class TwoOfThreeVerifier { // Compatibility name; this verifier implements the 2
                 )
             }
         }
+        // Malformed rows are quarantined individually and do not erase a
+        // valid observation from the same provider. A provider is unusable only
+        // when its remaining valid rows contain multiple distinct result keys.
         val unusable = normalizedKeysBySource
-            .filterValues { keys ->
-                keys.any { it == null } || keys.filterNotNull().distinct().size > 1
-            }
+            .filterValues { keys -> keys.filterNotNull().distinct().size > 1 }
             .keys
 
         val usableBySource = groupedBySource.filterKeys { it !in unusable }
