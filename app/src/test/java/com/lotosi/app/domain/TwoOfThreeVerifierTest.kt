@@ -143,4 +143,29 @@ class TwoOfThreeVerifierTest {
         assertFalse(decision.trainingEligible)
         assertEquals(setOf(PrimarySource.XSKT_COM_VN), decision.unusableSources)
     }
+
+    @Test fun sameOfficialDrawIdReachesResultQuorumDespiteDifferentScheduleMetadata() {
+        val alternateMetadata = identity.copy(
+            drawAt = Instant.parse("2026-12-04T12:00:00Z"),
+            drawSlot = "alternate-session"
+        )
+        val decision = verifier.verify(identity, listOf(
+            observation(PrimarySource.XSKT_COM_VN, "01,02,03", identity),
+            observation(PrimarySource.MINH_CHINH, "01,02,03", alternateMetadata)
+        ))
+        assertEquals(VerificationStatus.TRUE, decision.status)
+        assertEquals(2, decision.agreeingSources.size)
+        assertFalse(decision.trainingEligible)
+    }
+
+    @Test fun sameDrawIdFromAnotherProductCannotReachResultQuorum() {
+        val otherProduct = identity.copy(productId = "another-product")
+        val decision = verifier.verify(identity, listOf(
+            observation(PrimarySource.XSKT_COM_VN, "01,02,03", identity),
+            observation(PrimarySource.MINH_CHINH, "01,02,03", otherProduct)
+        ))
+        assertEquals(VerificationStatus.PENDING, decision.status)
+        assertTrue(decision.agreeingSources.isEmpty())
+    }
+
 }
