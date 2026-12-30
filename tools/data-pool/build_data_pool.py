@@ -214,7 +214,7 @@ def _parse_evidence_metadata(data: bytes) -> tuple[str, str, str, int, str, str,
     raw_length = struct.unpack_from(">i", data, offset)[0]
     offset += 4
     require(source in ACTIVE_SOURCES, f"Evidence metadata uses an inactive provider: {source}")
-    require(product in {item[0] for item in STREAMS.values(), f"Evidence metadata uses an unknown LOTOSI product: {product}")
+    require(product in {item[0] for item in STREAMS.values()}, f"Evidence metadata uses an unknown LOTOSI product: {product}")
     require(DRAW_ID_RE.fullmatch(draw_id) is not None and int(draw_id) > 0, "Evidence metadata draw ID is invalid.")
     require(SHA256_RE.fullmatch(raw_sha) is not None, "Evidence metadata raw SHA-256 is invalid.")
     require(http_status == 200 and raw_length > 0, "Evidence metadata is not a successful parsed HTTP response.")
