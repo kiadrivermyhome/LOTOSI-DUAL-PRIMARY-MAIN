@@ -193,6 +193,15 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             db = sqlite3.connect(database)
             try:
                 self.assertEqual(4, db.execute("PRAGMA user_version").fetchone()[0])
+                canonical_pk = {row[1]: row[5] for row in db.execute("PRAGMA table_info(canonical_draws)")}
+                evidence_pk = {row[1]: row[5] for row in db.execute("PRAGMA table_info(canonical_draw_evidence)")}
+                self.assertEqual(1, canonical_pk["product_id"])
+                self.assertEqual(2, canonical_pk["draw_id"])
+                self.assertEqual(1, evidence_pk["product_id"])
+                self.assertEqual(2, evidence_pk["draw_id"])
+                self.assertEqual(3, evidence_pk["source_id"])
+                evidence_fk = db.execute("PRAGMA foreign_key_list(canonical_draw_evidence)").fetchall()
+                self.assertEqual({"product_id", "draw_id"}, {row[3] for row in evidence_fk})
                 self.assertEqual(1, db.execute("SELECT COUNT(*) FROM canonical_draws").fetchone()[0])
                 canonical_sources = {
                     row[0] for row in db.execute("SELECT source_id FROM canonical_draw_evidence")
