@@ -17,11 +17,11 @@ def ready_report():
     streams = {}
     stream_counts = {}
     counts = {
-        "POWER_6_55::EVENING": 180,
-        "MAX_3D_PRO::EVENING": 161,
-        "MEGA_6_45::EVENING": 200,
-        "MAX_3D::EVENING": 190,
-        "LOTTO_5_35::ALL_SESSIONS": 200,
+        "POWER_6_55": 180,
+        "MAX_3D_PRO": 161,
+        "MEGA_6_45": 200,
+        "MAX_3D": 190,
+        "LOTTO_5_35": 200,
     }
     for name in sorted(validator.EXPECTED_STREAMS):
         streams[name] = {
