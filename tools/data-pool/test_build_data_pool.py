@@ -302,7 +302,7 @@ class DataPoolBuilderTest(unittest.TestCase):
         self.assertTrue(all(count == 161 for count in manifest["streamCounts"].values()))
         self.assertEqual(
             161,
-            manifest["streamCounts"]["LOTTO_5_35::ALL_SESSIONS"],
+            manifest["streamCounts"]["LOTTO_5_35"],
         )
 
     def test_uses_maximum_gzip_compression_without_changing_evidence_payload_bytes(self):
