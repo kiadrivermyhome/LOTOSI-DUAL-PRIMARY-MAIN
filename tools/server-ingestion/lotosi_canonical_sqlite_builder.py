@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build LOTOSI SQLite v3 with full RAW-window Canonical history and latest-161 readiness.
+"""Build LOTOSI SQLite v4 with full RAW-window Canonical history and latest-161 readiness.
 
 The resulting directory is staging input for the existing manual
 publish-data-pool workflow. This script never publishes a Release or changes APK data.
@@ -28,7 +28,7 @@ import lotosi_raw_lake as raw
 import lotosi_server_parser as parser
 
 DATABASE_RELATIVE_PATH = Path("database") / "lotosi-canonical-history.db"
-DATABASE_VERSION = 3
+DATABASE_VERSION = 4
 POOL_IDS = {
     "POWER_6_55": "POWER_POOL",
     "MAX_3D_PRO": "MAX_3D_PRO_POOL",
@@ -130,7 +130,7 @@ def _schema(db: sqlite3.Connection) -> None:
             payload_data TEXT NOT NULL,
             verification_status TEXT NOT NULL CHECK (verification_status = 'TRUE'),
             saved_at_epoch_ms INTEGER,
-            PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+            PRIMARY KEY (product_id, draw_id)
         );
         CREATE TABLE canonical_draw_evidence (
             product_id TEXT NOT NULL,
@@ -139,9 +139,9 @@ def _schema(db: sqlite3.Connection) -> None:
             draw_slot TEXT NOT NULL,
             source_id TEXT NOT NULL,
             evidence_sha256 TEXT NOT NULL CHECK (length(evidence_sha256) = 64),
-            PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id),
-            FOREIGN KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
-                REFERENCES canonical_draws(product_id, draw_id, draw_at_epoch_ms, draw_slot)
+            PRIMARY KEY (product_id, draw_id, source_id),
+            FOREIGN KEY (product_id, draw_id)
+                REFERENCES canonical_draws(product_id, draw_id)
                 ON DELETE RESTRICT
         );
         CREATE INDEX idx_canonical_draws_product_time
@@ -220,7 +220,7 @@ def build_sqlite_database(
     invalid: list[dict[str, Any]],
     output_path: Path,
 ) -> dict[str, int]:
-    """Create a fresh SQLite v3 database with the exact app table/schema contract."""
+    """Create a fresh SQLite v4 database with the exact app table/schema contract."""
     if output_path.exists():
         raise CanonicalBuildBlocked(f"Refusing to overwrite an existing Canonical database: {output_path}")
     collisions = _identity_collisions(audits)
@@ -818,7 +818,7 @@ def build_from_raw_archive(
             counts = build_sqlite_database(
                 canonical_records, canonical_audits, canonical_invalid, database_path
             )
-            # The production Data Pool validator is the final gate for SQLite v3,
+            # The production Data Pool validator is the final gate for SQLite v4,
             # payload schemas, evidence metadata/raw SHA, 2-source references,
             # natural IDs, chronology, and at least 161 latest consecutive TRUE records per stream.
             with tempfile.TemporaryDirectory(prefix="lotosi-canonical-validate-") as validation:
@@ -837,7 +837,7 @@ def build_from_raw_archive(
             return readiness
 
     readiness.update({
-        "status": "CANONICAL_SQLITE_V3_READY_AWAITING_MANUAL_RELEASE",
+        "status": "CANONICAL_SQLITE_V4_READY_AWAITING_MANUAL_RELEASE",
         "canonicalDatabaseReady": True,
         "dataPoolReady": True,
         "canonicalRowsCreated": counts["canonicalRows"],
