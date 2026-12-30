@@ -93,7 +93,8 @@ class TrainingAdmissionPolicy {
         // conflicting metadata abstains only from metadata voting; it does not
         // invalidate its otherwise consistent result vote.
         val sameOfficialDraw = canonicalObservations.filter {
-            it.identity.hasSameOfficialDrawId(canonicalTarget)
+            it.source in PrimarySource.ACTIVE_PRIMARY_SOURCES &&
+                it.identity.hasSameOfficialDrawId(canonicalTarget)
         }
         val metadataVariantsBySource = sameOfficialDraw.groupBy { it.source }
             .mapValues { (_, rows) ->
