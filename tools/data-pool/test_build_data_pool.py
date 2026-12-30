@@ -212,7 +212,7 @@ class DataPoolBuilderTest(unittest.TestCase):
 
         all_index = 0
         metadata_counter = 0
-        for scope, (product, configured_slot) in pool.STREAMS.items():
+        for scope, (product, configured_slots) in pool.STREAMS.items():
             for index in range(per_stream):
                 all_index += 1
                 if product == "LOTTO_5_35":
@@ -224,7 +224,7 @@ class DataPoolBuilderTest(unittest.TestCase):
                     draw_at = 1_790_000_000_000 + day_offset * 86_400_000 + session_hour * 3_600_000
                 else:
                     draw_number = index + 1
-                    slot = configured_slot
+                    slot = sorted(configured_slots)[0]
                     draw_at = 1_790_000_000_000 + all_index * 86_400_000
                 draw_id = f"{draw_number:05d}"
                 if product in {"MEGA_6_45", "POWER_6_55"}:
