@@ -170,7 +170,7 @@ class DirectResultSearchTests(unittest.TestCase):
             ["4", "7", "12", "20", "34", "40"],
             power_rows[0]["result"]["mainNumbers"],
         )
-        self.assertEqual("39", power_rows[0]["result"]["specialNumber"])
+        self.assertIsNone(power_rows[0]["result"]["specialNumber"])
         self.assertEqual([], rejected)
 
     def test_min_chinh_single_dated_page_yields_both_real_lotto_sessions(self):
