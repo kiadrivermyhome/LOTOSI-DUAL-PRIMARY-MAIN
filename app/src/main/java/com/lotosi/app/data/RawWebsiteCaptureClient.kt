@@ -53,6 +53,9 @@ interface RawWebsiteCaptureRunner {
     ): RawWebsiteFetchResult
 
     fun readDiscoveryCaptures(productId: String): List<RawWebsiteCapture>
+
+    /** Replays persisted exact dated-result responses without issuing another provider request. */
+    fun readDatedResultCaptures(productId: String): List<RawWebsiteCapture> = emptyList()
 }
 
 class RawWebsiteCaptureClientRunner(
@@ -68,6 +71,9 @@ class RawWebsiteCaptureClientRunner(
 
     override fun readDiscoveryCaptures(productId: String): List<RawWebsiteCapture> =
         client.readDiscoveryCaptures(productId)
+
+    override fun readDatedResultCaptures(productId: String): List<RawWebsiteCapture> =
+        client.readDatedResultCaptures(productId)
 }
 
 /**
@@ -222,6 +228,20 @@ class RawWebsiteCaptureClient(
 
     fun readDiscoveryCaptures(source: PrimarySource, productId: String): List<RawWebsiteCapture> =
         readDiscoveryCaptures(productId).filter { it.source == source }
+
+    /** Reads integrity-verified exact dated-result captures for offline replay. */
+    fun readDatedResultCaptures(productId: String): List<RawWebsiteCapture> {
+        val store = captureStore ?: return emptyList()
+        return store.listCaptureIds().asSequence()
+            .mapNotNull(store::read)
+            .filter {
+                it.productId == productId &&
+                    it.role == RawWebsiteCaptureRole.DATED_RESULT &&
+                    it.identity != null
+            }
+            .sortedBy { it.retrievedAt }
+            .toList()
+    }
 
     /** Backward-compatible latest-capture accessor. */
     fun readLatestDiscoveryCapture(source: PrimarySource, productId: String): RawWebsiteCapture? =
