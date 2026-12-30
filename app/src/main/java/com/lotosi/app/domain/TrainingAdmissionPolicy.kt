@@ -89,6 +89,37 @@ class TrainingAdmissionPolicy {
         }
 
         val agreeing = request.verification.agreeingSources
+        // Result quorum uses product + official mã kỳ. Schedule metadata is
+        // an independent gate; conflicting variants from one source cannot vote.
+        val sameOfficialDraw = canonicalObservations.filter {
+            it.identity.hasSameOfficialDrawId(canonicalTarget)
+        }
+        val metadataVariantsBySource = sameOfficialDraw.groupBy { it.source }
+            .mapValues { (_, rows) ->
+                rows.map { row ->
+                    row.identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() to
+                        row.identity.drawSlot
+                }.distinct()
+            }
+        val conflictingMetadataSources = agreeing.filter { source ->
+            metadataVariantsBySource[source].orEmpty().size != 1
+        }.toSet()
+        if (conflictingMetadataSources.isNotEmpty()) {
+            return reject(
+                "Training blocked: an agreeing source has conflicting or unresolved date/session metadata for the official mã kỳ.",
+                conflictingMetadataSources
+            )
+        }
+        val metadataMismatchSources = agreeing.filter { source ->
+            val rows = sameOfficialDraw.filter { it.source == source }
+            rows.isEmpty() || rows.any { !it.identity.hasSameScheduleMetadata(canonicalTarget) }
+        }.toSet()
+        if (metadataMismatchSources.isNotEmpty()) {
+            return reject(
+                "Training blocked: result quorum is TRUE, but independent date/session metadata does not match the canonical target.",
+                metadataMismatchSources
+            )
+        }
         val matching = request.observations.filter {
             it.identity.identifiesSameScheduledDraw(canonicalTarget) &&
                 it.source in agreeing &&
