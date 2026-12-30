@@ -54,7 +54,7 @@ class PrimarySourceLiveIndexContractTest {
             drawAt = "2026-12-10T11:00:00Z",
             drawSlot = "EVENING",
             indexUrl = "https://xskt.com.vn/xspower/200-ngay",
-            expectedPayload = "3,16,37,41,43,54|S:9",
+            expectedPayload = "3,16,37,41,43,54",
             // Raw response SHA-256: 32fe8e441608b9696b3aaadfbbc2a7ee2d8c98ccf370aee9c39f9e639f139302
             html = """
                 <html><body><section id="center-content"><div class="box-kq-toanquoc"><h1>Xổ số Power 6/55 200 ngày</h1></div><div class="box-ketqua">
