@@ -41,6 +41,35 @@ sealed interface RawWebsiteFetchResult {
     data class Failure(val reason: String) : RawWebsiteFetchResult
 }
 
+
+/** Shared RAW-capture boundary for production and JVM tests. */
+interface RawWebsiteCaptureRunner {
+    suspend fun fetch(
+        url: String,
+        source: PrimarySource,
+        productId: String,
+        role: RawWebsiteCaptureRole,
+        identity: DrawIdentity? = null
+    ): RawWebsiteFetchResult
+
+    fun readDiscoveryCaptures(productId: String): List<RawWebsiteCapture>
+}
+
+class RawWebsiteCaptureClientRunner(
+    private val client: RawWebsiteCaptureClient
+) : RawWebsiteCaptureRunner {
+    override suspend fun fetch(
+        url: String,
+        source: PrimarySource,
+        productId: String,
+        role: RawWebsiteCaptureRole,
+        identity: DrawIdentity?
+    ): RawWebsiteFetchResult = client.fetch(url, source, productId, role, identity)
+
+    override fun readDiscoveryCaptures(productId: String): List<RawWebsiteCapture> =
+        client.readDiscoveryCaptures(productId)
+}
+
 /**
  * Captures unparsed HTTPS responses only from the three active approved providers.
  * DNS answers are pinned by PublicOnlyDns; redirects remain within the originating

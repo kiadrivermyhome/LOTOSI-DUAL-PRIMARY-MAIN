@@ -17,6 +17,7 @@ import com.lotosi.app.data.FileNeuralCheckpointRepository
 import com.lotosi.app.data.FileTrainingReceiptRepository
 import com.lotosi.app.data.ApprovedPrimarySourceHttpClient
 import com.lotosi.app.data.RawWebsiteCaptureClient
+import com.lotosi.app.data.RawWebsiteCaptureClientRunner
 import com.lotosi.app.data.RawWebsiteCaptureInventory
 import com.lotosi.app.data.HttpPrimarySourceAdapter
 import com.lotosi.app.data.ManualRefreshCoordinator
@@ -428,8 +429,7 @@ class AppContainer(context: Context) {
     // 2-of-4 quorum gate admits rows into Canonical History.
     val updateAllGamesCoordinator = BulkSourceReservoirCoordinator(
         getProductCatalog = getProductCatalog,
-        httpFetcher = primarySourceHttpClient,
-        rawCaptureClient = rawWebsiteCaptureClient,
+        rawCaptureRunner = RawWebsiteCaptureClientRunner(rawWebsiteCaptureClient),
         parser = primarySourceHtmlParser,
         evidenceStore = immutableEvidenceRepository,
         manualRefresh = manualRefreshCoordinator,

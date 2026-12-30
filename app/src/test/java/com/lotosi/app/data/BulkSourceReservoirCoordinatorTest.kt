@@ -30,7 +30,7 @@ class BulkSourceReservoirCoordinatorTest {
         val body = "<html><body>fixture</body></html>".toByteArray()
         val coordinator = BulkSourceReservoirCoordinator(
             getProductCatalog = GetProductCatalogUseCase(),
-            httpFetcher = object : PrimarySourceHttpFetcher {
+            rawCaptureRunner = FakeRawWebsiteCaptureRunner(object : PrimarySourceHttpFetcher {
                 override suspend fun fetch(source: PrimarySource, requestedUrl: String): PrimarySourceHttpResult {
                     enteredFetch.complete(Unit)
                     releaseFetch.await()
@@ -45,7 +45,7 @@ class BulkSourceReservoirCoordinatorTest {
                         )
                     )
                 }
-            },
+            }),
             parser = object : PrimarySourceBatchParser {
                 override fun parseDiscoveryBatch(
                     source: PrimarySource,
@@ -169,7 +169,7 @@ class BulkSourceReservoirCoordinatorTest {
         val evidenceStore = RecordingEvidenceStore()
         val coordinator = BulkSourceReservoirCoordinator(
             getProductCatalog = GetProductCatalogUseCase(),
-            httpFetcher = fetcher,
+            rawCaptureRunner = FakeRawWebsiteCaptureRunner(fetcher),
             parser = batchParser,
             evidenceStore = evidenceStore,
             manualRefresh = manual,
@@ -359,7 +359,7 @@ class BulkSourceReservoirCoordinatorTest {
         }
         val coordinator = BulkSourceReservoirCoordinator(
             getProductCatalog = GetProductCatalogUseCase(),
-            httpFetcher = fetcher,
+            rawCaptureRunner = FakeRawWebsiteCaptureRunner(fetcher),
             parser = parser,
             evidenceStore = evidenceStore,
             manualRefresh = manual,
@@ -565,7 +565,7 @@ class BulkSourceReservoirCoordinatorTest {
         val completedSessions = mutableListOf<Pair<String, String?>>()
         val coordinator = BulkSourceReservoirCoordinator(
             getProductCatalog = GetProductCatalogUseCase(),
-            httpFetcher = fetcher,
+            rawCaptureRunner = FakeRawWebsiteCaptureRunner(fetcher),
             parser = batchParser,
             evidenceStore = RecordingEvidenceStore(),
             manualRefresh = manual,
@@ -831,4 +831,91 @@ class BulkSourceReservoirCoordinatorTest {
             it.identity.productId == productId && it.identity.drawSlot == drawSlot
         }
     }
+
+    @Test
+    fun rawCaptureRunnerFailsClosedWhenRawStoreIsMissing() = runBlocking {
+        val runner = RawWebsiteCaptureClientRunner(RawWebsiteCaptureClient(captureStore = null))
+        val result = runner.fetch(
+            url = "https://xskt.com.vn/xsmega645",
+            source = PrimarySource.XSKT_COM_VN,
+            productId = "MEGA_6_45",
+            role = RawWebsiteCaptureRole.DISCOVERY_INDEX
+        )
+        assertTrue(result is RawWebsiteFetchResult.Failure)
+        assertTrue((result as RawWebsiteFetchResult.Failure).reason.contains("RAW persistence is required"))
+    }
+
+    private class FakeRawWebsiteCaptureRunner(
+        private val fetcher: PrimarySourceHttpFetcher
+    ) : RawWebsiteCaptureRunner {
+        private val store = InMemoryRawWebsiteCaptureStore()
+
+        override suspend fun fetch(
+            url: String,
+            source: PrimarySource,
+            productId: String,
+            role: RawWebsiteCaptureRole,
+            identity: DrawIdentity?
+        ): RawWebsiteFetchResult {
+            if (!isValidRawCaptureProvenance(source, productId, role, identity)) {
+                return RawWebsiteFetchResult.Failure("Invalid fake RAW capture provenance.")
+            }
+            return when (val fetched = fetcher.fetch(source, url)) {
+                is PrimarySourceHttpResult.Unavailable -> RawWebsiteFetchResult.Failure(fetched.reason)
+                is PrimarySourceHttpResult.Success -> {
+                    val response = fetched.response
+                    val digest = MessageDigest.getInstance("SHA-256").digest(response.body)
+                        .joinToString("") { "%02x".format(it) }
+                    val capture = RawWebsiteCapture(
+                        requestedUrl = response.requestedUrl,
+                        finalUrl = response.finalUrl,
+                        retrievedAt = Instant.now(),
+                        httpStatus = response.statusCode,
+                        contentType = response.contentType,
+                        responseHeaders = response.responseHeaders,
+                        body = response.body.copyOf(),
+                        sha256 = digest,
+                        source = source,
+                        productId = productId,
+                        role = role,
+                        identity = identity
+                    )
+                    val captureId = store.append(capture)
+                    val persisted = store.read(captureId)
+                        ?: return RawWebsiteFetchResult.Failure("Fake RAW read-back verification failed.")
+                    if (persisted.sha256 != capture.sha256 ||
+                        !persisted.body.contentEquals(capture.body) ||
+                        persisted.source != source ||
+                        persisted.productId != productId ||
+                        persisted.role != role ||
+                        persisted.identity != identity
+                    ) return RawWebsiteFetchResult.Failure("Fake RAW read-back mismatch.")
+                    RawWebsiteFetchResult.Success(persisted)
+                }
+            }
+        }
+
+        override fun readDiscoveryCaptures(productId: String): List<RawWebsiteCapture> =
+            store.listCaptureIds().mapNotNull(store::read).filter {
+                it.productId == productId && it.role == RawWebsiteCaptureRole.DISCOVERY_INDEX && it.identity == null
+            }.sortedBy { it.retrievedAt }
+    }
+
+    private class InMemoryRawWebsiteCaptureStore : RawWebsiteCaptureStore {
+        private val records = linkedMapOf<String, RawWebsiteCapture>()
+        private var nextId = 0
+
+        override fun append(capture: RawWebsiteCapture): String {
+            val id = "fake-raw-${++nextId}"
+            records[id] = capture.copy(body = capture.body.copyOf())
+            return id
+        }
+
+        override fun read(captureId: String): RawWebsiteCapture? =
+            records[captureId]?.let { it.copy(body = it.body.copyOf()) }
+
+        override fun listCaptureIds(): List<String> = records.keys.toList()
+    }
+
+
 }

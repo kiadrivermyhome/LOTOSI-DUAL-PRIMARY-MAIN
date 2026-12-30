@@ -52,8 +52,7 @@ private data class OfficialDrawSourceVote(
 
 class BulkSourceReservoirCoordinator(
     private val getProductCatalog: GetProductCatalogUseCase,
-    private val httpFetcher: PrimarySourceHttpFetcher,
-    private val rawCaptureClient: RawWebsiteCaptureClient? = null,
+    private val rawCaptureRunner: RawWebsiteCaptureRunner,
     private val parser: PrimarySourceBatchParser,
     private val evidenceStore: SourceEvidenceStore,
     private val manualRefresh: ManualRefreshRunner,
@@ -248,9 +247,7 @@ class BulkSourceReservoirCoordinator(
         if (isInitialBootstrap) {
             // One inventory read per product avoids rescanning the entire RAW
             // capture store once for each of the four active sources.
-            val persistedDiscoveryCapturesBySource = rawCaptureClient
-                ?.readDiscoveryCaptures(product.productId)
-                .orEmpty()
+            val persistedDiscoveryCapturesBySource = rawCaptureRunner.readDiscoveryCaptures(product.productId)
                 .groupBy { it.source }
             for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
                 if (source == PrimarySource.VIETVUDANH_GITHUB) {
@@ -327,15 +324,8 @@ class BulkSourceReservoirCoordinator(
                 // If the completion marker survived but the raw body did not,
                 // invalidate only that source/product checkpoint and reacquire
                 // after the persistent cooldown. Never infer data from Canonical.
-                if (rawCaptureClient != null &&
-                    sourceIndexPollingGate.isInitialBootstrapCaptured(product.productId, source)
-                ) {
+                if (sourceIndexPollingGate.isInitialBootstrapCaptured(product.productId, source)) {
                     sourceIndexPollingGate.resetInitialBootstrapCaptured(product.productId, source)
-                } else if (rawCaptureClient == null &&
-                    sourceIndexPollingGate.isInitialBootstrapCaptured(product.productId, source)
-                ) {
-                    indexOutcomes[source] = "INITIAL_BOOTSTRAP_ALREADY_CAPTURED"
-                    continue
                 }
 
                 if (!sourceIndexPollingGate.tryBeginInitialBootstrap(
@@ -375,7 +365,7 @@ class BulkSourceReservoirCoordinator(
                         // The raw client has already committed the exact HTTP response
                         // (including challenge pages) into UNPARSED. Request one end-of-run
                         // GitHub snapshot even when parsing produces zero candidates.
-                        if (rawCaptureClient != null) onDataChanged()
+                        onDataChanged()
                         // HTTP 200 may still be a provider challenge/throttle page.
                         // It is preserved in UNPARSED but never counts as a completed
                         // history index or a lottery result.
@@ -464,7 +454,7 @@ class BulkSourceReservoirCoordinator(
                 }
                 when (fetch) {
                     is PrimarySourceHttpResult.Success -> {
-                        if (rawCaptureClient != null) onDataChanged()
+                        onDataChanged()
                         if (isProviderAccessThrottlePage(fetch.response.body)) {
                             sourceIndexPollingGate.markSourceThrottled(source, clock.millis())
                             indexOutcomes[source] = "DAILY_SOURCE_ACCESS_THROTTLED_HTTP200"
@@ -912,7 +902,7 @@ class BulkSourceReservoirCoordinator(
                 }
                 when (fetch) {
                     is PrimarySourceHttpResult.Success -> {
-                        if (rawCaptureClient != null) onDataChanged()
+                        onDataChanged()
                         if (isProviderAccessThrottlePage(fetch.response.body)) {
                             sourceIndexPollingGate.markSourceThrottled(source, clock.millis())
                             outcomes[source] = "EXACT_SOURCE_ACCESS_THROTTLED_HTTP200"
@@ -1167,11 +1157,7 @@ class BulkSourceReservoirCoordinator(
         role: RawWebsiteCaptureRole,
         identity: com.lotosi.app.domain.DrawIdentity?
     ): PrimarySourceHttpResult {
-        val rawClient = rawCaptureClient
-            ?: return PrimarySourceHttpResult.Unavailable(
-                "RAW capture client is required; direct HTTP fallback is disabled."
-            )
-        return when (val raw = rawClient.fetch(url, source, productId, role, identity)) {
+        return when (val raw = rawCaptureRunner.fetch(url, source, productId, role, identity)) {
             is RawWebsiteFetchResult.Success -> PrimarySourceHttpResult.Success(
                 PrimarySourceHttpResponse(
                     requestedUrl = raw.capture.requestedUrl,
