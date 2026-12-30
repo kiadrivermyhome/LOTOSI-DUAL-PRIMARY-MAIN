@@ -230,7 +230,7 @@ class DataPoolBuilderTest(unittest.TestCase):
                 if product in {"MEGA_6_45", "POWER_6_55"}:
                     maximum = 45 if product == "MEGA_6_45" else 55
                     main = [str(value) for value in range(1, 7)]
-                    payload = {"mainNumbers": main, "specialNumber": None if product == "MEGA_6_45" else "30"}
+                    payload = {"mainNumbers": main, "specialNumber": None}
                     kind = "NUMBER_DRAW"
                 elif product == "LOTTO_5_35":
                     payload = {"mainNumbers": ["1", "2", "3", "4", "5"], "specialNumber": "12"}
