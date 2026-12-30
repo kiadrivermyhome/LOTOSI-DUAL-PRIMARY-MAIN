@@ -396,6 +396,24 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual("01069", audit.draw_id)
         self.assertEqual("DAY_13", audit.draw_slot)
 
+    def test_result_quorum_uses_product_and_draw_id_while_metadata_is_independent(self):
+        rows = []
+        for source, day, slot in (
+            ("XSKT_COM_VN", "2026-12-15", "DAY_13"),
+            ("MINH_CHINH", "2026-12-16", "NIGHT_21"),
+        ):
+            item, candidate, body = capture(source, "LOTTO_5_35", draw_date=day, slot=slot)
+            rows.append(parser.build_observation(item, candidate, body))
+        audits = parser.verify_reconciliation(rows)
+        self.assertEqual(1, len(audits))
+        audit = audits[0]
+        self.assertEqual("01069", audit.draw_id)
+        self.assertEqual("TRUE", audit.status)
+        self.assertEqual({"XSKT_COM_VN", "MINH_CHINH"}, set(audit.agreeing_sources))
+        self.assertEqual("PENDING", audit.metadata_status)
+        self.assertEqual("", audit.draw_date)
+        self.assertEqual("", audit.draw_slot)
+
     def _assert_vietvudanh_pair_is_true(self, html_source):
         product = "MEGA_6_45"
         draw_id = "01603"
