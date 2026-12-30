@@ -229,7 +229,9 @@ def build_sqlite_database(
             "Natural Draw ID is associated with more than one date/session: " + "; ".join(collisions[:20])
         )
 
-    rows_by_identity = _group_records(records)
+    rows_by_draw: dict[tuple[str, str], dict[str, list[parser.ParsedDraw]]] = defaultdict(lambda: defaultdict(list))
+    for row in records:
+        rows_by_draw[(row.product_id, row.draw_id)][row.source].append(row)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     counts = {"canonicalRows": 0, "canonicalEvidenceReferences": 0, "auditAttempts": 0, "sourceAuditRows": 0}
     connection = sqlite3.connect(output_path)
@@ -240,12 +242,13 @@ def build_sqlite_database(
         # Store every source-reconciliation attempt, including PENDING and CONFLICT.
         # Only TRUE rows are admitted into canonical_draws.
         for audit in audits:
-            key = (audit.product_id, audit.draw_id, audit.draw_date, audit.draw_slot)
-            by_source = rows_by_identity.get(key, {})
+            key = (audit.product_id, audit.draw_id)
+            if audit.status == "TRUE" and audit.metadata_status != "TRUE":
+                raise CanonicalBuildBlocked(f"Result TRUE cannot enter Canonical without independent metadata TRUE: {key}")
+            by_source = rows_by_draw.get(key, {})
             selected: dict[str, parser.ParsedDraw] = {
                 source: parser.representative_source_observation(source_rows)
-                for source, source_rows in by_source.items()
-                if source_rows
+                for source, source_rows in by_source.items() if source_rows
             }
             attempt_id = _attempt_id(audit, selected)
             all_ids = sorted({
