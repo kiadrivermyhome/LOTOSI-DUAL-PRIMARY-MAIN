@@ -471,7 +471,7 @@ class ServerParserSchemaTests(unittest.TestCase):
         replayed, replay_stats = parser.verify_with_persisted_receipts(rows, manifest)
         self.assertEqual(1, len(replayed))
         self.assertEqual("PENDING", replayed[0].metadata_status)
-        self.assertEqual(1, replay_stats["receiptReused"])
+        self.assertEqual(1, replay_stats["receiptReusedCount"])
 
     def test_vietvudanh_plus_minh_chinh_reaches_two_of_four_true(self):
         self._assert_vietvudanh_pair_is_true("MINH_CHINH")
