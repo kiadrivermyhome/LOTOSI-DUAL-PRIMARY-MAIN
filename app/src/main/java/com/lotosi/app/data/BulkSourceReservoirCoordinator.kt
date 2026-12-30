@@ -915,6 +915,48 @@ class BulkSourceReservoirCoordinator(
                 .toMutableMap()
         }
 
+        // Exact dated-result responses are immutable RAW too. Replay them before
+        // consulting the one-shot lookup gate; otherwise a prior persisted fetch
+        // would be suppressed on the next run but its evidence would be invisible.
+        val persistedExactByIdentity = rawCaptureRunner.readDatedResultCaptures(product.productId)
+            .filter { capture ->
+                capture.source in PrimarySource.ACTIVE_PRIMARY_SOURCES &&
+                    capture.identity != null &&
+                    capture.identity.productId == product.productId
+            }
+            .groupBy { requireNotNull(it.identity).canonicalized() }
+        identities.forEach { identity ->
+            val destination = capturesByIdentity[identity] ?: return@forEach
+            val storedExact = persistedExactByIdentity[identity.canonicalized()].orEmpty()
+            storedExact.forEach { stored ->
+                val source = stored.source ?: return@forEach
+                if (source in destination) return@forEach
+                if (HttpAgeHeaderValidator.inspect(stored.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                    return@forEach
+                }
+                val parsed = parser.parseDiscovery(
+                    source = source,
+                    query = PrimarySourceDiscoveryQuery(
+                        productId = product.productId,
+                        localDate = identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate(),
+                        drawSlot = identity.drawSlot,
+                        targetDrawId = identity.drawId
+                    ),
+                    sourceUrl = stored.finalUrl,
+                    rawEvidence = stored.body,
+                    retrievedAt = stored.retrievedAt,
+                    requestedUrl = stored.requestedUrl,
+                    httpStatusCode = stored.httpStatus,
+                    responseHeaders = stored.responseHeaders
+                )
+                if (parsed is SourceFetchResult.Found &&
+                    parsed.capture.observation.identity.identifiesSameScheduledDraw(identity)
+                ) {
+                    destination[source] = parsed.capture
+                }
+            }
+        }
+
         var aggregate = UpdateAllGamesCounts()
         var lastReport: ManualRefreshReport? = null
         var latestVerifiedDrawId: String? = null
