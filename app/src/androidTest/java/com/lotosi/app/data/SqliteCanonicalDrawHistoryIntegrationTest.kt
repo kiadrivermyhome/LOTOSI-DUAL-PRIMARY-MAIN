@@ -74,6 +74,67 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     }
 
     @Test
+    fun versionThreeMigrationMovesUniqueDrawIdsAndPreservesAmbiguousLegacyRows() {
+        repository.close()
+        context.deleteDatabase(DATABASE_NAME)
+        val file = context.getDatabasePath(DATABASE_NAME)
+        file.parentFile?.mkdirs()
+        val legacy = SQLiteDatabase.openOrCreateDatabase(file, null)
+        try {
+            legacy.execSQL("PRAGMA foreign_keys=ON")
+            legacy.execSQL("""CREATE TABLE canonical_draws (
+                product_id TEXT NOT NULL, draw_id TEXT NOT NULL, draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL, pool_id TEXT NOT NULL, payload_kind TEXT NOT NULL,
+                payload_data TEXT NOT NULL, verification_status TEXT NOT NULL, saved_at_epoch_ms INTEGER,
+                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot))""")
+            legacy.execSQL("""CREATE TABLE canonical_draw_evidence (
+                product_id TEXT NOT NULL, draw_id TEXT NOT NULL, draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL, source_id TEXT NOT NULL, evidence_sha256 TEXT NOT NULL,
+                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id),
+                FOREIGN KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                REFERENCES canonical_draws(product_id, draw_id, draw_at_epoch_ms, draw_slot) ON DELETE RESTRICT)""")
+            val payload = "{\"mainNumbers\":[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\"],\"specialNumber\":null}"
+            val digest = "a".repeat(64)
+            val rows = listOf(
+                Triple("00001", 1_700_000_000_000L, "EVENING"),
+                Triple("00002", 1_700_000_100_000L, "EVENING"),
+                Triple("00002", 1_700_000_200_000L, "EVENING")
+            )
+            rows.forEach { (drawId, drawAt, slot) ->
+                legacy.execSQL("INSERT INTO canonical_draws VALUES (?, ?, ?, ?, ?, ?, ?, 'TRUE', NULL)",
+                    arrayOf("MEGA_6_45", drawId, drawAt, slot, "MEGA_POOL", "NUMBER_DRAW", payload))
+                legacy.execSQL("INSERT INTO canonical_draw_evidence VALUES (?, ?, ?, ?, ?, ?)",
+                    arrayOf("MEGA_6_45", drawId, drawAt, slot, "XSKT_COM_VN", digest))
+            }
+            legacy.execSQL("PRAGMA user_version=3")
+        } finally {
+            legacy.close()
+        }
+
+        repository = SqliteCanonicalDrawHistoryRepository(context)
+        val migrated = repository.readHistory(productId = "MEGA_6_45")
+        assertEquals(1, migrated.size)
+        assertEquals("00001", migrated.single().identity.drawId)
+        val check = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            check.rawQuery("SELECT COUNT(*) FROM canonical_draws_legacy_v3 WHERE draw_id='00002'", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(2, cursor.getInt(0))
+            }
+            check.rawQuery("SELECT COUNT(*) FROM canonical_draw_evidence_legacy_v3 WHERE draw_id='00002'", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(2, cursor.getInt(0))
+            }
+            check.rawQuery("PRAGMA foreign_key_check", null).use { cursor -> assertTrue(!cursor.moveToFirst()) }
+            check.rawQuery("PRAGMA user_version", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(4, cursor.getInt(0))
+            }
+        } finally {
+            check.close()
+        }
+    }
+    @Test
     fun canonicalHistorySurvivesRepositoryCloseAndReopen() {
         val record = numberRecord(
             "00001",
