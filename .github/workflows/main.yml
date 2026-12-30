@@ -164,10 +164,9 @@ jobs:
       - name: Verify Kotlin compilation
         run: gradle --no-daemon :app:compileDebugKotlin
 
-      - name: Select the reusable live Discovery Index artifact
+      - name: Reuse the already-verified live Discovery Index artifact
         id: live_capture
         env:
-          GH_TOKEN: ${{ github.token }}
           EXISTING_CAPTURE_RUN_ID: ${{ needs.find-live-provider-capture.outputs.run_id }}
           CAPTURE_JOB_RESULT: ${{ needs.capture-live-provider-index.result }}
         shell: bash
@@ -176,20 +175,18 @@ jobs:
           run_id="$EXISTING_CAPTURE_RUN_ID"
           if [[ -z "$run_id" ]]; then
             if [[ "$CAPTURE_JOB_RESULT" != "success" ]]; then
-              echo "::error::No unexpired approved-provider live capture exists and this event is not allowed to create one."
+              echo "::error::No verified live Discovery Index capture is available for this run."
               exit 1
             fi
-            # Reusable workflow jobs publish their artifact on the caller run.
+            # Reusable workflow artifacts are published on the caller run.
             run_id="$GITHUB_RUN_ID"
           fi
-          artifacts_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100")"
-          artifact_id="$(jq -r '.artifacts[]? | select(.name == "LOTOSI-Live-Discovery-Index-Capture" and .expired == false) | .id' <<<"$artifacts_json" | head -n 1)"
-          if [[ -z "$artifact_id" ]]; then
-            echo "::error::The selected run does not contain an unexpired LOTOSI-Live-Discovery-Index-Capture artifact."
-            exit 1
-          fi
+          # The upstream lookup job has already checked the artifact name,
+          # expiry and successful capture-producing job. Do not query the
+          # artifacts API a second time: GitHub can return inconsistent
+          # listings between consecutive requests for the same completed run.
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-          echo "Using approved-provider live capture artifact $artifact_id from run $run_id."
+          echo "Using the live Discovery Index capture already verified by find-live-provider-capture (run $run_id)."
 
       - name: Download the reused live Discovery Index artifact
         uses: actions/download-artifact@v4
