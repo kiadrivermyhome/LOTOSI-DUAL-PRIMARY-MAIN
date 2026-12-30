@@ -250,9 +250,9 @@ class BulkSourceReservoirCoordinator(
                 // barrier can audit exactly which persisted bytes were reused.
                 existing.forEach { captureIds += it.sha256 }
                 outcomes[source.name] = "REUSED_RAW:${existing.size}"
-                if (source != PrimarySource.VIETVUDANH_GITHUB) {
-                    sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
-                }
+                // RAW intake only records/reuses bytes. The replay/admission phase
+                // owns the bootstrap-complete checkpoint after it has parsed the
+                // persisted capture, so keep the initial-bootstrap state pending here.
                 continue
             }
             if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
@@ -294,7 +294,8 @@ class BulkSourceReservoirCoordinator(
                         is RawWebsiteFetchResult.Success -> {
                             captureIds += result.capture.sha256
                             outcomes[source.name] = "RAW_CAPTURED"
-                            sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
+                            // Do not mark bootstrap complete during RAW-only intake.
+                            // collectProduct() marks it after replaying persisted RAW.
                         }
                         is RawWebsiteFetchResult.Failure -> {
                             outcomes[source.name] = "RAW_INTAKE_UNAVAILABLE:${result.reason}"
