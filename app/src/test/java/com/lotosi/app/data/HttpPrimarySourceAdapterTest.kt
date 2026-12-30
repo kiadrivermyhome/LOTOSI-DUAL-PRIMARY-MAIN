@@ -207,11 +207,26 @@ class HttpPrimarySourceAdapterTest {
             responseHeaders = headers
         )
         val fetcher = RecordingFetcher(response)
+        val rawRecords = linkedMapOf<String, RawWebsiteCapture>()
+        val rawStore = object : RawWebsiteCaptureStore {
+            private var nextId = 0
+
+            override fun append(capture: RawWebsiteCapture): String {
+                val id = "capture-${++nextId}"
+                rawRecords[id] = capture
+                return id
+            }
+
+            override fun read(captureId: String): RawWebsiteCapture? = rawRecords[captureId]
+
+            override fun listCaptureIds(): List<String> = rawRecords.keys.toList()
+        }
         val adapter = HttpPrimarySourceAdapter(
             source = PrimarySource.XSKT_COM_VN,
             http = fetcher,
             parser = PrimarySourceHtmlParser(),
-            clock = { retrievedAt }
+            clock = { retrievedAt },
+            rawCaptureStore = rawStore
         )
 
         val fetched = adapter.fetch(identity)
