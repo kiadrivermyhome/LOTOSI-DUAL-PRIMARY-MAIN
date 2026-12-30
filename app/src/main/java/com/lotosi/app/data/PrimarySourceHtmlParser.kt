@@ -1082,7 +1082,16 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
     }
 
     private fun canonicalResult(payload: LotteryResultPayload): String =
-        LotteryResultPayloadCanonicalizer.normalizedResult(payload)
+        when (payload) {
+            is LotteryResultPayload.NumberDraw -> {
+                val mainKey = LotteryResultPayloadCanonicalizer.normalizedResult(
+                    payload.copy(specialNumber = null)
+                )
+                payload.specialNumber?.let { "$mainKey|S:$it" } ?: mainKey
+            }
+            is LotteryResultPayload.ThreeDigitDraw ->
+                LotteryResultPayloadCanonicalizer.normalizedResult(payload)
+        }
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
