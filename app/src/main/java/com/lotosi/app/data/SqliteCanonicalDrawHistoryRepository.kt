@@ -102,7 +102,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 payload_data TEXT NOT NULL,
                 verification_status TEXT NOT NULL CHECK (verification_status = 'TRUE'),
                 saved_at_epoch_ms INTEGER,
-                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                PRIMARY KEY (product_id, draw_id)
             )
             """.trimIndent()
         )
@@ -115,9 +115,9 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 draw_slot TEXT NOT NULL,
                 source_id TEXT NOT NULL,
                 evidence_sha256 TEXT NOT NULL CHECK (length(evidence_sha256) = 64),
-                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id),
-                FOREIGN KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
-                    REFERENCES canonical_draws(product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                PRIMARY KEY (product_id, draw_id, source_id),
+                FOREIGN KEY (product_id, draw_id)
+                    REFERENCES canonical_draws(product_id, draw_id)
                     ON DELETE RESTRICT
             )
             """.trimIndent()
@@ -139,6 +139,72 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
             // Legacy rows keep NULL: their original save time was never recorded.
             db.execSQL("ALTER TABLE canonical_draws ADD COLUMN saved_at_epoch_ms INTEGER")
         }
+        if (oldVersion < 4) migrateCanonicalIdentityToDrawId(db)
+    }
+
+    /** Preserve all legacy rows; migrate only unambiguous natural Draw IDs. */
+    private fun migrateCanonicalIdentityToDrawId(db: SQLiteDatabase) {
+        db.execSQL("DROP INDEX IF EXISTS idx_canonical_draws_product_time")
+        db.execSQL("DROP INDEX IF EXISTS idx_canonical_draws_pool_time")
+        db.execSQL("ALTER TABLE canonical_draw_evidence RENAME TO canonical_draw_evidence_legacy_v3")
+        db.execSQL("ALTER TABLE canonical_draws RENAME TO canonical_draws_legacy_v3")
+        db.execSQL(
+            """
+            CREATE TABLE canonical_draws (
+                product_id TEXT NOT NULL, draw_id TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER NOT NULL, draw_slot TEXT NOT NULL,
+                pool_id TEXT NOT NULL, payload_kind TEXT NOT NULL, payload_data TEXT NOT NULL,
+                verification_status TEXT NOT NULL CHECK (verification_status = 'TRUE'),
+                saved_at_epoch_ms INTEGER, PRIMARY KEY (product_id, draw_id)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE canonical_draw_evidence (
+                product_id TEXT NOT NULL, draw_id TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER NOT NULL, draw_slot TEXT NOT NULL,
+                source_id TEXT NOT NULL, evidence_sha256 TEXT NOT NULL CHECK (length(evidence_sha256) = 64),
+                PRIMARY KEY (product_id, draw_id, source_id),
+                FOREIGN KEY (product_id, draw_id) REFERENCES canonical_draws(product_id, draw_id) ON DELETE RESTRICT
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO canonical_draws (
+                product_id, draw_id, draw_at_epoch_ms, draw_slot, pool_id,
+                payload_kind, payload_data, verification_status, saved_at_epoch_ms
+            )
+            SELECT old.product_id, old.draw_id, old.draw_at_epoch_ms, old.draw_slot,
+                   old.pool_id, old.payload_kind, old.payload_data, old.verification_status, old.saved_at_epoch_ms
+            FROM canonical_draws_legacy_v3 old
+            WHERE NOT EXISTS (
+                SELECT 1 FROM canonical_draws_legacy_v3 other
+                WHERE other.product_id = old.product_id
+                  AND CAST(ltrim(other.draw_id, '0') AS INTEGER) = CAST(ltrim(old.draw_id, '0') AS INTEGER)
+                  AND other.rowid <> old.rowid
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO canonical_draw_evidence (
+                product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id, evidence_sha256
+            )
+            SELECT evidence.product_id, evidence.draw_id, evidence.draw_at_epoch_ms,
+                   evidence.draw_slot, evidence.source_id, evidence.evidence_sha256
+            FROM canonical_draw_evidence_legacy_v3 evidence
+            INNER JOIN canonical_draws current
+              ON current.product_id = evidence.product_id
+             AND current.draw_id = evidence.draw_id
+             AND current.draw_at_epoch_ms = evidence.draw_at_epoch_ms
+             AND current.draw_slot = evidence.draw_slot
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX idx_canonical_draws_product_time ON canonical_draws(product_id, draw_at_epoch_ms DESC)")
+        db.execSQL("CREATE INDEX idx_canonical_draws_pool_time ON canonical_draws(pool_id, draw_at_epoch_ms DESC)")
+        db.execSQL("PRAGMA user_version=4")
     }
 
     private fun createReconciliationAuditTables(db: SQLiteDatabase) {
@@ -1256,6 +1322,6 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "lotosi-canonical-history.db"
-        private const val DATABASE_VERSION = 3
+        private const val DATABASE_VERSION = 4
     }
 }
