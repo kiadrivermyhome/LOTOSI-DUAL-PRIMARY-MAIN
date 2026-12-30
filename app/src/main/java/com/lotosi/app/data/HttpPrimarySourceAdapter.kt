@@ -89,13 +89,17 @@ class HttpPrimarySourceAdapter(
         }
 
         if (matches.isEmpty()) return null
-        val distinctEvidence = matches.mapNotNull { stored ->
+        val canonicalEvidence = matches.map { stored ->
             LotteryResultPayloadCanonicalizer.canonicalizeStoredResultKey(
                 query.productId,
                 stored.observation.normalizedResult
             )?.let { normalizedKey -> stored.observation.identity to normalizedKey }
-        }.distinct()
-        if (distinctEvidence.size != 1) {
+        }
+        // Do not silently discard malformed persisted observations: an invalid
+        // duplicate beside a valid record is still conflicting evidence.
+        if (canonicalEvidence.any { it == null } ||
+            canonicalEvidence.filterNotNull().distinct().size != 1
+        ) {
             return SourceFetchResult.Invalid(
                 "Persisted source evidence contains conflicting identities or payloads for this exact draw ID."
             )
