@@ -17,7 +17,7 @@ class FiveProductRawIntakeBarrierTest {
             productId = productId,
             terminal = terminal,
             captureIds = emptySet(),
-            sourceOutcomes = mapOf("XSKT_COM_VN" to "NO_NEW_CAPTURE")
+            sourceOutcomes = PrimarySource.ACTIVE_PRIMARY_SOURCES.associate { it.name to "NO_NEW_CAPTURE" }
         )
 
     @Test
