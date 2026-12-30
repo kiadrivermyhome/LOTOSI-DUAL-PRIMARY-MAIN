@@ -143,6 +143,22 @@ class TwoOfThreeVerifierTest {
         )
     }
 
+    @Test fun malformedDuplicateRowIsQuarantinedAndDoesNotEraseValidTwoOfFourVotes() {
+        val powerIdentity = identity.copy(productId = "POWER_6_55", drawSlot = "EVENING")
+        val decision = verifier.verify(powerIdentity, listOf(
+            observation(PrimarySource.XSKT_COM_VN, "4,27,37,39,42,49", powerIdentity),
+            observation(PrimarySource.XSKT_COM_VN, "conflicting-payload", powerIdentity),
+            observation(PrimarySource.MINH_CHINH, "4,27,37,39,42,49", powerIdentity)
+        ))
+
+        assertEquals(VerificationStatus.TRUE, decision.status)
+        assertEquals(
+            setOf(PrimarySource.XSKT_COM_VN, PrimarySource.MINH_CHINH),
+            decision.agreeingSources
+        )
+        assertTrue(decision.unusableSources.isEmpty())
+    }
+
     @Test fun wrongDrawIdentityCannotCreateQuorum() {
         val otherDraw = identity.copy(drawId = "01598")
         val decision = verifier.verify(identity, listOf(
