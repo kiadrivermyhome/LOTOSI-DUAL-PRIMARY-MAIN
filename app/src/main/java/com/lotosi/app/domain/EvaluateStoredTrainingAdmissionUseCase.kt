@@ -54,12 +54,12 @@ class EvaluateStoredTrainingAdmissionUseCase(
             val record = evidenceStore.read(recordId)
                 ?: return blocked("Training blocked: immutable evidence is missing or failed integrity verification.", setOf(source))
             val matchingObservations = canonicalObservations.filter {
-                it.source == source && it.identity.identifiesSameScheduledDraw(canonicalTarget)
+                it.source == source && it.identity.hasSameOfficialDrawId(canonicalTarget)
             }
             val storedObservation = record.observation
             val matchesVerifiedObservation = matchingObservations.singleOrNull()?.let { verified ->
                 storedObservation.source == verified.source &&
-                    storedObservation.identity.identifiesSameScheduledDraw(verified.identity) &&
+                    storedObservation.identity.hasSameOfficialDrawId(verified.identity) &&
                     storedObservation.normalizedResult == verified.normalizedResult &&
                     storedObservation.retrievedAt == verified.retrievedAt &&
                     storedObservation.parserVersion == verified.parserVersion &&
