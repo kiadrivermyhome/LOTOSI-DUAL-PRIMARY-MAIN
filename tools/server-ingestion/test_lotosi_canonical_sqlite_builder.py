@@ -79,7 +79,7 @@ def payload_for(product: str, variant: int = 0):
         return {"mainNumbers": [str(x) for x in range(start, start + 6)], "specialNumber": None}
     if product == "POWER_6_55":
         start = 1 + variant
-        return {"mainNumbers": [str(x) for x in range(start, start + 6)], "specialNumber": str(start + 6)}
+        return {"mainNumbers": [str(x) for x in range(start, start + 6)], "specialNumber": None}
     if product == "LOTTO_5_35":
         start = 1 + variant
         return {"mainNumbers": [str(x) for x in range(start, start + 5)], "specialNumber": str(start + 5)}
