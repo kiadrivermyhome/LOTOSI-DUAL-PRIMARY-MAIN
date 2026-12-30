@@ -236,12 +236,12 @@ class DataPoolBuilderTest(unittest.TestCase):
                     payload = {"mainNumbers": ["1", "2", "3", "4", "5"], "specialNumber": "12"}
                     kind = "NUMBER_DRAW"
                 else:
-                    payload = {
+                    payload = {"prizeGroups": {
                         "SPECIAL": ["000", "001"],
                         "FIRST": ["002", "003", "004", "005"],
                         "SECOND": ["006", "007", "008", "009", "010", "011"],
                         "THIRD": ["012", "013", "014", "015", "016", "017", "018", "019"],
-                    }
+                    }}
                     kind = "THREE_DIGIT_DRAW"
 
                 db.execute("""
