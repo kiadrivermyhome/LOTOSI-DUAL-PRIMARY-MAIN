@@ -963,12 +963,15 @@ def verify_with_persisted_receipts(
 
     newly_verified = verify_reconciliation(rows_to_verify) if rows_to_verify else []
     timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-    rows_by_key = {
-        key: values for key, values in parsed_by_key.items()
-    }
+    # Reconciliation now has one audit per product + official Draw ID;
+    # receipt evidence must therefore retain every date/session variant.
+    rows_by_key: dict[tuple[str, str], list[ParsedDraw]] = defaultdict(list)
+    for values in parsed_by_key.values():
+        for row in values:
+            rows_by_key[(row.product_id, row.draw_id)].append(row)
     for audit in newly_verified:
         key = _audit_identity_key(audit)
-        rows = rows_by_key.get(key, [])
+        rows = rows_by_key.get((audit.product_id, audit.draw_id), [])
         receipts[key] = _make_reconciliation_receipt(audit, rows, timestamp)
 
     merged = reused_audits + newly_verified
