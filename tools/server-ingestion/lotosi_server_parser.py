@@ -921,14 +921,13 @@ def verify_with_persisted_receipts(
     receipts = manifest.setdefault("verificationReceipts", {})
     if not isinstance(receipts, dict):
         raise ParseError("RAW Lake verificationReceipts must be an object.")
-    parsed_by_key: dict[str, list[ParsedDraw]] = defaultdict(list)
+    parsed_by_key: dict[tuple[str, str], list[ParsedDraw]] = defaultdict(list)
     for row in records:
-        key = "|".join((row.product_id, row.draw_id, row.draw_date, row.draw_slot))
-        parsed_by_key[key].append(row)
+        parsed_by_key[(row.product_id, row.draw_id)].append(row)
 
     validated_receipts: dict[str, DrawAudit] = {}
-    for key, value in receipts.items():
-        validated_receipts[key] = _validate_reconciliation_receipt(key, value)
+    for receipt_key, value in receipts.items():
+        validated_receipts[receipt_key] = _validate_reconciliation_receipt(receipt_key, value)
 
     reused_audits: list[DrawAudit] = []
     rows_to_verify: list[ParsedDraw] = []
@@ -936,28 +935,30 @@ def verify_with_persisted_receipts(
     true_receipt_reused = 0
     identities_to_verify = 0
 
-    for key, rows in parsed_by_key.items():
-        receipt = receipts.get(key)
-        if receipt is not None:
-            audit = validated_receipts[key]
-            stored_fingerprint = receipt.get("evidenceFingerprint", {})
+    for draw_key, rows in parsed_by_key.items():
+        # Legacy receipts are keyed by product + Draw ID + metadata. Preserve
+        # every one unchanged; multiple legacy variants remain visible and
+        # are later quarantined by Canonical collision checks, never merged.
+        legacy_keys = [
+            receipt_key for receipt_key, audit in validated_receipts.items()
+            if (audit.product_id, audit.draw_id) == draw_key
+        ]
+        if legacy_keys:
             current_fingerprint = _evidence_fingerprint(rows)
-            if audit.status == "TRUE":
-                # A TRUE receipt is final. Its original evidence IDs must still be present,
-                # but a later run never performs another 2-of-4 comparison for this draw.
-                for source, evidence_ids in stored_fingerprint.items():
-                    if not set(evidence_ids).issubset(set(current_fingerprint.get(source, []))):
-                        raise ParseError(
-                            f"Persisted TRUE receipt {key} references missing evidence for {source}."
-                        )
+            for receipt_key in legacy_keys:
+                receipt = receipts[receipt_key]
+                audit = validated_receipts[receipt_key]
+                stored_fingerprint = receipt.get("evidenceFingerprint", {})
+                if audit.status == "TRUE":
+                    for source, evidence_ids in stored_fingerprint.items():
+                        if not set(evidence_ids).issubset(set(current_fingerprint.get(source, []))):
+                            raise ParseError(
+                                f"Persisted TRUE receipt {receipt_key} references missing evidence for {source}."
+                            )
+                    true_receipt_reused += 1
                 reused_audits.append(audit)
                 receipt_reused += 1
-                true_receipt_reused += 1
-                continue
-            if current_fingerprint == stored_fingerprint:
-                reused_audits.append(audit)
-                receipt_reused += 1
-                continue
+            continue
         rows_to_verify.extend(rows)
         identities_to_verify += 1
 
