@@ -61,10 +61,13 @@ object LotteryResultPayloadValidator {
                 }
             }
             LotteryProduct.POWER_6_55.productId -> {
-                // Legacy Power rows may contain Jackpot 2, but it is not one of
-                // the six main numbers and never contributes to the result key.
-                if (payload.specialNumber != null && !isCanonicalInteger(payload.specialNumber, 1, 55)) {
-                    return PayloadValidation.Invalid("Legacy POWER_6_55 Jackpot 2 metadata is out of range.")
+                // Actual historical results must retain the published Jackpot 2.
+                // Forecast candidates use ForecastCandidatePayloadValidator and
+                // may intentionally contain only six predicted main numbers.
+                val jackpotTwo = payload.specialNumber
+                    ?: return PayloadValidation.Invalid("POWER_6_55 actual result requires Jackpot 2.")
+                if (!isCanonicalInteger(jackpotTwo, 1, 55)) {
+                    return PayloadValidation.Invalid("POWER_6_55 Jackpot 2 metadata is out of range.")
                 }
             }
             LotteryProduct.LOTTO_5_35.productId -> {
