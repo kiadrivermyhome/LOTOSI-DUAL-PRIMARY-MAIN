@@ -243,6 +243,37 @@ class DatasetSnapshotUseCaseTest {
     }
 
     @Test
+    fun snapshotUsesIndependentMetadataQuorumWithoutRejectingResultVoterMetadataDissent() {
+        val rows = completePowerHistory().map { row ->
+            val id = row.identity.drawId
+            row.copy(evidenceSha256BySource = mapOf(
+                PrimarySource.XSKT_COM_VN.name to sha256("XSKT:$id".toByteArray()),
+                PrimarySource.MINH_CHINH.name to sha256("MINH_CHINH:$id".toByteArray()),
+                PrimarySource.MINH_NGOC_NET_VN.name to sha256("MINH_NGOC:$id".toByteArray())
+            ))
+        }
+        val baseStore = MemoryEvidenceStore(rows)
+        val store = object : SourceEvidenceStore {
+            override fun append(record: StoredSourceEvidence): String = error("Not used")
+            override fun listRecordIds(): List<String> = baseStore.listRecordIds()
+            override fun read(recordId: String): StoredSourceEvidence? {
+                val record = baseStore.read(recordId) ?: return null
+                return if (record.observation.source == PrimarySource.MINH_NGOC_NET_VN) {
+                    record.copy(observation = record.observation.copy(
+                        identity = record.observation.identity.copy(
+                            drawAt = record.observation.identity.drawAt.plusSeconds(86_400)
+                        )
+                    ))
+                } else record
+            }
+        }
+        val result = useCase(rows = rows, evidenceStore = store).execute(
+            CreateDatasetSnapshotRequest("POWER_6_55", cutoff)
+        )
+        assertTrue("Two independent metadata sources should admit the snapshot: $result",
+            result is DatasetSnapshotCreateResult.CREATED)
+    }
+    @Test
     fun snapshotTrainingSelectionRebindsUnpaddedCanonicalRowsToCanonicalMãKỳWindow() {
         val rawRows = completePowerHistory().map { row ->
             row.copy(
