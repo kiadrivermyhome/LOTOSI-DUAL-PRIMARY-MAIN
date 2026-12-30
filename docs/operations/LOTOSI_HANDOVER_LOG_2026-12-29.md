@@ -1030,3 +1030,32 @@ B1.4 repository-wide caller scan for HTTP fetch, RAW append/import/export, Evide
 - Confirm production AppContainer supplies the five-product router.
 - This change does not yet introduce the proposed `RawWebsiteCaptureRunner` interface; that abstraction remains deferred until caller/test migration is proven.
 - No provider fetch was made. No source, Draw ID, quorum, algorithm, or stored data changed.
+
+
+---
+
+## 27. B1.5 – Nối Five-Product RAW Intake Barrier vào production coordinator (30/12/2026)
+
+**Trạng thái: CODE COMMITTED – CHƯA CHẠY TEST THEO CHỈ ĐẠO.**
+
+### Thay đổi
+- `BulkSourceReservoirCoordinator.run()` có hai pha điều phối rõ:
+  1. `collectRawIntake()` cho đủ năm product streams; chỉ đọc RAW hiện có hoặc fetch + persist response vào product RAW reservoir.
+  2. Chỉ sau khi `FiveProductRawIntakeBarrier.isOpen()` mới gọi `collectProduct()` để parse/replay, ghi immutable Evidence, chạy quorum và ManualRefresh/Canonical admission.
+- Intake receipt phân biệt trạng thái từng source: RAW_CAPTURED, REUSED_RAW, cooldown, route rejection hoặc unavailable.
+- Nếu RAW store không đọc được, receipt ghi failure và coordinator fail-closed; không vào verification.
+- VietVuDanh NDJSON được lấy qua cùng `RawWebsiteCaptureRunner`, giữ RAW trước parse.
+- Giai đoạn verification replay persisted VietVuDanh NDJSON thay vì fetch lại lần hai nếu RAW capture đã tồn tại.
+- Không thay đổi source list, provider routes, quorum 2/4, Draw ID contract hoặc thuật toán dự báo.
+
+### Commits
+- `ad2359d30ccdbb13c3fbcc96558d0c04d7eea411` – wire five-product barrier and two-phase coordinator flow.
+- `24419f0c9d13097b1267792fa25ee331e302463f` – correct intake receipt handling.
+- `0d5d95fc40540689cfcdf6e7ae703b450879fa6d` – keep capture ID semantics accurate.
+- `4b1f05c93a91ee2635a67a9c7637177520f61e20` – replay VietVuDanh RAW instead of refetching during verification.
+
+### Giới hạn cần rà soát tiếp
+- Barrier hiện chứng minh mọi product đã có terminal RAW intake receipt; terminal receipt có thể ghi nhận source cooldown/unavailable, không có nghĩa 4/4 source đã capture thành công.
+- Cần tiếp tục kiểm tra daily dated-result intake: hiện discovery RAW barrier được nối trước verification, nhưng exact dated-result fetch có thể vẫn xảy ra trong `collectProduct()` theo từng product. Muốn bảo đảm tuyệt đối mọi HTTP response của lượt daily cũng intake đủ 5 product trước quorum, phải tách tiếp exact-ID fetch thành pha RAW riêng.
+- Cần rà soát cooldown scope product/source và concurrency để bảo đảm một source failure của product này không vô tình khóa source đó cho product khác.
+- Chưa xác nhận compile hoặc test; không được đánh dấu PASS.
