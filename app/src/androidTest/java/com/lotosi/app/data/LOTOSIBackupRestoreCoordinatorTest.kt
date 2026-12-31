@@ -362,7 +362,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
                     }
                 }
             }
-            database.execSQL("PRAGMA user_version = 4")
+            database.execSQL("PRAGMA user_version = 5")
         }
 
         val exportedEvidence = File(root, "exported-evidence")
@@ -545,9 +545,9 @@ class LOTOSIBackupRestoreCoordinatorTest {
                 attempt_id TEXT PRIMARY KEY NOT NULL,
                 product_id TEXT NOT NULL,
                 draw_id TEXT NOT NULL,
-                draw_at_epoch_ms INTEGER NOT NULL,
-                draw_slot TEXT NOT NULL,
-                evaluated_at_iso TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER,
+                draw_slot TEXT,
+                evaluated_at_iso TEXT NOT NULL
                 verification_status TEXT,
                 training_eligible INTEGER NOT NULL CHECK (training_eligible IN (0, 1)),
                 agreeing_sources TEXT NOT NULL,
