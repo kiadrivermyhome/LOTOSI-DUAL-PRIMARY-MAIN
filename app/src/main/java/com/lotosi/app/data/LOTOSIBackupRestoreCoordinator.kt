@@ -793,7 +793,7 @@ class LOTOSIBackupRestoreCoordinator(
     private companion object {
         const val BACKUP_FORMAT = "LOTOSI_BACKUP"
         const val BACKUP_FORMAT_VERSION = 1
-        const val EXPECTED_DATABASE_VERSION = 3
+        const val EXPECTED_DATABASE_VERSION = 4
         const val DATABASE_ARCHIVE_PATH = "database/lotosi-canonical-history.db"
         const val APP_FILES_PREFIX = "app_files/"
         const val CHECKPOINT_PREFERENCES_NAME = "lotosi-draw-sync-checkpoints-v1"
