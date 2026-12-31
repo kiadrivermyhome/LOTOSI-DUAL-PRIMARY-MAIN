@@ -140,6 +140,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
             db.execSQL("ALTER TABLE canonical_draws ADD COLUMN saved_at_epoch_ms INTEGER")
         }
         if (oldVersion < 4) migrateCanonicalIdentityToDrawId(db)
+        if (oldVersion < 5) migrateReconciliationAuditMetadataToNullable(db)
     }
 
     /** Preserve all legacy rows; migrate only unambiguous natural Draw IDs. */
@@ -207,6 +208,82 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
         db.execSQL("PRAGMA user_version=4")
     }
 
+    /** Allow unresolved PENDING/CONFLICT audits to retain unknown date/session metadata. */
+    private fun migrateReconciliationAuditMetadataToNullable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE source_reconciliation_audits_v5 (
+                attempt_id TEXT PRIMARY KEY NOT NULL,
+                product_id TEXT NOT NULL,
+                draw_id TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER,
+                draw_slot TEXT,
+                evaluated_at_iso TEXT NOT NULL,
+                verification_status TEXT,
+                training_eligible INTEGER NOT NULL CHECK (training_eligible IN (0, 1)),
+                agreeing_sources TEXT NOT NULL,
+                dissenting_sources TEXT NOT NULL,
+                unusable_sources TEXT NOT NULL,
+                verification_reason TEXT NOT NULL,
+                detail TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO source_reconciliation_audits_v5 (
+                attempt_id, product_id, draw_id, draw_at_epoch_ms, draw_slot,
+                evaluated_at_iso, verification_status, training_eligible,
+                agreeing_sources, dissenting_sources, unusable_sources,
+                verification_reason, detail
+            )
+            SELECT attempt_id, product_id, draw_id, draw_at_epoch_ms, draw_slot,
+                   evaluated_at_iso, verification_status, training_eligible,
+                   agreeing_sources, dissenting_sources, unusable_sources,
+                   verification_reason, detail
+            FROM source_reconciliation_audits
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE source_reconciliation_source_audits_v5 (
+                attempt_id TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                outcome TEXT NOT NULL,
+                evidence_record_id TEXT,
+                normalized_result TEXT,
+                retrieved_at_iso TEXT,
+                parser_version TEXT,
+                raw_sha256 TEXT,
+                PRIMARY KEY (attempt_id, source_id),
+                FOREIGN KEY (attempt_id)
+                    REFERENCES source_reconciliation_audits_v5(attempt_id)
+                    ON DELETE RESTRICT,
+                CHECK (evidence_record_id IS NULL OR length(evidence_record_id) = 64)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO source_reconciliation_source_audits_v5 (
+                attempt_id, source_id, outcome, evidence_record_id,
+                normalized_result, retrieved_at_iso, parser_version, raw_sha256
+            )
+            SELECT attempt_id, source_id, outcome, evidence_record_id,
+                   normalized_result, retrieved_at_iso, parser_version, raw_sha256
+            FROM source_reconciliation_source_audits
+            """.trimIndent()
+        )
+        db.execSQL("DROP TABLE source_reconciliation_source_audits")
+        db.execSQL("DROP TABLE source_reconciliation_audits")
+        db.execSQL("ALTER TABLE source_reconciliation_audits_v5 RENAME TO source_reconciliation_audits")
+        db.execSQL("ALTER TABLE source_reconciliation_source_audits_v5 RENAME TO source_reconciliation_source_audits")
+        db.execSQL(
+            "CREATE INDEX idx_reconciliation_identity ON source_reconciliation_audits(product_id, draw_id, draw_at_epoch_ms, draw_slot, evaluated_at_iso)"
+        )
+        db.execSQL("PRAGMA user_version=5")
+    }
+
     private fun createReconciliationAuditTables(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -214,8 +291,8 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 attempt_id TEXT PRIMARY KEY NOT NULL,
                 product_id TEXT NOT NULL,
                 draw_id TEXT NOT NULL,
-                draw_at_epoch_ms INTEGER NOT NULL,
-                draw_slot TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER,
+                draw_slot TEXT,
                 evaluated_at_iso TEXT NOT NULL,
                 verification_status TEXT,
                 training_eligible INTEGER NOT NULL CHECK (training_eligible IN (0, 1)),
@@ -1312,6 +1389,6 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "lotosi-canonical-history.db"
-        private const val DATABASE_VERSION = 4
+        private const val DATABASE_VERSION = 5
     }
 }
