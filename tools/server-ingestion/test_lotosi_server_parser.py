@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 import lotosi_server_parser as parser
@@ -43,7 +43,7 @@ def capture(source: str, product: str, *, draw_id="01069", draw_date="2026-12-15
         "MINH_NGOC_NET_VN": "https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-15-12-2026",
         "VIETVUDANH_GITHUB": "https://raw.githubusercontent.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/main/data/vietvudanh.jsonl",
     }[source]
-    retrieved = datetime(2026, 12, 15, 15, 0, tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
+    retrieved = (parser.slot_anchor_utc(draw_date, slot) + timedelta(minutes=30)).isoformat().replace("+00:00", "Z")
     item = {
         "captureId": f"TEST:{source}:{product}:{parser.sha256(body)}",
         "source": source,
