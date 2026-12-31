@@ -509,7 +509,10 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             database = Path(temp) / "lotosi.db"
             counts = builder.build_sqlite_database(records, audits, [], database)
             self.assertEqual(1, counts["canonicalRows"])
-            self.assertEqual(2, counts["auditAttempts"])
+            # Reconciliation is one audit per product + natural Draw ID.
+            # The pending metadata alias remains in the receipt evidence
+            # fingerprint; it is not a second Draw ID audit row.
+            self.assertEqual(1, counts["auditAttempts"])
             db = sqlite3.connect(database)
             try:
                 self.assertEqual(
@@ -526,7 +529,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                         "GROUP BY verification_status"
                     )
                 }
-                self.assertEqual({"TRUE": 1, "PENDING": 1}, statuses)
+                self.assertEqual({"TRUE": 1}, statuses)
             finally:
                 db.close()
 
