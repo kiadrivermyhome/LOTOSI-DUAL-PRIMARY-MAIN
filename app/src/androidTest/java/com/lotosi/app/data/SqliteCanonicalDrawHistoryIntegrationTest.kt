@@ -108,6 +108,40 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
                         arrayOf("MEGA_6_45", drawId, drawAt, slot, source, digest))
                 }
             }
+            legacy.execSQL("""
+                CREATE TABLE source_reconciliation_audits (
+                    attempt_id TEXT PRIMARY KEY NOT NULL,
+                    product_id TEXT NOT NULL,
+                    draw_id TEXT NOT NULL,
+                    draw_at_epoch_ms INTEGER NOT NULL,
+                    draw_slot TEXT NOT NULL,
+                    evaluated_at_iso TEXT NOT NULL,
+                    verification_status TEXT,
+                    training_eligible INTEGER NOT NULL CHECK (training_eligible IN (0, 1)),
+                    agreeing_sources TEXT NOT NULL,
+                    dissenting_sources TEXT NOT NULL,
+                    unusable_sources TEXT NOT NULL,
+                    verification_reason TEXT NOT NULL,
+                    detail TEXT NOT NULL
+                )
+            """.trimIndent())
+            legacy.execSQL("""
+                CREATE TABLE source_reconciliation_source_audits (
+                    attempt_id TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    outcome TEXT NOT NULL,
+                    evidence_record_id TEXT,
+                    normalized_result TEXT,
+                    retrieved_at_iso TEXT,
+                    parser_version TEXT,
+                    raw_sha256 TEXT,
+                    PRIMARY KEY (attempt_id, source_id),
+                    FOREIGN KEY (attempt_id)
+                        REFERENCES source_reconciliation_audits(attempt_id)
+                        ON DELETE RESTRICT,
+                    CHECK (evidence_record_id IS NULL OR length(evidence_record_id) = 64)
+                )
+            """.trimIndent())
             legacy.execSQL("PRAGMA user_version=3")
         } finally {
             legacy.close()
