@@ -294,9 +294,9 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                 """
                 SELECT pool_id, payload_kind, payload_data, verification_status
                 FROM canonical_draws
-                WHERE product_id = ? AND ltrim(draw_id, '0') = ltrim(?, '0') AND draw_at_epoch_ms = ? AND draw_slot = ?
+                WHERE product_id = ? AND ltrim(draw_id, '0') = ltrim(?, '0')
                 """.trimIndent(),
-                key
+                key.copyOfRange(0, 2)
             ).use { cursor ->
                 if (!cursor.moveToFirst()) null else listOf(
                     cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getString(3)
@@ -582,14 +582,12 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
         val attemptIds = db.rawQuery(
             """
             SELECT attempt_id FROM source_reconciliation_audits
-            WHERE product_id = ? AND ltrim(draw_id, '0') = ltrim(?, '0') AND draw_at_epoch_ms = ? AND draw_slot = ?
+            WHERE product_id = ? AND ltrim(draw_id, '0') = ltrim(?, '0')
             ORDER BY evaluated_at_iso ASC, attempt_id ASC
             """.trimIndent(),
             arrayOf(
                 canonicalIdentity.productId,
-                canonicalIdentity.drawId,
-                canonicalIdentity.drawAt.toEpochMilli().toString(),
-                canonicalIdentity.drawSlot
+                canonicalIdentity.drawId
             )
         ).use { cursor ->
             buildList {
@@ -776,9 +774,9 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
             db.rawQuery(
                 """
                 SELECT source_id, evidence_sha256 FROM canonical_draw_evidence
-                WHERE product_id = ? AND ltrim(draw_id, '0') = ltrim(?, '0') AND draw_at_epoch_ms = ? AND draw_slot = ?
+                WHERE product_id = ? AND ltrim(draw_id, '0') = ltrim(?, '0')
                 """.trimIndent(),
-                key
+                key.copyOfRange(0, 2)
             ).use { cursor ->
                 while (cursor.moveToNext()) put(cursor.getString(0), cursor.getString(1))
             }
@@ -845,8 +843,6 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     JOIN incoming_pool.canonical_draws AS incoming
                       ON local.product_id = incoming.product_id
                      AND ltrim(local.draw_id, '0') = ltrim(incoming.draw_id, '0')
-                     AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
-                     AND local.draw_slot = incoming.draw_slot
                     WHERE local.pool_id IS NOT incoming.pool_id
                        OR local.payload_kind IS NOT incoming.payload_kind
                        OR local.payload_data IS NOT incoming.payload_data
@@ -863,8 +859,6 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                     JOIN incoming_pool.canonical_draw_evidence AS incoming
                       ON local.product_id = incoming.product_id
                      AND ltrim(local.draw_id, '0') = ltrim(incoming.draw_id, '0')
-                     AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
-                     AND local.draw_slot = incoming.draw_slot
                      AND local.source_id = incoming.source_id
                     WHERE local.evidence_sha256 IS NOT incoming.evidence_sha256
                     """.trimIndent()
@@ -938,8 +932,6 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                         SELECT 1 FROM main.canonical_draws AS local
                         WHERE local.product_id = incoming.product_id
                           AND ltrim(local.draw_id, '0') = ltrim(incoming.draw_id, '0')
-                          AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
-                          AND local.draw_slot = incoming.draw_slot
                     )
                     """.trimIndent()
                 )
@@ -955,9 +947,7 @@ class SqliteCanonicalDrawHistoryRepository(context: Context) :
                         SELECT 1 FROM main.canonical_draw_evidence AS local
                         WHERE local.product_id = incoming.product_id
                           AND ltrim(local.draw_id, '0') = ltrim(incoming.draw_id, '0')
-                          AND local.draw_at_epoch_ms = incoming.draw_at_epoch_ms
-                          AND local.draw_slot = incoming.draw_slot
-                          AND local.source_id = incoming.source_id
+                     AND local.source_id = incoming.source_id
                     )
                     """.trimIndent()
                 )
