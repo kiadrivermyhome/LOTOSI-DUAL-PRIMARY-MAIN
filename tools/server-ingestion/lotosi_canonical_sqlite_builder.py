@@ -63,7 +63,7 @@ def _payload_json(product: str, result: dict[str, Any]) -> tuple[str, str]:
         return "NUMBER_DRAW", json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     if product in {"MAX_3D", "MAX_3D_PRO"}:
         groups = result["prizeGroups"]
-        payload = {key: groups[key] for key in sorted(groups)}
+        payload = {"prizeGroups": {key: groups[key] for key in sorted(groups)}}
         return "THREE_DIGIT_DRAW", json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     raise CanonicalBuildBlocked(f"Unsupported Canonical product: {product}")
 
@@ -152,8 +152,8 @@ def _schema(db: sqlite3.Connection) -> None:
             attempt_id TEXT PRIMARY KEY NOT NULL,
             product_id TEXT NOT NULL,
             draw_id TEXT NOT NULL,
-            draw_at_epoch_ms INTEGER NOT NULL,
-            draw_slot TEXT NOT NULL,
+            draw_at_epoch_ms INTEGER,
+            draw_slot TEXT,
             evaluated_at_iso TEXT NOT NULL,
             verification_status TEXT,
             training_eligible INTEGER NOT NULL CHECK (training_eligible IN (0, 1)),
@@ -266,9 +266,16 @@ def build_sqlite_database(
                 raise CanonicalBuildBlocked(
                     f"Reconciliation audit has no source evidence/retrieval timestamp: {key}"
                 )
-            draw_at_ms = _epoch_ms(
-                parser.slot_anchor_utc(audit.draw_date, audit.draw_slot).isoformat()
+            metadata_verified = (
+                audit.metadata_status == "TRUE"
+                and bool(audit.draw_date)
+                and bool(audit.draw_slot)
             )
+            draw_at_ms = (
+                _epoch_ms(parser.slot_anchor_utc(audit.draw_date, audit.draw_slot).isoformat())
+                if metadata_verified else None
+            )
+            stored_draw_slot = audit.draw_slot if metadata_verified else None
             agreeing = tuple(sorted(audit.agreeing_sources))
             dissenting = tuple(sorted(audit.dissenting_sources))
             unusable = tuple(sorted(audit.unusable_sources))
@@ -283,7 +290,7 @@ def build_sqlite_database(
                 """,
                 (
                     attempt_id, audit.product_id, audit.draw_id, draw_at_ms,
-                    audit.draw_slot, evaluated_at, audit.status,
+                    stored_draw_slot, evaluated_at, audit.status,
                     ",".join(agreeing), ",".join(dissenting), ",".join(unusable),
                     audit.detail, audit.detail,
                 ),
@@ -340,7 +347,7 @@ def build_sqlite_database(
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, 'TRUE', ?)
                 """,
                 (
-                    audit.product_id, audit.draw_id, draw_at_ms, audit.draw_slot,
+                    audit.product_id, audit.draw_id, draw_at_ms, stored_draw_slot,
                     POOL_IDS[audit.product_id], payload_kind, payload_data,
                     max(_epoch_ms(row.retrieved_at_utc) for row in agreeing_rows.values()),
                 ),
