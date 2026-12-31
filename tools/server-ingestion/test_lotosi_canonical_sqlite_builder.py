@@ -498,12 +498,12 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         records.append(pending_row)
 
         audits = parser.verify_reconciliation(records)
-        self.assertEqual(
-            {true_day: "TRUE", alias_day: "PENDING"},
-            {audit.draw_date: audit.status for audit in audits},
-        )
+        self.assertEqual(1, len(audits))
+        self.assertEqual("TRUE", audits[0].status)
+        self.assertEqual("TRUE", audits[0].metadata_status)
+        self.assertEqual(true_day, audits[0].draw_date)
         self.assertEqual([], builder._identity_collisions(audits))
-        self.assertEqual(1, len(builder._non_true_identity_aliases(audits)))
+        self.assertEqual([], builder._non_true_identity_aliases(audits))
 
         with tempfile.TemporaryDirectory(prefix="lotosi-pending-id-alias-") as temp:
             database = Path(temp) / "lotosi.db"
@@ -542,11 +542,13 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                 )
                 records.append(row)
         audits = parser.verify_reconciliation(records)
-        self.assertEqual(2, sum(audit.status == "TRUE" for audit in audits))
-        self.assertEqual(1, len(builder._identity_collisions(audits)))
+        self.assertEqual(1, len(audits))
+        self.assertEqual("TRUE", audits[0].status)
+        self.assertEqual("CONFLICT", audits[0].metadata_status)
+        self.assertEqual([], builder._identity_collisions(audits))
         with tempfile.TemporaryDirectory(prefix="lotosi-ambiguous-true-id-") as temp:
             with self.assertRaisesRegex(
-                builder.CanonicalBuildBlocked, "multiple TRUE date/session identities"
+                builder.CanonicalBuildBlocked, "independent metadata TRUE"
             ):
                 builder.build_sqlite_database(records, audits, [], Path(temp) / "lotosi.db")
 
@@ -603,14 +605,15 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         }
 
         selected, windows = builder.select_canonical_history(audits, source_report)
-        self.assertEqual(806, len(selected))
+        self.assertEqual(805, len(selected))
         mega_aliases = [
             audit for audit in selected
             if audit.product_id == "MEGA_6_45" and audit.draw_id == "00158"
         ]
-        self.assertEqual(["PENDING", "TRUE"], sorted(audit.status for audit in mega_aliases))
+        self.assertEqual(1, len(mega_aliases))
+        self.assertEqual("TRUE", mega_aliases[0].status)
         self.assertEqual(161, windows["MEGA_6_45"]["canonicalHistoryDrawCount"])
-        self.assertEqual(162, windows["MEGA_6_45"]["canonicalAuditIdentityCount"])
+        self.assertEqual(161, windows["MEGA_6_45"]["canonicalAuditIdentityCount"])
         self.assertEqual(161, windows["MEGA_6_45"]["trainingWindowDraws"])
 
     def test_latest_200_raw_and_latest_161_canonical_windows_are_independent_for_five_products(self):
@@ -763,6 +766,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                     result=payload_for(product),
                     evidence_record_ids_by_source={"MINH_CHINH": ("a" * 64,), "XSKT_COM_VN": ("b" * 64,)},
                     detail="test TRUE",
+                    metadata_status="TRUE",
                 ))
         for raw_count in (200, 199, 198, 161):
             source_report = {
