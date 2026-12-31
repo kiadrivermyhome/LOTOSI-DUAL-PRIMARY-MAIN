@@ -219,6 +219,67 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     }
 
     @Test
+    fun readForIdentityReturnsAllAttemptsAcrossDateAndSessionMetadata() {
+        val firstIdentity = identity("MEGA_6_45", "00123", "EVENING", "2026-12-03T11:00:00Z")
+        val secondIdentity = identity("MEGA_6_45", "#00123", "LEGACY_SLOT", "2026-12-04T11:00:00Z")
+
+        fun auditFor(drawIdentity: DrawIdentity, revision: String): SourceReconciliationAudit {
+            val normalized = "1,2,3,4,5,6"
+            val observations = agreeingSources.associateWith { source ->
+                val raw = "NATURAL_ID_AUDIT:$source:$revision".toByteArray(Charsets.UTF_8)
+                SourceObservation(
+                    source = source,
+                    identity = drawIdentity,
+                    normalizedResult = normalized,
+                    retrievedAt = drawIdentity.drawAt.plusSeconds(60),
+                    parserVersion = "natural-id-audit-test-v1",
+                    sha256 = sha256(raw)
+                ).also { observation ->
+                    val urls = mapOf(
+                        PrimarySource.XSKT_COM_VN to "https://xskt.com.vn/natural-id-fixture",
+                        PrimarySource.MINH_CHINH to "https://minhchinh.com/natural-id-fixture"
+                    )
+                    evidenceStore.append(
+                        StoredSourceEvidence(observation, requireNotNull(urls[source]), raw)
+                    )
+                }
+            }
+            val evidenceIds = observations.mapValues { (_, observation) ->
+                // Each observation is persisted independently; resolve its immutable evidence reference.
+                val raw = "NATURAL_ID_AUDIT:${observation.source}:$revision".toByteArray(Charsets.UTF_8)
+                val urls = mapOf(
+                    PrimarySource.XSKT_COM_VN to "https://xskt.com.vn/natural-id-fixture",
+                    PrimarySource.MINH_CHINH to "https://minhchinh.com/natural-id-fixture"
+                )
+                evidenceStore.append(
+                    StoredSourceEvidence(observation, requireNotNull(urls[observation.source]), raw)
+                )
+            }
+            val verification = TwoOfThreeVerifier().verify(drawIdentity, observations.values.toList())
+            return SourceReconciliationAudit(
+                attemptId = UUID.randomUUID().toString(),
+                identity = drawIdentity,
+                evaluatedAt = drawIdentity.drawAt.plusSeconds(120),
+                verification = verification,
+                sourceOutcomes = agreeingSources.associateWith { "CAPTURED" },
+                evidenceRecordIdsBySource = evidenceIds,
+                observationsBySource = observations,
+                detail = verification.reason
+            )
+        }
+
+        val first = auditFor(firstIdentity, "first")
+        val second = auditFor(secondIdentity, "second")
+        repository.append(first)
+        repository.append(second)
+
+        val attempts = repository.readForIdentity(identity("MEGA_6_45", "123", "OTHER", "2026-12-05T11:00:00Z"))
+        assertEquals(2, attempts.size)
+        assertEquals(setOf(first.attemptId, second.attemptId), attempts.map { it.attemptId }.toSet())
+        assertEquals(setOf("EVENING", "LEGACY_SLOT"), attempts.map { it.identity.drawSlot }.toSet())
+    }
+
+    @Test
     fun reconciliationAuditPersistsUnavailableProviderWithoutInventingEvidence() {
         val identity = identity("MEGA_6_45", "00003", "EVENING", "2026-12-03T11:00:00Z")
         val results = mapOf(
