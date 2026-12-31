@@ -117,7 +117,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
         val migrated = repository.readHistory(productId = "MEGA_6_45")
         assertEquals(1, migrated.size)
         assertEquals("00001", migrated.single().identity.drawId)
-        val check = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
+        val check = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
         try {
             check.rawQuery("SELECT COUNT(*) FROM canonical_draws_legacy_v3 WHERE draw_id='00002'", null).use { cursor ->
                 assertTrue(cursor.moveToFirst())
@@ -125,13 +125,30 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
             }
             check.rawQuery("SELECT COUNT(*) FROM canonical_draw_evidence_legacy_v3 WHERE draw_id='00002'", null).use { cursor ->
                 assertTrue(cursor.moveToFirst())
-                assertEquals(5, cursor.getInt(0))
+                assertEquals(4, cursor.getInt(0))
             }
             check.rawQuery("PRAGMA foreign_key_check", null).use { cursor -> assertTrue(!cursor.moveToFirst()) }
             check.rawQuery("PRAGMA user_version", null).use { cursor ->
                 assertTrue(cursor.moveToFirst())
-                assertEquals(4, cursor.getInt(0))
+                assertEquals(5, cursor.getInt(0))
             }
+            val auditNullability = mutableMapOf<String, Int>()
+            check.rawQuery("PRAGMA table_info(source_reconciliation_audits)", null).use { cursor ->
+                while (cursor.moveToNext()) auditNullability[cursor.getString(1)] = cursor.getInt(3)
+            }
+            assertEquals(0, auditNullability["draw_at_epoch_ms"])
+            assertEquals(0, auditNullability["draw_slot"])
+            check.execSQL(
+                "INSERT INTO source_reconciliation_audits VALUES (?, ?, ?, NULL, NULL, ?, ?, 0, ?, ?, ?, ?, ?)",
+                arrayOf("pending-no-metadata", "MEGA_6_45", "00123", "2026-12-01T12:00:00Z",
+                    "PENDING", "", "", "XSKT_COM_VN", "metadata unresolved", "retained pending attempt")
+            )
+            check.execSQL(
+                "INSERT INTO source_reconciliation_source_audits VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                arrayOf("pending-no-metadata", "XSKT_COM_VN", "CAPTURED", "c".repeat(64),
+                    "1,2,3,4,5,6", "2026-12-01T11:59:00Z", "legacy-v1", "d".repeat(64))
+            )
+            check.rawQuery("PRAGMA foreign_key_check", null).use { cursor -> assertTrue(!cursor.moveToFirst()) }
         } finally {
             check.close()
         }
