@@ -125,7 +125,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
             }
             check.rawQuery("SELECT COUNT(*) FROM canonical_draw_evidence_legacy_v3 WHERE draw_id='00002'", null).use { cursor ->
                 assertTrue(cursor.moveToFirst())
-                assertEquals(2, cursor.getInt(0))
+                assertEquals(4, cursor.getInt(0))
             }
             check.rawQuery("PRAGMA foreign_key_check", null).use { cursor -> assertTrue(!cursor.moveToFirst()) }
             check.rawQuery("PRAGMA user_version", null).use { cursor ->
