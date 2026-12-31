@@ -60,7 +60,8 @@ EVIDENCE_FORMAT_VERSION = 4
 TRAINING_WINDOW_DRAWS = 161
 RAW_DRAW_WINDOW_SIZE = 200
 PARSED_CAPTURE_CACHE_SCHEMA = 1
-RECONCILIATION_RECEIPT_SCHEMA = 1
+RECONCILIATION_RECEIPT_SCHEMA = 2
+LEGACY_RECONCILIATION_RECEIPT_SCHEMA = 1
 VIETVUDANH_PARSED_CACHE_SCHEMA = 1
 VIETVUDANH_PARSER_VERSION = "vietvudanh-jsonl-v1"
 DRAW_ID_RE = re.compile(r"#\s*([0-9]+)")
@@ -810,6 +811,12 @@ def verify_reconciliation(records: list[ParsedDraw]) -> list[DrawAudit]:
 
 
 def _audit_identity_key(audit: DrawAudit) -> str:
+    """Stable receipt key: official product stream + natural provider Draw ID."""
+    return "|".join((audit.product_id, audit.draw_id))
+
+
+def _legacy_audit_identity_key(audit: DrawAudit) -> str:
+    """Read-only key format used by immutable schema-v1 receipts."""
     return "|".join((audit.product_id, audit.draw_id, audit.draw_date, audit.draw_slot))
 
 
@@ -859,8 +866,6 @@ def _receipt_core(audit: DrawAudit, evidence_fingerprint: dict[str, list[str]], 
         "identity": {
             "productId": audit.product_id,
             "drawId": audit.draw_id,
-            "drawDate": audit.draw_date,
-            "drawSlot": audit.draw_slot,
         },
         "status": audit.status,
         "normalizedResult": (
@@ -885,7 +890,8 @@ def _make_reconciliation_receipt(
 def _validate_reconciliation_receipt(key: str, receipt: dict[str, Any]) -> DrawAudit:
     if not isinstance(receipt, dict):
         raise ParseError(f"Persisted reconciliation receipt {key} is not an object.")
-    if receipt.get("schemaVersion") != RECONCILIATION_RECEIPT_SCHEMA:
+    schema = receipt.get("schemaVersion")
+    if schema not in {LEGACY_RECONCILIATION_RECEIPT_SCHEMA, RECONCILIATION_RECEIPT_SCHEMA}:
         raise ParseError(f"Persisted reconciliation receipt {key} has an unsupported schema.")
     if receipt.get("parserVersion") != PARSER_VERSION:
         raise ParseError(f"Persisted reconciliation receipt {key} was created by a different parser version.")
@@ -893,15 +899,27 @@ def _validate_reconciliation_receipt(key: str, receipt: dict[str, Any]) -> DrawA
     if receipt.get("receiptSha256") != _json_sha256(core):
         raise ParseError(f"Persisted reconciliation receipt {key} checksum is invalid.")
     audit = _audit_from_receipt(receipt)
-    if _audit_identity_key(audit) != key:
+    expected_key = (
+        _legacy_audit_identity_key(audit)
+        if schema == LEGACY_RECONCILIATION_RECEIPT_SCHEMA
+        else _audit_identity_key(audit)
+    )
+    if expected_key != key:
         raise ParseError(f"Persisted reconciliation receipt {key} identity does not match its key.")
     identity = receipt.get("identity", {})
-    expected_identity = {
-        "productId": audit.product_id,
-        "drawId": audit.draw_id,
-        "drawDate": audit.draw_date,
-        "drawSlot": audit.draw_slot,
-    }
+    expected_identity = (
+        {
+            "productId": audit.product_id,
+            "drawId": audit.draw_id,
+            "drawDate": audit.draw_date,
+            "drawSlot": audit.draw_slot,
+        }
+        if schema == LEGACY_RECONCILIATION_RECEIPT_SCHEMA
+        else {
+            "productId": audit.product_id,
+            "drawId": audit.draw_id,
+        }
+    )
     if identity != expected_identity or receipt.get("status") != audit.status:
         raise ParseError(f"Persisted reconciliation receipt {key} identity/status is inconsistent.")
     expected_fingerprint = {
@@ -952,42 +970,82 @@ def verify_with_persisted_receipts(
     identities_to_verify = 0
 
     for draw_key, rows in parsed_by_key.items():
-        # Legacy receipts are keyed by product + Draw ID + metadata. Preserve
-        # every one unchanged; multiple legacy variants remain visible and
-        # are later quarantined by Canonical collision checks, never merged.
-        legacy_keys = [
+        identity_receipt_keys = [
             receipt_key for receipt_key, audit in validated_receipts.items()
             if (audit.product_id, audit.draw_id) == draw_key
         ]
-        if legacy_keys:
-            current_fingerprint = _evidence_fingerprint(rows)
-            true_receipts = [key for key in legacy_keys if validated_receipts[key].status == "TRUE"]
-            if true_receipts:
-                for receipt_key in true_receipts:
-                    receipt = receipts[receipt_key]
-                    audit = validated_receipts[receipt_key]
-                    stored_fingerprint = receipt.get("evidenceFingerprint", {})
-                    for source, evidence_ids in stored_fingerprint.items():
-                        if not set(evidence_ids).issubset(set(current_fingerprint.get(source, []))):
-                            raise ParseError(
-                                f"Persisted TRUE receipt {receipt_key} references missing evidence for {source}."
-                            )
+        legacy_keys = [
+            key for key in identity_receipt_keys
+            if receipts[key].get("schemaVersion") == LEGACY_RECONCILIATION_RECEIPT_SCHEMA
+        ]
+        current_keys = [
+            key for key in identity_receipt_keys
+            if receipts[key].get("schemaVersion") == RECONCILIATION_RECEIPT_SCHEMA
+        ]
+
+        # Multiple schema-v1 metadata-keyed receipts are historical aliases.
+        # Preserve every byte and surface every audit for downstream quarantine;
+        # never collapse them into one product+Draw-ID receipt.
+        if len(legacy_keys) > 1:
+            for receipt_key in legacy_keys:
+                reused_audits.append(validated_receipts[receipt_key])
+                receipt_reused += 1
+                if validated_receipts[receipt_key].status == "TRUE":
                     true_receipt_reused += 1
-                    reused_audits.append(audit)
-                    receipt_reused += 1
+            continue
+
+        # A schema-v2 receipt is authoritative for this natural identity.
+        if current_keys:
+            if len(current_keys) != 1:
+                raise ParseError(
+                    f"Multiple schema-v2 receipts exist for natural identity {draw_key}."
+                )
+            receipt_key = current_keys[0]
+            receipt = receipts[receipt_key]
+            audit = validated_receipts[receipt_key]
+            current_fingerprint = _evidence_fingerprint(rows)
+            if audit.status == "TRUE":
+                stored_fingerprint = receipt.get("evidenceFingerprint", {})
+                for source, evidence_ids in stored_fingerprint.items():
+                    if not set(evidence_ids).issubset(set(current_fingerprint.get(source, []))):
+                        raise ParseError(
+                            f"Persisted TRUE receipt {receipt_key} references missing evidence for {source}."
+                        )
+                true_receipt_reused += 1
+                reused_audits.append(audit)
+                receipt_reused += 1
                 continue
-            # Reuse PENDING/CONFLICT only while the complete source evidence
-            # fingerprint is unchanged; new evidence triggers fresh quorum checks.
-            if all(
-                receipts[key].get("evidenceFingerprint", {}) == current_fingerprint
-                for key in legacy_keys
-            ):
-                for receipt_key in legacy_keys:
-                    reused_audits.append(validated_receipts[receipt_key])
-                    receipt_reused += 1
+            if receipt.get("evidenceFingerprint", {}) == current_fingerprint:
+                reused_audits.append(audit)
+                receipt_reused += 1
                 continue
-        # PENDING/CONFLICT receipts remain updateable. Reconcile the complete
-        # Draw ID group so newly arrived providers can establish result and metadata quorum.
+        elif legacy_keys:
+            # Read schema-v1 receipts without rewriting them. A single TRUE
+            # receipt remains immutable; a changed PENDING/CONFLICT identity
+            # is re-reconciled and receives a new schema-v2 receipt alongside
+            # the untouched legacy record.
+            receipt_key = legacy_keys[0]
+            receipt = receipts[receipt_key]
+            audit = validated_receipts[receipt_key]
+            current_fingerprint = _evidence_fingerprint(rows)
+            if audit.status == "TRUE":
+                stored_fingerprint = receipt.get("evidenceFingerprint", {})
+                for source, evidence_ids in stored_fingerprint.items():
+                    if not set(evidence_ids).issubset(set(current_fingerprint.get(source, []))):
+                        raise ParseError(
+                            f"Persisted TRUE receipt {receipt_key} references missing evidence for {source}."
+                        )
+                true_receipt_reused += 1
+                reused_audits.append(audit)
+                receipt_reused += 1
+                continue
+            if receipt.get("evidenceFingerprint", {}) == current_fingerprint:
+                reused_audits.append(audit)
+                receipt_reused += 1
+                continue
+
+        # New identities and changed non-TRUE receipts are reconciled against
+        # the complete evidence set. New writes always use schema-v2 identity.
         rows_to_verify.extend(rows)
         identities_to_verify += 1
 
@@ -1002,6 +1060,11 @@ def verify_with_persisted_receipts(
     for audit in newly_verified:
         key = _audit_identity_key(audit)
         rows = rows_by_key.get((audit.product_id, audit.draw_id), [])
+        existing = receipts.get(key)
+        if existing is not None:
+            raise ParseError(
+                f"Refusing to overwrite an existing persisted receipt for natural identity {key}."
+            )
         receipts[key] = _make_reconciliation_receipt(audit, rows, timestamp)
 
     merged = reused_audits + newly_verified
