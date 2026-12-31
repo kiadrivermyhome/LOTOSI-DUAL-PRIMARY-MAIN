@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build LOTOSI SQLite v4 with full RAW-window Canonical history and latest-161 readiness.
+"""Build LOTOSI SQLite v5 with full RAW-window Canonical history and latest-161 readiness.
 
 The resulting directory is staging input for the existing manual
 publish-data-pool workflow. This script never publishes a Release or changes APK data.
@@ -28,7 +28,7 @@ import lotosi_raw_lake as raw
 import lotosi_server_parser as parser
 
 DATABASE_RELATIVE_PATH = Path("database") / "lotosi-canonical-history.db"
-DATABASE_VERSION = 4
+DATABASE_VERSION = 5
 POOL_IDS = {
     "POWER_6_55": "POWER_POOL",
     "MAX_3D_PRO": "MAX_3D_PRO_POOL",
@@ -220,7 +220,7 @@ def build_sqlite_database(
     invalid: list[dict[str, Any]],
     output_path: Path,
 ) -> dict[str, int]:
-    """Create a fresh SQLite v4 database with the exact app table/schema contract."""
+    """Create a fresh SQLite v5 database with the exact app table/schema contract."""
     if output_path.exists():
         raise CanonicalBuildBlocked(f"Refusing to overwrite an existing Canonical database: {output_path}")
     collisions = _identity_collisions(audits)
