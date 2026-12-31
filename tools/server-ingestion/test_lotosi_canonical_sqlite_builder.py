@@ -192,7 +192,13 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
 
             db = sqlite3.connect(database)
             try:
-                self.assertEqual(4, db.execute("PRAGMA user_version").fetchone()[0])
+                self.assertEqual(5, db.execute("PRAGMA user_version").fetchone()[0])
+                audit_columns = {
+                    row[1]: row[3]
+                    for row in db.execute("PRAGMA table_info(source_reconciliation_audits)")
+                }
+                self.assertEqual(0, audit_columns["draw_at_epoch_ms"])
+                self.assertEqual(0, audit_columns["draw_slot"])
                 canonical_pk = {row[1]: row[5] for row in db.execute("PRAGMA table_info(canonical_draws)")}
                 evidence_pk = {row[1]: row[5] for row in db.execute("PRAGMA table_info(canonical_draw_evidence)")}
                 self.assertEqual(1, canonical_pk["product_id"])
