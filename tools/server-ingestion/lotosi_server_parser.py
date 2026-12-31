@@ -984,15 +984,40 @@ def verify_with_persisted_receipts(
         ]
 
         # Multiple schema-v1 metadata-keyed receipts are historical aliases.
-        # Preserve every byte and surface every audit for downstream quarantine;
-        # never collapse them into one product+Draw-ID receipt.
+        # Preserve every byte and surface every independently TRUE variant for
+        # downstream quarantine. Never collapse or silently reuse stale evidence.
         if len(legacy_keys) > 1:
-            for receipt_key in legacy_keys:
-                reused_audits.append(validated_receipts[receipt_key])
-                receipt_reused += 1
-                if validated_receipts[receipt_key].status == "TRUE":
+            current_fingerprint = _evidence_fingerprint(rows)
+            legacy_true_keys = [
+                key for key in legacy_keys if validated_receipts[key].status == "TRUE"
+            ]
+            if legacy_true_keys:
+                for receipt_key in legacy_true_keys:
+                    stored_fingerprint = receipts[receipt_key].get("evidenceFingerprint", {})
+                    for source, evidence_ids in stored_fingerprint.items():
+                        if not set(evidence_ids).issubset(set(current_fingerprint.get(source, []))):
+                            raise ParseError(
+                                f"Persisted TRUE receipt {receipt_key} references missing evidence for {source}."
+                            )
+                    reused_audits.append(validated_receipts[receipt_key])
+                    receipt_reused += 1
                     true_receipt_reused += 1
-            continue
+                continue
+            if (
+                not current_keys
+                and all(
+                    receipts[key].get("evidenceFingerprint", {}) == current_fingerprint
+                    for key in legacy_keys
+                )
+            ):
+                for receipt_key in legacy_keys:
+                    reused_audits.append(validated_receipts[receipt_key])
+                    receipt_reused += 1
+                continue
+            if not current_keys:
+                rows_to_verify.extend(rows)
+                identities_to_verify += 1
+                continue
 
         # A schema-v2 receipt is authoritative for this natural identity.
         if current_keys:
