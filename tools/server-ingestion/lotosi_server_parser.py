@@ -760,17 +760,33 @@ def verify_reconciliation(records: list[ParsedDraw]) -> list[DrawAudit]:
         }
         metadata_unusable = {source for source, variants in metadata_by_source.items() if len(variants) != 1}
         metadata_groups: dict[tuple[str, str], set[str]] = defaultdict(set)
-        for source, variants in metadata_by_source.items():
+        observed_metadata_groups: dict[tuple[str, str], set[str]] = defaultdict(set)
+        for source, source_rows in by_source.items():
+            for row in source_rows:
+                observed_metadata_groups[(row.draw_date, row.draw_slot)].add(source)
+            variants = metadata_by_source[source]
             if source not in metadata_unusable:
                 metadata_groups[next(iter(variants))].add(source)
-        metadata_winners = [variant for variant, sources in metadata_groups.items() if len(sources) >= 2]
-        if len(metadata_winners) == 1:
+
+        metadata_winners = [
+            variant for variant, sources in metadata_groups.items()
+            if len(sources) >= 2
+        ]
+        # A provider that reports multiple metadata variants is not allowed to
+        # vote for either variant. However, two independently corroborated
+        # variants are still a real identity conflict, not merely missing data.
+        # Classify that case as CONFLICT so Canonical admission fails closed.
+        corroborated_variants = [
+            variant for variant, sources in observed_metadata_groups.items()
+            if len(sources) >= 2
+        ]
+        if len(metadata_winners) > 1 or len(corroborated_variants) > 1:
+            selected_date, selected_slot = "", ""
+            metadata_status, metadata_agreeing = "CONFLICT", ()
+        elif len(metadata_winners) == 1:
             selected_date, selected_slot = metadata_winners[0]
             metadata_status = "TRUE"
             metadata_agreeing = tuple(sorted(metadata_groups[metadata_winners[0]]))
-        elif len(metadata_winners) > 1:
-            selected_date, selected_slot = "", ""
-            metadata_status, metadata_agreeing = "CONFLICT", ()
         else:
             selected_date, selected_slot = "", ""
             metadata_status, metadata_agreeing = "PENDING", ()
