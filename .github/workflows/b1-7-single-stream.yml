@@ -9,6 +9,7 @@ on:
       - 'tools/server-ingestion/**'
       - 'app/src/main/**'
       - 'app/src/test/**'
+      - 'app/src/androidTest/**'
       - 'app/build.gradle.kts'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
@@ -24,7 +25,7 @@ concurrency:
 jobs:
   offline-contract-tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - name: Checkout isolated B1.7 branch
         uses: actions/checkout@v4
@@ -55,6 +56,21 @@ jobs:
         run: gradle --no-daemon :app:compileDebugKotlin
       - name: Run LOTOSI Android unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
+      - name: Enable KVM for Android Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run LOTOSI SQLite instrumentation tests on Android API 35
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7_pro
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: gradle --no-daemon :app:connectedDebugAndroidTest
       - name: Compile data-pool and ingestion modules
         run: python -m compileall -q tools/data-pool tools/server-ingestion
       - name: Run Data Pool tests
