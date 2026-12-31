@@ -1818,10 +1818,12 @@ def parse_raw_manifest(
                 immutable_true_rows.append(row)
 
     current_observations = observations + latest_vietvudanh_rows
+    # TRUE receipt identity is product + official Draw ID for both schema-v1
+    # and schema-v2. Date/session are metadata only and must not allow a refreshed
+    # JSONL snapshot to reintroduce replacement evidence for an immutable TRUE draw.
     observations = [
         row for row in current_observations
-        if "|".join((row.product_id, row.draw_id, row.draw_date, row.draw_slot))
-            not in true_receipts
+        if (row.product_id, row.draw_id) not in true_product_draw_ids
     ] + immutable_true_rows
 
     invalid.extend(latest_vietvudanh_invalid)
