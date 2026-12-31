@@ -421,16 +421,16 @@ class DataPoolBuilderTest(unittest.TestCase):
             self.assertFalse(pool._payload_is_valid(product, "NUMBER_DRAW", json.dumps(payload)))
 
     def test_three_digit_draw_allows_repeated_lots_but_requires_exactly_twenty(self):
-        payload = {
+        payload = {"prizeGroups": {
             "SPECIAL": ["001", "001"],
             "FIRST": ["002", "002", "003", "004"],
             "SECOND": ["005", "005", "006", "007", "008", "009"],
             "THIRD": ["010", "011", "012", "013", "014", "015", "016", "017"],
-        }
-        self.assertEqual(20, sum(len(values) for values in payload.values()))
+        }}
+        self.assertEqual(20, sum(len(values) for values in payload["prizeGroups"].values()))
         self.assertTrue(pool._payload_is_valid("MAX_3D", "THREE_DIGIT_DRAW", json.dumps(payload)))
-        ordered_payload = {key: list(values) for key, values in payload.items()}
-        ordered_payload["SPECIAL"] = ["002", "001"]
+        ordered_payload = {"prizeGroups": {key: list(values) for key, values in payload["prizeGroups"].items()}}
+        ordered_payload["prizeGroups"]["SPECIAL"] = ["002", "001"]
         self.assertTrue(pool._payload_is_valid("MAX_3D", "THREE_DIGIT_DRAW", json.dumps(ordered_payload)))
 
     def test_three_digit_draw_rejects_any_count_other_than_twenty_lots(self):
