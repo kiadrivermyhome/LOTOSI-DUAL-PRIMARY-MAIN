@@ -943,22 +943,33 @@ def verify_with_persisted_receipts(
             receipt_key for receipt_key, audit in validated_receipts.items()
             if (audit.product_id, audit.draw_id) == draw_key
         ]
-        if legacy_keys and any(validated_receipts[key].status == "TRUE" for key in legacy_keys):
+        if legacy_keys:
             current_fingerprint = _evidence_fingerprint(rows)
-            for receipt_key in legacy_keys:
-                receipt = receipts[receipt_key]
-                audit = validated_receipts[receipt_key]
-                stored_fingerprint = receipt.get("evidenceFingerprint", {})
-                if audit.status == "TRUE":
+            true_receipts = [key for key in legacy_keys if validated_receipts[key].status == "TRUE"]
+            if true_receipts:
+                for receipt_key in true_receipts:
+                    receipt = receipts[receipt_key]
+                    audit = validated_receipts[receipt_key]
+                    stored_fingerprint = receipt.get("evidenceFingerprint", {})
                     for source, evidence_ids in stored_fingerprint.items():
                         if not set(evidence_ids).issubset(set(current_fingerprint.get(source, []))):
                             raise ParseError(
                                 f"Persisted TRUE receipt {receipt_key} references missing evidence for {source}."
                             )
                     true_receipt_reused += 1
-                reused_audits.append(audit)
-                receipt_reused += 1
-            continue
+                    reused_audits.append(audit)
+                    receipt_reused += 1
+                continue
+            # Reuse PENDING/CONFLICT only while the complete source evidence
+            # fingerprint is unchanged; new evidence triggers fresh quorum checks.
+            if all(
+                receipts[key].get("evidenceFingerprint", {}) == current_fingerprint
+                for key in legacy_keys
+            ):
+                for receipt_key in legacy_keys:
+                    reused_audits.append(validated_receipts[receipt_key])
+                    receipt_reused += 1
+                continue
         # PENDING/CONFLICT receipts remain updateable. Reconcile the complete
         # Draw ID group so newly arrived providers can establish result and metadata quorum.
         rows_to_verify.extend(rows)
