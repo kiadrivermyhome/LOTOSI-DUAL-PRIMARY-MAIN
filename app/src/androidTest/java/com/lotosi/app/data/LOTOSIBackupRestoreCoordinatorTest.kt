@@ -547,7 +547,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
                 draw_id TEXT NOT NULL,
                 draw_at_epoch_ms INTEGER,
                 draw_slot TEXT,
-                evaluated_at_iso TEXT NOT NULL
+                evaluated_at_iso TEXT NOT NULL,
                 verification_status TEXT,
                 training_eligible INTEGER NOT NULL CHECK (training_eligible IN (0, 1)),
                 agreeing_sources TEXT NOT NULL,
