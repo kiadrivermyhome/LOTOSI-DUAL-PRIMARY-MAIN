@@ -486,12 +486,78 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual("TRUE", audits[0].status)
         self.assertEqual("PENDING", audits[0].metadata_status)
         self.assertEqual(1, len(manifest["verificationReceipts"]))
-        receipt = next(iter(manifest["verificationReceipts"].values()))
+        receipt_key, receipt = next(iter(manifest["verificationReceipts"].items()))
+        self.assertEqual(2, receipt["schemaVersion"])
+        self.assertEqual("LOTTO_5_35|01069", receipt_key)
+        self.assertEqual({"productId": "LOTTO_5_35", "drawId": "01069"}, receipt["identity"])
         self.assertEqual({"XSKT_COM_VN", "MINH_CHINH"}, set(receipt["evidenceFingerprint"]))
         replayed, replay_stats = parser.verify_with_persisted_receipts(rows, manifest)
         self.assertEqual(1, len(replayed))
         self.assertEqual("PENDING", replayed[0].metadata_status)
         self.assertEqual(1, replay_stats["receiptReusedCount"])
+
+    def test_schema_v1_receipt_is_read_without_rewriting_legacy_bytes(self):
+        item, candidate, body = capture("XSKT_COM_VN", "LOTTO_5_35")
+        row = parser.build_observation(item, candidate, body)
+        manifest = raw_lake.empty_manifest()
+        first, _ = parser.verify_with_persisted_receipts([row], manifest)
+        self.assertEqual("PENDING", first[0].status)
+
+        current_key, current = next(iter(manifest["verificationReceipts"].items()))
+        legacy = dict(current)
+        legacy["schemaVersion"] = 1
+        legacy["identity"] = {
+            "productId": first[0].product_id,
+            "drawId": first[0].draw_id,
+            "drawDate": first[0].draw_date,
+            "drawSlot": first[0].draw_slot,
+        }
+        legacy_core = {name: value for name, value in legacy.items() if name != "receiptSha256"}
+        legacy["receiptSha256"] = parser._json_sha256(legacy_core)
+        legacy_key = parser._legacy_audit_identity_key(first[0])
+        manifest["verificationReceipts"] = {legacy_key: legacy}
+        legacy_snapshot = json.dumps(legacy, sort_keys=True)
+
+        replayed, stats = parser.verify_with_persisted_receipts([row], manifest)
+        self.assertEqual("PENDING", replayed[0].status)
+        self.assertEqual(1, stats["receiptReusedCount"])
+        self.assertEqual({legacy_key}, set(manifest["verificationReceipts"]))
+        self.assertEqual(legacy_snapshot, json.dumps(manifest["verificationReceipts"][legacy_key], sort_keys=True))
+        self.assertEqual(legacy_key, parser._legacy_audit_identity_key(replayed[0]))
+
+    def test_multiple_schema_v1_aliases_are_preserved_and_not_collapsed(self):
+        rows = []
+        for source in ("XSKT_COM_VN", "MINH_CHINH"):
+            item, candidate, body = capture(source, "LOTTO_5_35")
+            rows.append(parser.build_observation(item, candidate, body))
+        manifest = raw_lake.empty_manifest()
+        audits, _ = parser.verify_with_persisted_receipts(rows, manifest)
+        audit = audits[0]
+        base = next(iter(manifest["verificationReceipts"].values()))
+        aliases = {}
+        for day, slot in (("2026-12-15", "DAY_13"), ("2026-12-16", "NIGHT_21")):
+            legacy = dict(base)
+            legacy["schemaVersion"] = 1
+            legacy_audit = dict(base["audit"])
+            legacy_audit["draw_date"] = day
+            legacy_audit["draw_slot"] = slot
+            legacy["audit"] = legacy_audit
+            legacy["identity"] = {
+                "productId": audit.product_id,
+                "drawId": audit.draw_id,
+                "drawDate": day,
+                "drawSlot": slot,
+            }
+            legacy_core = {name: value for name, value in legacy.items() if name != "receiptSha256"}
+            legacy["receiptSha256"] = parser._json_sha256(legacy_core)
+            aliases[parser._legacy_audit_identity_key(parser._audit_from_receipt(legacy))] = legacy
+        manifest["verificationReceipts"] = aliases
+
+        replayed, stats = parser.verify_with_persisted_receipts(rows, manifest)
+        self.assertEqual(2, len(replayed))
+        self.assertEqual(2, stats["receiptReusedCount"])
+        self.assertEqual(2, len(manifest["verificationReceipts"]))
+        self.assertEqual(2, len({parser._legacy_audit_identity_key(a) for a in replayed}))
 
     def test_vietvudanh_plus_minh_chinh_reaches_two_of_four_true(self):
         self._assert_vietvudanh_pair_is_true("MINH_CHINH")
