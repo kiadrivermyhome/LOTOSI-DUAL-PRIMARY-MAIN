@@ -103,8 +103,10 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
             rows.forEach { (drawId, drawAt, slot) ->
                 legacy.execSQL("INSERT INTO canonical_draws VALUES (?, ?, ?, ?, ?, ?, ?, 'TRUE', NULL)",
                     arrayOf("MEGA_6_45", drawId, drawAt, slot, "MEGA_POOL", "NUMBER_DRAW", payload))
-                legacy.execSQL("INSERT INTO canonical_draw_evidence VALUES (?, ?, ?, ?, ?, ?)",
-                    arrayOf("MEGA_6_45", drawId, drawAt, slot, "XSKT_COM_VN", digest))
+                listOf("XSKT_COM_VN", "MINH_CHINH").forEach { source ->
+                    legacy.execSQL("INSERT INTO canonical_draw_evidence VALUES (?, ?, ?, ?, ?, ?)",
+                        arrayOf("MEGA_6_45", drawId, drawAt, slot, source, digest))
+                }
             }
             legacy.execSQL("PRAGMA user_version=3")
         } finally {
