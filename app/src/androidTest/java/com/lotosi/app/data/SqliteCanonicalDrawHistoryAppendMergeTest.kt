@@ -214,7 +214,7 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
             database.setForeignKeyConstraintsEnabled(true)
             createSchema(database)
             insertRows(database, draws)
-            database.execSQL("PRAGMA user_version = 3")
+            database.execSQL("PRAGMA user_version = 4")
         }
     }
 
@@ -231,7 +231,7 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
                 payload_data TEXT NOT NULL,
                 verification_status TEXT NOT NULL CHECK (verification_status = 'TRUE'),
                 saved_at_epoch_ms INTEGER,
-                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                PRIMARY KEY (product_id, draw_id)
             )
             """.trimIndent()
         )
@@ -244,9 +244,9 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
                 draw_slot TEXT NOT NULL,
                 source_id TEXT NOT NULL,
                 evidence_sha256 TEXT NOT NULL CHECK (length(evidence_sha256) = 64),
-                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id),
-                FOREIGN KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
-                    REFERENCES canonical_draws(product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                PRIMARY KEY (product_id, draw_id, source_id),
+                FOREIGN KEY (product_id, draw_id)
+                    REFERENCES canonical_draws(product_id, draw_id)
                     ON DELETE RESTRICT
             )
             """.trimIndent()
