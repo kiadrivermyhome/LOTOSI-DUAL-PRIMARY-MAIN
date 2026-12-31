@@ -1061,9 +1061,9 @@ def verify_with_persisted_receipts(
         key = _audit_identity_key(audit)
         rows = rows_by_key.get((audit.product_id, audit.draw_id), [])
         existing = receipts.get(key)
-        if existing is not None:
+        if existing is not None and existing.get("status") == "TRUE":
             raise ParseError(
-                f"Refusing to overwrite an existing persisted receipt for natural identity {key}."
+                f"Refusing to overwrite an immutable TRUE receipt for natural identity {key}."
             )
         receipts[key] = _make_reconciliation_receipt(audit, rows, timestamp)
 
