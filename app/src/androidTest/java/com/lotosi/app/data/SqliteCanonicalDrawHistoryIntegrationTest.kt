@@ -234,15 +234,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
                     retrievedAt = drawIdentity.drawAt.plusSeconds(60),
                     parserVersion = "natural-id-audit-test-v1",
                     sha256 = sha256(raw)
-                ).also { observation ->
-                    val urls = mapOf(
-                        PrimarySource.XSKT_COM_VN to "https://xskt.com.vn/natural-id-fixture",
-                        PrimarySource.MINH_CHINH to "https://minhchinh.com/natural-id-fixture"
-                    )
-                    evidenceStore.append(
-                        StoredSourceEvidence(observation, requireNotNull(urls[source]), raw)
-                    )
-                }
+                )
             }
             val evidenceIds = observations.mapValues { (_, observation) ->
                 // Each observation is persisted independently; resolve its immutable evidence reference.
