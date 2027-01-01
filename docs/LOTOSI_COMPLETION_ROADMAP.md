@@ -140,9 +140,12 @@ Update this section after each verified milestone. Never mark a task complete ba
 |---|---|---|---|---|
 | 2027-01-01 | Integration branch / PR #54 | IN PROGRESS | PR #54; branch `b17-datapool-main-integration` | Single integration branch established |
 | 2027-01-01 | B1.7 manifest schema and product stream alignment | IMPLEMENTED; CI pending | Commit `4319c2db5143cb0640d1341b24bcba625c34d391` | Android manifest reader/test aligned to schema v5 and five product-only streams |
-| 2027-01-01 | Builder / server offline / source policy / CodeQL | PASS at recorded HEAD | PR #54 HEAD `4319c2db5143cb0640d1341b24bcba625c34d391` | Android CI still running at last inspection; do not infer full PASS |
-| 2027-01-01 | PR #53 persisted RAW replay parity | OPEN | To be ported selectively | Must replay discovery and dated-result captures on later runs |
-| 2027-01-01 | APK completion | NOT STARTED / IN PROGRESS | Phase B checklist | Must be completed after Data Pool exit |
+| 2027-01-01 | Builder / server offline / source policy / CodeQL | PASS | PR #54 HEAD `d03d83150025de89d01be1153f1c90342250b076`; workflow runs `53165604035`, `53165603999`, `53165604008`, `53165604009` | Exact-head checks completed successfully |
+| 2027-01-01 | Android compile / unit / SQLite instrumentation / Debug and PR Release APK | PASS | PR #54 HEAD `d03d83150025de89d01be1153f1c90342250b076`; Android workflow `53165604046`, job `164638918968` | API 35 emulator SQLite integration passed; production signing/build intentionally skipped |
+| 2027-01-01 | Phase A CI gate | PASS (CI only) | Exact HEAD `d03d83150025de89d01be1153f1c90342250b076` | Does not by itself certify production Data Pool publication or every A1–A3 acceptance item |
+| 2027-01-02 | PR #53 persisted RAW replay parity | IN PROGRESS — GAP CONFIRMED | PR #53 head `ab9d60df709fcdf3d6a77177caee9f3e1bbeaa7c`; compare against PR #54 HEAD | Key replay changes in BulkSourceReservoirCoordinator, RawWebsiteCaptureClient and RawWebsiteCaptureInventory are not present in #54 yet; port selectively under B1.7 |
+| 2027-01-02 | APK completion | IN PROGRESS | Phase B checklist | Begin with persisted RAW replay, then reconciliation/canonical result key, Device Flow and sync |
+
 
 ## 8. Change control
 
