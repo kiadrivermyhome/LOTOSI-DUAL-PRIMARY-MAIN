@@ -491,6 +491,40 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     }
 
     @Test
+    fun duplicateNaturalDrawIdWithDifferentMetadataIsRejectedWithoutChangingCanonicalOrEvidence() {
+        val originalIdentity = identity("MEGA_6_45", "01437", "EVENING", "2026-12-03T11:00:00Z")
+        val original = verifiedRecord(originalIdentity, LotteryResultPayload.NumberDraw("MEGA_6_45", listOf("4", "15", "29", "36", "39", "40")))
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(original))
+        val before = repository.storageStats()
+        val conflicting = verifiedRecord(identity("MEGA_6_45", "1437", "EVENING", "2026-12-04T11:00:00Z"), LotteryResultPayload.NumberDraw("MEGA_6_45", listOf("4", "15", "29", "36", "39", "40")), evidenceRevision = "metadata-conflict")
+        assertEquals(CanonicalDrawWriteResult.CONFLICT_REJECTED, repository.save(conflicting))
+        assertEquals(before.recordCount, repository.storageStats().recordCount)
+        assertEquals(before.evidenceReferenceCount, repository.storageStats().evidenceReferenceCount)
+        assertEquals(originalIdentity, repository.readHistory("MEGA_6_45").single().identity)
+        assertTrue(conflicting.evidenceRecordIds.values.all { evidenceStore.read(it) != null })
+    }
+
+    @Test
+    fun foreignKeyFailureDoesNotPersistOrphanEvidenceOrChangeCanonicalHistory() {
+        val original = verifiedRecord(identity("MEGA_6_45", "01438", "EVENING", "2026-12-05T11:00:00Z"), LotteryResultPayload.NumberDraw("MEGA_6_45", listOf("4", "15", "29", "36", "39", "40")))
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(original))
+        val before = repository.storageStats()
+        try {
+            repository.writableDatabase.execSQL(
+                "INSERT INTO canonical_draw_evidence (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id, evidence_sha256) VALUES (?, ?, ?, ?, ?, ?)",
+                arrayOf("MEGA_6_45", "99999", 1L, "EVENING", "XSKT_COM_VN", "a".repeat(64))
+            )
+            fail("Evidence referencing a missing canonical parent must violate the foreign key.")
+        } catch (_: android.database.sqlite.SQLiteConstraintException) {
+            // Expected: the foreign key rejects an orphan evidence row.
+        }
+        val after = repository.storageStats()
+        assertEquals(before.recordCount, after.recordCount)
+        assertEquals(before.evidenceReferenceCount, after.evidenceReferenceCount)
+        assertEquals(original.identity, repository.readHistory("MEGA_6_45").single().identity)
+    }
+
+    @Test
     fun lottoDayAndNightSlotsRemainSeparateInCanonicalAndPoolReads() {
         val day = verifiedRecord(
             identity("LOTTO_5_35", "00007", "DAY_13", "2026-12-01T06:00:00Z"),
