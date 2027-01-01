@@ -111,7 +111,8 @@ def build_full_history_pool(
         manifest["integrity"] = (
             "HTTPS download + SHA-256 bundle verification + LOTOSI backup manifest verification"
         )
-        manifest["canonicalHistoryPolicy"] = "DISTRIBUTION_SLIDING_WINDOW_LATEST_200_PER_PRODUCT"
+        manifest["canonicalHistoryPolicy"] = "FULL_VERIFIED_APPEND_ONLY"
+        manifest["distributionPolicy"] = "DISTRIBUTION_SLIDING_WINDOW_LATEST_200_PER_PRODUCT"
         manifest["mergedCanonicalStaging"] = {
             "databaseRowsInserted": inserted,
             "evidenceFilesAdded": evidence_added,
