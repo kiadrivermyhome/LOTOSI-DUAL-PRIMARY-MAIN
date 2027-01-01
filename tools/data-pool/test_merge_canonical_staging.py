@@ -90,14 +90,17 @@ class CanonicalStagingMergeTests(unittest.TestCase):
         self.assertTrue(result["mergedCanonicalStaging"]["usedPublishedBasePool"])
         self.assertEqual(
             {
-                "canonical_draws": 0,
-                "canonical_draw_evidence": 0,
+                "canonical_draws": 5,
+                "canonical_draw_evidence": 10,
                 "source_reconciliation_audits": 0,
                 "source_reconciliation_source_audits": 0,
             },
             result["mergedCanonicalStaging"]["databaseRowsInserted"],
         )
-        self.assertEqual(0, result["mergedCanonicalStaging"]["evidenceFilesAdded"])
+        # The published base is a bounded 200-draw distribution snapshot.
+        # Reintroducing the one older draw from each staging stream requires
+        # its two immutable metadata files; build_archive trims it again.
+        self.assertEqual(10, result["mergedCanonicalStaging"]["evidenceFilesAdded"])
 
 
 if __name__ == "__main__":
