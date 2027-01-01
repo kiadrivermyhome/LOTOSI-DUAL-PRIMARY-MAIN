@@ -1918,6 +1918,16 @@ def select_latest_raw_window(
             "drawCount": len(ids),
             "latestDrawId": ids[0] if ids else None,
             "oldestDrawId": ids[-1] if ids else None,
+            "contiguousFromLatestDrawCount": latest_contiguous(ids, cap=window_size),
+            "missingDrawIds": [
+                str(value).zfill(5)
+                for value in range(int(ids[0]), int(ids[-1]), -1)
+                if str(value).zfill(5) not in selected_sets[product]
+            ] if len(ids) > 1 else [],
+            "continuityReady": (
+                len(ids) == window_size
+                and latest_contiguous(ids, cap=window_size) == window_size
+            ),
         }
         for product, ids in selected_ids.items()
     }
