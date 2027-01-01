@@ -491,6 +491,27 @@ class DataPoolBuilderTest(unittest.TestCase):
         self.assertFalse(self.archive.exists())
 
 
+    def test_rejects_canonical_draw_with_only_one_independent_source_after_evidence_references_are_loaded(self):
+        self.make_database()
+        database = sqlite3.connect(self.database)
+        try:
+            database.execute("""
+                DELETE FROM canonical_draw_evidence
+                WHERE product_id='MEGA_6_45' AND draw_id='00161'
+                  AND source_id='MINH_CHINH'
+            """)
+            database.commit()
+        finally:
+            database.close()
+
+        with self.assertRaisesRegex(
+            pool.PoolValidationError,
+            "Canonical record does not have 2-of-4 evidence: MEGA_6_45::EVENING/00161"
+        ):
+            pool.build_archive(self.database, self.evidence, self.archive)
+        self.assertFalse(self.archive.exists())
+
+
 
 if __name__ == "__main__":
     unittest.main()
