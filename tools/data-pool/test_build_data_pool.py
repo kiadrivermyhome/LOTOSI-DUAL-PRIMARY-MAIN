@@ -130,7 +130,7 @@ class DataPoolBuilderTest(unittest.TestCase):
 
         parsed = pool._parse_raw_capture_metadata(encoded)
 
-        self.assertEqual((body_sha, len(body), pool.sha256_bytes(encoded)), parsed)
+        self.assertEqual((body_sha, len(body), pool.sha256_bytes(encoded), "MEGA_6_45", "00123", "DATED_RESULT"), parsed)
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="lotosi-data-pool-test-")
