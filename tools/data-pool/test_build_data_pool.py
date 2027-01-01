@@ -95,6 +95,83 @@ class DataPoolBuilderTest(unittest.TestCase):
         (self.raw_captures / f"{body_sha}.body.gz").write_bytes(gzip.compress(body))
         (self.raw_captures / f"{capture_id}.capture").write_bytes(metadata)
         return capture_id, body_sha
+    def test_raw_validator_rejects_more_than_200_distinct_draw_ids_per_product(self):
+        members = {}
+        for index in range(1, 202):
+            body = f"raw-result-{index}".encode()
+            body_sha = pool.sha256_bytes(body)
+            metadata, source, product, role, identity_key = self.encode_raw_capture_metadata(
+                "https://xskt.com.vn/xsmega645/result",
+                "https://xskt.com.vn/xsmega645/result",
+                1_797_000_000_123 + index,
+                200,
+                "text/html",
+                body_sha,
+                len(body),
+                {"content-type": "text/html"},
+                role="DATED_RESULT",
+                identity=(f"{index:05d}", 1_797_000_000 + index, 0, "EVENING"),
+            )
+            stable_key = chr(0).join([
+                "LOTOSI_RAW_CAPTURE_V2", source, product, role, identity_key, body_sha
+            ]).encode("utf-8")
+            record_id = pool.sha256_bytes(stable_key)
+            members[f"{pool.RAW_CAPTURE_PREFIX}{record_id}.capture"] = metadata
+            members[f"{pool.RAW_CAPTURE_PREFIX}{body_sha}.body.gz"] = gzip.compress(body)
+
+        archive_path = self.root / "raw-overflow.zip"
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            for name, body in members.items():
+                archive.writestr(name, body)
+
+        with zipfile.ZipFile(archive_path, "r") as archive:
+            with self.assertRaisesRegex(
+                pool.PoolValidationError,
+                "RAW capture window exceeds 200 distinct Draw IDs for MEGA_6_45: 201",
+            ):
+                pool.verify_raw_capture_files(
+                    archive,
+                    [name for name in archive.namelist() if name.startswith(pool.RAW_CAPTURE_PREFIX)],
+                )
+
+    def test_raw_validator_rejects_more_than_200_discovery_indexes_per_product(self):
+        members = {}
+        for index in range(1, 202):
+            body = f"discovery-index-{index}".encode()
+            body_sha = pool.sha256_bytes(body)
+            metadata, source, product, role, identity_key = self.encode_raw_capture_metadata(
+                "https://xskt.com.vn/xsmega645/index",
+                "https://xskt.com.vn/xsmega645/index",
+                1_797_000_000_123 + index,
+                200,
+                "text/html",
+                body_sha,
+                len(body),
+                {"content-type": "text/html"},
+                role="DISCOVERY_INDEX",
+            )
+            stable_key = chr(0).join([
+                "LOTOSI_RAW_CAPTURE_V2", source, product, role, identity_key, body_sha
+            ]).encode("utf-8")
+            record_id = pool.sha256_bytes(stable_key)
+            members[f"{pool.RAW_CAPTURE_PREFIX}{record_id}.capture"] = metadata
+            members[f"{pool.RAW_CAPTURE_PREFIX}{body_sha}.body.gz"] = gzip.compress(body)
+
+        archive_path = self.root / "discovery-overflow.zip"
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            for name, body in members.items():
+                archive.writestr(name, body)
+
+        with zipfile.ZipFile(archive_path, "r") as archive:
+            with self.assertRaisesRegex(
+                pool.PoolValidationError,
+                "discovery-index window exceeds 200 captures for MEGA_6_45: 201",
+            ):
+                pool.verify_raw_capture_files(
+                    archive,
+                    [name for name in archive.namelist() if name.startswith(pool.RAW_CAPTURE_PREFIX)],
+                )
+
     def test_rejects_tampered_v2_metadata_checksum_before_pool_publication(self):
         self.make_database()
         capture_id, _ = self.write_sample_unparsed_capture()
@@ -130,7 +207,7 @@ class DataPoolBuilderTest(unittest.TestCase):
 
         parsed = pool._parse_raw_capture_metadata(encoded)
 
-        self.assertEqual((body_sha, len(body), pool.sha256_bytes(encoded)), parsed)
+        self.assertEqual((body_sha, len(body), pool.sha256_bytes(encoded), None, None, None), parsed)
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="lotosi-data-pool-test-")
@@ -164,9 +241,9 @@ class DataPoolBuilderTest(unittest.TestCase):
                 pool_id TEXT NOT NULL,
                 payload_kind TEXT NOT NULL,
                 payload_data TEXT NOT NULL,
-                verification_status TEXT NOT NULL,
+                verification_status TEXT NOT NULL CHECK (verification_status = 'TRUE'),
                 saved_at_epoch_ms INTEGER,
-                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                PRIMARY KEY (product_id, draw_id)
             );
             CREATE TABLE canonical_draw_evidence (
                 product_id TEXT NOT NULL,
@@ -174,20 +251,21 @@ class DataPoolBuilderTest(unittest.TestCase):
                 draw_at_epoch_ms INTEGER NOT NULL,
                 draw_slot TEXT NOT NULL,
                 source_id TEXT NOT NULL,
-                evidence_sha256 TEXT NOT NULL,
-                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id),
-                FOREIGN KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
-                    REFERENCES canonical_draws(product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                evidence_sha256 TEXT NOT NULL CHECK (length(evidence_sha256) = 64),
+                PRIMARY KEY (product_id, draw_id, source_id),
+                FOREIGN KEY (product_id, draw_id)
+                    REFERENCES canonical_draws(product_id, draw_id)
+                    ON DELETE RESTRICT
             );
             CREATE TABLE source_reconciliation_audits (
                 attempt_id TEXT PRIMARY KEY NOT NULL,
                 product_id TEXT NOT NULL,
                 draw_id TEXT NOT NULL,
-                draw_at_epoch_ms INTEGER NOT NULL,
-                draw_slot TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER,
+                draw_slot TEXT,
                 evaluated_at_iso TEXT NOT NULL,
                 verification_status TEXT,
-                training_eligible INTEGER NOT NULL,
+                training_eligible INTEGER NOT NULL CHECK (training_eligible IN (0, 1)),
                 agreeing_sources TEXT NOT NULL,
                 dissenting_sources TEXT NOT NULL,
                 unusable_sources TEXT NOT NULL,
@@ -208,11 +286,11 @@ class DataPoolBuilderTest(unittest.TestCase):
                     ON DELETE RESTRICT
             );
         """)
-        db.execute("PRAGMA user_version=3")
+        db.execute("PRAGMA user_version=5")
 
         all_index = 0
         metadata_counter = 0
-        for scope, (product, configured_slot) in pool.STREAMS.items():
+        for scope, (product, configured_slots) in pool.STREAMS.items():
             for index in range(per_stream):
                 all_index += 1
                 if product == "LOTTO_5_35":
@@ -224,24 +302,24 @@ class DataPoolBuilderTest(unittest.TestCase):
                     draw_at = 1_790_000_000_000 + day_offset * 86_400_000 + session_hour * 3_600_000
                 else:
                     draw_number = index + 1
-                    slot = configured_slot
+                    slot = sorted(configured_slots)[0]
                     draw_at = 1_790_000_000_000 + all_index * 86_400_000
                 draw_id = f"{draw_number:05d}"
                 if product in {"MEGA_6_45", "POWER_6_55"}:
                     maximum = 45 if product == "MEGA_6_45" else 55
                     main = [str(value) for value in range(1, 7)]
-                    payload = {"mainNumbers": main, "specialNumber": None if product == "MEGA_6_45" else "30"}
+                    payload = {"mainNumbers": main, "specialNumber": None}
                     kind = "NUMBER_DRAW"
                 elif product == "LOTTO_5_35":
                     payload = {"mainNumbers": ["1", "2", "3", "4", "5"], "specialNumber": "12"}
                     kind = "NUMBER_DRAW"
                 else:
-                    payload = {
+                    payload = {"prizeGroups": {
                         "SPECIAL": ["000", "001"],
                         "FIRST": ["002", "003", "004", "005"],
                         "SECOND": ["006", "007", "008", "009", "010", "011"],
                         "THIRD": ["012", "013", "014", "015", "016", "017", "018", "019"],
-                    }
+                    }}
                     kind = "THREE_DIGIT_DRAW"
 
                 db.execute("""
@@ -302,7 +380,7 @@ class DataPoolBuilderTest(unittest.TestCase):
         self.assertTrue(all(count == 161 for count in manifest["streamCounts"].values()))
         self.assertEqual(
             161,
-            manifest["streamCounts"]["LOTTO_5_35::ALL_SESSIONS"],
+            manifest["streamCounts"]["LOTTO_5_35"],
         )
 
     def test_uses_maximum_gzip_compression_without_changing_evidence_payload_bytes(self):
@@ -329,16 +407,35 @@ class DataPoolBuilderTest(unittest.TestCase):
                     gzip.decompress(normalized_gzip),
                 )
 
-    def test_accepts_accumulated_canonical_history_above_200_raw_intake_limit(self):
+    def test_distribution_snapshot_caps_each_product_at_latest_200_without_mutating_server_canonical(self):
         self.make_database(per_stream=201)
+        before = sqlite3.connect(self.database)
+        try:
+            server_count = before.execute("SELECT COUNT(*) FROM canonical_draws").fetchone()[0]
+        finally:
+            before.close()
+
         pool.build_archive(self.database, self.evidence, self.archive)
         manifest = pool.validate_archive(self.archive)
-        self.assertEqual(1_005, manifest["totalCanonicalRecords"])
-        self.assertTrue(all(count == 201 for count in manifest["streamCounts"].values()))
+
+        self.assertEqual(1_000, manifest["totalCanonicalRecords"])
+        self.assertTrue(all(count == 200 for count in manifest["streamCounts"].values()))
         self.assertEqual(200, manifest["maximumRawDrawsPerStream"])
-        self.assertEqual("FULL_VERIFIED_APPEND_ONLY", manifest["canonicalHistoryPolicy"])
+        self.assertEqual(
+            "FULL_VERIFIED_APPEND_ONLY",
+            manifest["canonicalHistoryPolicy"],
+        )
         self.assertEqual(161, manifest["minimumCanonicalDrawsPerStream"])
         self.assertEqual(161, manifest["trainingWindowDraws"])
+
+        after = sqlite3.connect(self.database)
+        try:
+            self.assertEqual(
+                server_count,
+                after.execute("SELECT COUNT(*) FROM canonical_draws").fetchone()[0],
+            )
+        finally:
+            after.close()
 
     def test_allows_older_canonical_gap_outside_latest161_training_window(self):
         self.make_database(per_stream=190)
@@ -393,7 +490,7 @@ class DataPoolBuilderTest(unittest.TestCase):
         self.make_database()
         metadata = next(self.evidence.glob("*.evidence.gz"))
         metadata.unlink()
-        with self.assertRaisesRegex(pool.PoolValidationError, "metadata files"):
+        with self.assertRaisesRegex(pool.PoolValidationError, "Canonical evidence reference has no server file"):
             pool.build_archive(self.database, self.evidence, self.archive)
         self.assertFalse(self.archive.exists())
 
@@ -421,14 +518,17 @@ class DataPoolBuilderTest(unittest.TestCase):
             self.assertFalse(pool._payload_is_valid(product, "NUMBER_DRAW", json.dumps(payload)))
 
     def test_three_digit_draw_allows_repeated_lots_but_requires_exactly_twenty(self):
-        payload = {
+        payload = {"prizeGroups": {
             "SPECIAL": ["001", "001"],
             "FIRST": ["002", "002", "003", "004"],
             "SECOND": ["005", "005", "006", "007", "008", "009"],
             "THIRD": ["010", "011", "012", "013", "014", "015", "016", "017"],
-        }
-        self.assertEqual(20, sum(len(values) for values in payload.values()))
+        }}
+        self.assertEqual(20, sum(len(values) for values in payload["prizeGroups"].values()))
         self.assertTrue(pool._payload_is_valid("MAX_3D", "THREE_DIGIT_DRAW", json.dumps(payload)))
+        ordered_payload = {"prizeGroups": {key: list(values) for key, values in payload["prizeGroups"].items()}}
+        ordered_payload["prizeGroups"]["SPECIAL"] = ["002", "001"]
+        self.assertTrue(pool._payload_is_valid("MAX_3D", "THREE_DIGIT_DRAW", json.dumps(ordered_payload)))
 
     def test_three_digit_draw_rejects_any_count_other_than_twenty_lots(self):
         payload = {
@@ -439,6 +539,49 @@ class DataPoolBuilderTest(unittest.TestCase):
         }
         self.assertFalse(pool._payload_is_valid("MAX_3D_PRO", "THREE_DIGIT_DRAW", json.dumps(payload)))
 
+
+    def test_distribution_keeps_only_two_quorum_sources_without_mutating_server_history(self):
+        self.make_database()
+        db = sqlite3.connect(self.database)
+        try:
+            row = db.execute(
+                "SELECT draw_at_epoch_ms, draw_slot, payload_kind, payload_data "
+                "FROM canonical_draws WHERE product_id='MEGA_6_45' AND draw_id='00161'"
+            ).fetchone()
+            draw_at_ms, slot, kind, payload_data = row
+            raw_body = b"raw-provider-body-minhchinh-test"
+            raw_sha = pool.sha256_bytes(raw_body)
+            metadata = self.encode_evidence_metadata(
+                "MINH_NGOC_NET_VN", "MEGA_6_45", "00161", draw_at_ms,
+                slot, raw_sha, len(raw_body),
+                pool._normalized_payload("MEGA_6_45", kind, payload_data),
+            )
+            record_id = pool.sha256_bytes(metadata)
+            (self.evidence / f"{record_id}.evidence.gz").write_bytes(gzip.compress(metadata))
+            db.execute(
+                "INSERT INTO canonical_draw_evidence VALUES (?, ?, ?, ?, ?, ?)",
+                ("MEGA_6_45", "00161", draw_at_ms, slot, "MINH_NGOC_NET_VN", record_id),
+            )
+            db.commit()
+            server_count = db.execute(
+                "SELECT COUNT(*) FROM canonical_draw_evidence"
+            ).fetchone()[0]
+        finally:
+            db.close()
+
+        pool.build_archive(self.database, self.evidence, self.archive)
+        manifest = pool.validate_archive(self.archive)
+
+        self.assertEqual(1_610, manifest["totalEvidenceReferences"])
+        self.assertEqual(server_count, 1_611)
+        db = sqlite3.connect(self.database)
+        try:
+            self.assertEqual(
+                1_611,
+                db.execute("SELECT COUNT(*) FROM canonical_draw_evidence").fetchone()[0],
+            )
+        finally:
+            db.close()
 
     def test_keeps_unparsed_captures_in_separate_raw_lake_namespace(self):
         self.make_database()
@@ -484,6 +627,27 @@ class DataPoolBuilderTest(unittest.TestCase):
 
         with self.assertRaisesRegex(pool.PoolValidationError, "UNPARSED capture body SHA-256 mismatch"):
             pool.build_archive(self.database, self.evidence, self.archive, self.raw_captures)
+        self.assertFalse(self.archive.exists())
+
+
+    def test_rejects_canonical_draw_with_only_one_independent_source_after_evidence_references_are_loaded(self):
+        self.make_database()
+        database = sqlite3.connect(self.database)
+        try:
+            database.execute("""
+                DELETE FROM canonical_draw_evidence
+                WHERE product_id='MEGA_6_45' AND draw_id='00161'
+                  AND source_id='MINH_CHINH'
+            """)
+            database.commit()
+        finally:
+            database.close()
+
+        with self.assertRaisesRegex(
+            pool.PoolValidationError,
+            "Canonical record does not have 2-of-4 evidence: MEGA_6_45::EVENING/00161"
+        ):
+            pool.build_archive(self.database, self.evidence, self.archive)
         self.assertFalse(self.archive.exists())
 
 
