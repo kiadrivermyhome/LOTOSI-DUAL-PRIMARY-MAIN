@@ -345,7 +345,7 @@ class DataPoolBuilderTest(unittest.TestCase):
         self.assertTrue(all(count == 200 for count in manifest["streamCounts"].values()))
         self.assertEqual(200, manifest["maximumRawDrawsPerStream"])
         self.assertEqual(
-            "DISTRIBUTION_SLIDING_WINDOW_LATEST_200_PER_PRODUCT",
+            "FULL_VERIFIED_APPEND_ONLY",
             manifest["canonicalHistoryPolicy"],
         )
         self.assertEqual(161, manifest["minimumCanonicalDrawsPerStream"])
