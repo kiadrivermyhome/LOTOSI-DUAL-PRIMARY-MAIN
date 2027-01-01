@@ -34,6 +34,14 @@ import java.time.LocalDate
  * write path. Unverified candidates stay in immutable Raw Evidence + Audit and
  * are never exposed to forecast/training readers.
  */
+private data class PersistedRawCaptureReplay(
+    val storedCaptureCount: Int,
+    val parsedCaptureCount: Int,
+    val parseFailureCount: Int,
+    val throttleCaptures: List<RawWebsiteCapture>,
+    val candidates: List<PrimarySourceCapture>
+)
+
 class BulkSourceReservoirCoordinator(
     private val getProductCatalog: GetProductCatalogUseCase,
     private val httpFetcher: PrimarySourceHttpFetcher,
@@ -227,6 +235,28 @@ class BulkSourceReservoirCoordinator(
         }
         val dailyDatedResultMode = !isInitialBootstrap && dailyTarget != null
 
+        // Replay every persisted discovery and exact dated-result capture before
+        // applying network cooldowns. Cooldown suppresses HTTP only, never local RAW.
+        val persistedReplayBySource = PrimarySource.ACTIVE_PRIMARY_SOURCES
+            .filter { it != PrimarySource.VIETVUDANH_GITHUB }
+            .associateWith { source -> replayPersistedCaptures(source, product, query) }
+        persistedReplayBySource.forEach { (source, replay) ->
+            indexCaptures += replay.candidates
+            indexPagesParsed += replay.parsedCaptureCount
+            if (replay.storedCaptureCount > 0) {
+                indexOutcomes[source] =
+                    "STORED_RAW_REPLAY:${replay.storedCaptureCount}:PARSED:${replay.parsedCaptureCount}:" +
+                        "CANDIDATES:${replay.candidates.size}:FAILURES:${replay.parseFailureCount}:" +
+                        "THROTTLES:${replay.throttleCaptures.size}"
+            }
+            replay.throttleCaptures.maxByOrNull { it.retrievedAt }?.let { latestThrottle ->
+                val retryNotBefore = latestThrottle.retrievedAt.plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS)
+                if (clock.instant().isBefore(retryNotBefore)) {
+                    sourceIndexPollingGate.markSourceThrottled(source, latestThrottle.retrievedAt.toEpochMilli())
+                }
+            }
+        }
+
         if (isInitialBootstrap) {
             for (source in PrimarySource.ACTIVE_PRIMARY_SOURCES) {
                 if (source == PrimarySource.VIETVUDANH_GITHUB) {
@@ -237,42 +267,25 @@ class BulkSourceReservoirCoordinator(
                     indexOutcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
                     continue
                 }
-                // Re-parse the newest persisted raw index before considering a
-                // network request. This is the retry-safe resume path.
-                val storedRaw = rawCaptureClient?.readLatestDiscoveryCapture(source, product.productId)
-                if (storedRaw != null && isProviderAccessThrottlePage(storedRaw.body)) {
-                    // Keep the challenge response in UNPARSED, but do not treat
-                    // HTTP 200 as a successful provider index. Respect at least
-                    // 24 hours from its capture before another request is eligible.
-                    indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_PAGE"
-                    val retryNotBefore = storedRaw.retrievedAt.plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS)
-                    if (clock.instant().isBefore(retryNotBefore)) {
-                        sourceIndexPollingGate.markSourceThrottled(
-                            source,
-                            storedRaw.retrievedAt.toEpochMilli()
-                        )
-                        indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_PAGE"
-                        continue
-                    }
-                } else if (storedRaw != null) {
+                // Reuse the complete persisted RAW inventory (discovery + dated
+                // result pages) before considering network access. Replay above has
+                // already parsed and retained all valid local evidence.
+                val replay = persistedReplayBySource.getValue(source)
+                val latestThrottle = replay.throttleCaptures.maxByOrNull { it.retrievedAt }
+                val throttleActive = latestThrottle?.let {
+                    clock.instant().isBefore(it.retrievedAt.plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS))
+                } == true
+                if (replay.candidates.isNotEmpty()) {
                     sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
-                    val batch = parseDiscoveryIndexCapture(
-                        source = source,
-                        query = query,
-                        requestedUrl = storedRaw.requestedUrl,
-                        finalUrl = storedRaw.finalUrl,
-                        retrievedAt = storedRaw.retrievedAt,
-                        statusCode = storedRaw.httpStatus,
-                        responseHeaders = storedRaw.responseHeaders,
-                        body = storedRaw.body
-                    )
-                    if (batch.isEmpty()) {
-                        indexOutcomes[source] = "STORED_RAW_REUSED_PARSE_EMPTY"
-                    } else {
-                        indexPagesParsed++
-                        indexCaptures += batch
-                        indexOutcomes[source] = "STORED_RAW_REUSED:${batch.size}"
-                    }
+                    continue
+                }
+                if (throttleActive) {
+                    indexOutcomes[source] = "STORED_RAW_ACCESS_THROTTLE_ONLY"
+                    continue
+                }
+                if (replay.storedCaptureCount > 0) {
+                    sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
+                    indexOutcomes[source] = "STORED_RAW_PARSE_EMPTY:${replay.storedCaptureCount}:FAILURES:${replay.parseFailureCount}"
                     continue
                 }
 
@@ -943,6 +956,97 @@ class BulkSourceReservoirCoordinator(
             remainingBackfillDraws = remaining,
             backfillCounts = aggregate,
             summaryMessage = detail
+        )
+    }
+
+    private fun replayPersistedCaptures(
+        source: PrimarySource,
+        product: LotteryProduct,
+        query: LatestDrawDiscoveryQuery
+    ): PersistedRawCaptureReplay {
+        val stored = rawCaptureClient?.readPersistedCaptures(source, product.productId).orEmpty()
+        if (stored.isEmpty()) {
+            return PersistedRawCaptureReplay(0, 0, 0, emptyList(), emptyList())
+        }
+        val candidates = mutableListOf<PrimarySourceCapture>()
+        val throttles = mutableListOf<RawWebsiteCapture>()
+        var parsedCount = 0
+        var failures = 0
+
+        stored.forEach { capture ->
+            if (isProviderAccessThrottlePage(capture.body)) {
+                throttles += capture
+                return@forEach
+            }
+            if (HttpAgeHeaderValidator.inspect(capture.responseHeaders) is HttpAgeHeaderStatus.Invalid) {
+                failures++
+                return@forEach
+            }
+            when (capture.role) {
+                RawWebsiteCaptureRole.DISCOVERY_INDEX -> {
+                    val batch = runCatching {
+                        parseDiscoveryIndexCapture(
+                            source = source,
+                            query = query,
+                            requestedUrl = capture.requestedUrl,
+                            finalUrl = capture.finalUrl,
+                            retrievedAt = capture.retrievedAt,
+                            statusCode = capture.httpStatus,
+                            responseHeaders = capture.responseHeaders,
+                            body = capture.body
+                        )
+                    }.getOrElse {
+                        failures++
+                        emptyList()
+                    }
+                    if (batch.isEmpty()) failures++ else {
+                        parsedCount++
+                        candidates += batch
+                    }
+                }
+                RawWebsiteCaptureRole.DATED_RESULT -> {
+                    val identity = capture.identity
+                    if (identity == null) {
+                        failures++
+                        return@forEach
+                    }
+                    val date = identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate()
+                    val parsed = runCatching {
+                        parser.parseDiscovery(
+                            source = source,
+                            query = PrimarySourceDiscoveryQuery(
+                                productId = product.productId,
+                                localDate = date,
+                                drawSlot = identity.drawSlot,
+                                targetDrawId = identity.drawId
+                            ),
+                            sourceUrl = capture.finalUrl,
+                            rawEvidence = capture.body,
+                            retrievedAt = capture.retrievedAt,
+                            requestedUrl = capture.requestedUrl,
+                            httpStatusCode = capture.httpStatus,
+                            responseHeaders = capture.responseHeaders
+                        )
+                    }.getOrNull()
+                    if (parsed is SourceFetchResult.Found &&
+                        parsed.capture.observation.identity == identity &&
+                        parsed.capture.observation.source == source
+                    ) {
+                        parsedCount++
+                        candidates += parsed.capture
+                    } else {
+                        failures++
+                    }
+                }
+                null -> failures++
+            }
+        }
+        return PersistedRawCaptureReplay(
+            storedCaptureCount = stored.size,
+            parsedCaptureCount = parsedCount,
+            parseFailureCount = failures,
+            throttleCaptures = throttles,
+            candidates = candidates
         )
     }
 
