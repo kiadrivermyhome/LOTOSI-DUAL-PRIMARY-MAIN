@@ -208,7 +208,7 @@ class DataPoolBuilderTest(unittest.TestCase):
                     ON DELETE RESTRICT
             );
         """)
-        db.execute("PRAGMA user_version=4")
+        db.execute("PRAGMA user_version=5")
 
         all_index = 0
         metadata_counter = 0
