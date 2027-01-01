@@ -95,6 +95,83 @@ class DataPoolBuilderTest(unittest.TestCase):
         (self.raw_captures / f"{body_sha}.body.gz").write_bytes(gzip.compress(body))
         (self.raw_captures / f"{capture_id}.capture").write_bytes(metadata)
         return capture_id, body_sha
+    def test_raw_validator_rejects_more_than_200_distinct_draw_ids_per_product(self):
+        members = {}
+        for index in range(1, 202):
+            body = f"raw-result-{index}".encode()
+            body_sha = pool.sha256_bytes(body)
+            metadata, source, product, role, identity_key = self.encode_raw_capture_metadata(
+                "https://xskt.com.vn/xsmega645/result",
+                "https://xskt.com.vn/xsmega645/result",
+                1_797_000_000_123 + index,
+                200,
+                "text/html",
+                body_sha,
+                len(body),
+                {"content-type": "text/html"},
+                role="DATED_RESULT",
+                identity=(f"{index:05d}", 1_797_000_000 + index, 0, "EVENING"),
+            )
+            stable_key = chr(0).join([
+                "LOTOSI_RAW_CAPTURE_V2", source, product, role, identity_key, body_sha
+            ]).encode("utf-8")
+            record_id = pool.sha256_bytes(stable_key)
+            members[f"{pool.RAW_CAPTURE_PREFIX}{record_id}.capture"] = metadata
+            members[f"{pool.RAW_CAPTURE_PREFIX}{body_sha}.body.gz"] = gzip.compress(body)
+
+        archive_path = self.root / "raw-overflow.zip"
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            for name, body in members.items():
+                archive.writestr(name, body)
+
+        with zipfile.ZipFile(archive_path, "r") as archive:
+            with self.assertRaisesRegex(
+                pool.PoolValidationError,
+                "RAW capture window exceeds 200 distinct Draw IDs for MEGA_6_45: 201",
+            ):
+                pool.verify_raw_capture_files(
+                    archive,
+                    [name for name in archive.namelist() if name.startswith(pool.RAW_CAPTURE_PREFIX)],
+                )
+
+    def test_raw_validator_rejects_more_than_200_discovery_indexes_per_product(self):
+        members = {}
+        for index in range(1, 202):
+            body = f"discovery-index-{index}".encode()
+            body_sha = pool.sha256_bytes(body)
+            metadata, source, product, role, identity_key = self.encode_raw_capture_metadata(
+                "https://xskt.com.vn/xsmega645/index",
+                "https://xskt.com.vn/xsmega645/index",
+                1_797_000_000_123 + index,
+                200,
+                "text/html",
+                body_sha,
+                len(body),
+                {"content-type": "text/html"},
+                role="DISCOVERY_INDEX",
+            )
+            stable_key = chr(0).join([
+                "LOTOSI_RAW_CAPTURE_V2", source, product, role, identity_key, body_sha
+            ]).encode("utf-8")
+            record_id = pool.sha256_bytes(stable_key)
+            members[f"{pool.RAW_CAPTURE_PREFIX}{record_id}.capture"] = metadata
+            members[f"{pool.RAW_CAPTURE_PREFIX}{body_sha}.body.gz"] = gzip.compress(body)
+
+        archive_path = self.root / "discovery-overflow.zip"
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            for name, body in members.items():
+                archive.writestr(name, body)
+
+        with zipfile.ZipFile(archive_path, "r") as archive:
+            with self.assertRaisesRegex(
+                pool.PoolValidationError,
+                "discovery-index window exceeds 200 captures for MEGA_6_45: 201",
+            ):
+                pool.verify_raw_capture_files(
+                    archive,
+                    [name for name in archive.namelist() if name.startswith(pool.RAW_CAPTURE_PREFIX)],
+                )
+
     def test_rejects_tampered_v2_metadata_checksum_before_pool_publication(self):
         self.make_database()
         capture_id, _ = self.write_sample_unparsed_capture()
