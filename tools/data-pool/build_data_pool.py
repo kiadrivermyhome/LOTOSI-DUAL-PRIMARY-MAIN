@@ -597,6 +597,10 @@ def validate_archive(archive: Path, max_draws: int = MAX_DRAWS_PER_STREAM) -> di
         counts = {scope: len(by_scope.get(scope, [])) for scope in STREAMS}
         for scope in STREAMS:
             scope_rows = by_scope.get(scope, [])
+            require(
+                len(scope_rows) <= max_draws,
+                f"Distribution snapshot exceeds {max_draws} Draw IDs in {scope}: {len(scope_rows)}.",
+            )
             ordered_rows = sorted(scope_rows, key=lambda row: int(row[1]))
             require(len(ordered_rows) >= TRAINING_WINDOW_DRAWS,
                     f"Canonical History requires at least {TRAINING_WINDOW_DRAWS} verified TRUE draws in {scope}; observed {len(ordered_rows)}.")
