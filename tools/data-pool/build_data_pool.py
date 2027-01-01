@@ -417,6 +417,8 @@ def verify_raw_capture_files(
     body_files = [name for name in capture_files if name.endswith(".body.gz")]
     metadata_body_lengths: dict[str, int] = {}
     metadata_ids = set()
+    dated_draw_ids: dict[str, set[int]] = defaultdict(set)
+    discovery_counts: Counter[str] = Counter()
 
     for name in metadata_files:
         filename = name.removeprefix(RAW_CAPTURE_PREFIX)
@@ -424,9 +426,16 @@ def verify_raw_capture_files(
         encoded = zf.read(name)
         require(record_id not in metadata_ids, f"Duplicate UNPARSED capture metadata ID: {record_id}")
         metadata_ids.add(record_id)
-        body_sha, body_length, expected_record_id, _product, _draw_id, _role = _parse_raw_capture_metadata(encoded)
+        body_sha, body_length, expected_record_id, product, draw_id, role = _parse_raw_capture_metadata(encoded)
         require(expected_record_id == record_id,
                 f"UNPARSED capture provenance/deduplication ID mismatch: {filename}")
+        if product is not None:
+            if role == "DATED_RESULT":
+                require(draw_id is not None,
+                        f"UNPARSED dated-result capture has no Draw ID: {filename}")
+                dated_draw_ids[product].add(int(draw_id))
+            elif role == "DISCOVERY_INDEX":
+                discovery_counts[product] += 1
         prior = metadata_body_lengths.setdefault(body_sha, body_length)
         require(prior == body_length, f"Conflicting UNPARSED body lengths for SHA-256 {body_sha}.")
 
@@ -446,6 +455,19 @@ def verify_raw_capture_files(
                 f"UNPARSED capture metadata has no body blob: {digest}")
         require(body_lengths[digest] == expected_length,
                 f"UNPARSED capture body length differs from metadata: {digest}")
+
+    for product, draw_ids in dated_draw_ids.items():
+        require(
+            len(draw_ids) <= MAX_DRAWS_PER_STREAM,
+            f"UNPARSED RAW capture window exceeds {MAX_DRAWS_PER_STREAM} distinct Draw IDs "
+            f"for {product}: {len(draw_ids)}.",
+        )
+    for product, count in discovery_counts.items():
+        require(
+            count <= MAX_DRAWS_PER_STREAM,
+            f"UNPARSED discovery-index window exceeds {MAX_DRAWS_PER_STREAM} captures "
+            f"for {product}: {count}.",
+        )
 
     return len(metadata_files), len(body_files)
 
