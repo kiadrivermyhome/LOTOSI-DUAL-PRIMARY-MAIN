@@ -67,6 +67,49 @@ class TrainingAdmissionPolicyTest {
         assertFalse(decision.eligible)
     }
 
+    @Test fun conflictingMetadataForSameOfficialDrawIdBlocksAdmission() {
+        val conflicting = observation(PrimarySource.XSKT_COM_VN).copy(
+            identity = identity.copy(drawAt = Instant.parse("2026-12-03T11:00:00Z"))
+        )
+        val decision = policy.evaluate(request(observations = listOf(
+            observation(PrimarySource.XSKT_COM_VN), conflicting,
+            observation(PrimarySource.MINH_CHINH)
+        )))
+        assertFalse(decision.eligible)
+        assertEquals(setOf(PrimarySource.XSKT_COM_VN), decision.rejectedSources)
+    }
+
+    @Test fun metadataMismatchFromOneResultVoterDoesNotOverrideIndependentMetadataQuorum() {
+        val observations = listOf(
+            observation(PrimarySource.XSKT_COM_VN),
+            observation(PrimarySource.MINH_CHINH),
+            observation(PrimarySource.MINH_NGOC_NET_VN).copy(
+                identity = identity.copy(drawSlot = "DAY_13")
+            )
+        )
+        val verification = TwoOfThreeVerifier().verify(identity, observations)
+        val decision = policy.evaluate(request(
+            observations = observations,
+            proofs = listOf(
+                evidence(PrimarySource.XSKT_COM_VN, "https://xskt.com.vn/result"),
+                evidence(PrimarySource.MINH_CHINH, "https://www.minhchinh.com/result"),
+                evidence(PrimarySource.MINH_NGOC_NET_VN, "https://xosominhngoc.net.vn/result")
+            )
+        ).copy(verification = verification))
+        assertTrue(decision.reason, decision.eligible)
+        assertEquals(3, decision.acceptedSources.size)
+    }
+    @Test fun resultQuorumDoesNotOverrideMetadataMismatch() {
+        val mismatched = observation(PrimarySource.XSKT_COM_VN).copy(
+            identity = identity.copy(drawSlot = "DAY_13")
+        )
+        val decision = policy.evaluate(request(observations = listOf(
+            mismatched, observation(PrimarySource.MINH_CHINH)
+        )))
+        assertFalse(decision.eligible)
+        assertEquals(setOf(PrimarySource.XSKT_COM_VN), decision.rejectedSources)
+    }
+
     @Test fun schemaFailureBlocksAdmission() {
         val decision = policy.evaluate(request(payload = LotteryResultPayload.NumberDraw(
             "MEGA_6_45", listOf("1", "2", "3", "4", "5")
