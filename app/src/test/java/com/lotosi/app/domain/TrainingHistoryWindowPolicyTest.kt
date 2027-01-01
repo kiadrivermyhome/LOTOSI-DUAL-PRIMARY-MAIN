@@ -60,6 +60,27 @@ class TrainingHistoryWindowPolicyTest {
         }
 
     @Test
+    fun inputWindowReturnsCanonicalMãKỳEvenWhenRawRowsHaveNoZeroPadding() {
+        val rawRows = (1..170).mapIndexed { index, id ->
+            val inputId = if (id == 10) "#00010" else id.toString()
+            draw("MEGA_6_45", inputId, index)
+        }
+        val selected = TrainingHistoryWindowPolicy.selectInputWindow(
+            "MEGA_6_45",
+            rawRows,
+            Instant.parse("2026-12-11T23:59:00Z")
+        )
+
+        assertTrue(selected.reason, selected.ready)
+        assertEquals(161, selected.selectedDraws.size)
+        assertEquals("00010", selected.selectedDraws.first().identity.drawId)
+        assertEquals("00170", selected.selectedDraws.last().identity.drawId)
+        assertTrue(selected.selectedDraws.all {
+            it.identity.drawId == it.identity.officialDrawCode
+        })
+    }
+
+    @Test
     fun allFiveProductsSelectExactlyTheLatest161NaturalDrawIDs() {
         LotteryProduct.entries.forEach { product ->
             val selected = TrainingHistoryWindowPolicy.selectInputWindow(
