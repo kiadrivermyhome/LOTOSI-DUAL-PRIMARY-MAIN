@@ -691,20 +691,21 @@ def build_archive(
             # Keep all source observations on the server. The bounded APK
             # snapshot needs only the minimum 2-of-4 proof for each retained draw.
             evidence_rows = connection.execute(
-                "SELECT product_id, draw_id, source_id FROM canonical_draw_evidence "
-                "ORDER BY product_id, CAST(draw_id AS INTEGER), source_id"
+                "SELECT product_id, draw_id, draw_slot, source_id FROM canonical_draw_evidence "
+                "ORDER BY product_id, CAST(draw_id AS INTEGER), draw_slot, source_id"
             ).fetchall()
             grouped_sources = defaultdict(list)
-            for product_id, draw_id, source_id in evidence_rows:
-                grouped_sources[(product_id, draw_id)].append(source_id)
-            for (product_id, draw_id), source_ids in grouped_sources.items():
+            for product_id, draw_id, draw_slot, source_id in evidence_rows:
+                grouped_sources[(product_id, draw_id, draw_slot)].append(source_id)
+            for (product_id, draw_id, draw_slot), source_ids in grouped_sources.items():
+                scope = _stream_scope(product_id, draw_slot)
                 require(len(source_ids) >= 2,
-                        f"Canonical record does not have 2-of-4 evidence: {product_id}/{draw_id}")
+                        f"Canonical record does not have 2-of-4 evidence: {scope}::{draw_slot}/{draw_id}")
                 for source_id in source_ids[2:]:
                     connection.execute(
                         "DELETE FROM canonical_draw_evidence "
-                        "WHERE product_id=? AND draw_id=? AND source_id=?",
-                        (product_id, draw_id, source_id),
+                        "WHERE product_id=? AND draw_id=? AND draw_slot=? AND source_id=?",
+                        (product_id, draw_id, draw_slot, source_id),
                     )
             connection.commit()
             refs = connection.execute(
