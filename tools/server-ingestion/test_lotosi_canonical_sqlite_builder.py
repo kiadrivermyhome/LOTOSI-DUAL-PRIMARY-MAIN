@@ -79,7 +79,7 @@ def payload_for(product: str, variant: int = 0):
         return {"mainNumbers": [str(x) for x in range(start, start + 6)], "specialNumber": None}
     if product == "POWER_6_55":
         start = 1 + variant
-        return {"mainNumbers": [str(x) for x in range(start, start + 6)], "specialNumber": str(start + 6)}
+        return {"mainNumbers": [str(x) for x in range(start, start + 6)], "specialNumber": None}
     if product == "LOTTO_5_35":
         start = 1 + variant
         return {"mainNumbers": [str(x) for x in range(start, start + 5)], "specialNumber": str(start + 5)}
@@ -167,7 +167,7 @@ def make_vietvudanh_parsed_row(product: str, draw_id: int, day: str, slot: str, 
 
 
 class CanonicalSqliteBuilderTests(unittest.TestCase):
-    def test_sqlite_v3_admits_only_true_pair_and_keeps_pending_conflict_and_dissent_in_audit(self):
+    def test_sqlite_v4_admits_only_true_pair_and_keeps_pending_conflict_and_dissent_in_audit(self):
         records = []
         true_day = "2026-12-15"
         for source, variant in (("XSKT_COM_VN", 0), ("MINH_CHINH", 0), ("MINH_NGOC_NET_VN", 1)):
@@ -192,7 +192,51 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
 
             db = sqlite3.connect(database)
             try:
-                self.assertEqual(3, db.execute("PRAGMA user_version").fetchone()[0])
+                self.assertEqual(5, db.execute("PRAGMA user_version").fetchone()[0])
+
+                # P0.3.3: assert the Python-generated v5 table/index contract
+                # consumed by Android, not only the schema version.
+                canonical_info = db.execute("PRAGMA table_info(canonical_draws)").fetchall()
+                self.assertEqual(
+                    ["product_id", "draw_id", "draw_at_epoch_ms", "draw_slot", "pool_id",
+                     "payload_kind", "payload_data", "verification_status", "saved_at_epoch_ms"],
+                    [row[1] for row in canonical_info],
+                )
+                self.assertEqual(
+                    [1, 2],
+                    [row[5] for row in canonical_info if row[1] in {"product_id", "draw_id"}],
+                )
+                self.assertTrue(all(row[3] == 1 for row in canonical_info if row[1] != "saved_at_epoch_ms"))
+                evidence_info = db.execute("PRAGMA table_info(canonical_draw_evidence)").fetchall()
+                self.assertEqual(
+                    ["product_id", "draw_id", "draw_at_epoch_ms", "draw_slot", "source_id", "evidence_sha256"],
+                    [row[1] for row in evidence_info],
+                )
+                self.assertEqual(
+                    [1, 2, 3],
+                    [row[5] for row in evidence_info if row[1] in {"product_id", "draw_id", "source_id"}],
+                )
+                index_columns = {
+                    row[1]: [item[2] for item in db.execute("PRAGMA index_info('" + row[1] + "')")]
+                    for row in db.execute("PRAGMA index_list(canonical_draws)")
+                }
+                self.assertEqual(["product_id", "draw_at_epoch_ms"], index_columns["idx_canonical_draws_product_time"])
+                self.assertEqual(["pool_id", "draw_at_epoch_ms"], index_columns["idx_canonical_draws_pool_time"])
+                audit_columns = {
+                    row[1]: row[3]
+                    for row in db.execute("PRAGMA table_info(source_reconciliation_audits)")
+                }
+                self.assertEqual(0, audit_columns["draw_at_epoch_ms"])
+                self.assertEqual(0, audit_columns["draw_slot"])
+                canonical_pk = {row[1]: row[5] for row in db.execute("PRAGMA table_info(canonical_draws)")}
+                evidence_pk = {row[1]: row[5] for row in db.execute("PRAGMA table_info(canonical_draw_evidence)")}
+                self.assertEqual(1, canonical_pk["product_id"])
+                self.assertEqual(2, canonical_pk["draw_id"])
+                self.assertEqual(1, evidence_pk["product_id"])
+                self.assertEqual(2, evidence_pk["draw_id"])
+                self.assertEqual(3, evidence_pk["source_id"])
+                evidence_fk = db.execute("PRAGMA foreign_key_list(canonical_draw_evidence)").fetchall()
+                self.assertEqual({"product_id", "draw_id"}, {row[3] for row in evidence_fk})
                 self.assertEqual(1, db.execute("SELECT COUNT(*) FROM canonical_draws").fetchone()[0])
                 canonical_sources = {
                     row[0] for row in db.execute("SELECT source_id FROM canonical_draw_evidence")
@@ -217,6 +261,28 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             finally:
                 db.close()
 
+
+    def test_sqlite_writer_rejects_true_audit_without_two_independent_sources(self):
+        product = "MEGA_6_45"
+        row, _, _ = make_parsed_row(
+            "XSKT_COM_VN", product, 1701, "2026-12-15", "EVENING",
+            payload_for(product),
+        )
+        observed = parser.verify_reconciliation([row])[0]
+        forged_true = replace(
+            observed,
+            status="TRUE",
+            metadata_status="TRUE",
+            agreeing_sources=("XSKT_COM_VN",),
+            result=row.result,
+            evidence_record_ids_by_source={"XSKT_COM_VN": (row.evidence_record_id,)},
+        )
+
+        with tempfile.TemporaryDirectory(prefix="lotosi-single-source-canonical-block-") as temp:
+            database = Path(temp) / "database" / "lotosi-canonical-history.db"
+            with self.assertRaisesRegex(builder.CanonicalBuildBlocked, "fewer than two agreeing sources"):
+                builder.build_sqlite_database([row], [forged_true], [], database)
+            self.assertFalse(database.exists())
 
     def test_vietvudanh_jsonl_pair_passes_stored_evidence_admission(self):
         product = "MEGA_6_45"
@@ -284,11 +350,11 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             output_dir = root / "canonical-staging"
             incomplete_streams = {
                 name: {
-                    "latestObservedDrawId": "00162" if name == "LOTTO_5_35::ALL_SESSIONS" else "00161",
+                    "latestObservedDrawId": "00162" if name == "LOTTO_5_35" else "00161",
                     "latestTrueDrawId": "00161",
-                    "latestContiguousTrueDrawCount": 0 if name == "LOTTO_5_35::ALL_SESSIONS" else 161,
+                    "latestContiguousTrueDrawCount": 0 if name == "LOTTO_5_35" else 161,
                     "minimumRequired": 161,
-                    "quorumWindowReady": name != "LOTTO_5_35::ALL_SESSIONS",
+                    "quorumWindowReady": name != "LOTTO_5_35",
                 }
                 for name in parser.STREAMS
             }
@@ -350,31 +416,31 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                     "latestContiguousTrueDrawCount": 161,
                     "quorumWindowReady": False,
                     "unclassifiedLatestObservedDrawIds": (
-                        ["00162"] if name == "LOTTO_5_35::ALL_SESSIONS" else []
+                        ["00162"] if name == "LOTTO_5_35" else []
                     ),
                 }
                 for name in parser.STREAMS
             },
         }
         blockers = builder.source_window_blockers(source_report)
-        self.assertTrue(any("LOTTO_5_35::ALL_SESSIONS" in item and "no reliable date/session" in item for item in blockers))
+        self.assertTrue(any("LOTTO_5_35" in item and "no reliable date/session" in item for item in blockers))
 
     def test_latest_observed_anchor_blocks_stale_true_window(self):
         source_report = {
             "sourceQuorumWindowReady": False,
             "streams": {
                 name: {
-                    "latestObservedDrawId": "00162" if name == "LOTTO_5_35::ALL_SESSIONS" else "00161",
+                    "latestObservedDrawId": "00162" if name == "LOTTO_5_35" else "00161",
                     "latestTrueDrawId": "00161",
-                    "latestContiguousTrueDrawCount": 0 if name == "LOTTO_5_35::ALL_SESSIONS" else 161,
-                    "quorumWindowReady": name != "LOTTO_5_35::ALL_SESSIONS",
+                    "latestContiguousTrueDrawCount": 0 if name == "LOTTO_5_35" else 161,
+                    "quorumWindowReady": name != "LOTTO_5_35",
                 }
                 for name in parser.STREAMS
             },
         }
         blockers = builder.source_window_blockers(source_report)
         self.assertTrue(blockers)
-        self.assertTrue(any("LOTTO_5_35::ALL_SESSIONS" in item for item in blockers))
+        self.assertTrue(any("LOTTO_5_35" in item for item in blockers))
         self.assertTrue(any("00162" in item for item in blockers))
 
     def test_stored_admission_accepts_matching_captures_without_double_voting(self):
@@ -489,18 +555,21 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         records.append(pending_row)
 
         audits = parser.verify_reconciliation(records)
-        self.assertEqual(
-            {true_day: "TRUE", alias_day: "PENDING"},
-            {audit.draw_date: audit.status for audit in audits},
-        )
+        self.assertEqual(1, len(audits))
+        self.assertEqual("TRUE", audits[0].status)
+        self.assertEqual("TRUE", audits[0].metadata_status)
+        self.assertEqual(true_day, audits[0].draw_date)
         self.assertEqual([], builder._identity_collisions(audits))
-        self.assertEqual(1, len(builder._non_true_identity_aliases(audits)))
+        self.assertEqual([], builder._non_true_identity_aliases(audits))
 
         with tempfile.TemporaryDirectory(prefix="lotosi-pending-id-alias-") as temp:
             database = Path(temp) / "lotosi.db"
             counts = builder.build_sqlite_database(records, audits, [], database)
             self.assertEqual(1, counts["canonicalRows"])
-            self.assertEqual(2, counts["auditAttempts"])
+            # Reconciliation is one audit per product + natural Draw ID.
+            # The pending metadata alias remains in the receipt evidence
+            # fingerprint; it is not a second Draw ID audit row.
+            self.assertEqual(1, counts["auditAttempts"])
             db = sqlite3.connect(database)
             try:
                 self.assertEqual(
@@ -517,7 +586,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                         "GROUP BY verification_status"
                     )
                 }
-                self.assertEqual({"TRUE": 1, "PENDING": 1}, statuses)
+                self.assertEqual({"TRUE": 1}, statuses)
             finally:
                 db.close()
 
@@ -533,11 +602,13 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                 )
                 records.append(row)
         audits = parser.verify_reconciliation(records)
-        self.assertEqual(2, sum(audit.status == "TRUE" for audit in audits))
-        self.assertEqual(1, len(builder._identity_collisions(audits)))
+        self.assertEqual(1, len(audits))
+        self.assertEqual("TRUE", audits[0].status)
+        self.assertEqual("CONFLICT", audits[0].metadata_status)
+        self.assertEqual([], builder._identity_collisions(audits))
         with tempfile.TemporaryDirectory(prefix="lotosi-ambiguous-true-id-") as temp:
             with self.assertRaisesRegex(
-                builder.CanonicalBuildBlocked, "multiple TRUE date/session identities"
+                builder.CanonicalBuildBlocked, "independent metadata TRUE"
             ):
                 builder.build_sqlite_database(records, audits, [], Path(temp) / "lotosi.db")
 
@@ -594,15 +665,16 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         }
 
         selected, windows = builder.select_canonical_history(audits, source_report)
-        self.assertEqual(806, len(selected))
+        self.assertEqual(805, len(selected))
         mega_aliases = [
             audit for audit in selected
             if audit.product_id == "MEGA_6_45" and audit.draw_id == "00158"
         ]
-        self.assertEqual(["PENDING", "TRUE"], sorted(audit.status for audit in mega_aliases))
-        self.assertEqual(161, windows["MEGA_6_45::EVENING"]["canonicalHistoryDrawCount"])
-        self.assertEqual(162, windows["MEGA_6_45::EVENING"]["canonicalAuditIdentityCount"])
-        self.assertEqual(161, windows["MEGA_6_45::EVENING"]["trainingWindowDraws"])
+        self.assertEqual(1, len(mega_aliases))
+        self.assertEqual("TRUE", mega_aliases[0].status)
+        self.assertEqual(161, windows["MEGA_6_45"]["canonicalHistoryDrawCount"])
+        self.assertEqual(161, windows["MEGA_6_45"]["canonicalAuditIdentityCount"])
+        self.assertEqual(161, windows["MEGA_6_45"]["trainingWindowDraws"])
 
     def test_latest_200_raw_and_latest_161_canonical_windows_are_independent_for_five_products(self):
         products = ["POWER_6_55", "MAX_3D_PRO", "MEGA_6_45", "MAX_3D", "LOTTO_5_35"]
@@ -754,6 +826,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                     result=payload_for(product),
                     evidence_record_ids_by_source={"MINH_CHINH": ("a" * 64,), "XSKT_COM_VN": ("b" * 64,)},
                     detail="test TRUE",
+                    metadata_status="TRUE",
                 ))
         for raw_count in (200, 199, 198, 161):
             source_report = {
