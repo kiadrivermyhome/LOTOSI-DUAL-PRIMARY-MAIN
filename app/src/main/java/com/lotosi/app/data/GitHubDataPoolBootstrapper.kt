@@ -163,7 +163,7 @@ class GitHubDataPoolBootstrapper(
     private val context: Context,
     private val historyRepository: SqliteCanonicalDrawHistoryRepository,
     private val evidenceRepository: FileImmutableEvidenceRepository,
-    private val rawCaptureRepository: RawWebsiteCaptureStore,
+    private val rawCaptureRepository: FileRawWebsiteCaptureRepository,
     private val restoreCoordinator: LOTOSIBackupRestoreCoordinator,
     private val httpClient: GitHubAuthenticatedHttpClient = GitHubAuthenticatedHttpClient()
 ) {
