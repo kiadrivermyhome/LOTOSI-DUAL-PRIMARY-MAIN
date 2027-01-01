@@ -426,6 +426,7 @@ class DashboardUiStateReducerTest {
             .digest(value.toByteArray())
             .joinToString("") { "%02x".format(it) }
 
+        val drawId = (targetDate.toEpochDay() + 100_000L).toString().padStart(5, '0')
         val forecast = ForecastReceiptCodec.create(
             ForecastReceiptRequest(
                 forecastRunId = runToken,
@@ -433,7 +434,7 @@ class DashboardUiStateReducerTest {
                 productId = product.productId,
                 drawSlot = slot.slotId,
                 targetDrawDate = targetDate,
-                targetDrawId = null,
+                targetDrawId = drawId,
                 targetDrawAt = targetAt,
                 inputCutoffAt = cutoffAt,
                 inputSnapshotId = sha("snapshot-$runToken"),
@@ -458,7 +459,7 @@ class DashboardUiStateReducerTest {
             )
         )
         val actual = CanonicalDrawHistoryRecord(
-            identity = DrawIdentity(product.productId, "$runToken-actual", targetAt, slot.slotId),
+            identity = DrawIdentity(product.productId, drawId, targetAt, slot.slotId),
             poolId = LotteryDataPool.MEGA_POOL.poolId,
             payload = LotteryResultPayload.NumberDraw(
                 product.productId,
