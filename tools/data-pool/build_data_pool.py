@@ -728,23 +728,25 @@ def build_archive(
                 encoded = path.read_bytes()
                 body_sha, body_length, record_id, product, draw_id, role = _parse_raw_capture_metadata(encoded)
                 require(path.stem == record_id, f"UNPARSED capture ID mismatch: {path.name}")
-                if product is not None and draw_id is not None:
-                    capture_metadata.append((product, int(draw_id), path, body_sha, role))
+                if product is not None:
+                    capture_metadata.append((product, int(draw_id) if draw_id is not None else None,
+                                             path, body_sha, role))
             retained = set()
             for product in (item[0] for item in STREAMS.values()):
-                dated = sorted(
-                    (item for item in capture_metadata if item[0] == product and item[4] == "DATED_RESULT"),
-                    key=lambda item: item[1],
+                dated = [item for item in capture_metadata
+                         if item[0] == product and item[4] == "DATED_RESULT" and item[1] is not None]
+                latest_ids = sorted({item[1] for item in dated}, reverse=True)[:MAX_DRAWS_PER_STREAM]
+                latest_id_set = set(latest_ids)
+                # Preserve all provider captures for each retained natural Draw ID.
+                retained.update(item[2] for item in dated if item[1] in latest_id_set)
+                # Discovery indexes are bounded independently per product.
+                discoveries = sorted(
+                    (item for item in capture_metadata
+                     if item[0] == product and item[4] == "DISCOVERY_INDEX"),
+                    key=lambda item: item[2].stat().st_mtime_ns,
                     reverse=True,
                 )[:MAX_DRAWS_PER_STREAM]
-                retained.update(item[2] for item in dated)
-            # Keep discovery-index captures separately bounded; they have no Draw ID.
-            discoveries = sorted(
-                (item for item in capture_metadata if item[4] == "DISCOVERY_INDEX"),
-                key=lambda item: item[2].stat().st_mtime_ns,
-                reverse=True,
-            )[:MAX_DRAWS_PER_STREAM * len(STREAMS)]
-            retained.update(item[2] for item in discoveries)
+                retained.update(item[2] for item in discoveries)
             required_bodies = set()
             for path in retained:
                 body_sha, _, _record_id, _, _, _ = _parse_raw_capture_metadata(path.read_bytes())
