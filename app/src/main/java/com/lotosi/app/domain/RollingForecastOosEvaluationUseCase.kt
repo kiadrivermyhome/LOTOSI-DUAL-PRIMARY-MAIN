@@ -114,7 +114,9 @@ class RollingForecastOosEvaluationUseCase(
                 actual.identity.productId == forecast.productId &&
                     actual.identity.drawSlot == forecast.drawSlot &&
                     actual.identity.drawAt == forecast.targetDrawAt &&
-                    (forecast.targetDrawId == null || forecast.targetDrawId == actual.identity.drawId)
+                    (forecast.targetDrawId == null ||
+                        DrawIdSequenceAuditor.parseDrawIdInput(forecast.targetDrawId) ==
+                            actual.identity.officialDrawCode)
             }
             if (matches.size != 1) {
                 return rejected(
