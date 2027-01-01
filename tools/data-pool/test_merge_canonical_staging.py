@@ -57,6 +57,7 @@ class CanonicalStagingMergeTests(unittest.TestCase):
         self.assertEqual(805, verified["totalCanonicalRecords"])
         self.assertEqual(1_610, verified["totalEvidenceReferences"])
         self.assertEqual("FULL_VERIFIED_APPEND_ONLY", verified["canonicalHistoryPolicy"])
+        self.assertEqual("DISTRIBUTION_SLIDING_WINDOW_LATEST_200_PER_PRODUCT", verified["distributionPolicy"])
         self.assertEqual(161, verified["trainingWindowDraws"])
 
     def test_merging_server_staging_into_published_pool_is_append_only_and_idempotent(self):
@@ -74,9 +75,18 @@ class CanonicalStagingMergeTests(unittest.TestCase):
             self.base_archive,
         )
         verified = pool.validate_archive(Path(result["archive"]))
-        self.assertEqual(1_005, verified["totalCanonicalRecords"])
-        self.assertEqual(2_010, verified["totalEvidenceReferences"])
-        self.assertTrue(all(count == 201 for count in verified["streamCounts"].values()))
+        self.assertEqual(1_000, verified["totalCanonicalRecords"])
+        self.assertEqual(2_000, verified["totalEvidenceReferences"])
+        self.assertTrue(all(count == 200 for count in verified["streamCounts"].values()))
+        # The incoming server Canonical database remains complete; only the ZIP is capped.
+        import sqlite3
+        source = sqlite3.connect(self.staging / "database" / "lotosi-canonical-history.db")
+        try:
+            self.assertEqual(1_005, source.execute("SELECT COUNT(*) FROM canonical_draws").fetchone()[0])
+        finally:
+            source.close()
+        self.assertEqual("FULL_VERIFIED_APPEND_ONLY", verified["canonicalHistoryPolicy"])
+        self.assertEqual("DISTRIBUTION_SLIDING_WINDOW_LATEST_200_PER_PRODUCT", verified["distributionPolicy"])
         self.assertTrue(result["mergedCanonicalStaging"]["usedPublishedBasePool"])
         self.assertEqual(
             {
