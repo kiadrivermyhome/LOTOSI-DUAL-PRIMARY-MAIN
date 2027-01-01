@@ -15,6 +15,8 @@ import re
 import sqlite3
 import struct
 import sys
+import tempfile
+import shutil
 import zipfile
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -27,7 +29,7 @@ DATABASE_PATH = "database/lotosi-canonical-history.db"
 EVIDENCE_PREFIX = "app_files/master-raw-lake/verified-source-evidence/"
 LEGACY_EVIDENCE_PREFIX = "app_files/immutable-source-evidence/"
 RAW_CAPTURE_PREFIX = "app_files/master-raw-lake/unparsed-captures/"
-DATABASE_VERSION = 3
+DATABASE_VERSION = 5
 DATA_POOL_FORMAT_VERSION = 3
 MAX_DRAWS_PER_STREAM = 200
 CANONICAL_DRAWS_PER_STREAM = 161
@@ -38,12 +40,12 @@ MAX_TOTAL_CONTENT_BYTES = 512 * 1024 * 1024
 MAX_CONTENT_FILES = 4096
 ACTIVE_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN", "VIETVUDANH_GITHUB"}
 STREAMS = {
-    "POWER_6_55::EVENING": ("POWER_6_55", "EVENING"),
-    "MAX_3D_PRO::EVENING": ("MAX_3D_PRO", "EVENING"),
-    "MEGA_6_45::EVENING": ("MEGA_6_45", "EVENING"),
-    "MAX_3D::EVENING": ("MAX_3D", "EVENING"),
-    # The two daily Lotto sessions are one chronological product-wide stream.
-    "LOTTO_5_35::ALL_SESSIONS": ("LOTTO_5_35", "ALL_SESSIONS"),
+    "POWER_6_55": ("POWER_6_55", {"EVENING"}),
+    "MAX_3D_PRO": ("MAX_3D_PRO", {"EVENING"}),
+    "MEGA_6_45": ("MEGA_6_45", {"EVENING"}),
+    "MAX_3D": ("MAX_3D", {"EVENING"}),
+    # DAY_13 and NIGHT_21 are metadata in one product-wide Lotto stream.
+    "LOTTO_5_35": ("LOTTO_5_35", {"DAY_13", "NIGHT_21"}),
 }
 SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 DRAW_ID_RE = re.compile(r"^[0-9]+$")
@@ -82,11 +84,10 @@ def _safe_archive_path(path: str) -> None:
 
 
 def _stream_scope(product: str, slot: str) -> str:
-    if product == "LOTTO_5_35":
-        require(slot in {"DAY_13", "NIGHT_21"},
-                f"Invalid Lotto 5/35 session slot: {slot}")
-        return "LOTTO_5_35::ALL_SESSIONS"
-    return f"{product}::{slot}"
+    require(product in STREAMS, f"Unknown LOTOSI product stream: {product}")
+    allowed_slots = STREAMS[product][1]
+    require(slot in allowed_slots, f"Invalid {product} metadata slot: {slot}")
+    return product
 
 
 def _payload_is_valid(product: str, kind: str, raw: str) -> bool:
@@ -100,7 +101,7 @@ def _payload_is_valid(product: str, kind: str, raw: str) -> bool:
             return False
         expected_count, maximum, special_max = {
             "MEGA_6_45": (6, 45, None),
-            "POWER_6_55": (6, 55, 55),
+            "POWER_6_55": (6, 55, None),
             "LOTTO_5_35": (5, 35, 12),
         }[product]
         main = payload.get("mainNumbers")
@@ -121,19 +122,20 @@ def _payload_is_valid(product: str, kind: str, raw: str) -> bool:
     if product in {"MAX_3D", "MAX_3D_PRO"}:
         if kind != "THREE_DIGIT_DRAW" or not isinstance(payload, dict):
             return False
-        # Repeated three-digit values are valid lots; validate structure/count only.
+        prize_groups = payload.get("prizeGroups")
         expected = {"SPECIAL": 2, "FIRST": 4, "SECOND": 6, "THIRD": 8}
-        if set(payload) != set(expected):
+        if set(payload) != {"prizeGroups"} or not isinstance(prize_groups, dict):
             return False
-        if sum(len(values) for values in payload.values() if isinstance(values, list)) != 20:
+        if set(prize_groups) != set(expected):
+            return False
+        # Repeated three-digit values are valid lots; preserve order and duplicates.
+        if sum(len(values) for values in prize_groups.values() if isinstance(values, list)) != 20:
             return False
         for group, count in expected.items():
-            values = payload[group]
+            values = prize_groups[group]
             if not isinstance(values, list) or len(values) != count:
                 return False
             if any(not isinstance(value, str) or not re.fullmatch(r"\d{3}", value) for value in values):
-                return False
-            if values != sorted(values):
                 return False
         return True
     return False
@@ -147,9 +149,10 @@ def _normalized_payload(product: str, kind: str, raw: str) -> str:
         special = payload.get("specialNumber")
         return result + (f"|S:{special}" if special is not None else "")
     if kind == "THREE_DIGIT_DRAW":
+        groups = payload["prizeGroups"]
         return "|".join(
-            f"{group}:" + ",".join(payload[group])
-            for group in sorted(payload)
+            f"{group}:" + ",".join(groups[group])
+            for group in sorted(groups)
         )
     raise PoolValidationError(f"Unsupported canonical payload kind: {kind}")
 
@@ -289,7 +292,7 @@ def _verify_evidence_files(
     return len(metadata_files), len(raw_blob_files)
 
 
-def _parse_raw_capture_metadata(data: bytes) -> tuple[str, int, str]:
+def _parse_raw_capture_metadata(data: bytes) -> tuple[str, int, str, str | None, str | None, str]:
     """Parse UNPARSED raw capture metadata and return body SHA, length and stable record ID."""
     require(len(data) >= 8, "UNPARSED capture metadata is too short.")
     magic, version = struct.unpack_from(">ii", data, 0)
@@ -298,6 +301,7 @@ def _parse_raw_capture_metadata(data: bytes) -> tuple[str, int, str]:
     offset = 8
     source = product = role = None
     identity_key = ""
+    draw_id = draw_slot = None
     if version == 2:
         source, offset = _read_java_utf(data, offset)
         product, offset = _read_java_utf(data, offset)
@@ -402,7 +406,7 @@ def _parse_raw_capture_metadata(data: bytes) -> tuple[str, int, str]:
             "LOTOSI_RAW_CAPTURE_V2", source, product, role, identity_key, body_sha
         ]).encode("utf-8")
         expected_id = sha256_bytes(stable_key)
-    return body_sha, body_length, expected_id
+    return body_sha, body_length, expected_id, product, draw_id, role
 
 def verify_raw_capture_files(
     zf: zipfile.ZipFile,
@@ -413,6 +417,8 @@ def verify_raw_capture_files(
     body_files = [name for name in capture_files if name.endswith(".body.gz")]
     metadata_body_lengths: dict[str, int] = {}
     metadata_ids = set()
+    dated_draw_ids: dict[str, set[int]] = defaultdict(set)
+    discovery_counts: Counter[str] = Counter()
 
     for name in metadata_files:
         filename = name.removeprefix(RAW_CAPTURE_PREFIX)
@@ -420,9 +426,16 @@ def verify_raw_capture_files(
         encoded = zf.read(name)
         require(record_id not in metadata_ids, f"Duplicate UNPARSED capture metadata ID: {record_id}")
         metadata_ids.add(record_id)
-        body_sha, body_length, expected_record_id = _parse_raw_capture_metadata(encoded)
+        body_sha, body_length, expected_record_id, product, draw_id, role = _parse_raw_capture_metadata(encoded)
         require(expected_record_id == record_id,
                 f"UNPARSED capture provenance/deduplication ID mismatch: {filename}")
+        if product is not None:
+            if role == "DATED_RESULT":
+                require(draw_id is not None,
+                        f"UNPARSED dated-result capture has no Draw ID: {filename}")
+                dated_draw_ids[product].add(int(draw_id))
+            elif role == "DISCOVERY_INDEX":
+                discovery_counts[product] += 1
         prior = metadata_body_lengths.setdefault(body_sha, body_length)
         require(prior == body_length, f"Conflicting UNPARSED body lengths for SHA-256 {body_sha}.")
 
@@ -443,15 +456,24 @@ def verify_raw_capture_files(
         require(body_lengths[digest] == expected_length,
                 f"UNPARSED capture body length differs from metadata: {digest}")
 
+    for product, draw_ids in dated_draw_ids.items():
+        require(
+            len(draw_ids) <= MAX_DRAWS_PER_STREAM,
+            f"UNPARSED RAW capture window exceeds {MAX_DRAWS_PER_STREAM} distinct Draw IDs "
+            f"for {product}: {len(draw_ids)}.",
+        )
+    for product, count in discovery_counts.items():
+        require(
+            count <= MAX_DRAWS_PER_STREAM,
+            f"UNPARSED discovery-index window exceeds {MAX_DRAWS_PER_STREAM} captures "
+            f"for {product}: {count}.",
+        )
+
     return len(metadata_files), len(body_files)
 
 
 def validate_archive(archive: Path, max_draws: int = MAX_DRAWS_PER_STREAM) -> dict:
-    """Validate full append-only Canonical history and its latest 161-draw Training window.
-
-    The 200-draw limit applies only to one RAW intake window. Canonical history
-    grows through verified append-only device/GitHub merges and is not capped.
-    """
+    """Validate a bounded APK distribution snapshot and its latest 161-draw window."""
     require(max_draws == MAX_DRAWS_PER_STREAM,
             "RAW intake window must remain fixed at 200 draws per stream.")
     require(archive.is_file() and archive.stat().st_size in range(1, MAX_ARCHIVE_BYTES + 1), "Data-pool archive is missing or exceeds the Android restore limit.")
@@ -598,6 +620,10 @@ def validate_archive(archive: Path, max_draws: int = MAX_DRAWS_PER_STREAM) -> di
         counts = {scope: len(by_scope.get(scope, [])) for scope in STREAMS}
         for scope in STREAMS:
             scope_rows = by_scope.get(scope, [])
+            require(
+                len(scope_rows) <= max_draws,
+                f"Distribution snapshot exceeds {max_draws} Draw IDs in {scope}: {len(scope_rows)}.",
+            )
             ordered_rows = sorted(scope_rows, key=lambda row: int(row[1]))
             require(len(ordered_rows) >= TRAINING_WINDOW_DRAWS,
                     f"Canonical History requires at least {TRAINING_WINDOW_DRAWS} verified TRUE draws in {scope}; observed {len(ordered_rows)}.")
@@ -631,6 +657,7 @@ def validate_archive(archive: Path, max_draws: int = MAX_DRAWS_PER_STREAM) -> di
         "maximumRawDrawsPerStream": max_draws,
         "minimumCanonicalDrawsPerStream": TRAINING_WINDOW_DRAWS,
         "canonicalHistoryPolicy": "FULL_VERIFIED_APPEND_ONLY",
+        "distributionPolicy": "DISTRIBUTION_SLIDING_WINDOW_LATEST_200_PER_PRODUCT",
         "trainingWindowDraws": TRAINING_WINDOW_DRAWS,
         "totalCanonicalRecords": len(rows),
         "totalEvidenceReferences": len(evidence_rows),
@@ -655,72 +682,173 @@ def build_archive(
     archive: Path,
     raw_capture_dir: Path | None = None,
 ) -> None:
+    """Build an APK distribution snapshot without modifying server-side Canonical/evidence."""
     require(database.is_file(), f"SQLite database not found: {database}")
     require(evidence_dir.is_dir(), f"Verified evidence directory not found: {evidence_dir}")
     require(not archive.exists(), f"Refusing to overwrite existing archive: {archive}")
-    sources = [(DATABASE_PATH, database)]
-    for path in sorted(evidence_dir.iterdir()):
-        if path.is_file() and not path.name.endswith(".tmp"):
-            require(EVIDENCE_FILE_RE.fullmatch(path.name) is not None,
-                    f"Unexpected verified-evidence file in input directory: {path.name}")
-            sources.append((EVIDENCE_PREFIX + path.name, path))
-    if raw_capture_dir is not None:
-        require(raw_capture_dir.is_dir(), f"UNPARSED capture directory not found: {raw_capture_dir}")
-        for path in sorted(raw_capture_dir.iterdir()):
-            if path.is_file() and not path.name.endswith(".tmp"):
-                require(RAW_CAPTURE_FILE_RE.fullmatch(path.name) is not None,
-                        f"Unexpected UNPARSED Raw Lake file in input directory: {path.name}")
-                sources.append((RAW_CAPTURE_PREFIX + path.name, path))
-    require(1 < len(sources) <= MAX_CONTENT_FILES, "Verified evidence file count is empty or exceeds Android restore limits.")
-    total_bytes = sum(source.stat().st_size for _, source in sources)
-    require(total_bytes <= MAX_TOTAL_CONTENT_BYTES, "Uncompressed pool exceeds the Android restore limit.")
-    require(all(source.stat().st_size <= MAX_CONTENT_FILE_BYTES for _, source in sources), "A pool file exceeds the Android restore per-file limit.")
 
-    content_entries = []
-    try:
-        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-            for archive_path, source in sources:
-                body = source.read_bytes()
-                if archive_path.endswith(".gz"):
-                    # Evidence payloads are already gzip streams. Re-encode only the
-                    # gzip container at level 9 (mtime=0), preserve decompressed bytes,
-                    # then store the stream directly instead of DEFLATE-compressing it
-                    # a second time inside ZIP.
-                    try:
-                        body = gzip.compress(gzip.decompress(body), compresslevel=9, mtime=0)
-                    except (OSError, EOFError) as exc:
-                        raise PoolValidationError(
-                            f"Cannot normalize gzip evidence member {archive_path}: {exc}"
-                        ) from exc
-                    zf.writestr(archive_path, body, compress_type=zipfile.ZIP_STORED)
-                else:
-                    zf.writestr(
-                        archive_path, body,
-                        compress_type=zipfile.ZIP_DEFLATED, compresslevel=9,
+    with tempfile.TemporaryDirectory(prefix="lotosi-distribution-window-") as temporary:
+        work = Path(temporary)
+        snapshot_db = work / "canonical-window.db"
+        shutil.copyfile(database, snapshot_db)
+        connection = sqlite3.connect(snapshot_db)
+        try:
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute("BEGIN IMMEDIATE")
+            for product in (item[0] for item in STREAMS.values()):
+                stale = connection.execute(
+                    "SELECT draw_id FROM canonical_draws WHERE product_id=? "
+                    "ORDER BY CAST(draw_id AS INTEGER) DESC LIMIT -1 OFFSET ?",
+                    (product, MAX_DRAWS_PER_STREAM),
+                ).fetchall()
+                for (draw_id,) in stale:
+                    connection.execute(
+                        "DELETE FROM canonical_draw_evidence WHERE product_id=? AND draw_id=?",
+                        (product, draw_id),
                     )
-                content_entries.append({
-                    "path": archive_path,
-                    "sizeBytes": len(body),
-                    "sha256": sha256_bytes(body),
-                })
-            backup_manifest = {
-                "format": FORMAT,
-                "formatVersion": FORMAT_VERSION,
-                "createdAtUtc": datetime.now(timezone.utc).isoformat(),
-                "appVersionName": "LOTOSI-DATA-POOL",
-                "appVersionCode": 0,
-                "contentFiles": content_entries,
-                "integrity": "SHA-256 per content file; verify before restore",
-            }
-            zf.writestr(
-                "backup-manifest.json",
-                json.dumps(backup_manifest, ensure_ascii=False, indent=2) + "\n",
-            )
-        require(archive.stat().st_size <= MAX_ARCHIVE_BYTES, "Compressed data pool exceeds the Android restore limit.")
-        validate_archive(archive)
-    except Exception:
-        archive.unlink(missing_ok=True)
-        raise
+                    connection.execute(
+                        "DELETE FROM canonical_draws WHERE product_id=? AND draw_id=?",
+                        (product, draw_id),
+                    )
+            # Keep all source observations on the server. The bounded APK
+            # snapshot needs only the minimum 2-of-4 proof for each retained draw.
+            evidence_rows = connection.execute(
+                "SELECT product_id, draw_id, draw_slot, source_id FROM canonical_draw_evidence "
+                "ORDER BY product_id, CAST(draw_id AS INTEGER), draw_slot, source_id"
+            ).fetchall()
+            grouped_sources = defaultdict(list)
+            for product_id, draw_id, draw_slot, source_id in evidence_rows:
+                grouped_sources[(product_id, draw_id, draw_slot)].append(source_id)
+            for (product_id, draw_id, draw_slot), source_ids in grouped_sources.items():
+                scope = _stream_scope(product_id, draw_slot)
+                require(len(source_ids) >= 2,
+                        f"Canonical record does not have 2-of-4 evidence: {scope}::{draw_slot}/{draw_id}")
+                for source_id in source_ids[2:]:
+                    connection.execute(
+                        "DELETE FROM canonical_draw_evidence "
+                        "WHERE product_id=? AND draw_id=? AND draw_slot=? AND source_id=?",
+                        (product_id, draw_id, draw_slot, source_id),
+                    )
+            connection.commit()
+            refs = connection.execute(
+                "SELECT DISTINCT evidence_sha256 FROM canonical_draw_evidence"
+            ).fetchall()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+        required_metadata = {row[0] for row in refs}
+        selected_evidence = work / "evidence"
+        selected_evidence.mkdir()
+        required_raw = set()
+        for record_id in required_metadata:
+            candidates = [
+                evidence_dir / f"{record_id}.evidence.gz",
+                evidence_dir / f"{record_id}.evidence",
+            ]
+            source = next((item for item in candidates if item.is_file()), None)
+            require(source is not None, f"Canonical evidence reference has no server file: {record_id}")
+            encoded = source.read_bytes()
+            metadata = gzip.decompress(encoded) if source.name.endswith(".gz") else encoded
+            parsed = _parse_evidence_metadata(metadata)
+            required_raw.add(parsed[5])
+            shutil.copyfile(source, selected_evidence / source.name)
+        for digest in required_raw:
+            source = evidence_dir / f"{digest}.raw.gz"
+            require(source.is_file(), f"Canonical evidence raw blob is missing: {digest}")
+            shutil.copyfile(source, selected_evidence / source.name)
+
+        sources = [(DATABASE_PATH, snapshot_db)]
+        for path in sorted(selected_evidence.iterdir()):
+            sources.append((EVIDENCE_PREFIX + path.name, path))
+        if raw_capture_dir is not None:
+            require(raw_capture_dir.is_dir(), f"UNPARSED capture directory not found: {raw_capture_dir}")
+            capture_metadata = []
+            for path in sorted(raw_capture_dir.glob("*.capture")):
+                encoded = path.read_bytes()
+                body_sha, body_length, record_id, product, draw_id, role = _parse_raw_capture_metadata(encoded)
+                require(path.stem == record_id, f"UNPARSED capture ID mismatch: {path.name}")
+                if product is not None:
+                    capture_metadata.append((product, int(draw_id) if draw_id is not None else None,
+                                             path, body_sha, role))
+            retained = set()
+            for product in (item[0] for item in STREAMS.values()):
+                dated = [item for item in capture_metadata
+                         if item[0] == product and item[4] == "DATED_RESULT" and item[1] is not None]
+                latest_ids = sorted({item[1] for item in dated}, reverse=True)[:MAX_DRAWS_PER_STREAM]
+                latest_id_set = set(latest_ids)
+                # Preserve all provider captures for each retained natural Draw ID.
+                retained.update(item[2] for item in dated if item[1] in latest_id_set)
+                # Discovery indexes are bounded independently per product.
+                discoveries = sorted(
+                    (item for item in capture_metadata
+                     if item[0] == product and item[4] == "DISCOVERY_INDEX"),
+                    key=lambda item: item[2].stat().st_mtime_ns,
+                    reverse=True,
+                )[:MAX_DRAWS_PER_STREAM]
+                retained.update(item[2] for item in discoveries)
+            required_bodies = set()
+            for path in retained:
+                body_sha, _, _record_id, _, _, _ = _parse_raw_capture_metadata(path.read_bytes())
+                required_bodies.add(body_sha)
+                sources.append((RAW_CAPTURE_PREFIX + path.name, path))
+            for digest in required_bodies:
+                body_path = raw_capture_dir / f"{digest}.body.gz"
+                require(body_path.is_file(), f"Retained RAW capture body is missing: {digest}")
+                sources.append((RAW_CAPTURE_PREFIX + body_path.name, body_path))
+        require(1 < len(sources) <= MAX_CONTENT_FILES,
+                "Distribution snapshot file count exceeds Android restore limits.")
+        total_bytes = sum(source.stat().st_size for _, source in sources)
+        require(total_bytes <= MAX_TOTAL_CONTENT_BYTES, "Uncompressed pool exceeds the Android restore limit.")
+        require(all(source.stat().st_size <= MAX_CONTENT_FILE_BYTES for _, source in sources), "A pool file exceeds the Android restore per-file limit.")
+    
+        content_entries = []
+        try:
+            with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+                for archive_path, source in sources:
+                    body = source.read_bytes()
+                    if archive_path.endswith(".gz"):
+                        # Evidence payloads are already gzip streams. Re-encode only the
+                        # gzip container at level 9 (mtime=0), preserve decompressed bytes,
+                        # then store the stream directly instead of DEFLATE-compressing it
+                        # a second time inside ZIP.
+                        try:
+                            body = gzip.compress(gzip.decompress(body), compresslevel=9, mtime=0)
+                        except (OSError, EOFError) as exc:
+                            raise PoolValidationError(
+                                f"Cannot normalize gzip evidence member {archive_path}: {exc}"
+                            ) from exc
+                        zf.writestr(archive_path, body, compress_type=zipfile.ZIP_STORED)
+                    else:
+                        zf.writestr(
+                            archive_path, body,
+                            compress_type=zipfile.ZIP_DEFLATED, compresslevel=9,
+                        )
+                    content_entries.append({
+                        "path": archive_path,
+                        "sizeBytes": len(body),
+                        "sha256": sha256_bytes(body),
+                    })
+                backup_manifest = {
+                    "format": FORMAT,
+                    "formatVersion": FORMAT_VERSION,
+                    "createdAtUtc": datetime.now(timezone.utc).isoformat(),
+                    "appVersionName": "LOTOSI-DATA-POOL",
+                    "appVersionCode": 0,
+                    "contentFiles": content_entries,
+                    "integrity": "SHA-256 per content file; verify before restore",
+                }
+                zf.writestr(
+                    "backup-manifest.json",
+                    json.dumps(backup_manifest, ensure_ascii=False, indent=2) + "\n",
+                )
+            require(archive.stat().st_size <= MAX_ARCHIVE_BYTES, "Compressed data pool exceeds the Android restore limit.")
+            validate_archive(archive)
+        except Exception:
+            archive.unlink(missing_ok=True)
+            raise
 
 
 def main() -> int:
