@@ -330,16 +330,35 @@ class DataPoolBuilderTest(unittest.TestCase):
                     gzip.decompress(normalized_gzip),
                 )
 
-    def test_accepts_accumulated_canonical_history_above_200_raw_intake_limit(self):
+    def test_distribution_snapshot_caps_each_product_at_latest_200_without_mutating_server_canonical(self):
         self.make_database(per_stream=201)
+        before = sqlite3.connect(self.database)
+        try:
+            server_count = before.execute("SELECT COUNT(*) FROM canonical_draws").fetchone()[0]
+        finally:
+            before.close()
+
         pool.build_archive(self.database, self.evidence, self.archive)
         manifest = pool.validate_archive(self.archive)
-        self.assertEqual(1_005, manifest["totalCanonicalRecords"])
-        self.assertTrue(all(count == 201 for count in manifest["streamCounts"].values()))
+
+        self.assertEqual(1_000, manifest["totalCanonicalRecords"])
+        self.assertTrue(all(count == 200 for count in manifest["streamCounts"].values()))
         self.assertEqual(200, manifest["maximumRawDrawsPerStream"])
-        self.assertEqual("FULL_VERIFIED_APPEND_ONLY", manifest["canonicalHistoryPolicy"])
+        self.assertEqual(
+            "DISTRIBUTION_SLIDING_WINDOW_LATEST_200_PER_PRODUCT",
+            manifest["canonicalHistoryPolicy"],
+        )
         self.assertEqual(161, manifest["minimumCanonicalDrawsPerStream"])
         self.assertEqual(161, manifest["trainingWindowDraws"])
+
+        after = sqlite3.connect(self.database)
+        try:
+            self.assertEqual(
+                server_count,
+                after.execute("SELECT COUNT(*) FROM canonical_draws").fetchone()[0],
+            )
+        finally:
+            after.close()
 
     def test_allows_older_canonical_gap_outside_latest161_training_window(self):
         self.make_database(per_stream=190)
