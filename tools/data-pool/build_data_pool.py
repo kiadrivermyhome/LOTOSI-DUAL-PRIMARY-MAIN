@@ -292,7 +292,7 @@ def _verify_evidence_files(
     return len(metadata_files), len(raw_blob_files)
 
 
-def _parse_raw_capture_metadata(data: bytes) -> tuple[str, int, str]:
+def _parse_raw_capture_metadata(data: bytes) -> tuple[str, int, str, str | None, str | None, str]:
     """Parse UNPARSED raw capture metadata and return body SHA, length and stable record ID."""
     require(len(data) >= 8, "UNPARSED capture metadata is too short.")
     magic, version = struct.unpack_from(">ii", data, 0)
@@ -301,6 +301,7 @@ def _parse_raw_capture_metadata(data: bytes) -> tuple[str, int, str]:
     offset = 8
     source = product = role = None
     identity_key = ""
+    draw_id = draw_slot = None
     if version == 2:
         source, offset = _read_java_utf(data, offset)
         product, offset = _read_java_utf(data, offset)
@@ -405,7 +406,7 @@ def _parse_raw_capture_metadata(data: bytes) -> tuple[str, int, str]:
             "LOTOSI_RAW_CAPTURE_V2", source, product, role, identity_key, body_sha
         ]).encode("utf-8")
         expected_id = sha256_bytes(stable_key)
-    return body_sha, body_length, expected_id
+    return body_sha, body_length, expected_id, product, draw_id, role
 
 def verify_raw_capture_files(
     zf: zipfile.ZipFile,
@@ -423,7 +424,7 @@ def verify_raw_capture_files(
         encoded = zf.read(name)
         require(record_id not in metadata_ids, f"Duplicate UNPARSED capture metadata ID: {record_id}")
         metadata_ids.add(record_id)
-        body_sha, body_length, expected_record_id = _parse_raw_capture_metadata(encoded)
+        body_sha, body_length, expected_record_id, _product, _draw_id, _role = _parse_raw_capture_metadata(encoded)
         require(expected_record_id == record_id,
                 f"UNPARSED capture provenance/deduplication ID mismatch: {filename}")
         prior = metadata_body_lengths.setdefault(body_sha, body_length)
@@ -722,62 +723,88 @@ def build_archive(
             sources.append((EVIDENCE_PREFIX + path.name, path))
         if raw_capture_dir is not None:
             require(raw_capture_dir.is_dir(), f"UNPARSED capture directory not found: {raw_capture_dir}")
-            for path in sorted(raw_capture_dir.iterdir()):
-                if path.is_file() and not path.name.endswith(".tmp"):
-                    require(RAW_CAPTURE_FILE_RE.fullmatch(path.name) is not None,
-                            f"Unexpected UNPARSED Raw Lake file in input directory: {path.name}")
-                    sources.append((RAW_CAPTURE_PREFIX + path.name, path))
+            capture_metadata = []
+            for path in sorted(raw_capture_dir.glob("*.capture")):
+                encoded = path.read_bytes()
+                body_sha, body_length, record_id, product, draw_id, role = _parse_raw_capture_metadata(encoded)
+                require(path.stem == record_id, f"UNPARSED capture ID mismatch: {path.name}")
+                if product is not None and draw_id is not None:
+                    capture_metadata.append((product, int(draw_id), path, body_sha, role))
+            retained = set()
+            for product in (item[0] for item in STREAMS.values()):
+                dated = sorted(
+                    (item for item in capture_metadata if item[0] == product and item[4] == "DATED_RESULT"),
+                    key=lambda item: item[1],
+                    reverse=True,
+                )[:MAX_DRAWS_PER_STREAM]
+                retained.update(item[2] for item in dated)
+            # Keep discovery-index captures separately bounded; they have no Draw ID.
+            discoveries = sorted(
+                (item for item in capture_metadata if item[4] == "DISCOVERY_INDEX"),
+                key=lambda item: item[2].stat().st_mtime_ns,
+                reverse=True,
+            )[:MAX_DRAWS_PER_STREAM * len(STREAMS)]
+            retained.update(item[2] for item in discoveries)
+            required_bodies = set()
+            for path in retained:
+                body_sha, _, _record_id, _, _, _ = _parse_raw_capture_metadata(path.read_bytes())
+                required_bodies.add(body_sha)
+                sources.append((RAW_CAPTURE_PREFIX + path.name, path))
+            for digest in required_bodies:
+                body_path = raw_capture_dir / f"{digest}.body.gz"
+                require(body_path.is_file(), f"Retained RAW capture body is missing: {digest}")
+                sources.append((RAW_CAPTURE_PREFIX + body_path.name, body_path))
         require(1 < len(sources) <= MAX_CONTENT_FILES,
                 "Distribution snapshot file count exceeds Android restore limits.")
-    total_bytes = sum(source.stat().st_size for _, source in sources)
-    require(total_bytes <= MAX_TOTAL_CONTENT_BYTES, "Uncompressed pool exceeds the Android restore limit.")
-    require(all(source.stat().st_size <= MAX_CONTENT_FILE_BYTES for _, source in sources), "A pool file exceeds the Android restore per-file limit.")
-
-    content_entries = []
-    try:
-        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-            for archive_path, source in sources:
-                body = source.read_bytes()
-                if archive_path.endswith(".gz"):
-                    # Evidence payloads are already gzip streams. Re-encode only the
-                    # gzip container at level 9 (mtime=0), preserve decompressed bytes,
-                    # then store the stream directly instead of DEFLATE-compressing it
-                    # a second time inside ZIP.
-                    try:
-                        body = gzip.compress(gzip.decompress(body), compresslevel=9, mtime=0)
-                    except (OSError, EOFError) as exc:
-                        raise PoolValidationError(
-                            f"Cannot normalize gzip evidence member {archive_path}: {exc}"
-                        ) from exc
-                    zf.writestr(archive_path, body, compress_type=zipfile.ZIP_STORED)
-                else:
-                    zf.writestr(
-                        archive_path, body,
-                        compress_type=zipfile.ZIP_DEFLATED, compresslevel=9,
-                    )
-                content_entries.append({
-                    "path": archive_path,
-                    "sizeBytes": len(body),
-                    "sha256": sha256_bytes(body),
-                })
-            backup_manifest = {
-                "format": FORMAT,
-                "formatVersion": FORMAT_VERSION,
-                "createdAtUtc": datetime.now(timezone.utc).isoformat(),
-                "appVersionName": "LOTOSI-DATA-POOL",
-                "appVersionCode": 0,
-                "contentFiles": content_entries,
-                "integrity": "SHA-256 per content file; verify before restore",
-            }
-            zf.writestr(
-                "backup-manifest.json",
-                json.dumps(backup_manifest, ensure_ascii=False, indent=2) + "\n",
-            )
-        require(archive.stat().st_size <= MAX_ARCHIVE_BYTES, "Compressed data pool exceeds the Android restore limit.")
-        validate_archive(archive)
-    except Exception:
-        archive.unlink(missing_ok=True)
-        raise
+        total_bytes = sum(source.stat().st_size for _, source in sources)
+        require(total_bytes <= MAX_TOTAL_CONTENT_BYTES, "Uncompressed pool exceeds the Android restore limit.")
+        require(all(source.stat().st_size <= MAX_CONTENT_FILE_BYTES for _, source in sources), "A pool file exceeds the Android restore per-file limit.")
+    
+        content_entries = []
+        try:
+            with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+                for archive_path, source in sources:
+                    body = source.read_bytes()
+                    if archive_path.endswith(".gz"):
+                        # Evidence payloads are already gzip streams. Re-encode only the
+                        # gzip container at level 9 (mtime=0), preserve decompressed bytes,
+                        # then store the stream directly instead of DEFLATE-compressing it
+                        # a second time inside ZIP.
+                        try:
+                            body = gzip.compress(gzip.decompress(body), compresslevel=9, mtime=0)
+                        except (OSError, EOFError) as exc:
+                            raise PoolValidationError(
+                                f"Cannot normalize gzip evidence member {archive_path}: {exc}"
+                            ) from exc
+                        zf.writestr(archive_path, body, compress_type=zipfile.ZIP_STORED)
+                    else:
+                        zf.writestr(
+                            archive_path, body,
+                            compress_type=zipfile.ZIP_DEFLATED, compresslevel=9,
+                        )
+                    content_entries.append({
+                        "path": archive_path,
+                        "sizeBytes": len(body),
+                        "sha256": sha256_bytes(body),
+                    })
+                backup_manifest = {
+                    "format": FORMAT,
+                    "formatVersion": FORMAT_VERSION,
+                    "createdAtUtc": datetime.now(timezone.utc).isoformat(),
+                    "appVersionName": "LOTOSI-DATA-POOL",
+                    "appVersionCode": 0,
+                    "contentFiles": content_entries,
+                    "integrity": "SHA-256 per content file; verify before restore",
+                }
+                zf.writestr(
+                    "backup-manifest.json",
+                    json.dumps(backup_manifest, ensure_ascii=False, indent=2) + "\n",
+                )
+            require(archive.stat().st_size <= MAX_ARCHIVE_BYTES, "Compressed data pool exceeds the Android restore limit.")
+            validate_archive(archive)
+        except Exception:
+            archive.unlink(missing_ok=True)
+            raise
 
 
 def main() -> int:
