@@ -164,9 +164,9 @@ class DataPoolBuilderTest(unittest.TestCase):
                 pool_id TEXT NOT NULL,
                 payload_kind TEXT NOT NULL,
                 payload_data TEXT NOT NULL,
-                verification_status TEXT NOT NULL,
+                verification_status TEXT NOT NULL CHECK (verification_status = 'TRUE'),
                 saved_at_epoch_ms INTEGER,
-                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                PRIMARY KEY (product_id, draw_id)
             );
             CREATE TABLE canonical_draw_evidence (
                 product_id TEXT NOT NULL,
@@ -174,20 +174,21 @@ class DataPoolBuilderTest(unittest.TestCase):
                 draw_at_epoch_ms INTEGER NOT NULL,
                 draw_slot TEXT NOT NULL,
                 source_id TEXT NOT NULL,
-                evidence_sha256 TEXT NOT NULL,
-                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id),
-                FOREIGN KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
-                    REFERENCES canonical_draws(product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                evidence_sha256 TEXT NOT NULL CHECK (length(evidence_sha256) = 64),
+                PRIMARY KEY (product_id, draw_id, source_id),
+                FOREIGN KEY (product_id, draw_id)
+                    REFERENCES canonical_draws(product_id, draw_id)
+                    ON DELETE RESTRICT
             );
             CREATE TABLE source_reconciliation_audits (
                 attempt_id TEXT PRIMARY KEY NOT NULL,
                 product_id TEXT NOT NULL,
                 draw_id TEXT NOT NULL,
-                draw_at_epoch_ms INTEGER NOT NULL,
-                draw_slot TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER,
+                draw_slot TEXT,
                 evaluated_at_iso TEXT NOT NULL,
                 verification_status TEXT,
-                training_eligible INTEGER NOT NULL,
+                training_eligible INTEGER NOT NULL CHECK (training_eligible IN (0, 1)),
                 agreeing_sources TEXT NOT NULL,
                 dissenting_sources TEXT NOT NULL,
                 unusable_sources TEXT NOT NULL,
