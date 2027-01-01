@@ -78,7 +78,7 @@ object TrainingHistoryWindowPolicy {
         }
 
         val invalidIds = draws.asSequence()
-            .filterNot { DrawIdSequenceAuditor.isNaturalDrawId(it.identity.drawId) }
+            .filter { DrawIdSequenceAuditor.parseDrawIdInput(it.identity.drawId) == null }
             .map { it.identity.drawId }
             .distinct()
             .sorted()
@@ -90,12 +90,19 @@ object TrainingHistoryWindowPolicy {
                 0,
                 emptyList(),
                 null,
-                "Canonical history contains non-natural Draw ID(s): " +
+                "Input contains invalid official mã kỳ value(s): " +
                     invalidIds.take(20).joinToString(", ") + "."
             )
         }
 
-        val groupedByNumericId = draws.groupBy { BigInteger(it.identity.drawId) }.toSortedMap()
+        // Normalize both provider-style digits and operator/UI #xxxxx labels
+        // before numeric grouping. Persisted training output never contains '#'.
+        val normalizedDraws = draws.map { draw ->
+            draw.copy(identity = draw.identity.canonicalized())
+        }
+        val groupedByNumericId = normalizedDraws.groupBy {
+            BigInteger(it.identity.drawId)
+        }.toSortedMap()
         val available = groupedByNumericId.size
         if (available < INPUT_WINDOW_DRAW_COUNT) {
             return selectionRejected(
@@ -111,15 +118,17 @@ object TrainingHistoryWindowPolicy {
         // Canonical input is exactly the latest 161 consecutive natural Draw IDs.
         // A gap in that latest window blocks selection; older rows cannot replace it.
         val latestGroups = groupedByNumericId.entries.toList().takeLast(INPUT_WINDOW_DRAW_COUNT)
-        val selected = latestGroups.flatMap { it.value }.sortedWith { first, second ->
-            val idOrder = DrawIdSequenceAuditor.compareNaturalDrawIds(
-                first.identity.drawId, second.identity.drawId
-            )
-            if (idOrder != 0) idOrder else compareValuesBy(
-                first, second,
-                { it.identity.productId }, { it.identity.drawSlot }, { it.identity.drawAt }
-            )
-        }
+        val selected = latestGroups.flatMap { it.value }
+            .map { draw -> draw.copy(identity = draw.identity.canonicalized()) }
+            .sortedWith { first, second ->
+                val idOrder = DrawIdSequenceAuditor.compareNaturalDrawIds(
+                    first.identity.drawId, second.identity.drawId
+                )
+                if (idOrder != 0) idOrder else compareValuesBy(
+                    first, second,
+                    { it.identity.productId }, { it.identity.drawSlot }, { it.identity.drawAt }
+                )
+            }
         val sequence = DrawIdSequenceAuditor.audit(productId, selected.map { it.identity.drawId })
         val countReady = available >= INPUT_WINDOW_DRAW_COUNT &&
             latestGroups.size == INPUT_WINDOW_DRAW_COUNT &&
