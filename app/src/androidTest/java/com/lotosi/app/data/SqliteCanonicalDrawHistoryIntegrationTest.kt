@@ -514,7 +514,7 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
                 "INSERT INTO canonical_draw_evidence (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id, evidence_sha256) VALUES (?, ?, ?, ?, ?, ?)",
                 arrayOf("MEGA_6_45", "99999", 1L, "EVENING", "XSKT_COM_VN", "a".repeat(64))
             )
-            fail("Evidence referencing a missing canonical parent must violate the foreign key.")
+            throw AssertionError("Evidence referencing a missing canonical parent must violate the foreign key.")
         } catch (_: android.database.sqlite.SQLiteConstraintException) {
             // Expected: the foreign key rejects an orphan evidence row.
         }
