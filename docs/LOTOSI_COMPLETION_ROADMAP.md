@@ -144,6 +144,7 @@ Update this section after each verified milestone. Never mark a task complete ba
 | 2027-01-01 | Android compile / unit / SQLite instrumentation / Debug and PR Release APK | PASS | PR #54 HEAD `d03d83150025de89d01be1153f1c90342250b076`; Android workflow `53165604046`, job `164638918968` | API 35 emulator SQLite integration passed; production signing/build intentionally skipped |
 | 2027-01-01 | Phase A CI gate | PASS (CI only) | Exact HEAD `d03d83150025de89d01be1153f1c90342250b076` | Does not by itself certify production Data Pool publication or every A1–A3 acceptance item |
 | 2027-01-02 | PR #53 RAW capture reader and offline inventory | PARTIALLY PORTED; CI PENDING | Commits `f129f663686dee3a5fe5fcc9f39f01bb678a3458`, `f855009be1c87a6044f0fdbadfff70dbace09c41`, `4d58f3848161840e47a022d0fdc7dc6a7b01c201` | Ported persisted DISCOVERY_INDEX + DATED_RESULT reader, client tests and offline inventory parser. Coordinator replay wiring and regression tests remain outstanding. |
+| 2027-01-02 | Coordinator persisted RAW replay | IMPLEMENTED; CI PENDING | Commit `4d079dc2b4eef9020da3ba031fa365bfbc8c48ec` | Added all-run replay of persisted DISCOVERY_INDEX and DATED_RESULT captures, including provenance/age/throttle validation; initial bootstrap now reuses full persisted inventory before network cooldown. Requires exact-HEAD Android regression tests. |
 | 2027-01-02 | APK completion | IN PROGRESS | Phase B checklist | Begin with persisted RAW replay, then reconciliation/canonical result key, Device Flow and sync |
 
 
