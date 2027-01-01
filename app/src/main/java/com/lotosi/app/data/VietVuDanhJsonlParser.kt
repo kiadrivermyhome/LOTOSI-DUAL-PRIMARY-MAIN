@@ -2,6 +2,8 @@ package com.lotosi.app.data
 
 import com.lotosi.app.domain.DrawIdentity
 import com.lotosi.app.domain.DrawIdSequenceAuditor
+import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.LOTOSITime
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceObservation
 import org.json.JSONArray
@@ -86,6 +88,50 @@ object VietVuDanhJsonlParser {
             )
         }
         return records.sortedBy { it.drawId.toLong() }.takeLast(200)
+    }
+
+    fun bindToKnownIdentity(
+        record: Record,
+        knownIdentities: List<DrawIdentity>,
+        retrievedAt: Instant,
+        sourceUrl: String = urlFor(record.productId),
+        requestedUrl: String = sourceUrl,
+        httpStatusCode: Int = 200,
+        responseHeaders: Map<String, String> = mapOf("content-type" to "application/x-ndjson")
+    ): PrimarySourceCapture? {
+        val sameNaturalId = knownIdentities.filter {
+            it.productId == record.productId && it.drawId == record.drawId
+        }.distinct()
+        // One provider's conflicting date/session identities for a natural Draw
+        // ID must not be resolved by choosing whichever one matches this JSONL date.
+        val identity = when {
+            sameNaturalId.size == 1 -> sameNaturalId.single().takeIf {
+                it.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() == record.drawDate
+            } ?: return null
+            sameNaturalId.isNotEmpty() -> return null
+            else -> {
+                val product = LotteryProduct.entries.singleOrNull {
+                    it.productId == record.productId
+                } ?: return null
+                val slot = product.drawSlots.singleOrNull() ?: return null
+                DrawIdentity(
+                    productId = record.productId,
+                    drawId = record.drawId,
+                    drawAt = record.drawDate.atTime(slot.windowStart)
+                        .atZone(LOTOSITime.zoneId).toInstant(),
+                    drawSlot = slot.slotId
+                )
+            }
+        }
+        return toCapture(
+            record = record,
+            identity = identity,
+            retrievedAt = retrievedAt,
+            sourceUrl = sourceUrl,
+            requestedUrl = requestedUrl,
+            httpStatusCode = httpStatusCode,
+            responseHeaders = responseHeaders
+        )
     }
 
     fun toCapture(record: Record, identity: DrawIdentity, retrievedAt: Instant): PrimarySourceCapture {
