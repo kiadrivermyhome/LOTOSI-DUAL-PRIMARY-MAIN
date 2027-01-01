@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build LOTOSI SQLite v3 with full RAW-window Canonical history and latest-161 readiness.
+"""Build LOTOSI SQLite v5 with full RAW-window Canonical history and latest-161 readiness.
 
 The resulting directory is staging input for the existing manual
 publish-data-pool workflow. This script never publishes a Release or changes APK data.
@@ -28,7 +28,7 @@ import lotosi_raw_lake as raw
 import lotosi_server_parser as parser
 
 DATABASE_RELATIVE_PATH = Path("database") / "lotosi-canonical-history.db"
-DATABASE_VERSION = 3
+DATABASE_VERSION = 5
 POOL_IDS = {
     "POWER_6_55": "POWER_POOL",
     "MAX_3D_PRO": "MAX_3D_PRO_POOL",
@@ -63,7 +63,7 @@ def _payload_json(product: str, result: dict[str, Any]) -> tuple[str, str]:
         return "NUMBER_DRAW", json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     if product in {"MAX_3D", "MAX_3D_PRO"}:
         groups = result["prizeGroups"]
-        payload = {key: groups[key] for key in sorted(groups)}
+        payload = {"prizeGroups": {key: groups[key] for key in sorted(groups)}}
         return "THREE_DIGIT_DRAW", json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     raise CanonicalBuildBlocked(f"Unsupported Canonical product: {product}")
 
@@ -130,7 +130,7 @@ def _schema(db: sqlite3.Connection) -> None:
             payload_data TEXT NOT NULL,
             verification_status TEXT NOT NULL CHECK (verification_status = 'TRUE'),
             saved_at_epoch_ms INTEGER,
-            PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+            PRIMARY KEY (product_id, draw_id)
         );
         CREATE TABLE canonical_draw_evidence (
             product_id TEXT NOT NULL,
@@ -139,9 +139,9 @@ def _schema(db: sqlite3.Connection) -> None:
             draw_slot TEXT NOT NULL,
             source_id TEXT NOT NULL,
             evidence_sha256 TEXT NOT NULL CHECK (length(evidence_sha256) = 64),
-            PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id),
-            FOREIGN KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
-                REFERENCES canonical_draws(product_id, draw_id, draw_at_epoch_ms, draw_slot)
+            PRIMARY KEY (product_id, draw_id, source_id),
+            FOREIGN KEY (product_id, draw_id)
+                REFERENCES canonical_draws(product_id, draw_id)
                 ON DELETE RESTRICT
         );
         CREATE INDEX idx_canonical_draws_product_time
@@ -152,8 +152,8 @@ def _schema(db: sqlite3.Connection) -> None:
             attempt_id TEXT PRIMARY KEY NOT NULL,
             product_id TEXT NOT NULL,
             draw_id TEXT NOT NULL,
-            draw_at_epoch_ms INTEGER NOT NULL,
-            draw_slot TEXT NOT NULL,
+            draw_at_epoch_ms INTEGER,
+            draw_slot TEXT,
             evaluated_at_iso TEXT NOT NULL,
             verification_status TEXT,
             training_eligible INTEGER NOT NULL CHECK (training_eligible IN (0, 1)),
@@ -220,7 +220,7 @@ def build_sqlite_database(
     invalid: list[dict[str, Any]],
     output_path: Path,
 ) -> dict[str, int]:
-    """Create a fresh SQLite v3 database with the exact app table/schema contract."""
+    """Create a fresh SQLite v5 database with the exact app table/schema contract."""
     if output_path.exists():
         raise CanonicalBuildBlocked(f"Refusing to overwrite an existing Canonical database: {output_path}")
     collisions = _identity_collisions(audits)
@@ -229,7 +229,9 @@ def build_sqlite_database(
             "Natural Draw ID is associated with more than one date/session: " + "; ".join(collisions[:20])
         )
 
-    rows_by_identity = _group_records(records)
+    rows_by_draw: dict[tuple[str, str], dict[str, list[parser.ParsedDraw]]] = defaultdict(lambda: defaultdict(list))
+    for row in records:
+        rows_by_draw[(row.product_id, row.draw_id)][row.source].append(row)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     counts = {"canonicalRows": 0, "canonicalEvidenceReferences": 0, "auditAttempts": 0, "sourceAuditRows": 0}
     connection = sqlite3.connect(output_path)
@@ -240,12 +242,13 @@ def build_sqlite_database(
         # Store every source-reconciliation attempt, including PENDING and CONFLICT.
         # Only TRUE rows are admitted into canonical_draws.
         for audit in audits:
-            key = (audit.product_id, audit.draw_id, audit.draw_date, audit.draw_slot)
-            by_source = rows_by_identity.get(key, {})
+            key = (audit.product_id, audit.draw_id)
+            if audit.status == "TRUE" and audit.metadata_status != "TRUE":
+                raise CanonicalBuildBlocked(f"Result TRUE cannot enter Canonical without independent metadata TRUE: {key}")
+            by_source = rows_by_draw.get(key, {})
             selected: dict[str, parser.ParsedDraw] = {
                 source: parser.representative_source_observation(source_rows)
-                for source, source_rows in by_source.items()
-                if source_rows
+                for source, source_rows in by_source.items() if source_rows
             }
             attempt_id = _attempt_id(audit, selected)
             all_ids = sorted({
@@ -263,9 +266,16 @@ def build_sqlite_database(
                 raise CanonicalBuildBlocked(
                     f"Reconciliation audit has no source evidence/retrieval timestamp: {key}"
                 )
-            draw_at_ms = _epoch_ms(
-                parser.slot_anchor_utc(audit.draw_date, audit.draw_slot).isoformat()
+            metadata_verified = (
+                audit.metadata_status == "TRUE"
+                and bool(audit.draw_date)
+                and bool(audit.draw_slot)
             )
+            draw_at_ms = (
+                _epoch_ms(parser.slot_anchor_utc(audit.draw_date, audit.draw_slot).isoformat())
+                if metadata_verified else None
+            )
+            stored_draw_slot = audit.draw_slot if metadata_verified else None
             agreeing = tuple(sorted(audit.agreeing_sources))
             dissenting = tuple(sorted(audit.dissenting_sources))
             unusable = tuple(sorted(audit.unusable_sources))
@@ -280,7 +290,7 @@ def build_sqlite_database(
                 """,
                 (
                     attempt_id, audit.product_id, audit.draw_id, draw_at_ms,
-                    audit.draw_slot, evaluated_at, audit.status,
+                    stored_draw_slot, evaluated_at, audit.status,
                     ",".join(agreeing), ",".join(dissenting), ",".join(unusable),
                     audit.detail, audit.detail,
                 ),
@@ -337,7 +347,7 @@ def build_sqlite_database(
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, 'TRUE', ?)
                 """,
                 (
-                    audit.product_id, audit.draw_id, draw_at_ms, audit.draw_slot,
+                    audit.product_id, audit.draw_id, draw_at_ms, stored_draw_slot,
                     POOL_IDS[audit.product_id], payload_kind, payload_data,
                     max(_epoch_ms(row.retrieved_at_utc) for row in agreeing_rows.values()),
                 ),
@@ -469,7 +479,7 @@ def select_canonical_history(
 
         verified_by_id: dict[str, parser.DrawAudit] = {}
         for draw_id, variants in by_id_variants.items():
-            verified_variants = [item for item in variants if item.status == "TRUE"]
+            verified_variants = [item for item in variants if item.status == "TRUE" and item.metadata_status == "TRUE"]
             if len(verified_variants) > 1:
                 raise CanonicalBuildBlocked(
                     f"{scope}: natural Draw ID {draw_id} has multiple TRUE date/session identities."
@@ -544,33 +554,34 @@ def stored_evidence_admission_blockers(
         for row in manifest.get("captures", [])
         if row.get("captureId")
     }
-    rows_by_identity = _group_records(records)
+    rows_by_draw: dict[tuple[str, str], dict[str, list[parser.ParsedDraw]]] = defaultdict(lambda: defaultdict(list))
+    for row in records:
+        rows_by_draw[(row.product_id, row.draw_id)][row.source].append(row)
 
     recomputed = parser.verify_reconciliation(records)
-    recomputed_by_key = {
-        (row.product_id, row.draw_id, row.draw_date, row.draw_slot): row
-        for row in recomputed
-    }
+    recomputed_by_key = {(row.product_id, row.draw_id): row for row in recomputed}
     for audit in audits:
         if audit.status != "TRUE":
             continue
-        key = (audit.product_id, audit.draw_id, audit.draw_date, audit.draw_slot)
+        key = (audit.product_id, audit.draw_id)
         verified_again = recomputed_by_key.get(key)
         if (
             verified_again is None
             or verified_again.status != "TRUE"
+            or verified_again.metadata_status != "TRUE"
+            or audit.metadata_status != "TRUE"
+            or verified_again.draw_date != audit.draw_date
+            or verified_again.draw_slot != audit.draw_slot
             or verified_again.agreeing_sources != audit.agreeing_sources
             or verified_again.dissenting_sources != audit.dissenting_sources
             or verified_again.unusable_sources != audit.unusable_sources
             or verified_again.result != audit.result
         ):
-            blockers.append(f"{key}: source quorum does not reproduce exactly from stored observations.")
+            blockers.append(f"{key}: result quorum or independent metadata quorum does not reproduce exactly from stored observations.")
             continue
 
-        by_source = rows_by_identity.get(key, {})
-        selected_rows = [
-            row for source_rows in by_source.values() for row in source_rows
-        ]
+        by_source = rows_by_draw.get(key, {})
+        selected_rows = [row for source_rows in by_source.values() for row in source_rows]
         if not selected_rows:
             blockers.append(f"{key}: no source observations are available for stored-evidence admission.")
             continue
@@ -814,7 +825,7 @@ def build_from_raw_archive(
             counts = build_sqlite_database(
                 canonical_records, canonical_audits, canonical_invalid, database_path
             )
-            # The production Data Pool validator is the final gate for SQLite v3,
+            # The production Data Pool validator is the final gate for SQLite v4,
             # payload schemas, evidence metadata/raw SHA, 2-source references,
             # natural IDs, chronology, and at least 161 latest consecutive TRUE records per stream.
             with tempfile.TemporaryDirectory(prefix="lotosi-canonical-validate-") as validation:
@@ -833,7 +844,7 @@ def build_from_raw_archive(
             return readiness
 
     readiness.update({
-        "status": "CANONICAL_SQLITE_V3_READY_AWAITING_MANUAL_RELEASE",
+        "status": "CANONICAL_SQLITE_V4_READY_AWAITING_MANUAL_RELEASE",
         "canonicalDatabaseReady": True,
         "dataPoolReady": True,
         "canonicalRowsCreated": counts["canonicalRows"],
