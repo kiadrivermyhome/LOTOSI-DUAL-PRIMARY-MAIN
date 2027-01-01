@@ -124,7 +124,7 @@ object DrawIdSequenceAuditor {
      * display prefix only; the canonical stored value is digits without '#'.
      */
     fun parseDrawIdInput(value: String): String? =
-        canonicalDrawId(value.trim().removePrefix("#"))
+        canonicalDrawId(value.removePrefix("#"))
 
     /** Operator/UI label for an official draw code, accepts either 01437 or #01437. */
     fun displayDrawId(value: String): String? =
