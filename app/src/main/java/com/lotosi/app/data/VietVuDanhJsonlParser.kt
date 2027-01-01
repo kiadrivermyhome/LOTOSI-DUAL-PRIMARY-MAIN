@@ -134,7 +134,15 @@ object VietVuDanhJsonlParser {
         )
     }
 
-    fun toCapture(record: Record, identity: DrawIdentity, retrievedAt: Instant): PrimarySourceCapture {
+    fun toCapture(
+        record: Record,
+        identity: DrawIdentity,
+        retrievedAt: Instant,
+        sourceUrl: String = urlFor(record.productId),
+        requestedUrl: String = sourceUrl,
+        httpStatusCode: Int = 200,
+        responseHeaders: Map<String, String> = mapOf("content-type" to "application/x-ndjson")
+    ): PrimarySourceCapture {
         require(identity.productId == record.productId)
         require(identity.officialDrawCode == DrawIdSequenceAuditor.canonicalDrawId(record.drawId)) {
             "VietVuDanh record does not match the official product-scoped mã kỳ."
@@ -143,7 +151,6 @@ object VietVuDanhJsonlParser {
             "VietVuDanh date metadata does not match the independently resolved draw date."
         }
         val boundIdentity = identity.copy(drawId = requireNotNull(identity.officialDrawCode))
-        val sourceUrl = urlFor(record.productId)
         val digest = sha256(record.rawLine)
         return PrimarySourceCapture(
             observation = SourceObservation(
@@ -157,9 +164,9 @@ object VietVuDanhJsonlParser {
             sourceUrl = sourceUrl,
             rawEvidence = record.rawLine,
             payload = record.payload,
-            requestedUrl = sourceUrl,
-            httpStatusCode = 200,
-            responseHeaders = mapOf("content-type" to "application/x-ndjson"),
+            requestedUrl = requestedUrl,
+            httpStatusCode = httpStatusCode,
+            responseHeaders = responseHeaders.toMap(),
             visibleDrawIds = listOf(record.drawId)
         )
     }
