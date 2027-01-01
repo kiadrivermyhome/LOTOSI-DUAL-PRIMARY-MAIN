@@ -262,6 +262,28 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
                 db.close()
 
 
+    def test_sqlite_writer_rejects_true_audit_without_two_independent_sources(self):
+        product = "MEGA_6_45"
+        row, _, _ = make_parsed_row(
+            "XSKT_COM_VN", product, 1701, "2026-12-15", "EVENING",
+            payload_for(product),
+        )
+        observed = parser.verify_reconciliation([row])[0]
+        forged_true = replace(
+            observed,
+            status="TRUE",
+            metadata_status="TRUE",
+            agreeing_sources=("XSKT_COM_VN",),
+            result=row.result,
+            evidence_record_ids_by_source={"XSKT_COM_VN": (row.evidence_record_id,)},
+        )
+
+        with tempfile.TemporaryDirectory(prefix="lotosi-single-source-canonical-block-") as temp:
+            database = Path(temp) / "database" / "lotosi-canonical-history.db"
+            with self.assertRaisesRegex(builder.CanonicalBuildBlocked, "fewer than two agreeing sources"):
+                builder.build_sqlite_database([row], [forged_true], [], database)
+            self.assertFalse(database.exists())
+
     def test_vietvudanh_jsonl_pair_passes_stored_evidence_admission(self):
         product = "MEGA_6_45"
         draw_id = 1603
