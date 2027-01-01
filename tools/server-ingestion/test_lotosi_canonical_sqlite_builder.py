@@ -193,6 +193,35 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             db = sqlite3.connect(database)
             try:
                 self.assertEqual(5, db.execute("PRAGMA user_version").fetchone()[0])
+
+                # P0.3.3: assert the Python-generated v5 table/index contract
+                # consumed by Android, not only the schema version.
+                canonical_info = db.execute("PRAGMA table_info(canonical_draws)").fetchall()
+                self.assertEqual(
+                    ["product_id", "draw_id", "draw_at_epoch_ms", "draw_slot", "pool_id",
+                     "payload_kind", "payload_data", "verification_status", "saved_at_epoch_ms"],
+                    [row[1] for row in canonical_info],
+                )
+                self.assertEqual(
+                    [1, 2],
+                    [row[5] for row in canonical_info if row[1] in {"product_id", "draw_id"}],
+                )
+                self.assertTrue(all(row[3] == 1 for row in canonical_info if row[1] != "saved_at_epoch_ms"))
+                evidence_info = db.execute("PRAGMA table_info(canonical_draw_evidence)").fetchall()
+                self.assertEqual(
+                    ["product_id", "draw_id", "draw_at_epoch_ms", "draw_slot", "source_id", "evidence_sha256"],
+                    [row[1] for row in evidence_info],
+                )
+                self.assertEqual(
+                    [1, 2, 3],
+                    [row[5] for row in evidence_info if row[1] in {"product_id", "draw_id", "source_id"}],
+                )
+                index_columns = {
+                    row[1]: [item[2] for item in db.execute("PRAGMA index_info('" + row[1] + "')")]
+                    for row in db.execute("PRAGMA index_list(canonical_draws)")
+                }
+                self.assertEqual(["product_id", "draw_at_epoch_ms"], index_columns["idx_canonical_draws_product_time"])
+                self.assertEqual(["pool_id", "draw_at_epoch_ms"], index_columns["idx_canonical_draws_pool_time"])
                 audit_columns = {
                     row[1]: row[3]
                     for row in db.execute("PRAGMA table_info(source_reconciliation_audits)")
