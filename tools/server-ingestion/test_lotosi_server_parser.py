@@ -1399,5 +1399,63 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertFalse(stream["quorumWindowReady"])
 
 
+    def test_raw_window_continuity_reports_complete_200_without_synthesizing_records(self):
+        rows = []
+        for value in range(1300, 1100, -1):
+            item, candidate, body = capture(
+                "XSKT_COM_VN", "MEGA_6_45", draw_id=str(value).zfill(5),
+                draw_date="2026-12-15", slot="EVENING",
+            )
+            rows.append(parser.build_observation(item, candidate, body))
+
+        selected, invalid, metadata = parser.select_latest_raw_window(rows, [], {})
+        audit = metadata["rawDrawWindow"]["MEGA_6_45"]
+        self.assertEqual(200, audit["drawCount"])
+        self.assertEqual(200, audit["contiguousFromLatestDrawCount"])
+        self.assertEqual([], audit["missingDrawIds"])
+        self.assertTrue(audit["continuityReady"])
+        self.assertEqual(200, len(selected))
+        self.assertEqual([], invalid)
+
+    def test_raw_window_continuity_reports_gap_without_fabricating_draw(self):
+        rows = []
+        for value in range(1300, 1099, -1):
+            if value == 1200:
+                continue
+            item, candidate, body = capture(
+                "XSKT_COM_VN", "MEGA_6_45", draw_id=str(value).zfill(5),
+                draw_date="2026-12-15", slot="EVENING",
+            )
+            rows.append(parser.build_observation(item, candidate, body))
+
+        selected, invalid, metadata = parser.select_latest_raw_window(rows, [], {})
+        audit = metadata["rawDrawWindow"]["MEGA_6_45"]
+        self.assertEqual(200, audit["drawCount"])
+        self.assertEqual(100, audit["contiguousFromLatestDrawCount"])
+        self.assertEqual(["01200"], audit["missingDrawIds"])
+        self.assertFalse(audit["continuityReady"])
+        self.assertEqual(200, len(selected))
+        self.assertNotIn("01200", {row.draw_id for row in selected})
+        self.assertEqual([], invalid)
+
+    def test_raw_window_with_fewer_than_200_contiguous_ids_is_not_ready(self):
+        rows = []
+        for value in range(1300, 1101, -1):
+            item, candidate, body = capture(
+                "XSKT_COM_VN", "MEGA_6_45", draw_id=str(value).zfill(5),
+                draw_date="2026-12-15", slot="EVENING",
+            )
+            rows.append(parser.build_observation(item, candidate, body))
+
+        selected, invalid, metadata = parser.select_latest_raw_window(rows, [], {})
+        audit = metadata["rawDrawWindow"]["MEGA_6_45"]
+        self.assertEqual(199, audit["drawCount"])
+        self.assertEqual(199, audit["contiguousFromLatestDrawCount"])
+        self.assertEqual([], audit["missingDrawIds"])
+        self.assertFalse(audit["continuityReady"])
+        self.assertEqual(199, len(selected))
+        self.assertEqual([], invalid)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
