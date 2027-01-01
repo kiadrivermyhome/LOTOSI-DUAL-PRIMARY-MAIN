@@ -413,7 +413,7 @@ class DataPoolBuilderTest(unittest.TestCase):
         self.make_database()
         metadata = next(self.evidence.glob("*.evidence.gz"))
         metadata.unlink()
-        with self.assertRaisesRegex(pool.PoolValidationError, "metadata files"):
+        with self.assertRaisesRegex(pool.PoolValidationError, "Canonical evidence reference has no server file"):
             pool.build_archive(self.database, self.evidence, self.archive)
         self.assertFalse(self.archive.exists())
 
