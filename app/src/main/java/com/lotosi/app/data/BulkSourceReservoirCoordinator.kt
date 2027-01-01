@@ -237,9 +237,13 @@ class BulkSourceReservoirCoordinator(
 
         // Replay every persisted discovery and exact dated-result capture before
         // applying network cooldowns. Cooldown suppresses HTTP only, never local RAW.
-        val persistedReplayBySource = PrimarySource.ACTIVE_PRIMARY_SOURCES
-            .filter { it != PrimarySource.VIETVUDANH_GITHUB }
-            .associateWith { source -> replayPersistedCaptures(source, product, query) }
+        val persistedReplayBySource = if (isInitialBootstrap) {
+            emptyMap()
+        } else {
+            PrimarySource.ACTIVE_PRIMARY_SOURCES
+                .filter { it != PrimarySource.VIETVUDANH_GITHUB }
+                .associateWith { source -> replayPersistedCaptures(source, product, query) }
+        }
         persistedReplayBySource.forEach { (source, replay) ->
             indexCaptures += replay.candidates
             indexPagesParsed += replay.parsedCaptureCount
