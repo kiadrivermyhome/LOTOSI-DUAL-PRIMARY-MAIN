@@ -15,6 +15,8 @@ import re
 import sqlite3
 import struct
 import sys
+import tempfile
+import shutil
 import zipfile
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -448,11 +450,7 @@ def verify_raw_capture_files(
 
 
 def validate_archive(archive: Path, max_draws: int = MAX_DRAWS_PER_STREAM) -> dict:
-    """Validate full append-only Canonical history and its latest 161-draw Training window.
-
-    The 200-draw limit applies only to one RAW intake window. Canonical history
-    grows through verified append-only device/GitHub merges and is not capped.
-    """
+    """Validate a bounded APK distribution snapshot and its latest 161-draw window."""
     require(max_draws == MAX_DRAWS_PER_STREAM,
             "RAW intake window must remain fixed at 200 draws per stream.")
     require(archive.is_file() and archive.stat().st_size in range(1, MAX_ARCHIVE_BYTES + 1), "Data-pool archive is missing or exceeds the Android restore limit.")
@@ -631,7 +629,7 @@ def validate_archive(archive: Path, max_draws: int = MAX_DRAWS_PER_STREAM) -> di
         "databaseSchemaVersion": DATABASE_VERSION,
         "maximumRawDrawsPerStream": max_draws,
         "minimumCanonicalDrawsPerStream": TRAINING_WINDOW_DRAWS,
-        "canonicalHistoryPolicy": "FULL_VERIFIED_APPEND_ONLY",
+        "canonicalHistoryPolicy": "DISTRIBUTION_SLIDING_WINDOW_LATEST_200_PER_PRODUCT",
         "trainingWindowDraws": TRAINING_WINDOW_DRAWS,
         "totalCanonicalRecords": len(rows),
         "totalEvidenceReferences": len(evidence_rows),
@@ -656,23 +654,77 @@ def build_archive(
     archive: Path,
     raw_capture_dir: Path | None = None,
 ) -> None:
+    """Build an APK distribution snapshot without modifying server-side Canonical/evidence."""
     require(database.is_file(), f"SQLite database not found: {database}")
     require(evidence_dir.is_dir(), f"Verified evidence directory not found: {evidence_dir}")
     require(not archive.exists(), f"Refusing to overwrite existing archive: {archive}")
-    sources = [(DATABASE_PATH, database)]
-    for path in sorted(evidence_dir.iterdir()):
-        if path.is_file() and not path.name.endswith(".tmp"):
-            require(EVIDENCE_FILE_RE.fullmatch(path.name) is not None,
-                    f"Unexpected verified-evidence file in input directory: {path.name}")
+
+    with tempfile.TemporaryDirectory(prefix="lotosi-distribution-window-") as temporary:
+        work = Path(temporary)
+        snapshot_db = work / "canonical-window.db"
+        shutil.copyfile(database, snapshot_db)
+        connection = sqlite3.connect(snapshot_db)
+        try:
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute("BEGIN IMMEDIATE")
+            for product in (item[0] for item in STREAMS.values()):
+                stale = connection.execute(
+                    "SELECT draw_id FROM canonical_draws WHERE product_id=? "
+                    "ORDER BY CAST(draw_id AS INTEGER) DESC LIMIT -1 OFFSET ?",
+                    (product, MAX_DRAWS_PER_STREAM),
+                ).fetchall()
+                for (draw_id,) in stale:
+                    connection.execute(
+                        "DELETE FROM canonical_draw_evidence WHERE product_id=? AND draw_id=?",
+                        (product, draw_id),
+                    )
+                    connection.execute(
+                        "DELETE FROM canonical_draws WHERE product_id=? AND draw_id=?",
+                        (product, draw_id),
+                    )
+            connection.commit()
+            refs = connection.execute(
+                "SELECT DISTINCT evidence_sha256 FROM canonical_draw_evidence"
+            ).fetchall()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+        required_metadata = {row[0] for row in refs}
+        selected_evidence = work / "evidence"
+        selected_evidence.mkdir()
+        required_raw = set()
+        for record_id in required_metadata:
+            candidates = [
+                evidence_dir / f"{record_id}.evidence.gz",
+                evidence_dir / f"{record_id}.evidence",
+            ]
+            source = next((item for item in candidates if item.is_file()), None)
+            require(source is not None, f"Canonical evidence reference has no server file: {record_id}")
+            encoded = source.read_bytes()
+            metadata = gzip.decompress(encoded) if source.name.endswith(".gz") else encoded
+            parsed = _parse_evidence_metadata(metadata)
+            required_raw.add(parsed[5])
+            shutil.copyfile(source, selected_evidence / source.name)
+        for digest in required_raw:
+            source = evidence_dir / f"{digest}.raw.gz"
+            require(source.is_file(), f"Canonical evidence raw blob is missing: {digest}")
+            shutil.copyfile(source, selected_evidence / source.name)
+
+        sources = [(DATABASE_PATH, snapshot_db)]
+        for path in sorted(selected_evidence.iterdir()):
             sources.append((EVIDENCE_PREFIX + path.name, path))
-    if raw_capture_dir is not None:
-        require(raw_capture_dir.is_dir(), f"UNPARSED capture directory not found: {raw_capture_dir}")
-        for path in sorted(raw_capture_dir.iterdir()):
-            if path.is_file() and not path.name.endswith(".tmp"):
-                require(RAW_CAPTURE_FILE_RE.fullmatch(path.name) is not None,
-                        f"Unexpected UNPARSED Raw Lake file in input directory: {path.name}")
-                sources.append((RAW_CAPTURE_PREFIX + path.name, path))
-    require(1 < len(sources) <= MAX_CONTENT_FILES, "Verified evidence file count is empty or exceeds Android restore limits.")
+        if raw_capture_dir is not None:
+            require(raw_capture_dir.is_dir(), f"UNPARSED capture directory not found: {raw_capture_dir}")
+            for path in sorted(raw_capture_dir.iterdir()):
+                if path.is_file() and not path.name.endswith(".tmp"):
+                    require(RAW_CAPTURE_FILE_RE.fullmatch(path.name) is not None,
+                            f"Unexpected UNPARSED Raw Lake file in input directory: {path.name}")
+                    sources.append((RAW_CAPTURE_PREFIX + path.name, path))
+        require(1 < len(sources) <= MAX_CONTENT_FILES,
+                "Distribution snapshot file count exceeds Android restore limits.")
     total_bytes = sum(source.stat().st_size for _, source in sources)
     require(total_bytes <= MAX_TOTAL_CONTENT_BYTES, "Uncompressed pool exceeds the Android restore limit.")
     require(all(source.stat().st_size <= MAX_CONTENT_FILE_BYTES for _, source in sources), "A pool file exceeds the Android restore per-file limit.")
