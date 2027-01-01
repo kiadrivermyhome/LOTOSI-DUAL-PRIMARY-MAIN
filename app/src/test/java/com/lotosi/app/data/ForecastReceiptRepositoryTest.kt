@@ -87,6 +87,19 @@ class ForecastReceiptRepositoryTest {
     }
 
     @Test
+    fun newForecastReceiptNormalizesDisplayedOfficialMãKỳToCanonicalDigits() {
+        val receipt = ForecastReceiptCodec.create(
+            request().copy(targetDrawId = "#01437")
+        )
+
+        assertEquals("01437", receipt.targetDrawId)
+        assertEquals(
+            "01437",
+            ForecastReceiptCodec.decode(ForecastReceiptCodec.encode(receipt)).targetDrawId
+        )
+    }
+
+    @Test
     fun receiptRejectsFutureLeakageAfterDrawAndTicketBudgetOverflow() {
         val futureInput = request().copy(
             inputCutoffAt = Instant.parse("2026-12-06T11:01:00Z")
