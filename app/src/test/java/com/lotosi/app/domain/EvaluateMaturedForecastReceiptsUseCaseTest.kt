@@ -54,9 +54,11 @@ class EvaluateMaturedForecastReceiptsUseCaseTest {
         )
     )
 
-    private fun actual(status: String = VerificationStatus.TRUE.name) =
-        CanonicalDrawHistoryRecord(
-            identity = DrawIdentity("MEGA_6_45", targetId, targetAt, "EVENING"),
+    private fun actual(
+        status: String = VerificationStatus.TRUE.name,
+        drawId: String = targetId
+    ) = CanonicalDrawHistoryRecord(
+            identity = DrawIdentity("MEGA_6_45", drawId, targetAt, "EVENING"),
             poolId = LotteryDataPool.MEGA_POOL.poolId,
             payload = LotteryResultPayload.NumberDraw(
                 "MEGA_6_45",
@@ -128,6 +130,19 @@ class EvaluateMaturedForecastReceiptsUseCaseTest {
         assertEquals(1, stored.size)
         assertEquals(6, stored.single().receipt.tickets.single().mainHitCount)
         assertEquals("p6-canonical-true-v1", stored.single().receipt.evaluationVersion)
+    }
+
+    @Test
+    fun maturedForecastFindsCanonicalActualWithUnpaddedRepresentationOfTheSameMãKỳ() {
+        val h = harness(listOf(actual(drawId = "1597")), "unpadded-matured-actual")
+
+        val summary = h.useCase.execute(Instant.parse("2026-12-06T13:00:00Z"))
+
+        assertEquals(1, summary.evaluatedCount)
+        assertEquals(0, summary.missingCanonicalActualCount)
+        val stored = h.store.readAll().filterIsInstance<ForecastEvaluationReadResult.Valid>()
+        assertEquals(1, stored.size)
+        assertEquals("01597", stored.single().receipt.actualIdentity.drawId)
     }
 
     @Test
