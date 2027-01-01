@@ -463,6 +463,49 @@ class DataPoolBuilderTest(unittest.TestCase):
         self.assertFalse(pool._payload_is_valid("MAX_3D_PRO", "THREE_DIGIT_DRAW", json.dumps(payload)))
 
 
+    def test_distribution_keeps_only_two_quorum_sources_without_mutating_server_history(self):
+        self.make_database()
+        db = sqlite3.connect(self.database)
+        try:
+            row = db.execute(
+                "SELECT draw_at_epoch_ms, draw_slot, payload_kind, payload_data "
+                "FROM canonical_draws WHERE product_id='MEGA_6_45' AND draw_id='00161'"
+            ).fetchone()
+            draw_at_ms, slot, kind, payload_data = row
+            raw_body = b"raw-provider-body-minhchinh-test"
+            raw_sha = pool.sha256_bytes(raw_body)
+            metadata = self.encode_evidence_metadata(
+                "MINH_NGOC_NET_VN", "MEGA_6_45", "00161", draw_at_ms,
+                slot, raw_sha, len(raw_body),
+                pool._normalized_payload("MEGA_6_45", kind, payload_data),
+            )
+            record_id = pool.sha256_bytes(metadata)
+            (self.evidence / f"{record_id}.evidence.gz").write_bytes(gzip.compress(metadata))
+            db.execute(
+                "INSERT INTO canonical_draw_evidence VALUES (?, ?, ?, ?, ?, ?)",
+                ("MEGA_6_45", "00161", draw_at_ms, slot, "MINH_NGOC_NET_VN", record_id),
+            )
+            db.commit()
+            server_count = db.execute(
+                "SELECT COUNT(*) FROM canonical_draw_evidence"
+            ).fetchone()[0]
+        finally:
+            db.close()
+
+        pool.build_archive(self.database, self.evidence, self.archive)
+        manifest = pool.validate_archive(self.archive)
+
+        self.assertEqual(1_610, manifest["totalEvidenceReferences"])
+        self.assertEqual(server_count, 1_611)
+        db = sqlite3.connect(self.database)
+        try:
+            self.assertEqual(
+                1_611,
+                db.execute("SELECT COUNT(*) FROM canonical_draw_evidence").fetchone()[0],
+            )
+        finally:
+            db.close()
+
     def test_keeps_unparsed_captures_in_separate_raw_lake_namespace(self):
         self.make_database()
         capture_id, body_sha = self.write_sample_unparsed_capture()
