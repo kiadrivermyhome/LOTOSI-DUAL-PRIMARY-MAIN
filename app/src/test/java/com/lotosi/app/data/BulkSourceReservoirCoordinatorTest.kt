@@ -654,6 +654,7 @@ class BulkSourceReservoirCoordinatorTest {
         "MAX_3D_PRO" -> "00812"
         "MEGA_6_45" -> "01595"
         "MAX_3D" -> "01165"
+        "LOTTO_5_35" -> "01041"
         else -> error("Unexpected product $productId")
     }
 
