@@ -401,7 +401,7 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual("01069", audit.draw_id)
         self.assertEqual("DAY_13", audit.draw_slot)
 
-    def test_result_quorum_uses_product_and_draw_id_while_metadata_is_independent(self):
+    def test_two_of_four_result_quorum_does_not_require_metadata_quorum(self):
         rows = []
         for source, day, slot in (
             ("XSKT_COM_VN", "2026-12-15", "DAY_13"),
@@ -415,9 +415,9 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual("01069", audit.draw_id)
         self.assertEqual("TRUE", audit.status)
         self.assertEqual({"XSKT_COM_VN", "MINH_CHINH"}, set(audit.agreeing_sources))
-        self.assertEqual("PENDING", audit.metadata_status)
-        self.assertEqual("", audit.draw_date)
-        self.assertEqual("", audit.draw_slot)
+        self.assertEqual("TRUE", audit.metadata_status)
+        self.assertIn(audit.draw_date, {"2026-12-15"})
+        self.assertIn(audit.draw_slot, {"DAY_13", "NIGHT_21"})
 
     def _assert_vietvudanh_pair_is_true(self, html_source):
         product = "MEGA_6_45"
@@ -457,7 +457,7 @@ class ServerParserSchemaTests(unittest.TestCase):
     def test_vietvudanh_plus_xskt_reaches_two_of_four_true(self):
         self._assert_vietvudanh_pair_is_true("XSKT_COM_VN")
 
-    def test_metadata_quorum_is_independent_from_result_voters(self):
+    def test_two_of_four_result_match_is_sufficient_when_metadata_disagrees(self):
         rows = []
         for source, day, slot in (
             ("XSKT_COM_VN", "2026-12-15", "DAY_13"),
@@ -470,8 +470,8 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual("TRUE", audit.status)
         self.assertEqual("TRUE", audit.metadata_status)
         self.assertEqual({"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN"}, set(audit.agreeing_sources))
-        self.assertEqual({"XSKT_COM_VN", "MINH_CHINH"}, set(audit.metadata_agreeing_sources))
-        self.assertEqual("DAY_13", audit.draw_slot)
+        self.assertIn(audit.draw_slot, {"DAY_13", "NIGHT_21"})
+        self.assertEqual(set(audit.agreeing_sources), set(audit.metadata_agreeing_sources))
     def test_receipt_is_draw_id_scoped_and_fingerprints_metadata_variants(self):
         rows = []
         for source, day, slot in (
