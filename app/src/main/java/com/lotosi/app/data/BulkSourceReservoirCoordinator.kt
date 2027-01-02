@@ -274,7 +274,13 @@ class BulkSourceReservoirCoordinator(
                 // Reuse the complete persisted RAW inventory (discovery + dated
                 // result pages) before considering network access. Replay above has
                 // already parsed and retained all valid local evidence.
-                val replay = persistedReplayBySource.getValue(source)
+                val replay = persistedReplayBySource[source] ?: PersistedRawCaptureReplay(
+                    storedCaptureCount = 0,
+                    parsedCaptureCount = 0,
+                    parseFailureCount = 0,
+                    throttleCaptures = emptyList(),
+                    candidates = emptyList()
+                )
                 val latestThrottle = replay.throttleCaptures.maxByOrNull { it.retrievedAt }
                 val throttleActive = latestThrottle?.let {
                     clock.instant().isBefore(it.retrievedAt.plusMillis(INITIAL_BOOTSTRAP_BASE_COOLDOWN_MS))
