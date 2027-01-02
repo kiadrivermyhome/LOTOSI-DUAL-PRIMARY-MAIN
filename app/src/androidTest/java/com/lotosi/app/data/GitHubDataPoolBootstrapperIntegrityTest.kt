@@ -134,6 +134,48 @@ class GitHubDataPoolBootstrapperIntegrityTest {
         }
     }
 
+    @Test
+    fun offlineGitHubFailurePropagatesWithoutMutatingCanonicalOrAdvancingCheckpoint() {
+        val client = GitHubAuthenticatedHttpClient { url ->
+            throw java.io.IOException("offline: unable to reach ${url.host}")
+        }
+        val history = SqliteCanonicalDrawHistoryRepository(context)
+        val evidenceDirectory = java.io.File(context.filesDir, "bootstrap-offline-test-evidence")
+        val rawDirectory = java.io.File(context.filesDir, "bootstrap-offline-test-raw")
+        try {
+            val evidence = FileImmutableEvidenceRepository(evidenceDirectory)
+            val raw = FileRawWebsiteCaptureRepository(rawDirectory)
+            val bootstrapper = GitHubDataPoolBootstrapper(
+                context = context,
+                historyRepository = history,
+                evidenceRepository = evidence,
+                rawCaptureRepository = raw,
+                restoreCoordinator = LOTOSIBackupRestoreCoordinator(context, history),
+                httpClient = client
+            )
+
+            val result = runCatching { bootstrapper.synchronizeLatestFromGitHub() }
+
+            assertFalse("Offline GitHub request must fail and remain retryable", result.isSuccess)
+            assertTrue(
+                "Network exception must remain identifiable to WorkManager retry handling",
+                result.exceptionOrNull() is java.io.IOException
+            )
+            assertEquals(0, history.storageStats().recordCount)
+            assertEquals(0, history.storageStats().evidenceReferenceCount)
+            assertEquals(0, evidence.storageStats().recordCount)
+            assertEquals(0, raw.listCaptureIds().size)
+            assertFalse(
+                context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+                    .contains("last_applied_archive_sha256")
+            )
+        } finally {
+            history.close()
+            evidenceDirectory.deleteRecursively()
+            rawDirectory.deleteRecursively()
+        }
+    }
+
     private fun manifestJson(archiveBytes: Long): String = """
         {
           "format":"LOTOSI_DATA_POOL",
