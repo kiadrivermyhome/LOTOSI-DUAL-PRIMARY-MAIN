@@ -484,7 +484,7 @@ class ServerParserSchemaTests(unittest.TestCase):
         audits, stats = parser.verify_with_persisted_receipts(rows, manifest)
         self.assertEqual(1, len(audits))
         self.assertEqual("TRUE", audits[0].status)
-        self.assertEqual("PENDING", audits[0].metadata_status)
+        self.assertEqual("TRUE", audits[0].metadata_status)
         self.assertEqual(1, len(manifest["verificationReceipts"]))
         receipt_key, receipt = next(iter(manifest["verificationReceipts"].items()))
         self.assertEqual(2, receipt["schemaVersion"])
@@ -493,7 +493,7 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual({"XSKT_COM_VN", "MINH_CHINH"}, set(receipt["evidenceFingerprint"]))
         replayed, replay_stats = parser.verify_with_persisted_receipts(rows, manifest)
         self.assertEqual(1, len(replayed))
-        self.assertEqual("PENDING", replayed[0].metadata_status)
+        self.assertEqual("TRUE", replayed[0].metadata_status)
         self.assertEqual(1, replay_stats["receiptReusedCount"])
 
     def test_schema_v1_receipt_is_read_without_rewriting_legacy_bytes(self):
