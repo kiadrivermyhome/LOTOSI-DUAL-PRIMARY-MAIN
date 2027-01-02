@@ -232,14 +232,14 @@ class BulkSourceReservoirCoordinatorTest {
         val rawClient = RawWebsiteCaptureClient(
             captureStore = RecordingRawCaptureStore(persisted)
         )
-        val providerRequests = mutableListOf<PrimarySource>()
+        val providerRequests = mutableListOf<Pair<PrimarySource, String>>()
         val fetcher = object : PrimarySourceHttpFetcher {
             override suspend fun fetch(
                 source: PrimarySource,
                 requestedUrl: String
             ): PrimarySourceHttpResult {
-                providerRequests += source
-                return PrimarySourceHttpResult.Unavailable("Persisted DATED_RESULT replay must be offline.")
+                providerRequests += source to requestedUrl
+                return PrimarySourceHttpResult.Unavailable("Unexpected provider request during DATED_RESULT replay test.")
             }
         }
         val parser = object : PrimarySourceBatchParser {
@@ -302,7 +302,12 @@ class BulkSourceReservoirCoordinatorTest {
         val result = coordinator.run()
 
         assertTrue(result is UpdateAllGamesRunResult.Completed)
-        assertTrue("Persisted dated-result RAW must replay without HTTP.", providerRequests.isEmpty())
+        // Bootstrap may still request a missing DISCOVERY_INDEX. The persisted
+        // DATED_RESULT must be reused and must never trigger its own dated-page URL.
+        assertTrue(
+            "Persisted DATED_RESULT must not be fetched again.",
+            providerRequests.none { (_, url) -> sourceHosts.values.any { host -> url.startsWith(host + "/lotosi/") } }
+        )
         assertEquals(LotteryProduct.entries.size, manual.calls.size)
         assertTrue(manual.calls.all { it.captures.size == sourceHosts.size })
         assertTrue(manual.calls.all { call ->
