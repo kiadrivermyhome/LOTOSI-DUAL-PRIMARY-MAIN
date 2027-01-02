@@ -763,7 +763,7 @@ def verify_reconciliation(records: list[ParsedDraw]) -> list[DrawAudit]:
             # database schemas. TRUE here means result quorum passed; no
             # independent metadata quorum is required by the acceptance rule.
             metadata_status = "TRUE"
-            metadata_agreeing = tuple(sorted(winning_sources))
+            metadata_agreeing = ()
             detail = (
                 "PASS: official product Draw ID, valid product result count/shape, "
                 "and identical normalized result matched by at least two of four approved sources."
