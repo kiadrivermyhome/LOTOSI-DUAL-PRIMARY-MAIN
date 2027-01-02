@@ -717,6 +717,21 @@ class BulkSourceReservoirCoordinatorTest {
         val captures: List<PrimarySourceCapture>
     )
 
+    private class RecordingRawCaptureStore(
+        captures: List<RawWebsiteCapture>
+    ) : RawWebsiteCaptureStore {
+        private val records = captures.mapIndexed { index, capture ->
+            "persisted-$index" to capture
+        }.toMap()
+
+        override fun append(capture: RawWebsiteCapture): String =
+            error("The offline replay fixture must not append RAW captures.")
+
+        override fun read(captureId: String): RawWebsiteCapture? = records[captureId]
+
+        override fun listCaptureIds(): List<String> = records.keys.toList()
+    }
+
     private class RecordingManualRefreshRunner : ManualRefreshRunner {
         val calls = mutableListOf<RecordedCall>()
         override suspend fun refresh(
