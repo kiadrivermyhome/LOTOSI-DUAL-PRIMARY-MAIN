@@ -3,7 +3,7 @@
 **Document status:** Active integration and acceptance plan  
 **Integration PR:** [#54](https://github.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/pull/54)  
 **Integration branch:** `b17-datapool-main-integration`  
-**Authoritative contract:** B1.7, as explicitly authorized on 2027-01-01  
+**Authoritative contract:** B1.7, with the user's 2027-01-02 explicit simplification of the admission rule applied to all five products  
 **Scope:** Complete Data Pool first, then finish the Android APK, then run end-to-end acceptance.
 
 ## 1. Governance and non-negotiable constraints
