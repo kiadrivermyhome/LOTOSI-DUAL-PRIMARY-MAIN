@@ -197,6 +197,119 @@ class BulkSourceReservoirCoordinatorTest {
     }
 
     @Test
+    fun initialBootstrapReplaysPersistedDatedResultCapturesWithoutNetworkRequests() = runBlocking {
+        val persisted = mutableListOf<RawWebsiteCapture>()
+        val sourceHosts = mapOf(
+            PrimarySource.XSKT_COM_VN to "https://xskt.com.vn",
+            PrimarySource.MINH_CHINH to "https://minhchinh.com",
+            PrimarySource.MINH_NGOC_NET_VN to "https://xosominhngoc.net.vn"
+        )
+        LotteryProduct.entries.forEach { product ->
+            val slot = if (product == LotteryProduct.LOTTO_5_35) "NIGHT_21" else "EVENING"
+            val draw = identity(product.productId, idFor(product.productId), slot)
+            sourceHosts.forEach { (source, host) ->
+                val url = host + "/lotosi/" + product.productId + "/" + draw.drawId
+                val body = ("persisted-dated-result:" + source.name + ":" + draw.productId + ":" + draw.drawId).toByteArray()
+                val digest = MessageDigest.getInstance("SHA-256").digest(body)
+                    .joinToString("") { "%02x".format(it) }
+                persisted += RawWebsiteCapture(
+                    requestedUrl = url,
+                    finalUrl = url,
+                    retrievedAt = now,
+                    httpStatus = 200,
+                    contentType = "text/html",
+                    responseHeaders = mapOf("age" to "0"),
+                    body = body,
+                    sha256 = digest,
+                    source = source,
+                    productId = product.productId,
+                    role = RawWebsiteCaptureRole.DATED_RESULT,
+                    identity = draw
+                )
+            }
+        }
+
+        val rawClient = RawWebsiteCaptureClient(
+            captureStore = RecordingRawCaptureStore(persisted)
+        )
+        val providerRequests = mutableListOf<PrimarySource>()
+        val fetcher = object : PrimarySourceHttpFetcher {
+            override suspend fun fetch(
+                source: PrimarySource,
+                requestedUrl: String
+            ): PrimarySourceHttpResult {
+                providerRequests += source
+                return PrimarySourceHttpResult.Unavailable("Persisted DATED_RESULT replay must be offline.")
+            }
+        }
+        val parser = object : PrimarySourceBatchParser {
+            override fun parseDiscoveryBatch(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): List<PrimarySourceCapture> = emptyList()
+
+            override fun parseDiscovery(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): SourceFetchResult {
+                val draw = identity(query.productId, query.targetDrawId!!, query.drawSlot)
+                return SourceFetchResult.Found(
+                    capture(
+                        source = source,
+                        identity = draw,
+                        url = sourceUrl,
+                        raw = rawEvidence,
+                        retrievedAt = retrievedAt,
+                        requestedUrl = requestedUrl,
+                        status = httpStatusCode,
+                        headers = responseHeaders
+                    )
+                )
+            }
+        }
+        val gate = InMemorySourceIndexPollingGate().apply {
+            LotteryProduct.entries.forEach { product ->
+                markInitialBootstrapCaptured(product.productId, PrimarySource.VIETVUDANH_GITHUB)
+            }
+            sourceHosts.keys.forEach { source -> markSourceThrottled(source, clock.millis()) }
+        }
+        val manual = RecordingManualRefreshRunner()
+        val coordinator = BulkSourceReservoirCoordinator(
+            getProductCatalog = GetProductCatalogUseCase(),
+            httpFetcher = fetcher,
+            rawCaptureClient = rawClient,
+            parser = parser,
+            evidenceStore = RecordingEvidenceStore(),
+            manualRefresh = manual,
+            historyReader = EmptyCanonicalHistoryReader(),
+            clock = clock,
+            maxRecordsPerProduct = 200,
+            sourceIndexPollingGate = gate
+        )
+
+        val result = coordinator.run()
+
+        assertTrue(result is UpdateAllGamesRunResult.Completed)
+        assertTrue("Persisted dated-result RAW must replay without HTTP.", providerRequests.isEmpty())
+        assertEquals(LotteryProduct.entries.size, manual.calls.size)
+        assertTrue(manual.calls.all { it.captures.size == sourceHosts.size })
+        assertTrue(manual.calls.all { call ->
+            call.captures.all { it.observation.identity == call.identity }
+        })
+    }
+    @Test
     fun fetchesDedicatedVietVuDanhJsonlEndpointDuringInitialIntake() = runBlocking {
         val requests = mutableListOf<Pair<PrimarySource, String>>()
         val fetcher = object : PrimarySourceHttpFetcher {
