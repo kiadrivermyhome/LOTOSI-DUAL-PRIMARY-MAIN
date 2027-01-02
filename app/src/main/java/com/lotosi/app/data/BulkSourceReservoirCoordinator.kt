@@ -263,10 +263,6 @@ class BulkSourceReservoirCoordinator(
                     // VietVuDanh is a raw NDJSON dataset, not an HTML history page.
                     continue
                 }
-                if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
-                    indexOutcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
-                    continue
-                }
                 // Reuse the complete persisted RAW inventory (discovery + dated
                 // result pages) before considering network access. Replay above has
                 // already parsed and retained all valid local evidence.
@@ -292,6 +288,12 @@ class BulkSourceReservoirCoordinator(
                 if (replay.storedCaptureCount > 0) {
                     sourceIndexPollingGate.markInitialBootstrapCaptured(product.productId, source)
                     indexOutcomes[source] = "STORED_RAW_PARSE_EMPTY:${replay.storedCaptureCount}:FAILURES:${replay.parseFailureCount}"
+                    continue
+                }
+                // Cooldown gates provider requests only. It must never prevent
+                // persisted RAW replay or suppress a completed local bootstrap.
+                if (sourceIndexPollingGate.isSourceCoolingDown(source, clock.millis())) {
+                    indexOutcomes[source] = "SOURCE_THROTTLE_COOLDOWN_ACTIVE"
                     continue
                 }
 
