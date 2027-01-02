@@ -433,7 +433,11 @@ class ServerParserSchemaTests(unittest.TestCase):
                 rows = []
                 for source in ("XSKT_COM_VN", "MINH_CHINH"):
                     item, candidate, body = capture(
-                        source, product, draw_id="01069", result=result
+                        source,
+                        product,
+                        draw_id="01069",
+                        slot="DAY_13" if product == "LOTTO_5_35" else "EVENING",
+                        result=result,
                     )
                     rows.append(parser.build_observation(item, candidate, body))
                 audit = parser.verify_reconciliation(rows)[0]
