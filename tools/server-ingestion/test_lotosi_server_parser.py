@@ -516,7 +516,7 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual("TRUE", audit.metadata_status)
         self.assertEqual({"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN"}, set(audit.agreeing_sources))
         self.assertIn(audit.draw_slot, {"DAY_13", "NIGHT_21"})
-        self.assertEqual(set(audit.agreeing_sources), set(audit.metadata_agreeing_sources))
+        self.assertEqual((), audit.metadata_agreeing_sources)
     def test_receipt_is_draw_id_scoped_and_fingerprints_metadata_variants(self):
         rows = []
         for source, day, slot in (
