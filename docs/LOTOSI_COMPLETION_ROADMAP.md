@@ -27,7 +27,7 @@
 - Server Canonical History is full verified append-only history.
 - Distribution Data Pool is a bounded snapshot of latest 200 Draw IDs per product; creating the snapshot must not truncate server Canonical History.
 - Training input: latest 161 consecutive verified natural Draw IDs per product, with valid product payloads.
-- Result quorum and metadata quorum are independent; preserve the approved 2-of-4 policy and source provenance.
+- Admission rule for all five products: the official product-scoped natural Draw ID is present, the product result has the exact required count/shape, and at least two distinct approved sources (2-of-4) provide the same normalized result. No separate date/session metadata quorum is required. Preserve source provenance and immutable evidence.
 - No universal 365-calendar-day gate.
 - Android support: API 30 (Android 11) and newer only.
 
@@ -54,7 +54,7 @@
 - [ ] Server ingestion offline tests PASS.
 - [ ] Android compile, unit tests and instrumentation/migration tests PASS.
 - [ ] Source policy and CodeQL PASS.
-- [ ] Fixture tests prove append-only Canonical and bounded Distribution independently.
+- [ ] Fixture tests prove append-only Canonical and bounded Distribution independently, and prove the same simple 2-of-4 admission rule across all five products.
 - [ ] No production provider fetch or production release is performed by PR validation.
 - [ ] Record exact release/snapshot SHA-256 and file inventory before any separately authorized production publication.
 
@@ -70,8 +70,8 @@ This phase starts after Phase A exit, while continuing on PR #54.
 - [ ] Local RAW replay must work without a network request and must not be hidden by provider cooldown state.
 - [ ] Validate capture provenance, age/header constraints, source, product, role and natural Draw ID before parsing.
 - [ ] One canonical result-key implementation is used consistently by parser, quorum, admission, replay, Canonical, snapshot and Training consumers.
-- [ ] Result quorum and metadata quorum remain separate and both enforce the approved 2/4 policy.
-- [ ] Pending/conflicting/unverified evidence never bypasses admission into Canonical or Training.
+- [ ] Apply one admission rule to all five products: exact natural Draw ID, exact product-specific result count/shape, and matching normalized result from at least two distinct approved sources (2-of-4). Date/session remain metadata and do not create a second quorum or block an otherwise valid result.
+- [ ] Pending/conflicting results with fewer than two matching approved sources never enter Canonical or Training; matching 2-of-4 results with valid Draw ID and exact product result count/shape are admitted without a separate metadata quorum.
 - [ ] Add regression tests for replay, malformed captures, duplicate IDs, conflicting payloads, stale capture, throttle/cooldown and anti-bot behavior.
 
 ### B2. Device authentication and Data Pool sync
