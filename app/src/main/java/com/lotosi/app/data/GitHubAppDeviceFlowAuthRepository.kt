@@ -161,23 +161,24 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
     }
 
     private fun postQuery(url: String, values: Map<String, String>): JSONObject {
-        val encoded = values.entries.joinToString("&") { (key, value) ->
-            encode(key) + "=" + encode(value)
+        val requestUri = java.net.URI(url)
+        require(requestUri.scheme == "https" && requestUri.host == "github.com" &&
+            requestUri.rawUserInfo == null && requestUri.rawQuery == null && requestUri.rawFragment == null) {
+            "GitHub authorization requests must use an approved HTTPS endpoint."
         }
-        val requestUrl = "$url?$encoded"
-        val requestUri = java.net.URI(requestUrl)
-        require(requestUri.scheme == "https" && requestUri.host == "github.com") {
-            "GitHub authorization requests must use the official HTTPS host."
-        }
-        val connection = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
+        val requestBody = encodeGitHubFormBody(values).toByteArray(Charsets.UTF_8)
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
-            doOutput = false
+            doOutput = true
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
             setRequestProperty("User-Agent", "LOTOSI-Android")
+            setFixedLengthStreamingMode(requestBody.size)
         }
         try {
+            connection.outputStream.use { it.write(requestBody) }
             val status = connection.responseCode
             val stream = if (status in 200..299) {
                 connection.inputStream
@@ -190,8 +191,6 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
             connection.disconnect()
         }
     }
-    private fun encode(value: String): String =
-        URLEncoder.encode(value, Charsets.UTF_8.name())
 
     private companion object {
         const val DEVICE_CODE_URL = "https://github.com/login/device/code"
@@ -203,6 +202,12 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
         const val TOKEN_REFRESH_SKEW_MS = 60_000L
     }
 }
+
+internal fun encodeGitHubFormBody(values: Map<String, String>): String =
+    values.entries.joinToString("&") { (key, value) ->
+        URLEncoder.encode(key, Charsets.UTF_8.name()) + "=" +
+            URLEncoder.encode(value, Charsets.UTF_8.name())
+    }
 
 private class GitHubDeviceTokenStore(context: Context) {
     private val preferences = context.getSharedPreferences(
