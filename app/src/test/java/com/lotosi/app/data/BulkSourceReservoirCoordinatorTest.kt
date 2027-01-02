@@ -93,6 +93,102 @@ class BulkSourceReservoirCoordinatorTest {
     }
 
     @Test
+    fun initialBootstrapReplaysPersistedRawBeforeAnyProviderRequest() = runBlocking {
+        val persisted = mutableListOf<RawWebsiteCapture>()
+        PrimarySource.ACTIVE_PRIMARY_SOURCES
+            .filter { it != PrimarySource.VIETVUDANH_GITHUB }
+            .forEach { source ->
+                LotteryProduct.entries.forEach { product ->
+                    val body = "persisted-index:${source.name}:${product.productId}".toByteArray()
+                    val digest = MessageDigest.getInstance("SHA-256").digest(body)
+                        .joinToString("") { "%02x".format(it) }
+                    persisted += RawWebsiteCapture(
+                        requestedUrl = "https://example.invalid/${product.productId}",
+                        finalUrl = "https://example.invalid/${product.productId}",
+                        retrievedAt = now,
+                        httpStatus = 200,
+                        contentType = "text/html",
+                        responseHeaders = emptyMap(),
+                        body = body,
+                        sha256 = digest,
+                        source = source,
+                        productId = product.productId,
+                        role = RawWebsiteCaptureRole.DISCOVERY_INDEX,
+                        identity = null
+                    )
+                }
+            }
+        val rawStore = RecordingRawCaptureStore(persisted)
+        val rawClient = RawWebsiteCaptureClient(captureStore = rawStore)
+        var providerRequests = 0
+        val fetcher = object : PrimarySourceHttpFetcher {
+            override suspend fun fetch(
+                source: PrimarySource,
+                requestedUrl: String
+            ): PrimarySourceHttpResult {
+                providerRequests++
+                return PrimarySourceHttpResult.Unavailable("Unexpected provider request during offline RAW replay.")
+            }
+        }
+        val parser = object : PrimarySourceBatchParser {
+            override fun parseDiscoveryBatch(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): List<PrimarySourceCapture> {
+                val slot = if (query.productId == "LOTTO_5_35") "NIGHT_21" else "EVENING"
+                val draw = identity(query.productId, idFor(query.productId), slot)
+                return listOf(capture(
+                    source, draw, sourceUrl, rawEvidence, retrievedAt,
+                    requestedUrl, httpStatusCode, responseHeaders
+                ))
+            }
+
+            override fun parseDiscovery(
+                source: PrimarySource,
+                query: PrimarySourceDiscoveryQuery,
+                sourceUrl: String,
+                rawEvidence: ByteArray,
+                retrievedAt: Instant,
+                requestedUrl: String,
+                httpStatusCode: Int,
+                responseHeaders: Map<String, String>
+            ): SourceFetchResult = error("Exact draw parsing is not expected during bootstrap RAW replay.")
+        }
+        val gate = InMemorySourceIndexPollingGate().apply {
+            // VietVuDanh uses its dedicated JSONL path; represent its bootstrap as already captured.
+            LotteryProduct.entries.forEach { product ->
+                markInitialBootstrapCaptured(product.productId, PrimarySource.VIETVUDANH_GITHUB)
+            }
+        }
+        val manual = RecordingManualRefreshRunner()
+        val coordinator = BulkSourceReservoirCoordinator(
+            getProductCatalog = GetProductCatalogUseCase(),
+            httpFetcher = fetcher,
+            rawCaptureClient = rawClient,
+            parser = parser,
+            evidenceStore = RecordingEvidenceStore(),
+            manualRefresh = manual,
+            historyReader = EmptyCanonicalHistoryReader(),
+            clock = clock,
+            maxRecordsPerProduct = 200,
+            sourceIndexPollingGate = gate
+        )
+
+        val result = coordinator.run()
+
+        assertTrue(result is UpdateAllGamesRunResult.Completed)
+        assertEquals("Persisted RAW must be replayed before bootstrap can request a provider.", 0, providerRequests)
+        assertEquals(5, manual.calls.size)
+        assertTrue(manual.calls.all { it.captures.size == 3 })
+    }
+
+    @Test
     fun fetchesDedicatedVietVuDanhJsonlEndpointDuringInitialIntake() = runBlocking {
         val requests = mutableListOf<Pair<PrimarySource, String>>()
         val fetcher = object : PrimarySourceHttpFetcher {
