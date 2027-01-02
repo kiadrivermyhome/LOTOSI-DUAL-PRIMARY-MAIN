@@ -80,6 +80,60 @@ class GitHubDataPoolBootstrapperIntegrityTest {
         }
     }
 
+
+    @Test
+    fun rejectsReleaseAssetSizeMismatchBeforeDownloadingOrRestoring() {
+        val archiveBytes = "valid-looking-data-pool".toByteArray()
+        val manifestBytes = manifestJson(archiveBytes.size.toLong()).toByteArray()
+        val releaseBytes = releaseJson(manifestBytes.size.toLong(), archiveBytes.size.toLong() + 1L).toByteArray()
+        var archiveRequested = false
+        val client = GitHubAuthenticatedHttpClient { url ->
+            when (url.path) {
+                RELEASE_PATH -> FakeConnection(url, releaseBytes)
+                "/repos/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/releases/assets/1001" ->
+                    FakeConnection(url, manifestBytes)
+                "/repos/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/releases/assets/1002" -> {
+                    archiveRequested = true
+                    FakeConnection(url, archiveBytes)
+                }
+                else -> error("Unexpected GitHub request: $url")
+            }
+        }
+
+        val history = SqliteCanonicalDrawHistoryRepository(context)
+        try {
+            val evidence = FileImmutableEvidenceRepository(
+                java.io.File(context.filesDir, "bootstrap-size-test-evidence")
+            )
+            val raw = FileRawWebsiteCaptureRepository(
+                java.io.File(context.filesDir, "bootstrap-size-test-raw")
+            )
+            val bootstrapper = GitHubDataPoolBootstrapper(
+                context = context,
+                historyRepository = history,
+                evidenceRepository = evidence,
+                rawCaptureRepository = raw,
+                restoreCoordinator = LOTOSIBackupRestoreCoordinator(context, history),
+                httpClient = client
+            )
+
+            val result = runCatching { bootstrapper.synchronizeLatestFromGitHub() }
+
+            assertFalse("Asset size mismatch must be rejected", result.isSuccess)
+            assertFalse("Archive bytes must not be requested after size mismatch", archiveRequested)
+            assertEquals(0, history.storageStats().recordCount)
+            assertEquals(0, history.storageStats().evidenceReferenceCount)
+            assertFalse(
+                context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+                    .contains("last_applied_archive_sha256")
+            )
+        } finally {
+            history.close()
+            java.io.File(context.filesDir, "bootstrap-size-test-evidence").deleteRecursively()
+            java.io.File(context.filesDir, "bootstrap-size-test-raw").deleteRecursively()
+        }
+    }
+
     private fun manifestJson(archiveBytes: Long): String = """
         {
           "format":"LOTOSI_DATA_POOL",
