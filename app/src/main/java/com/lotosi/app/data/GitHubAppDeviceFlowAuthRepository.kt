@@ -40,7 +40,9 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
     val isConfigured: Boolean
         get() = BuildConfig.GITHUB_APP_CLIENT_ID.isNotBlank()
 
-    fun isAuthorized(): Boolean = tokenStore.read() != null
+    fun isAuthorized(): Boolean = tokenStore.read()?.let {
+        isGitHubTokenRecoverable(it, System.currentTimeMillis())
+    } == true
 
     suspend fun startDeviceAuthorization(): GitHubDeviceAuthorization = withContext(Dispatchers.IO) {
         requireConfigured()
@@ -110,8 +112,9 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
         if (current.accessExpiresAtEpochMs > System.currentTimeMillis() + TOKEN_REFRESH_SKEW_MS) {
             return@withContext current.accessToken
         }
-        val refreshToken = current.refreshToken ?: return@withContext null
-        if (current.refreshExpiresAtEpochMs?.let { it <= System.currentTimeMillis() } == true) {
+        val refreshToken = current.refreshToken
+        if (refreshToken.isNullOrBlank() ||
+            current.refreshExpiresAtEpochMs?.let { it <= System.currentTimeMillis() } == true) {
             tokenStore.clear()
             return@withContext null
         }
@@ -282,4 +285,11 @@ private class GitHubDeviceTokenStore(context: Context) {
         const val GCM_IV_BYTES = 12
         const val GCM_TAG_BITS = 128
     }
+}
+
+
+internal fun isGitHubTokenRecoverable(token: GitHubUserToken, nowEpochMs: Long): Boolean {
+    if (token.accessExpiresAtEpochMs > nowEpochMs) return true
+    if (token.refreshToken.isNullOrBlank()) return false
+    return token.refreshExpiresAtEpochMs?.let { it > nowEpochMs } ?: true
 }
