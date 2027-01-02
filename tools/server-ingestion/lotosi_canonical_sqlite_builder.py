@@ -243,8 +243,12 @@ def build_sqlite_database(
         # Only TRUE rows are admitted into canonical_draws.
         for audit in audits:
             key = (audit.product_id, audit.draw_id)
-            if audit.status == "TRUE" and audit.metadata_status != "TRUE":
-                raise CanonicalBuildBlocked(f"Result TRUE cannot enter Canonical without independent metadata TRUE: {key}")
+            if audit.status == "TRUE" and (
+                audit.result is None or len(set(audit.agreeing_sources)) < 2
+            ):
+                raise CanonicalBuildBlocked(
+                    f"TRUE audit requires a valid result and two distinct agreeing sources: {key}"
+                )
             by_source = rows_by_draw.get(key, {})
             selected: dict[str, parser.ParsedDraw] = {
                 source: parser.representative_source_observation(source_rows)
@@ -266,11 +270,9 @@ def build_sqlite_database(
                 raise CanonicalBuildBlocked(
                     f"Reconciliation audit has no source evidence/retrieval timestamp: {key}"
                 )
-            metadata_verified = (
-                audit.metadata_status == "TRUE"
-                and bool(audit.draw_date)
-                and bool(audit.draw_slot)
-            )
+            # Schedule metadata is retained from the selected winning source;
+            # it is not a separate quorum or admission gate.
+            metadata_verified = bool(audit.draw_date) and bool(audit.draw_slot)
             draw_at_ms = (
                 _epoch_ms(parser.slot_anchor_utc(audit.draw_date, audit.draw_slot).isoformat())
                 if metadata_verified else None
@@ -479,7 +481,7 @@ def select_canonical_history(
 
         verified_by_id: dict[str, parser.DrawAudit] = {}
         for draw_id, variants in by_id_variants.items():
-            verified_variants = [item for item in variants if item.status == "TRUE" and item.metadata_status == "TRUE"]
+            verified_variants = [item for item in variants if item.status == "TRUE"]
             if len(verified_variants) > 1:
                 raise CanonicalBuildBlocked(
                     f"{scope}: natural Draw ID {draw_id} has multiple TRUE date/session identities."
@@ -568,8 +570,7 @@ def stored_evidence_admission_blockers(
         if (
             verified_again is None
             or verified_again.status != "TRUE"
-            or verified_again.metadata_status != "TRUE"
-            or audit.metadata_status != "TRUE"
+            
             or verified_again.draw_date != audit.draw_date
             or verified_again.draw_slot != audit.draw_slot
             or verified_again.agreeing_sources != audit.agreeing_sources
@@ -577,7 +578,7 @@ def stored_evidence_admission_blockers(
             or verified_again.unusable_sources != audit.unusable_sources
             or verified_again.result != audit.result
         ):
-            blockers.append(f"{key}: result quorum or independent metadata quorum does not reproduce exactly from stored observations.")
+            blockers.append(f"{key}: 2-of-4 result quorum does not reproduce exactly from stored observations.")
             continue
 
         by_source = rows_by_draw.get(key, {})
