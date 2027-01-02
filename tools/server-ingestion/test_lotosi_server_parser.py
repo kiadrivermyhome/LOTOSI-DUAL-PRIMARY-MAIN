@@ -401,6 +401,47 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual("01069", audit.draw_id)
         self.assertEqual("DAY_13", audit.draw_slot)
 
+    def test_two_of_four_rule_and_exact_result_shape_apply_to_all_five_products(self):
+        fixtures = {
+            "MEGA_6_45": {
+                "mainNumbers": ["1", "5", "10", "14", "35", "40"],
+                "specialNumber": None,
+            },
+            "POWER_6_55": {
+                "mainNumbers": ["1", "5", "10", "14", "35", "54"],
+                "specialNumber": None,
+            },
+            "LOTTO_5_35": {
+                "mainNumbers": ["1", "5", "10", "14", "35"],
+                "specialNumber": "9",
+            },
+            "MAX_3D": {"prizeGroups": {
+                "SPECIAL": ["001", "002"],
+                "FIRST": ["003", "004", "005", "006"],
+                "SECOND": ["007", "008", "009", "010", "011", "012"],
+                "THIRD": ["013", "014", "015", "016", "017", "018", "019", "020"],
+            }},
+            "MAX_3D_PRO": {"prizeGroups": {
+                "SPECIAL": ["101", "102"],
+                "FIRST": ["103", "104", "105", "106"],
+                "SECOND": ["107", "108", "109", "110", "111", "112"],
+                "THIRD": ["113", "114", "115", "116", "117", "118", "119", "120"],
+            }},
+        }
+        for product, result in fixtures.items():
+            with self.subTest(product=product):
+                rows = []
+                for source in ("XSKT_COM_VN", "MINH_CHINH"):
+                    item, candidate, body = capture(
+                        source, product, draw_id="01069", result=result
+                    )
+                    rows.append(parser.build_observation(item, candidate, body))
+                audit = parser.verify_reconciliation(rows)[0]
+                self.assertEqual("TRUE", audit.status)
+                self.assertEqual("01069", audit.draw_id)
+                self.assertEqual({"XSKT_COM_VN", "MINH_CHINH"}, set(audit.agreeing_sources))
+                self.assertEqual(result, audit.result)
+
     def test_two_of_four_result_quorum_does_not_require_metadata_quorum(self):
         rows = []
         for source, day, slot in (
