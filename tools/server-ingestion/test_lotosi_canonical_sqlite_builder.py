@@ -280,7 +280,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="lotosi-single-source-canonical-block-") as temp:
             database = Path(temp) / "database" / "lotosi-canonical-history.db"
-            with self.assertRaisesRegex(builder.CanonicalBuildBlocked, "fewer than two agreeing sources"):
+            with self.assertRaisesRegex(builder.CanonicalBuildBlocked, "two distinct agreeing sources"):
                 builder.build_sqlite_database([row], [forged_true], [], database)
             self.assertFalse(database.exists())
 
