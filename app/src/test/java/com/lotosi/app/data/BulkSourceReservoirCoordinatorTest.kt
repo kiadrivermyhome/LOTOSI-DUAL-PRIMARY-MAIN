@@ -165,6 +165,10 @@ class BulkSourceReservoirCoordinatorTest {
             LotteryProduct.entries.forEach { product ->
                 markInitialBootstrapCaptured(product.productId, PrimarySource.VIETVUDANH_GITHUB)
             }
+            // Provider cooldown must not suppress the already-persisted local RAW replay.
+            PrimarySource.ACTIVE_PRIMARY_SOURCES
+                .filter { it != PrimarySource.VIETVUDANH_GITHUB }
+                .forEach { source -> markSourceThrottled(source, clock.millis()) }
         }
         val manual = RecordingManualRefreshRunner()
         val coordinator = BulkSourceReservoirCoordinator(
