@@ -86,6 +86,8 @@ class EvaluateForecastAgainstCanonicalDrawUseCase {
         if (evaluatedAt.isBefore(actual.identity.drawAt)) {
             return rejected("Evaluation cannot precede the target draw.")
         }
+        val actualDrawCode = actual.identity.officialDrawCode
+            ?: return rejected("Canonical actual draw has an invalid official mã kỳ.")
         if (actual.identity.productId != forecast.productId ||
             actual.identity.drawSlot != forecast.drawSlot ||
             actual.identity.drawAt != forecast.targetDrawAt
@@ -93,9 +95,9 @@ class EvaluateForecastAgainstCanonicalDrawUseCase {
             return rejected("Actual result is not the exact target product, draw instant and slot.")
         }
         if (forecast.targetDrawId != null &&
-            forecast.targetDrawId != actual.identity.drawId
+            DrawIdSequenceAuditor.parseDrawIdInput(forecast.targetDrawId) != actualDrawCode
         ) {
-            return rejected("Actual draw ID differs from the frozen forecast target.")
+            return rejected("Actual official mã kỳ differs from the frozen forecast target.")
         }
         val actualDate = actual.identity.drawAt.atZone(LOTOSI_ZONE).toLocalDate()
         if (actualDate != forecast.targetDrawDate) {
@@ -196,7 +198,7 @@ class EvaluateForecastAgainstCanonicalDrawUseCase {
             evaluationId = "",
             forecastRunId = forecast.forecastRunId,
             forecastReceiptSha256 = forecast.receiptSha256,
-            actualIdentity = actual.identity,
+            actualIdentity = actual.identity.canonicalized(),
             actualPayload = copyResultPayload(actual.payload),
             actualEvidenceSha256BySource = actual.evidenceSha256BySource.toSortedMap(),
             evaluationVersion = evaluationVersion,

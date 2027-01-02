@@ -307,6 +307,29 @@ class BuildForecastFeedbackAttributionUseCaseTest {
     }
 
     @Test
+    fun feedbackAcceptsUnpaddedActualWhenEvaluationStoresCanonicalOfficialMãKỳ() {
+        val fixture = sixNumberFixture(LotteryProduct.MEGA_6_45)
+        val unpaddedActual = fixture.actual.copy(
+            identity = fixture.actual.identity.copy(
+                drawId = fixture.actual.identity.drawId.toInt().toString()
+            )
+        )
+
+        val result = BuildForecastFeedbackAttributionUseCase(
+            MemorySnapshotStore(fixture.snapshot)
+        ).execute(fixture.forecast, fixture.evaluation, unpaddedActual)
+
+        assertTrue(
+            "Same product-scoped official mã kỳ must not be rejected for zero-padding differences: $result",
+            result is ForecastFeedbackAttributionResult.READY
+        )
+        assertEquals(
+            fixture.actual.identity.officialDrawCode,
+            fixture.evaluation.actualIdentity.officialDrawCode
+        )
+    }
+
+    @Test
     fun lottoFeedbackAttributionKeepsMainAndBonusAsSeparateChannels() {
         val fixture = lottoFixture()
         val result = BuildForecastFeedbackAttributionUseCase(

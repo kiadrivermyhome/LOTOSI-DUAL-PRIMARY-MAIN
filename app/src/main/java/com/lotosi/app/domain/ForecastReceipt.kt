@@ -60,6 +60,14 @@ class ForecastReceipt internal constructor(
     val candidates: List<ForecastCandidate> = candidates.map { candidate ->
         candidate.copy(payload = copyPayload(candidate.payload))
     }
+
+    /** Canonical official mã kỳ digits, independent of the UI '#' prefix. */
+    val targetOfficialDrawCode: String? get() = targetDrawId?.let {
+        DrawIdSequenceAuditor.parseDrawIdInput(it)
+    }
+
+    /** Operator-facing target label, for example #01437. */
+    val targetDrawIdLabel: String? get() = targetOfficialDrawCode?.let { "#$it" }
 }
 
 sealed interface ForecastReceiptWriteResult {
@@ -90,28 +98,31 @@ object ForecastReceiptCodec {
     private val zone = LOTOSITime.zoneId
 
     fun create(request: ForecastReceiptRequest): ForecastReceipt {
-        validateRequest(request)?.let { error(it) }
-        val bytes = encodeRequest(request)
+        val normalizedRequest = request.copy(
+            targetDrawId = request.targetDrawId?.let { DrawIdSequenceAuditor.parseDrawIdInput(it) }
+        )
+        validateRequest(normalizedRequest)?.let { error(it) }
+        val bytes = encodeRequest(normalizedRequest)
         require(bytes.size <= MAX_RECEIPT_BYTES) { "Forecast receipt exceeds the storage limit." }
         return ForecastReceipt(
-            forecastRunId = request.forecastRunId,
-            forecastCreatedAt = request.forecastCreatedAt,
-            productId = request.productId,
-            drawSlot = request.drawSlot,
-            targetDrawDate = request.targetDrawDate,
-            targetDrawId = request.targetDrawId,
-            targetDrawAt = request.targetDrawAt,
-            inputCutoffAt = request.inputCutoffAt,
-            inputSnapshotId = request.inputSnapshotId,
-            historyFingerprint = request.historyFingerprint,
-            featureArtifactId = request.featureArtifactId,
-            featureSchemaId = request.featureSchemaId,
-            predictorId = request.predictorId,
-            predictorVersion = request.predictorVersion,
-            modelVersion = request.modelVersion,
-            scorePolicyVersion = request.scorePolicyVersion,
-            ticketBudget = request.ticketBudget,
-            candidates = request.candidates,
+            forecastRunId = normalizedRequest.forecastRunId,
+            forecastCreatedAt = normalizedRequest.forecastCreatedAt,
+            productId = normalizedRequest.productId,
+            drawSlot = normalizedRequest.drawSlot,
+            targetDrawDate = normalizedRequest.targetDrawDate,
+            targetDrawId = normalizedRequest.targetDrawId,
+            targetDrawAt = normalizedRequest.targetDrawAt,
+            inputCutoffAt = normalizedRequest.inputCutoffAt,
+            inputSnapshotId = normalizedRequest.inputSnapshotId,
+            historyFingerprint = normalizedRequest.historyFingerprint,
+            featureArtifactId = normalizedRequest.featureArtifactId,
+            featureSchemaId = normalizedRequest.featureSchemaId,
+            predictorId = normalizedRequest.predictorId,
+            predictorVersion = normalizedRequest.predictorVersion,
+            modelVersion = normalizedRequest.modelVersion,
+            scorePolicyVersion = normalizedRequest.scorePolicyVersion,
+            ticketBudget = normalizedRequest.ticketBudget,
+            candidates = normalizedRequest.candidates,
             receiptSha256 = sha256(bytes)
         )
     }
@@ -169,7 +180,37 @@ object ForecastReceiptCodec {
                 scorePolicyVersion, budget, candidates
             )
         }
-        val receipt = create(request)
+        val parsedId = request.targetDrawId?.let { DrawIdSequenceAuditor.parseDrawIdInput(it) }
+        val receipt = if (request.targetDrawId == parsedId) {
+            create(request)
+        } else {
+            // Preserve the exact content address of an already-persisted legacy
+            // receipt. New receipts are always canonicalized by create().
+            validateRequest(request)?.let { error(it) }
+            val legacyBytes = encodeRequest(request)
+            require(legacyBytes.contentEquals(bytes)) { "Legacy forecast receipt bytes are not canonical." }
+            ForecastReceipt(
+                forecastRunId = request.forecastRunId,
+                forecastCreatedAt = request.forecastCreatedAt,
+                productId = request.productId,
+                drawSlot = request.drawSlot,
+                targetDrawDate = request.targetDrawDate,
+                targetDrawId = request.targetDrawId,
+                targetDrawAt = request.targetDrawAt,
+                inputCutoffAt = request.inputCutoffAt,
+                inputSnapshotId = request.inputSnapshotId,
+                historyFingerprint = request.historyFingerprint,
+                featureArtifactId = request.featureArtifactId,
+                featureSchemaId = request.featureSchemaId,
+                predictorId = request.predictorId,
+                predictorVersion = request.predictorVersion,
+                modelVersion = request.modelVersion,
+                scorePolicyVersion = request.scorePolicyVersion,
+                ticketBudget = request.ticketBudget,
+                candidates = request.candidates,
+                receiptSha256 = sha256(bytes)
+            )
+        }
         require(encode(receipt).contentEquals(bytes)) {
             "Forecast receipt encoding is not canonical."
         }
@@ -194,8 +235,8 @@ object ForecastReceiptCodec {
             !request.scorePolicyVersion.matches(VERSION)
         ) return "Forecast predictor, model or scoring policy identity is malformed."
         if (request.targetDrawId != null &&
-            !DrawIdSequenceAuditor.isNaturalDrawId(request.targetDrawId)
-        ) return "Forecast target draw ID must be a positive natural number."
+            DrawIdSequenceAuditor.parseDrawIdInput(request.targetDrawId) == null
+        ) return "Forecast target ID must be an official mã kỳ in #xxxxx form."
         if (request.ticketBudget !in 1..MAX_TICKETS ||
             request.candidates.isEmpty() ||
             request.candidates.size > request.ticketBudget

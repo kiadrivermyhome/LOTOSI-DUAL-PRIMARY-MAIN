@@ -1036,12 +1036,9 @@ class PrimarySourceHtmlParser : PrimarySourceBatchParser {
         return normalizeDrawId(value)
     }
 
-    private fun normalizeDrawId(value: String): String {
-        requireData(value.matches(Regex("[0-9]+")), "Provider draw ID must contain ASCII digits only.")
-        val number = value.toBigIntegerOrNull() ?: reject("Provider draw ID is not numeric.")
-        requireData(number.signum() > 0, "Provider draw ID must be a positive natural number.")
-        return number.toString().padStart(5, '0')
-    }
+    private fun normalizeDrawId(value: String): String =
+        DrawIdSequenceAuditor.parseDrawIdInput(value)
+            ?: reject("Provider/request Draw ID must be a positive official mã kỳ.")
 
     private fun drawDate(text: String): LocalDate {
         val match = DRAW_DATE.find(text) ?: reject("Provider draw date is missing.")

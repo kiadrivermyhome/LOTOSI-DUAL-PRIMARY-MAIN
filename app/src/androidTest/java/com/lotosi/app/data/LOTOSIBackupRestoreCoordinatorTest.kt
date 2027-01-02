@@ -362,7 +362,7 @@ class LOTOSIBackupRestoreCoordinatorTest {
                     }
                 }
             }
-            database.execSQL("PRAGMA user_version = 3")
+            database.execSQL("PRAGMA user_version = 5")
         }
 
         val exportedEvidence = File(root, "exported-evidence")
@@ -391,6 +391,40 @@ class LOTOSIBackupRestoreCoordinatorTest {
         val localUnparsed = FileRawWebsiteCaptureRepository(File(root, "device-unparsed"))
         val coordinator = LOTOSIBackupRestoreCoordinator(context, repository)
 
+        // Inject a Canonical SQLite failure after the verified evidence lake has
+        // accepted the archive. The transaction must leave Canonical unchanged;
+        // replaying the same archive after removing the fault must recover cleanly.
+        repository.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER fail_data_pool_canonical_insert
+            BEFORE INSERT ON canonical_draws
+            BEGIN
+                SELECT RAISE(ABORT, 'injected canonical merge failure');
+            END
+            """.trimIndent()
+        )
+        val failedMerge = runCatching {
+            coordinator.appendPublicDataPoolFrom(
+                source = FileInputStream(archive),
+                expectedArchiveSha256 = archiveSummary.archiveSha256,
+                expectedCanonicalRecordCount = 805,
+                expectedEvidenceReferenceCount = 1_610,
+                expectedEvidenceMetadataRecordCount = 1_610,
+                expectedRawEvidenceBlobCount = 2,
+                expectedUnparsedCaptureCount = 0,
+                expectedUnparsedBodyCount = 0,
+                evidenceRepository = localEvidence,
+                rawCaptureRepository = localUnparsed
+            )
+        }
+        assertTrue(failedMerge.isFailure)
+        assertEquals(0, repository.storageStats().recordCount)
+        assertEquals(0, repository.storageStats().evidenceReferenceCount)
+        assertEquals(1_610, localEvidence.storageStats().recordCount)
+        assertEquals(2, localEvidence.storageStats().rawBlobCount)
+        repository.writableDatabase.execSQL("DROP TRIGGER fail_data_pool_canonical_insert")
+
+        // The append-only evidence import is idempotent; retry completes Canonical.
         val first = coordinator.appendPublicDataPoolFrom(
             source = FileInputStream(archive),
             expectedArchiveSha256 = archiveSummary.archiveSha256,

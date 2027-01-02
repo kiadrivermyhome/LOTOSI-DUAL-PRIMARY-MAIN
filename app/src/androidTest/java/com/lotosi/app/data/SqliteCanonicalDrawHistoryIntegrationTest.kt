@@ -74,6 +74,120 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     }
 
     @Test
+    fun versionThreeMigrationMovesUniqueDrawIdsAndPreservesAmbiguousLegacyRows() {
+        repository.close()
+        context.deleteDatabase(DATABASE_NAME)
+        val file = context.getDatabasePath(DATABASE_NAME)
+        file.parentFile?.mkdirs()
+        val legacy = SQLiteDatabase.openOrCreateDatabase(file, null)
+        try {
+            legacy.execSQL("PRAGMA foreign_keys=ON")
+            legacy.execSQL("""CREATE TABLE canonical_draws (
+                product_id TEXT NOT NULL, draw_id TEXT NOT NULL, draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL, pool_id TEXT NOT NULL, payload_kind TEXT NOT NULL,
+                payload_data TEXT NOT NULL, verification_status TEXT NOT NULL, saved_at_epoch_ms INTEGER,
+                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot))""")
+            legacy.execSQL("""CREATE TABLE canonical_draw_evidence (
+                product_id TEXT NOT NULL, draw_id TEXT NOT NULL, draw_at_epoch_ms INTEGER NOT NULL,
+                draw_slot TEXT NOT NULL, source_id TEXT NOT NULL, evidence_sha256 TEXT NOT NULL,
+                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id),
+                FOREIGN KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                REFERENCES canonical_draws(product_id, draw_id, draw_at_epoch_ms, draw_slot) ON DELETE RESTRICT)""")
+            val payload = "{\"mainNumbers\":[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\"],\"specialNumber\":null}"
+            val digest = "a".repeat(64)
+            val rows = listOf(
+                Triple("00001", 1_700_000_000_000L, "EVENING"),
+                Triple("00002", 1_700_000_100_000L, "EVENING"),
+                Triple("00002", 1_700_000_200_000L, "EVENING")
+            )
+            rows.forEach { (drawId, drawAt, slot) ->
+                legacy.execSQL("INSERT INTO canonical_draws VALUES (?, ?, ?, ?, ?, ?, ?, 'TRUE', NULL)",
+                    arrayOf("MEGA_6_45", drawId, drawAt, slot, "MEGA_POOL", "NUMBER_DRAW", payload))
+                listOf("XSKT_COM_VN", "MINH_CHINH").forEach { source ->
+                    legacy.execSQL("INSERT INTO canonical_draw_evidence VALUES (?, ?, ?, ?, ?, ?)",
+                        arrayOf("MEGA_6_45", drawId, drawAt, slot, source, digest))
+                }
+            }
+            legacy.execSQL("""
+                CREATE TABLE source_reconciliation_audits (
+                    attempt_id TEXT PRIMARY KEY NOT NULL,
+                    product_id TEXT NOT NULL,
+                    draw_id TEXT NOT NULL,
+                    draw_at_epoch_ms INTEGER NOT NULL,
+                    draw_slot TEXT NOT NULL,
+                    evaluated_at_iso TEXT NOT NULL,
+                    verification_status TEXT,
+                    training_eligible INTEGER NOT NULL CHECK (training_eligible IN (0, 1)),
+                    agreeing_sources TEXT NOT NULL,
+                    dissenting_sources TEXT NOT NULL,
+                    unusable_sources TEXT NOT NULL,
+                    verification_reason TEXT NOT NULL,
+                    detail TEXT NOT NULL
+                )
+            """.trimIndent())
+            legacy.execSQL("""
+                CREATE TABLE source_reconciliation_source_audits (
+                    attempt_id TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    outcome TEXT NOT NULL,
+                    evidence_record_id TEXT,
+                    normalized_result TEXT,
+                    retrieved_at_iso TEXT,
+                    parser_version TEXT,
+                    raw_sha256 TEXT,
+                    PRIMARY KEY (attempt_id, source_id),
+                    FOREIGN KEY (attempt_id)
+                        REFERENCES source_reconciliation_audits(attempt_id)
+                        ON DELETE RESTRICT,
+                    CHECK (evidence_record_id IS NULL OR length(evidence_record_id) = 64)
+                )
+            """.trimIndent())
+            legacy.execSQL("PRAGMA user_version=3")
+        } finally {
+            legacy.close()
+        }
+
+        repository = SqliteCanonicalDrawHistoryRepository(context)
+        val migrated = repository.readHistory(productId = "MEGA_6_45")
+        assertEquals(1, migrated.size)
+        assertEquals("00001", migrated.single().identity.drawId)
+        val check = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE)
+        try {
+            check.rawQuery("SELECT COUNT(*) FROM canonical_draws_legacy_v3 WHERE draw_id='00002'", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(2, cursor.getInt(0))
+            }
+            check.rawQuery("SELECT COUNT(*) FROM canonical_draw_evidence_legacy_v3 WHERE draw_id='00002'", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(4, cursor.getInt(0))
+            }
+            check.rawQuery("PRAGMA foreign_key_check", null).use { cursor -> assertTrue(!cursor.moveToFirst()) }
+            check.rawQuery("PRAGMA user_version", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(5, cursor.getInt(0))
+            }
+            val auditNullability = mutableMapOf<String, Int>()
+            check.rawQuery("PRAGMA table_info(source_reconciliation_audits)", null).use { cursor ->
+                while (cursor.moveToNext()) auditNullability[cursor.getString(1)] = cursor.getInt(3)
+            }
+            assertEquals(0, auditNullability["draw_at_epoch_ms"])
+            assertEquals(0, auditNullability["draw_slot"])
+            check.execSQL(
+                "INSERT INTO source_reconciliation_audits VALUES (?, ?, ?, NULL, NULL, ?, ?, 0, ?, ?, ?, ?, ?)",
+                arrayOf("pending-no-metadata", "MEGA_6_45", "00123", "2026-12-01T12:00:00Z",
+                    "PENDING", "", "", "XSKT_COM_VN", "metadata unresolved", "retained pending attempt")
+            )
+            check.execSQL(
+                "INSERT INTO source_reconciliation_source_audits VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                arrayOf("pending-no-metadata", "XSKT_COM_VN", "CAPTURED", "c".repeat(64),
+                    "1,2,3,4,5,6", "2026-12-01T11:59:00Z", "legacy-v1", "d".repeat(64))
+            )
+            check.rawQuery("PRAGMA foreign_key_check", null).use { cursor -> assertTrue(!cursor.moveToFirst()) }
+        } finally {
+            check.close()
+        }
+    }
+    @Test
     fun canonicalHistorySurvivesRepositoryCloseAndReopen() {
         val record = numberRecord(
             "00001",
@@ -155,6 +269,59 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
             persisted.evidenceRecordIdsBySource[PrimarySource.MINH_NGOC_NET_VN]
         )
         assertNotNull(evidenceStore.read(dissentEvidenceId))
+    }
+
+    @Test
+    fun readForIdentityReturnsAllAttemptsAcrossDateAndSessionMetadata() {
+        val firstIdentity = identity("MEGA_6_45", "00123", "EVENING", "2026-12-03T11:00:00Z")
+        val secondIdentity = identity("MEGA_6_45", "#00123", "LEGACY_SLOT", "2026-12-04T11:00:00Z")
+
+        fun auditFor(drawIdentity: DrawIdentity, revision: String): SourceReconciliationAudit {
+            val normalized = "1,2,3,4,5,6"
+            val observations = agreeingSources.associateWith { source ->
+                val raw = "NATURAL_ID_AUDIT:$source:$revision".toByteArray(Charsets.UTF_8)
+                SourceObservation(
+                    source = source,
+                    identity = drawIdentity,
+                    normalizedResult = normalized,
+                    retrievedAt = drawIdentity.drawAt.plusSeconds(60),
+                    parserVersion = "natural-id-audit-test-v1",
+                    sha256 = sha256(raw)
+                )
+            }
+            val evidenceIds = observations.mapValues { (_, observation) ->
+                // Each observation is persisted independently; resolve its immutable evidence reference.
+                val raw = "NATURAL_ID_AUDIT:${observation.source}:$revision".toByteArray(Charsets.UTF_8)
+                val urls = mapOf(
+                    PrimarySource.XSKT_COM_VN to "https://xskt.com.vn/natural-id-fixture",
+                    PrimarySource.MINH_CHINH to "https://minhchinh.com/natural-id-fixture"
+                )
+                evidenceStore.append(
+                    StoredSourceEvidence(observation, requireNotNull(urls[observation.source]), raw)
+                )
+            }
+            val verification = TwoOfThreeVerifier().verify(drawIdentity, observations.values.toList())
+            return SourceReconciliationAudit(
+                attemptId = UUID.randomUUID().toString(),
+                identity = drawIdentity,
+                evaluatedAt = drawIdentity.drawAt.plusSeconds(120),
+                verification = verification,
+                sourceOutcomes = agreeingSources.associateWith { "CAPTURED" },
+                evidenceRecordIdsBySource = evidenceIds,
+                observationsBySource = observations,
+                detail = verification.reason
+            )
+        }
+
+        val first = auditFor(firstIdentity, "first")
+        val second = auditFor(secondIdentity, "second")
+        repository.append(first)
+        repository.append(second)
+
+        val attempts = repository.readForIdentity(identity("MEGA_6_45", "123", "OTHER", "2026-12-05T11:00:00Z"))
+        assertEquals(2, attempts.size)
+        assertEquals(setOf(first.attemptId, second.attemptId), attempts.map { it.attemptId }.toSet())
+        assertEquals(setOf("EVENING", "LEGACY_SLOT"), attempts.map { it.identity.drawSlot }.toSet())
     }
 
     @Test
@@ -246,6 +413,36 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
     }
 
     @Test
+    fun sqliteStoresOneCanonicalRowForDifferentRepresentationsOfTheSameOfficialMãKỳ() {
+        val drawAt = "2026-12-03T11:00:00Z"
+        val payload = LotteryResultPayload.NumberDraw(
+            "MEGA_6_45",
+            listOf("4", "15", "29", "36", "39", "40")
+        )
+        val unpadded = verifiedRecord(
+            identity("MEGA_6_45", "1437", "EVENING", drawAt),
+            payload,
+            evidenceRevision = "unpadded"
+        )
+        val displayed = verifiedRecord(
+            identity("MEGA_6_45", "#01437", "EVENING", drawAt),
+            payload,
+            evidenceRevision = "display"
+        )
+
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(unpadded))
+        assertEquals(
+            CanonicalDrawWriteResult.ALREADY_CURRENT_EVIDENCE_REFRESHED,
+            repository.save(displayed)
+        )
+        val rows = repository.readHistory(productId = "MEGA_6_45", drawSlot = "EVENING")
+        assertEquals(1, rows.size)
+        assertEquals("01437", rows.single().identity.drawId)
+        assertEquals("#01437", rows.single().identity.officialDrawIdLabel)
+        assertEquals(1, repository.storageStats().recordsByProduct["MEGA_6_45"])
+    }
+
+    @Test
     fun sameCanonicalResultWithFreshEvidenceIsIdempotentAndPreservesOriginalEvidenceLinks() {
         val identity = identity("MEGA_6_45", "00005", "EVENING", "2026-12-03T11:00:00Z")
         val payload = LotteryResultPayload.NumberDraw(
@@ -291,6 +488,40 @@ class SqliteCanonicalDrawHistoryIntegrationTest {
         assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(verifiedRecord(identity, original)))
         assertEquals(CanonicalDrawWriteResult.CONFLICT_REJECTED, repository.save(verifiedRecord(identity, changed)))
         assertEquals(original, repository.readHistory(productId = "MEGA_6_45").single().payload)
+    }
+
+    @Test
+    fun duplicateNaturalDrawIdWithDifferentMetadataIsRejectedWithoutChangingCanonicalOrEvidence() {
+        val originalIdentity = identity("MEGA_6_45", "01437", "EVENING", "2026-12-03T11:00:00Z")
+        val original = verifiedRecord(originalIdentity, LotteryResultPayload.NumberDraw("MEGA_6_45", listOf("4", "15", "29", "36", "39", "40")))
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(original))
+        val before = repository.storageStats()
+        val conflicting = verifiedRecord(identity("MEGA_6_45", "1437", "EVENING", "2026-12-04T11:00:00Z"), LotteryResultPayload.NumberDraw("MEGA_6_45", listOf("4", "15", "29", "36", "39", "40")), evidenceRevision = "metadata-conflict")
+        assertEquals(CanonicalDrawWriteResult.CONFLICT_REJECTED, repository.save(conflicting))
+        assertEquals(before.recordCount, repository.storageStats().recordCount)
+        assertEquals(before.evidenceReferenceCount, repository.storageStats().evidenceReferenceCount)
+        assertEquals(originalIdentity, repository.readHistory("MEGA_6_45").single().identity)
+        assertTrue(conflicting.evidenceRecordIds.values.all { evidenceStore.read(it) != null })
+    }
+
+    @Test
+    fun foreignKeyFailureDoesNotPersistOrphanEvidenceOrChangeCanonicalHistory() {
+        val original = verifiedRecord(identity("MEGA_6_45", "01438", "EVENING", "2026-12-05T11:00:00Z"), LotteryResultPayload.NumberDraw("MEGA_6_45", listOf("4", "15", "29", "36", "39", "40")))
+        assertEquals(CanonicalDrawWriteResult.INSERTED, repository.save(original))
+        val before = repository.storageStats()
+        try {
+            repository.writableDatabase.execSQL(
+                "INSERT INTO canonical_draw_evidence (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id, evidence_sha256) VALUES (?, ?, ?, ?, ?, ?)",
+                arrayOf("MEGA_6_45", "99999", 1L, "EVENING", "XSKT_COM_VN", "a".repeat(64))
+            )
+            throw AssertionError("Evidence referencing a missing canonical parent must violate the foreign key.")
+        } catch (_: android.database.sqlite.SQLiteConstraintException) {
+            // Expected: the foreign key rejects an orphan evidence row.
+        }
+        val after = repository.storageStats()
+        assertEquals(before.recordCount, after.recordCount)
+        assertEquals(before.evidenceReferenceCount, after.evidenceReferenceCount)
+        assertEquals(original.identity, repository.readHistory("MEGA_6_45").single().identity)
     }
 
     @Test

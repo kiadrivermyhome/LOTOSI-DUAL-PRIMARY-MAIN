@@ -202,6 +202,32 @@ class LotteryModelTrainingDataContractTest {
     )
 
     @Test
+    fun neuralTensorAcceptsDisplayedMãKỳAndStoresCanonicalTargetSequence() {
+        val fixture = megaFixture()
+        val displayedTarget = fixture.targetIdentity.copy(
+            drawId = fixture.targetIdentity.officialDrawIdLabel!!
+        )
+        val result = LotteryFeatureSequenceTensorBuilder.build(
+            fixture.dataset,
+            BuildLotteryFeatureSequenceTensorRequest(
+                modelId = "AI_MEGA",
+                targetIdentity = displayedTarget,
+                windowLength = 2,
+                expectedSchemaId = fixture.dataset.schema.schemaId,
+                expectedCatalogId = requireNotNull(fixture.dataset.semanticCatalogId)
+            )
+        )
+
+        assertTrue(result is LotteryFeatureSequenceTensorResult.BUILT)
+        val tensor = (result as LotteryFeatureSequenceTensorResult.BUILT).tensor
+        assertEquals(fixture.targetIdentity.officialDrawCode, tensor.targetIdentity.drawId)
+        assertEquals(fixture.targetIdentity.officialDrawCode, tensor.windowTargetIdentities.last().drawId)
+        assertTrue(tensor.windowTargetIdentities.all {
+            it.drawId == it.officialDrawCode
+        })
+    }
+
+    @Test
     fun lstmSequenceTensorUsesExactOrderedFeatureSchemaAndPreTargetRows() {
         val fixture = megaFixture()
         val result = LotteryFeatureSequenceTensorBuilder.build(

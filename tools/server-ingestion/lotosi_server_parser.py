@@ -33,11 +33,12 @@ ACTIVE_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN", "VIETVUDANH_G
 DISCOVERY_INDEX_SOURCES = {"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN"}
 PRODUCTS = {"MEGA_6_45", "POWER_6_55", "LOTTO_5_35", "MAX_3D", "MAX_3D_PRO"}
 STREAMS = {
-    "POWER_6_55::EVENING": ("POWER_6_55", {"EVENING"}),
-    "MAX_3D_PRO::EVENING": ("MAX_3D_PRO", {"EVENING"}),
-    "MEGA_6_45::EVENING": ("MEGA_6_45", {"EVENING"}),
-    "MAX_3D::EVENING": ("MAX_3D", {"EVENING"}),
-    "LOTTO_5_35::ALL_SESSIONS": ("LOTTO_5_35", {"DAY_13", "NIGHT_21"}),
+    "POWER_6_55": ("POWER_6_55", {"EVENING"}),
+    "MAX_3D_PRO": ("MAX_3D_PRO", {"EVENING"}),
+    "MEGA_6_45": ("MEGA_6_45", {"EVENING"}),
+    "MAX_3D": ("MAX_3D", {"EVENING"}),
+    # Both daily sessions remain metadata in the single Lotto product stream.
+    "LOTTO_5_35": ("LOTTO_5_35", {"DAY_13", "NIGHT_21"}),
 }
 SOURCE_HOSTS = {
     "XSKT_COM_VN": {"xskt.com.vn"},
@@ -59,7 +60,8 @@ EVIDENCE_FORMAT_VERSION = 4
 TRAINING_WINDOW_DRAWS = 161
 RAW_DRAW_WINDOW_SIZE = 200
 PARSED_CAPTURE_CACHE_SCHEMA = 1
-RECONCILIATION_RECEIPT_SCHEMA = 1
+RECONCILIATION_RECEIPT_SCHEMA = 2
+LEGACY_RECONCILIATION_RECEIPT_SCHEMA = 1
 VIETVUDANH_PARSED_CACHE_SCHEMA = 1
 VIETVUDANH_PARSER_VERSION = "vietvudanh-jsonl-v1"
 DRAW_ID_RE = re.compile(r"#\s*([0-9]+)")
@@ -111,6 +113,9 @@ class DrawAudit:
     result: dict[str, Any] | None
     evidence_record_ids_by_source: dict[str, tuple[str, ...]]
     detail: str
+    metadata_status: str = "PENDING"
+    metadata_agreeing_sources: tuple[str, ...] = ()
+    metadata_unusable_sources: tuple[str, ...] = ()
 
 
 def sha256(data: bytes) -> str:
@@ -230,7 +235,7 @@ def canonical_number(raw_value: str, maximum: int) -> str:
 def number_result(product: str, raw_main: list[str], raw_special: str | None) -> dict[str, Any]:
     expected = {
         "MEGA_6_45": (6, 45, None),
-        "POWER_6_55": (6, 55, 55),
+        "POWER_6_55": (6, 55, None),
         "LOTTO_5_35": (5, 35, 12),
     }
     if product not in expected:
@@ -258,7 +263,7 @@ def three_digit_result(product: str, groups: dict[str, list[str]]) -> dict[str, 
         values = groups[name]
         if len(values) != count or any(not re.fullmatch(r"\d{3}", value) for value in values):
             raise ParseError(f"{product} {name} requires exactly {count} three-digit strings.")
-        normalized[name] = sorted(values)
+        normalized[name] = list(values)
     return {"prizeGroups": normalized}
 
 def normalized_result(product: str, result: dict[str, Any]) -> str:
@@ -355,11 +360,8 @@ def parse_xskt_page(
             if product == "MEGA_6_45":
                 result = number_result(product, main, None)
             else:
-                special_cell = table.select_one("tr.jp2 td.megaresult")
-                specials = TWO_DIGIT_RE.findall(compact(special_cell))
-                if len(specials) != 1:
-                    raise ParseError("XSKT Power requires exactly one separate special number.")
-                result = number_result(product, main, specials[0])
+                # Power payload contains six main numbers only; ignore Jackpot 2 markup.
+                result = number_result(product, main, None)
         else:
             result = three_digit_result(product, parse_3d_rows(table, "XSKT_COM_VN", product))
         records.append({"product_id": product, "draw_id": did, "draw_date": day, "draw_slot": slot, "result": result})
@@ -436,10 +438,8 @@ def parse_minh_chinh_page(
                 result = number_result(product, main, None)
             elif product == "POWER_6_55":
                 main = [n.get_text(strip=True) for n in box.select("span.ball_power")]
-                special = [n.get_text(strip=True) for n in box.select("span.ball_power2")]
-                if len(special) != 1:
-                    raise ParseError("Minh Chính Power requires one special number.")
-                result = number_result(product, main, special[0])
+                # Ignore provider Jackpot 2; it is not part of LOTOSI Power payload.
+                result = number_result(product, main, None)
             elif product == "LOTTO_5_35":
                 main = [n.get_text(strip=True) for n in box.select("span.ball_lotto")]
                 special = [n.get_text(strip=True) for n in box.select("span.ball_lotto_2")]
@@ -537,13 +537,20 @@ def parse_minh_ngoc_page(
                 if special_values:
                     raise ParseError("Minh Ngọc Mega history card must not contain a special number.")
                 result = number_result(product, values, None)
-            elif product in {"POWER_6_55", "LOTTO_5_35"}:
+            elif product == "POWER_6_55":
+                main = [
+                    node.get_text(strip=True)
+                    for node in balls if "db" not in (node.get("class") or [])
+                ]
+                # Ignore provider Jackpot 2; canonical Power payload is six numbers.
+                result = number_result(product, main, None)
+            elif product == "LOTTO_5_35":
                 main = [
                     node.get_text(strip=True)
                     for node in balls if "db" not in (node.get("class") or [])
                 ]
                 if len(special_values) != 1:
-                    raise ParseError(f"Minh Ngọc {product} history card requires one labelled special number.")
+                    raise ParseError("Minh Ngọc LOTTO_5_35 history card requires one labelled bonus number.")
                 result = number_result(product, main, special_values[0])
             else:
                 group_map = {
@@ -701,64 +708,108 @@ def representative_source_observation(rows: list[ParsedDraw]) -> ParsedDraw:
 
 
 def verify_reconciliation(records: list[ParsedDraw]) -> list[DrawAudit]:
-    by_key: dict[tuple[str, str, str, str], list[ParsedDraw]] = defaultdict(list)
+    # Admission is based on the official product-scoped Draw ID and a matching
+    # normalized result from at least two distinct approved providers.
+    # Date/session are retained as metadata from a winning observation; they
+    # do not create a second quorum or block an otherwise valid 2-of-4 result.
+    by_draw: dict[tuple[str, str], list[ParsedDraw]] = defaultdict(list)
     for row in records:
         if row.source not in ACTIVE_SOURCES:
             raise ParseError(f"Inactive source in parsed observations: {row.source}")
-        by_key[row.key].append(row)
+        by_draw[(row.product_id, row.draw_id)].append(row)
+
     audits: list[DrawAudit] = []
-    for key in sorted(by_key):
-        rows = by_key[key]
+    for key in sorted(by_draw):
+        rows = by_draw[key]
         by_source: dict[str, list[ParsedDraw]] = defaultdict(list)
         for row in rows:
             by_source[row.source].append(row)
+
+        # One provider contributes at most one vote for a Draw ID. Repeated
+        # observations from one provider must agree on the normalized result.
         unusable = {
             source for source, source_rows in by_source.items()
-            if len({r.normalized_result for r in source_rows}) > 1
+            if len({row.normalized_result for row in source_rows}) > 1
         }
         usable = {
-            source: representative_source_observation(rows_for_source)
-            for source, rows_for_source in by_source.items()
+            source: representative_source_observation(source_rows)
+            for source, source_rows in by_source.items()
             if source not in unusable
         }
+
         result_groups: dict[str, list[str]] = defaultdict(list)
         for source, row in usable.items():
             result_groups[row.normalized_result].append(source)
-        quorum_groups = [sources for sources in result_groups.values() if len(set(sources)) >= 2]
+
+        quorum_groups = [
+            sources for sources in result_groups.values()
+            if len(set(sources)) >= 2
+        ]
         if quorum_groups:
-            agreeing_sources = set(max(quorum_groups, key=lambda items: len(set(items))))
-            dissenting_sources = set(usable) - agreeing_sources
-            selected = next(row for row in usable.values() if row.normalized_result == next(
-                norm for norm, sources in result_groups.items() if set(sources) == agreeing_sources
-            ))
-            status = "TRUE"
-            result = selected.result
-            detail = "Exact identity + normalized payload matched by at least two active approved sources; training remains separately gated."
+            winning_sources = set(max(quorum_groups, key=lambda items: len(set(items))))
+            agreeing_sources = winning_sources
+            dissenting_sources = set(usable) - winning_sources
+            winning_result = next(
+                normalized for normalized, sources in result_groups.items()
+                if set(sources) == winning_sources
+            )
+            selected = min(
+                (usable[source] for source in winning_sources),
+                key=lambda row: (row.source, row.evidence_record_id),
+            )
+            status, result = "TRUE", selected.result
+            selected_date, selected_slot = selected.draw_date, selected.draw_slot
+            # Compatibility fields remain populated for existing receipts and
+            # database schemas. TRUE here means result quorum passed; no
+            # independent metadata quorum is required by the acceptance rule.
+            metadata_status = "TRUE"
+            metadata_agreeing = ()
+            detail = (
+                "PASS: official product Draw ID, valid product result count/shape, "
+                "and identical normalized result matched by at least two of four approved sources."
+            )
         else:
-            distinct_results = {r.normalized_result for r in usable.values()}
+            distinct_results = {row.normalized_result for row in usable.values()}
             if len(distinct_results) >= 2:
-                # Match the Kotlin TwoOfThreeVerifier: without a matching pair,
-                # no source is labelled dissenting because no majority exists.
                 status, agreeing_sources, dissenting_sources, result = "CONFLICT", set(), set(), None
-                detail = "No matching pair among available active approved sources."
+                detail = "FAIL: no matching result pair for this official product-scoped Draw ID."
             else:
                 status, agreeing_sources, dissenting_sources, result = "PENDING", set(), set(), None
-                detail = "Fewer than two matching active approved sources are available."
+                detail = "PENDING: fewer than two approved sources supplied the same result for this Draw ID."
+            selected_date, selected_slot = "", ""
+            metadata_status = "PENDING"
+            metadata_agreeing = ()
+
         record_ids = {
-            source: tuple(sorted({r.evidence_record_id for r in source_rows}))
+            source: tuple(sorted({row.evidence_record_id for row in source_rows}))
             for source, source_rows in by_source.items()
         }
         audits.append(DrawAudit(
-            product_id=key[0], draw_id=key[1], draw_date=key[2], draw_slot=key[3], status=status,
-            agreeing_sources=tuple(sorted(agreeing_sources)), dissenting_sources=tuple(sorted(dissenting_sources)),
-            unusable_sources=tuple(sorted(unusable)), observed_sources=tuple(sorted(by_source)),
-            result=result, evidence_record_ids_by_source=record_ids, detail=detail,
+            product_id=key[0],
+            draw_id=key[1],
+            draw_date=selected_date,
+            draw_slot=selected_slot,
+            status=status,
+            agreeing_sources=tuple(sorted(agreeing_sources)),
+            dissenting_sources=tuple(sorted(dissenting_sources)),
+            unusable_sources=tuple(sorted(unusable)),
+            observed_sources=tuple(sorted(by_source)),
+            result=result,
+            evidence_record_ids_by_source=record_ids,
+            detail=detail,
+            metadata_status=metadata_status,
+            metadata_agreeing_sources=metadata_agreeing,
+            metadata_unusable_sources=(),
         ))
     return audits
 
-
-
 def _audit_identity_key(audit: DrawAudit) -> str:
+    """Stable receipt key: official product stream + natural provider Draw ID."""
+    return "|".join((audit.product_id, audit.draw_id))
+
+
+def _legacy_audit_identity_key(audit: DrawAudit) -> str:
+    """Read-only key format used by immutable schema-v1 receipts."""
     return "|".join((audit.product_id, audit.draw_id, audit.draw_date, audit.draw_slot))
 
 
@@ -793,6 +844,9 @@ def _audit_from_receipt(value: dict[str, Any]) -> DrawAudit:
                 for source, ids in row.get("evidence_record_ids_by_source", {}).items()
             },
             detail=row.get("detail", ""),
+            metadata_status=row.get("metadata_status", "TRUE"),
+            metadata_agreeing_sources=tuple(row.get("metadata_agreeing_sources", [])),
+            metadata_unusable_sources=tuple(row.get("metadata_unusable_sources", [])),
         )
     except (KeyError, TypeError, AttributeError) as exc:
         raise ParseError("Persisted reconciliation receipt has an invalid audit schema.") from exc
@@ -805,8 +859,6 @@ def _receipt_core(audit: DrawAudit, evidence_fingerprint: dict[str, list[str]], 
         "identity": {
             "productId": audit.product_id,
             "drawId": audit.draw_id,
-            "drawDate": audit.draw_date,
-            "drawSlot": audit.draw_slot,
         },
         "status": audit.status,
         "normalizedResult": (
@@ -831,7 +883,8 @@ def _make_reconciliation_receipt(
 def _validate_reconciliation_receipt(key: str, receipt: dict[str, Any]) -> DrawAudit:
     if not isinstance(receipt, dict):
         raise ParseError(f"Persisted reconciliation receipt {key} is not an object.")
-    if receipt.get("schemaVersion") != RECONCILIATION_RECEIPT_SCHEMA:
+    schema = receipt.get("schemaVersion")
+    if schema not in {LEGACY_RECONCILIATION_RECEIPT_SCHEMA, RECONCILIATION_RECEIPT_SCHEMA}:
         raise ParseError(f"Persisted reconciliation receipt {key} has an unsupported schema.")
     if receipt.get("parserVersion") != PARSER_VERSION:
         raise ParseError(f"Persisted reconciliation receipt {key} was created by a different parser version.")
@@ -839,15 +892,27 @@ def _validate_reconciliation_receipt(key: str, receipt: dict[str, Any]) -> DrawA
     if receipt.get("receiptSha256") != _json_sha256(core):
         raise ParseError(f"Persisted reconciliation receipt {key} checksum is invalid.")
     audit = _audit_from_receipt(receipt)
-    if _audit_identity_key(audit) != key:
+    expected_key = (
+        _legacy_audit_identity_key(audit)
+        if schema == LEGACY_RECONCILIATION_RECEIPT_SCHEMA
+        else _audit_identity_key(audit)
+    )
+    if expected_key != key:
         raise ParseError(f"Persisted reconciliation receipt {key} identity does not match its key.")
     identity = receipt.get("identity", {})
-    expected_identity = {
-        "productId": audit.product_id,
-        "drawId": audit.draw_id,
-        "drawDate": audit.draw_date,
-        "drawSlot": audit.draw_slot,
-    }
+    expected_identity = (
+        {
+            "productId": audit.product_id,
+            "drawId": audit.draw_id,
+            "drawDate": audit.draw_date,
+            "drawSlot": audit.draw_slot,
+        }
+        if schema == LEGACY_RECONCILIATION_RECEIPT_SCHEMA
+        else {
+            "productId": audit.product_id,
+            "drawId": audit.draw_id,
+        }
+    )
     if identity != expected_identity or receipt.get("status") != audit.status:
         raise ParseError(f"Persisted reconciliation receipt {key} identity/status is inconsistent.")
     expected_fingerprint = {
@@ -883,14 +948,13 @@ def verify_with_persisted_receipts(
     receipts = manifest.setdefault("verificationReceipts", {})
     if not isinstance(receipts, dict):
         raise ParseError("RAW Lake verificationReceipts must be an object.")
-    parsed_by_key: dict[str, list[ParsedDraw]] = defaultdict(list)
+    parsed_by_key: dict[tuple[str, str], list[ParsedDraw]] = defaultdict(list)
     for row in records:
-        key = "|".join((row.product_id, row.draw_id, row.draw_date, row.draw_slot))
-        parsed_by_key[key].append(row)
+        parsed_by_key[(row.product_id, row.draw_id)].append(row)
 
     validated_receipts: dict[str, DrawAudit] = {}
-    for key, value in receipts.items():
-        validated_receipts[key] = _validate_reconciliation_receipt(key, value)
+    for receipt_key, value in receipts.items():
+        validated_receipts[receipt_key] = _validate_reconciliation_receipt(receipt_key, value)
 
     reused_audits: list[DrawAudit] = []
     rows_to_verify: list[ParsedDraw] = []
@@ -898,39 +962,127 @@ def verify_with_persisted_receipts(
     true_receipt_reused = 0
     identities_to_verify = 0
 
-    for key, rows in parsed_by_key.items():
-        receipt = receipts.get(key)
-        if receipt is not None:
-            audit = validated_receipts[key]
-            stored_fingerprint = receipt.get("evidenceFingerprint", {})
+    for draw_key, rows in parsed_by_key.items():
+        identity_receipt_keys = [
+            receipt_key for receipt_key, audit in validated_receipts.items()
+            if (audit.product_id, audit.draw_id) == draw_key
+        ]
+        legacy_keys = [
+            key for key in identity_receipt_keys
+            if receipts[key].get("schemaVersion") == LEGACY_RECONCILIATION_RECEIPT_SCHEMA
+        ]
+        current_keys = [
+            key for key in identity_receipt_keys
+            if receipts[key].get("schemaVersion") == RECONCILIATION_RECEIPT_SCHEMA
+        ]
+
+        # Multiple schema-v1 metadata-keyed receipts are historical aliases.
+        # Preserve every byte and surface every independently TRUE variant for
+        # downstream quarantine. Never collapse or silently reuse stale evidence.
+        if len(legacy_keys) > 1:
+            current_fingerprint = _evidence_fingerprint(rows)
+            legacy_true_keys = [
+                key for key in legacy_keys if validated_receipts[key].status == "TRUE"
+            ]
+            if legacy_true_keys:
+                for receipt_key in legacy_true_keys:
+                    stored_fingerprint = receipts[receipt_key].get("evidenceFingerprint", {})
+                    for source, evidence_ids in stored_fingerprint.items():
+                        if not set(evidence_ids).issubset(set(current_fingerprint.get(source, []))):
+                            raise ParseError(
+                                f"Persisted TRUE receipt {receipt_key} references missing evidence for {source}."
+                            )
+                    reused_audits.append(validated_receipts[receipt_key])
+                    receipt_reused += 1
+                    true_receipt_reused += 1
+                continue
+            if (
+                not current_keys
+                and all(
+                    receipts[key].get("evidenceFingerprint", {}) == current_fingerprint
+                    for key in legacy_keys
+                )
+            ):
+                for receipt_key in legacy_keys:
+                    reused_audits.append(validated_receipts[receipt_key])
+                    receipt_reused += 1
+                continue
+            if not current_keys:
+                rows_to_verify.extend(rows)
+                identities_to_verify += 1
+                continue
+
+        # A schema-v2 receipt is authoritative for this natural identity.
+        if current_keys:
+            if len(current_keys) != 1:
+                raise ParseError(
+                    f"Multiple schema-v2 receipts exist for natural identity {draw_key}."
+                )
+            receipt_key = current_keys[0]
+            receipt = receipts[receipt_key]
+            audit = validated_receipts[receipt_key]
             current_fingerprint = _evidence_fingerprint(rows)
             if audit.status == "TRUE":
-                # A TRUE receipt is final. Its original evidence IDs must still be present,
-                # but a later run never performs another 2-of-4 comparison for this draw.
+                stored_fingerprint = receipt.get("evidenceFingerprint", {})
                 for source, evidence_ids in stored_fingerprint.items():
                     if not set(evidence_ids).issubset(set(current_fingerprint.get(source, []))):
                         raise ParseError(
-                            f"Persisted TRUE receipt {key} references missing evidence for {source}."
+                            f"Persisted TRUE receipt {receipt_key} references missing evidence for {source}."
                         )
-                reused_audits.append(audit)
-                receipt_reused += 1
                 true_receipt_reused += 1
-                continue
-            if current_fingerprint == stored_fingerprint:
                 reused_audits.append(audit)
                 receipt_reused += 1
                 continue
+            if receipt.get("evidenceFingerprint", {}) == current_fingerprint:
+                reused_audits.append(audit)
+                receipt_reused += 1
+                continue
+        elif legacy_keys:
+            # Read schema-v1 receipts without rewriting them. A single TRUE
+            # receipt remains immutable; a changed PENDING/CONFLICT identity
+            # is re-reconciled and receives a new schema-v2 receipt alongside
+            # the untouched legacy record.
+            receipt_key = legacy_keys[0]
+            receipt = receipts[receipt_key]
+            audit = validated_receipts[receipt_key]
+            current_fingerprint = _evidence_fingerprint(rows)
+            if audit.status == "TRUE":
+                stored_fingerprint = receipt.get("evidenceFingerprint", {})
+                for source, evidence_ids in stored_fingerprint.items():
+                    if not set(evidence_ids).issubset(set(current_fingerprint.get(source, []))):
+                        raise ParseError(
+                            f"Persisted TRUE receipt {receipt_key} references missing evidence for {source}."
+                        )
+                true_receipt_reused += 1
+                reused_audits.append(audit)
+                receipt_reused += 1
+                continue
+            if receipt.get("evidenceFingerprint", {}) == current_fingerprint:
+                reused_audits.append(audit)
+                receipt_reused += 1
+                continue
+
+        # New identities and changed non-TRUE receipts are reconciled against
+        # the complete evidence set. New writes always use schema-v2 identity.
         rows_to_verify.extend(rows)
         identities_to_verify += 1
 
     newly_verified = verify_reconciliation(rows_to_verify) if rows_to_verify else []
     timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-    rows_by_key = {
-        key: values for key, values in parsed_by_key.items()
-    }
+    # Reconciliation now has one audit per product + official Draw ID;
+    # receipt evidence must therefore retain every date/session variant.
+    rows_by_key: dict[tuple[str, str], list[ParsedDraw]] = defaultdict(list)
+    for values in parsed_by_key.values():
+        for row in values:
+            rows_by_key[(row.product_id, row.draw_id)].append(row)
     for audit in newly_verified:
         key = _audit_identity_key(audit)
-        rows = rows_by_key.get(key, [])
+        rows = rows_by_key.get((audit.product_id, audit.draw_id), [])
+        existing = receipts.get(key)
+        if existing is not None and existing.get("status") == "TRUE":
+            raise ParseError(
+                f"Refusing to overwrite an immutable TRUE receipt for natural identity {key}."
+            )
         receipts[key] = _make_reconciliation_receipt(audit, rows, timestamp)
 
     merged = reused_audits + newly_verified
@@ -1175,7 +1327,8 @@ def _vietvudanh_result(product: str, value: Any) -> dict[str, Any]:
         if product == "MEGA_6_45":
             return number_result(product, values, None)
         if product == "POWER_6_55":
-            return number_result(product, values[:6], values[6])
+            # Provider JSONL may append Jackpot 2 as a seventh value; ignore it.
+            return number_result(product, values[:6], None)
         return number_result(product, values[:5], values[5])
 
     if not isinstance(value, dict):
@@ -1658,10 +1811,12 @@ def parse_raw_manifest(
                 immutable_true_rows.append(row)
 
     current_observations = observations + latest_vietvudanh_rows
+    # TRUE receipt identity is product + official Draw ID for both schema-v1
+    # and schema-v2. Date/session are metadata only and must not allow a refreshed
+    # JSONL snapshot to reintroduce replacement evidence for an immutable TRUE draw.
     observations = [
         row for row in current_observations
-        if "|".join((row.product_id, row.draw_id, row.draw_date, row.draw_slot))
-            not in true_receipts
+        if (row.product_id, row.draw_id) not in true_product_draw_ids
     ] + immutable_true_rows
 
     invalid.extend(latest_vietvudanh_invalid)
@@ -1756,6 +1911,16 @@ def select_latest_raw_window(
             "drawCount": len(ids),
             "latestDrawId": ids[0] if ids else None,
             "oldestDrawId": ids[-1] if ids else None,
+            "contiguousFromLatestDrawCount": latest_contiguous(ids, cap=window_size),
+            "missingDrawIds": [
+                str(value).zfill(5)
+                for value in range(int(ids[0]), int(ids[-1]), -1)
+                if str(value).zfill(5) not in selected_sets[product]
+            ] if len(ids) > 1 else [],
+            "continuityReady": (
+                len(ids) == window_size
+                and latest_contiguous(ids, cap=window_size) == window_size
+            ),
         }
         for product, ids in selected_ids.items()
     }

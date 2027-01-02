@@ -152,6 +152,92 @@ class GitHubAuthenticatedHttpClientTest {
         assertFalse(opened)
     }
 
+
+    @Test
+    fun rejectsRedirectLoopWithoutOpeningRepeatedUrl() {
+        val first = FakeConnection(
+            URL("https://api.github.com/repos/owner/repo/releases/assets/11"),
+            status = 302,
+            headers = mapOf("Location" to "https://github.com/owner/repo/releases/download/tag/pool.zip")
+        )
+        val second = FakeConnection(
+            URL("https://github.com/owner/repo/releases/download/tag/pool.zip"),
+            status = 302,
+            headers = mapOf("Location" to "https://api.github.com/repos/owner/repo/releases/assets/11")
+        )
+        var opened = 0
+        val client = GitHubAuthenticatedHttpClient {
+            opened++
+            if (it.host == "api.github.com") first else second
+        }
+
+        assertTrue(runCatching {
+            client.openGet(
+                "https://api.github.com/repos/owner/repo/releases/assets/11",
+                "ghu_test_token",
+                "application/octet-stream"
+            )
+        }.isFailure)
+        assertEquals(2, opened)
+        assertTrue(first.disconnected)
+        assertTrue(second.disconnected)
+    }
+
+    @Test
+    fun rejectsRedirectContainingUserInfoFragmentOrNonstandardPort() {
+        val unsafeLocations = listOf(
+            "https://user@github.com/owner/repo/releases/download/tag/pool.zip",
+            "https://github.com/owner/repo/releases/download/tag/pool.zip#fragment",
+            "https://github.com:444/owner/repo/releases/download/tag/pool.zip"
+        )
+        unsafeLocations.forEach { location ->
+            val api = FakeConnection(
+                URL("https://api.github.com/repos/owner/repo/releases/assets/11"),
+                status = 302,
+                headers = mapOf("Location" to location)
+            )
+            var opened = 0
+            val client = GitHubAuthenticatedHttpClient {
+                opened++
+                api
+            }
+
+            assertTrue("Expected rejection for $location", runCatching {
+                client.openGet(
+                    "https://api.github.com/repos/owner/repo/releases/assets/11",
+                    "ghu_test_token",
+                    "application/octet-stream"
+                )
+            }.isFailure)
+            assertEquals("Unsafe redirect must not be opened: $location", 1, opened)
+            assertTrue(api.disconnected)
+        }
+    }
+
+    @Test
+    fun rejectsRedirectChainBeyondConfiguredMaximum() {
+        var opened = 0
+        val client = GitHubAuthenticatedHttpClient { url ->
+            opened++
+            FakeConnection(
+                url,
+                status = 302,
+                headers = mapOf(
+                    "Location" to "https://github.com/owner/repo/releases/download/tag/step-$opened.zip"
+                )
+            )
+        }
+
+        assertTrue(runCatching {
+            client.openGet(
+                "https://api.github.com/repos/owner/repo/releases/assets/11",
+                "ghu_test_token",
+                "application/octet-stream"
+            )
+        }.isFailure)
+        assertEquals(6, opened)
+    }
+
     private inline fun <T> HttpURLConnection.useConnection(block: (HttpURLConnection) -> T): T =
         try {
             block(this)

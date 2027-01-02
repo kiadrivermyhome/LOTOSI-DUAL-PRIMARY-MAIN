@@ -122,6 +122,38 @@ class FeatureDatasetContractTest {
     )
 
     @Test
+    fun legacyFeatureArtifactIsNormalizedOnlyInTheInMemoryTrainingView() {
+        val source = snapshot()
+        val legacyDataset = FeatureDataset(
+            datasetId = "",
+            schema = schema(),
+            sourceSnapshotId = source.snapshotId,
+            sourceHistoryFingerprint = source.historyFingerprint,
+            cutoffAt = source.cutoffAt,
+            samples = listOf(
+                FeatureSample(
+                    targetIdentity = DrawIdentity("MEGA_6_45", "1002", secondAt, "EVENING"),
+                    featureCutoffAt = firstAt,
+                    sourceDraws = listOf(
+                        DrawIdentity("MEGA_6_45", "1001", firstAt, "EVENING")
+                    ),
+                    values = listOf(1.25, 2.5)
+                )
+            ),
+            semanticCatalogId = null,
+            formatVersion = 1
+        )
+
+        val trainingView = FeatureDatasetCodec.canonicalizeForTraining(source, legacyDataset)
+
+        assertEquals(1, legacyDataset.formatVersion)
+        assertEquals("1002", legacyDataset.samples.single().targetIdentity.drawId)
+        assertEquals("01002", trainingView.samples.single().targetIdentity.drawId)
+        assertEquals("01001", trainingView.samples.single().sourceDraws.single().drawId)
+        assertTrue(trainingView.formatVersion > legacyDataset.formatVersion)
+    }
+
+    @Test
     fun featureDatasetAndArtifactPayloadLimitsAreAligned() {
         assertEquals(
             FeatureDatasetCodec.MAX_FEATURE_DATASET_BYTES,
@@ -156,6 +188,33 @@ class FeatureDatasetContractTest {
         assertTrue(runCatching { schema(fields = listOf("bad field")) }.isFailure)
         assertTrue(runCatching { schema(fields = emptyList()) }.isFailure)
         assertTrue(runCatching { schema(version = "../v1") }.isFailure)
+    }
+
+    @Test
+    fun newFeatureDatasetCanonicalizesTargetAndEverySourceLineageIdentity() {
+        val source = snapshot()
+        val nonCanonicalSamples = listOf(
+            FeatureSample(
+                targetIdentity = DrawIdentity("MEGA_6_45", "1002", secondAt, "EVENING"),
+                featureCutoffAt = firstAt,
+                sourceDraws = listOf(
+                    DrawIdentity("MEGA_6_45", "1001", firstAt, "EVENING")
+                ),
+                values = listOf(1.25, 2.5),
+                fieldLineage = listOf(
+                    FeatureFieldSourceLineage(
+                        listOf("feature.alpha", "feature.beta"),
+                        listOf(DrawIdentity("MEGA_6_45", "1001", firstAt, "EVENING"))
+                    )
+                )
+            )
+        )
+
+        val dataset = FeatureDatasetCodec.create(source, schema(), nonCanonicalSamples)
+        val sample = dataset.samples.single()
+        assertEquals("01002", sample.targetIdentity.drawId)
+        assertEquals("01001", sample.sourceDraws.single().drawId)
+        assertEquals("01001", sample.fieldLineage.single().sourceDraws.single().drawId)
     }
 
     @Test

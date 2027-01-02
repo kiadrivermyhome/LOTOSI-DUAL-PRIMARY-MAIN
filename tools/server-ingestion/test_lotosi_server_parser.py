@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 import lotosi_server_parser as parser
@@ -43,7 +43,7 @@ def capture(source: str, product: str, *, draw_id="01069", draw_date="2026-12-15
         "MINH_NGOC_NET_VN": "https://xosominhngoc.net.vn/kqxs-lotto-535-ngay-15-12-2026",
         "VIETVUDANH_GITHUB": "https://raw.githubusercontent.com/kiadrivermyhome/LOTOSI-DUAL-PRIMARY-MAIN/main/data/vietvudanh.jsonl",
     }[source]
-    retrieved = datetime(2026, 12, 15, 15, 0, tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
+    retrieved = (parser.slot_anchor_utc(draw_date, slot) + timedelta(minutes=30)).isoformat().replace("+00:00", "Z")
     item = {
         "captureId": f"TEST:{source}:{product}:{parser.sha256(body)}",
         "source": source,
@@ -352,10 +352,14 @@ class ServerParserSchemaTests(unittest.TestCase):
     def test_number_product_schema_matches_kotlin_contract(self):
         mega = parser.number_result("MEGA_6_45", ["01", "05", "10", "14", "35", "45"], None)
         self.assertEqual({"mainNumbers": ["1", "5", "10", "14", "35", "45"], "specialNumber": None}, mega)
-        power = parser.number_result("POWER_6_55", ["02", "08", "09", "11", "28", "37"], "55")
-        self.assertEqual("55", power["specialNumber"])
-        with self.assertRaises(parser.ParseError):
-            parser.number_result("POWER_6_55", ["02", "08", "09", "11", "28", "37"], "37")
+        power = parser.number_result("POWER_6_55", ["02", "08", "09", "11", "28", "37"], None)
+        self.assertEqual(
+            {"mainNumbers": ["2", "8", "9", "11", "28", "37"], "specialNumber": None},
+            power,
+        )
+        # Legacy/provider Jackpot 2 metadata is ignored, never stored in Power payload.
+        legacy_power = parser.number_result("POWER_6_55", ["02", "08", "09", "11", "28", "37"], "55")
+        self.assertEqual(power, legacy_power)
         lotto = parser.number_result("LOTTO_5_35", ["05", "07", "26", "28", "35"], "05")
         self.assertEqual("5", lotto["specialNumber"])  # Lotto bonus may overlap a main number.
         with self.assertRaises(parser.ParseError):
@@ -373,6 +377,11 @@ class ServerParserSchemaTests(unittest.TestCase):
         result = parser.three_digit_result("MAX_3D", groups)
         self.assertEqual(["001", "001"], result["prizeGroups"]["SPECIAL"])
         self.assertEqual("001", result["prizeGroups"]["SPECIAL"][0])
+        ordered = dict(groups)
+        ordered["FIRST"] = ["005", "002", "004", "003"]
+        ordered_result = parser.three_digit_result("MAX_3D", ordered)
+        self.assertEqual(["005", "002", "004", "003"], ordered_result["prizeGroups"]["FIRST"])
+        self.assertEqual(20, sum(len(values) for values in ordered_result["prizeGroups"].values()))
         bad = dict(groups)
         bad["THIRD"] = bad["THIRD"][:-1]
         with self.assertRaises(parser.ParseError):
@@ -391,6 +400,69 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual({"XSKT_COM_VN", "MINH_CHINH"}, set(audit.agreeing_sources))
         self.assertEqual("01069", audit.draw_id)
         self.assertEqual("DAY_13", audit.draw_slot)
+
+    def test_two_of_four_rule_and_exact_result_shape_apply_to_all_five_products(self):
+        fixtures = {
+            "MEGA_6_45": {
+                "mainNumbers": ["1", "5", "10", "14", "35", "40"],
+                "specialNumber": None,
+            },
+            "POWER_6_55": {
+                "mainNumbers": ["1", "5", "10", "14", "35", "54"],
+                "specialNumber": None,
+            },
+            "LOTTO_5_35": {
+                "mainNumbers": ["1", "5", "10", "14", "35"],
+                "specialNumber": "9",
+            },
+            "MAX_3D": {"prizeGroups": {
+                "SPECIAL": ["001", "002"],
+                "FIRST": ["003", "004", "005", "006"],
+                "SECOND": ["007", "008", "009", "010", "011", "012"],
+                "THIRD": ["013", "014", "015", "016", "017", "018", "019", "020"],
+            }},
+            "MAX_3D_PRO": {"prizeGroups": {
+                "SPECIAL": ["101", "102"],
+                "FIRST": ["103", "104", "105", "106"],
+                "SECOND": ["107", "108", "109", "110", "111", "112"],
+                "THIRD": ["113", "114", "115", "116", "117", "118", "119", "120"],
+            }},
+        }
+        for product, result in fixtures.items():
+            with self.subTest(product=product):
+                rows = []
+                for source in ("XSKT_COM_VN", "MINH_CHINH"):
+                    item, candidate, body = capture(
+                        source,
+                        product,
+                        draw_id="01069",
+                        slot="DAY_13" if product == "LOTTO_5_35" else "EVENING",
+                        result=result,
+                    )
+                    rows.append(parser.build_observation(item, candidate, body))
+                audit = parser.verify_reconciliation(rows)[0]
+                self.assertEqual("TRUE", audit.status)
+                self.assertEqual("01069", audit.draw_id)
+                self.assertEqual({"XSKT_COM_VN", "MINH_CHINH"}, set(audit.agreeing_sources))
+                self.assertEqual(result, audit.result)
+
+    def test_two_of_four_result_quorum_does_not_require_metadata_quorum(self):
+        rows = []
+        for source, day, slot in (
+            ("XSKT_COM_VN", "2026-12-15", "DAY_13"),
+            ("MINH_CHINH", "2026-12-15", "NIGHT_21"),
+        ):
+            item, candidate, body = capture(source, "LOTTO_5_35", draw_date=day, slot=slot)
+            rows.append(parser.build_observation(item, candidate, body))
+        audits = parser.verify_reconciliation(rows)
+        self.assertEqual(1, len(audits))
+        audit = audits[0]
+        self.assertEqual("01069", audit.draw_id)
+        self.assertEqual("TRUE", audit.status)
+        self.assertEqual({"XSKT_COM_VN", "MINH_CHINH"}, set(audit.agreeing_sources))
+        self.assertEqual("TRUE", audit.metadata_status)
+        self.assertIn(audit.draw_date, {"2026-12-15"})
+        self.assertIn(audit.draw_slot, {"DAY_13", "NIGHT_21"})
 
     def _assert_vietvudanh_pair_is_true(self, html_source):
         product = "MEGA_6_45"
@@ -429,6 +501,108 @@ class ServerParserSchemaTests(unittest.TestCase):
 
     def test_vietvudanh_plus_xskt_reaches_two_of_four_true(self):
         self._assert_vietvudanh_pair_is_true("XSKT_COM_VN")
+
+    def test_two_of_four_result_match_is_sufficient_when_metadata_disagrees(self):
+        rows = []
+        for source, day, slot in (
+            ("XSKT_COM_VN", "2026-12-15", "DAY_13"),
+            ("MINH_CHINH", "2026-12-15", "DAY_13"),
+            ("MINH_NGOC_NET_VN", "2026-12-15", "NIGHT_21"),
+        ):
+            item, candidate, body = capture(source, "LOTTO_5_35", draw_date=day, slot=slot)
+            rows.append(parser.build_observation(item, candidate, body))
+        audit = parser.verify_reconciliation(rows)[0]
+        self.assertEqual("TRUE", audit.status)
+        self.assertEqual("TRUE", audit.metadata_status)
+        self.assertEqual({"XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN"}, set(audit.agreeing_sources))
+        self.assertIn(audit.draw_slot, {"DAY_13", "NIGHT_21"})
+        self.assertEqual((), audit.metadata_agreeing_sources)
+    def test_receipt_is_draw_id_scoped_and_fingerprints_metadata_variants(self):
+        rows = []
+        for source, day, slot in (
+            ("XSKT_COM_VN", "2026-12-15", "DAY_13"),
+            ("MINH_CHINH", "2026-12-16", "NIGHT_21"),
+        ):
+            item, candidate, body = capture(source, "LOTTO_5_35", draw_date=day, slot=slot)
+            rows.append(parser.build_observation(item, candidate, body))
+        manifest = raw_lake.empty_manifest()
+        audits, stats = parser.verify_with_persisted_receipts(rows, manifest)
+        self.assertEqual(1, len(audits))
+        self.assertEqual("TRUE", audits[0].status)
+        self.assertEqual("TRUE", audits[0].metadata_status)
+        self.assertEqual(1, len(manifest["verificationReceipts"]))
+        receipt_key, receipt = next(iter(manifest["verificationReceipts"].items()))
+        self.assertEqual(2, receipt["schemaVersion"])
+        self.assertEqual("LOTTO_5_35|01069", receipt_key)
+        self.assertEqual({"productId": "LOTTO_5_35", "drawId": "01069"}, receipt["identity"])
+        self.assertEqual({"XSKT_COM_VN", "MINH_CHINH"}, set(receipt["evidenceFingerprint"]))
+        replayed, replay_stats = parser.verify_with_persisted_receipts(rows, manifest)
+        self.assertEqual(1, len(replayed))
+        self.assertEqual("TRUE", replayed[0].metadata_status)
+        self.assertEqual(1, replay_stats["receiptReusedCount"])
+
+    def test_schema_v1_receipt_is_read_without_rewriting_legacy_bytes(self):
+        item, candidate, body = capture("XSKT_COM_VN", "LOTTO_5_35")
+        row = parser.build_observation(item, candidate, body)
+        manifest = raw_lake.empty_manifest()
+        first, _ = parser.verify_with_persisted_receipts([row], manifest)
+        self.assertEqual("PENDING", first[0].status)
+
+        current_key, current = next(iter(manifest["verificationReceipts"].items()))
+        legacy = dict(current)
+        legacy["schemaVersion"] = 1
+        legacy["identity"] = {
+            "productId": first[0].product_id,
+            "drawId": first[0].draw_id,
+            "drawDate": first[0].draw_date,
+            "drawSlot": first[0].draw_slot,
+        }
+        legacy_core = {name: value for name, value in legacy.items() if name != "receiptSha256"}
+        legacy["receiptSha256"] = parser._json_sha256(legacy_core)
+        legacy_key = parser._legacy_audit_identity_key(first[0])
+        manifest["verificationReceipts"] = {legacy_key: legacy}
+        legacy_snapshot = json.dumps(legacy, sort_keys=True)
+
+        replayed, stats = parser.verify_with_persisted_receipts([row], manifest)
+        self.assertEqual("PENDING", replayed[0].status)
+        self.assertEqual(1, stats["receiptReusedCount"])
+        self.assertEqual({legacy_key}, set(manifest["verificationReceipts"]))
+        self.assertEqual(legacy_snapshot, json.dumps(manifest["verificationReceipts"][legacy_key], sort_keys=True))
+        self.assertEqual(legacy_key, parser._legacy_audit_identity_key(replayed[0]))
+
+    def test_multiple_schema_v1_aliases_are_preserved_and_not_collapsed(self):
+        rows = []
+        for source in ("XSKT_COM_VN", "MINH_CHINH"):
+            item, candidate, body = capture(source, "LOTTO_5_35")
+            rows.append(parser.build_observation(item, candidate, body))
+        manifest = raw_lake.empty_manifest()
+        audits, _ = parser.verify_with_persisted_receipts(rows, manifest)
+        audit = audits[0]
+        base = next(iter(manifest["verificationReceipts"].values()))
+        aliases = {}
+        for day, slot in (("2026-12-15", "DAY_13"), ("2026-12-16", "NIGHT_21")):
+            legacy = dict(base)
+            legacy["schemaVersion"] = 1
+            legacy_audit = dict(base["audit"])
+            legacy_audit["draw_date"] = day
+            legacy_audit["draw_slot"] = slot
+            legacy["audit"] = legacy_audit
+            legacy["identity"] = {
+                "productId": audit.product_id,
+                "drawId": audit.draw_id,
+                "drawDate": day,
+                "drawSlot": slot,
+            }
+            legacy_core = {name: value for name, value in legacy.items() if name != "receiptSha256"}
+            legacy["receiptSha256"] = parser._json_sha256(legacy_core)
+            aliases[parser._legacy_audit_identity_key(parser._audit_from_receipt(legacy))] = legacy
+        manifest["verificationReceipts"] = aliases
+
+        replayed, stats = parser.verify_with_persisted_receipts(rows, manifest)
+        self.assertEqual(2, len(replayed))
+        self.assertEqual(2, stats["receiptReusedCount"])
+        self.assertEqual(2, len(manifest["verificationReceipts"]))
+        self.assertEqual(2, len({parser._legacy_audit_identity_key(a) for a in replayed}))
 
     def test_vietvudanh_plus_minh_chinh_reaches_two_of_four_true(self):
         self._assert_vietvudanh_pair_is_true("MINH_CHINH")
@@ -1019,7 +1193,7 @@ class ServerParserSchemaTests(unittest.TestCase):
                 records=[], invalid=[], audits=audits, metadata=metadata,
                 output_dir=Path(temp), now_utc=before_publication,
             )
-        stream = report["streams"]["MAX_3D::EVENING"]
+        stream = report["streams"]["MAX_3D"]
         self.assertEqual("01001", stream["latestObservedDrawId"])
         self.assertEqual("01000", stream["latestDueDrawId"])
         self.assertEqual("01000", stream["latestTrueDrawId"])
@@ -1033,7 +1207,7 @@ class ServerParserSchemaTests(unittest.TestCase):
                 records=[], invalid=[], audits=audits, metadata=metadata,
                 output_dir=Path(temp), now_utc=after_publication,
             )
-        due_stream = due_report["streams"]["MAX_3D::EVENING"]
+        due_stream = due_report["streams"]["MAX_3D"]
         self.assertEqual("01001", due_stream["latestDueDrawId"])
         self.assertEqual("PENDING", due_stream["latestDueStatus"])
         self.assertEqual(0, due_stream["latestContiguousTrueDrawCount"])
@@ -1082,7 +1256,7 @@ class ServerParserSchemaTests(unittest.TestCase):
                 records=[], invalid=[], audits=audits, metadata=metadata,
                 output_dir=Path(temp), now_utc=before_publication,
             )
-        stream = report["streams"]["LOTTO_5_35::ALL_SESSIONS"]
+        stream = report["streams"]["LOTTO_5_35"]
         self.assertEqual("01001", stream["latestObservedDrawId"])
         self.assertEqual("01000", stream["latestDueDrawId"])
         self.assertEqual(161, stream["latestContiguousTrueDrawCount"])
@@ -1095,7 +1269,7 @@ class ServerParserSchemaTests(unittest.TestCase):
                 records=[], invalid=[], audits=audits, metadata=metadata,
                 output_dir=Path(temp), now_utc=after_publication,
             )
-        due_stream = due_report["streams"]["LOTTO_5_35::ALL_SESSIONS"]
+        due_stream = due_report["streams"]["LOTTO_5_35"]
         self.assertEqual("01001", due_stream["latestDueDrawId"])
         self.assertEqual("PENDING", due_stream["latestDueStatus"])
         self.assertEqual(0, due_stream["latestContiguousTrueDrawCount"])
@@ -1159,6 +1333,35 @@ class ServerParserSchemaTests(unittest.TestCase):
         self.assertEqual(7, metadata["oldDrawsExcludedFromActiveWindow"])
         self.assertEqual(["01301"], [row["drawId"] for row in selected_invalid])
 
+    def test_raw_window_preserves_all_provider_and_lotto_session_observations_for_retained_draw_id(self):
+        rows = []
+        sources = (
+            "XSKT_COM_VN",
+            "MINH_CHINH",
+            "MINH_NGOC_NET_VN",
+            "VIETVUDANH_GITHUB",
+        )
+        for source in sources:
+            for slot in ("DAY_13", "NIGHT_21"):
+                item, candidate, body = capture(
+                    source, "LOTTO_5_35", draw_id="01069",
+                    draw_date="2026-12-15", slot=slot,
+                )
+                rows.append(parser.build_observation(item, candidate, body))
+
+        selected, selected_invalid, metadata = parser.select_latest_raw_window(
+            rows, [], {"observedDrawIdsByProduct": {}}
+        )
+
+        self.assertEqual([], selected_invalid)
+        self.assertEqual(8, len(selected))
+        self.assertEqual({"01069"}, {row.draw_id for row in selected})
+        self.assertEqual(set(sources), {row.source for row in selected})
+        self.assertEqual({"DAY_13", "NIGHT_21"}, {row.draw_slot for row in selected})
+        self.assertEqual("LOTTO_5_35", {row.product_id for row in selected}.pop())
+        self.assertEqual(1, metadata["rawDrawWindow"]["LOTTO_5_35"]["drawCount"])
+        self.assertEqual("01069", metadata["rawDrawWindow"]["LOTTO_5_35"]["latestDrawId"])
+
     def test_161_true_window_must_start_at_latest_provider_observed_draw_id(self):
         true_ids = [str(value).zfill(5) for value in range(1000, 839, -1)]
         self.assertEqual(161, parser.contiguous_true_from_latest_observed("01000", true_ids))
@@ -1194,7 +1397,7 @@ class ServerParserSchemaTests(unittest.TestCase):
                 metadata={"observedDrawIdsByProduct": {"LOTTO_5_35": ["01001"]}},
                 output_dir=Path(temp),
             )
-        stream = report["streams"]["LOTTO_5_35::ALL_SESSIONS"]
+        stream = report["streams"]["LOTTO_5_35"]
         self.assertEqual(161, stream["trueDrawCount"])
         self.assertEqual("01001", stream["latestObservedDrawId"])
         self.assertEqual("01000", stream["latestDueDrawId"])
@@ -1233,12 +1436,70 @@ class ServerParserSchemaTests(unittest.TestCase):
                 records=[], invalid=rejected, audits=audits,
                 metadata={"observedDrawIdsByProduct": {}}, output_dir=Path(temp),
             )
-        stream = report["streams"]["LOTTO_5_35::ALL_SESSIONS"]
+        stream = report["streams"]["LOTTO_5_35"]
         self.assertEqual("01001", stream["latestObservedDrawId"])
         self.assertEqual("01000", stream["latestDueDrawId"])
         self.assertEqual(161, stream["latestContiguousTrueDrawCount"])
         self.assertEqual(["01001"], stream["unclassifiedLatestObservedDrawIds"])
         self.assertFalse(stream["quorumWindowReady"])
+
+
+    def test_raw_window_continuity_reports_complete_200_without_synthesizing_records(self):
+        rows = []
+        for value in range(1300, 1100, -1):
+            item, candidate, body = capture(
+                "XSKT_COM_VN", "MEGA_6_45", draw_id=str(value).zfill(5),
+                draw_date="2026-12-15", slot="EVENING",
+            )
+            rows.append(parser.build_observation(item, candidate, body))
+
+        selected, invalid, metadata = parser.select_latest_raw_window(rows, [], {})
+        audit = metadata["rawDrawWindow"]["MEGA_6_45"]
+        self.assertEqual(200, audit["drawCount"])
+        self.assertEqual(200, audit["contiguousFromLatestDrawCount"])
+        self.assertEqual([], audit["missingDrawIds"])
+        self.assertTrue(audit["continuityReady"])
+        self.assertEqual(200, len(selected))
+        self.assertEqual([], invalid)
+
+    def test_raw_window_continuity_reports_gap_without_fabricating_draw(self):
+        rows = []
+        for value in range(1300, 1099, -1):
+            if value == 1200:
+                continue
+            item, candidate, body = capture(
+                "XSKT_COM_VN", "MEGA_6_45", draw_id=str(value).zfill(5),
+                draw_date="2026-12-15", slot="EVENING",
+            )
+            rows.append(parser.build_observation(item, candidate, body))
+
+        selected, invalid, metadata = parser.select_latest_raw_window(rows, [], {})
+        audit = metadata["rawDrawWindow"]["MEGA_6_45"]
+        self.assertEqual(200, audit["drawCount"])
+        self.assertEqual(100, audit["contiguousFromLatestDrawCount"])
+        self.assertEqual(["01200"], audit["missingDrawIds"])
+        self.assertFalse(audit["continuityReady"])
+        self.assertEqual(200, len(selected))
+        self.assertNotIn("01200", {row.draw_id for row in selected})
+        self.assertEqual([], invalid)
+
+    def test_raw_window_with_fewer_than_200_contiguous_ids_is_not_ready(self):
+        rows = []
+        for value in range(1300, 1101, -1):
+            item, candidate, body = capture(
+                "XSKT_COM_VN", "MEGA_6_45", draw_id=str(value).zfill(5),
+                draw_date="2026-12-15", slot="EVENING",
+            )
+            rows.append(parser.build_observation(item, candidate, body))
+
+        selected, invalid, metadata = parser.select_latest_raw_window(rows, [], {})
+        audit = metadata["rawDrawWindow"]["MEGA_6_45"]
+        self.assertEqual(199, audit["drawCount"])
+        self.assertEqual(199, audit["contiguousFromLatestDrawCount"])
+        self.assertEqual([], audit["missingDrawIds"])
+        self.assertFalse(audit["continuityReady"])
+        self.assertEqual(199, len(selected))
+        self.assertEqual([], invalid)
 
 
 if __name__ == "__main__":

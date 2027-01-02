@@ -26,12 +26,14 @@ data class GitHubDataPoolManifest(
     val streamCounts: Map<String, Int>
 ) {
     companion object {
+        // B1.7 manifest stream identity is product-scoped. Lotto remains one
+        // ALL_SESSIONS stream; DAY_13/NIGHT_21 are draw metadata, not stream keys.
         private val REQUIRED_STREAMS = setOf(
-            "POWER_6_55::EVENING",
-            "MAX_3D_PRO::EVENING",
-            "MEGA_6_45::EVENING",
-            "MAX_3D::EVENING",
-            "LOTTO_5_35::ALL_SESSIONS"
+            "POWER_6_55",
+            "MAX_3D_PRO",
+            "MEGA_6_45",
+            "MAX_3D",
+            "LOTTO_5_35"
         )
         private val ACTIVE_SOURCES = setOf("XSKT_COM_VN", "MINH_CHINH", "MINH_NGOC_NET_VN", "VIETVUDANH_GITHUB")
         private val SHA256 = Regex("[a-f0-9]{64}")
@@ -42,7 +44,7 @@ data class GitHubDataPoolManifest(
             val manifestVersion = json.optInt("formatVersion", -1)
             require(manifestVersion in 1..3) { "Unsupported LOTOSI data-pool manifest version." }
             require(json.optString("status") == "READY") { "GitHub data pool is not marked READY." }
-            require(json.optInt("databaseSchemaVersion", -1) == 3) { "Data-pool SQLite schema is incompatible." }
+            require(json.optInt("databaseSchemaVersion", -1) == 5) { "Data-pool SQLite schema is incompatible." }
             // RAW is a rolling intake window. Canonical History is append-only
             // and may exceed 200 because it accumulates verified device/GitHub history.
             require(json.optInt("maximumRawDrawsPerStream", -1) == 200) {
@@ -125,7 +127,7 @@ data class GitHubDataPoolManifest(
 
             return GitHubDataPoolManifest(
                 sourceCommitSha = sourceCommit,
-                databaseSchemaVersion = 3,
+                databaseSchemaVersion = 5,
                 minimumDrawsPerStream = 161,
                 totalCanonicalRecords = totalRecords,
                 totalEvidenceReferences = totalEvidence,
@@ -193,9 +195,9 @@ class GitHubDataPoolBootstrapper(
         val release = try {
             fetchCurrentRelease(accessToken)
         } catch (error: java.io.IOException) {
-            if (error.message.orEmpty().contains("HTTP 404")) {
-                return GitHubDataPoolInstallResult.NoPublishedPool
-            }
+            // GitHub deliberately returns 404 for private resources when the
+            // caller is anonymous or lacks repository access. Never collapse
+            // that authorization failure into "no published Data Pool".
             throw explainGitHubAccessFailure(error, accessToken)
         }
 
@@ -203,7 +205,11 @@ class GitHubDataPoolBootstrapper(
         require(manifestAsset.size in 1..MAX_MANIFEST_BYTES.toLong()) {
             "GitHub data-pool manifest asset has an invalid size."
         }
-        val manifestBytes = fetchReleaseAssetBytes(manifestAsset.id, accessToken, MAX_MANIFEST_BYTES)
+        val manifestBytes = try {
+            fetchReleaseAssetBytes(manifestAsset.id, accessToken, MAX_MANIFEST_BYTES)
+        } catch (error: java.io.IOException) {
+            throw explainGitHubAccessFailure(error, accessToken)
+        }
         val manifest = GitHubDataPoolManifest.parse(
             JSONObject(manifestBytes.toString(Charsets.UTF_8))
         )

@@ -1,6 +1,9 @@
 package com.lotosi.app.data
 
 import com.lotosi.app.domain.DrawIdentity
+import com.lotosi.app.domain.DrawIdSequenceAuditor
+import com.lotosi.app.domain.LotteryProduct
+import com.lotosi.app.domain.LOTOSITime
 import com.lotosi.app.domain.LotteryResultPayload
 import com.lotosi.app.domain.SourceObservation
 import org.json.JSONArray
@@ -12,9 +15,9 @@ import java.time.LocalDate
 /**
  * Strict reader for VietVuDanh's published NDJSON history files.
  *
- * It parses source facts only. A row becomes a source observation only after
- * the app binds it to an exact identity (including the actual Lotto session)
- * independently observed in another approved provider index.
+ * It parses source facts only. A row's Draw ID is the official mã kỳ. A row
+ * becomes a source observation only after its date and, for Lotto, its actual
+ * session are bound to independently observed metadata from another provider.
  */
 object VietVuDanhJsonlParser {
     const val SOURCE_URL_BASE =
@@ -64,8 +67,8 @@ object VietVuDanhJsonlParser {
             } catch (error: Exception) {
                 throw IllegalArgumentException("VietVuDanh line ${index + 1} has an invalid ISO date.", error)
             }
-            require(seen.add("$drawId|$date")) {
-                "VietVuDanh repeats draw identity $drawId on $date."
+            require(seen.add(drawId)) {
+                "VietVuDanh repeats the official natural Draw ID $drawId, even if its date differs."
             }
             val result = json.opt("result")
             val payload = when (productId) {
@@ -87,15 +90,72 @@ object VietVuDanhJsonlParser {
         return records.sortedBy { it.drawId.toLong() }.takeLast(200)
     }
 
-    fun toCapture(record: Record, identity: DrawIdentity, retrievedAt: Instant): PrimarySourceCapture {
-        require(identity.productId == record.productId && identity.drawId == record.drawId)
-        require(identity.drawAt.atZone(com.lotosi.app.domain.LOTOSITime.zoneId).toLocalDate() == record.drawDate)
-        val sourceUrl = urlFor(record.productId)
+    fun bindToKnownIdentity(
+        record: Record,
+        knownIdentities: List<DrawIdentity>,
+        retrievedAt: Instant,
+        sourceUrl: String = urlFor(record.productId),
+        requestedUrl: String = sourceUrl,
+        httpStatusCode: Int = 200,
+        responseHeaders: Map<String, String> = mapOf("content-type" to "application/x-ndjson")
+    ): PrimarySourceCapture? {
+        val sameNaturalId = knownIdentities.filter {
+            it.productId == record.productId && it.drawId == record.drawId
+        }.distinct()
+        // One provider's conflicting date/session identities for a natural Draw
+        // ID must not be resolved by choosing whichever one matches this JSONL date.
+        val identity = when {
+            sameNaturalId.size == 1 -> sameNaturalId.single().takeIf {
+                it.drawAt.atZone(LOTOSITime.zoneId).toLocalDate() == record.drawDate
+            } ?: return null
+            sameNaturalId.isNotEmpty() -> return null
+            else -> {
+                val product = LotteryProduct.entries.singleOrNull {
+                    it.productId == record.productId
+                } ?: return null
+                val slot = product.drawSlots.singleOrNull() ?: return null
+                DrawIdentity(
+                    productId = record.productId,
+                    drawId = record.drawId,
+                    drawAt = record.drawDate.atTime(slot.windowStart)
+                        .atZone(LOTOSITime.zoneId).toInstant(),
+                    drawSlot = slot.slotId
+                )
+            }
+        }
+        return toCapture(
+            record = record,
+            identity = identity,
+            retrievedAt = retrievedAt,
+            sourceUrl = sourceUrl,
+            requestedUrl = requestedUrl,
+            httpStatusCode = httpStatusCode,
+            responseHeaders = responseHeaders
+        )
+    }
+
+    fun toCapture(
+        record: Record,
+        identity: DrawIdentity,
+        retrievedAt: Instant,
+        sourceUrl: String = urlFor(record.productId),
+        requestedUrl: String = sourceUrl,
+        httpStatusCode: Int = 200,
+        responseHeaders: Map<String, String> = mapOf("content-type" to "application/x-ndjson")
+    ): PrimarySourceCapture {
+        require(identity.productId == record.productId)
+        require(identity.officialDrawCode == DrawIdSequenceAuditor.canonicalDrawId(record.drawId)) {
+            "VietVuDanh record does not match the official product-scoped mã kỳ."
+        }
+        require(identity.drawAt.atZone(com.lotosi.app.domain.LOTOSITime.zoneId).toLocalDate() == record.drawDate) {
+            "VietVuDanh date metadata does not match the independently resolved draw date."
+        }
+        val boundIdentity = identity.copy(drawId = requireNotNull(identity.officialDrawCode))
         val digest = sha256(record.rawLine)
         return PrimarySourceCapture(
             observation = SourceObservation(
                 source = PrimarySource.VIETVUDANH_GITHUB,
-                identity = identity,
+                identity = boundIdentity,
                 normalizedResult = record.normalizedResult,
                 retrievedAt = retrievedAt,
                 parserVersion = "vietvudanh-ndjson-v1",
@@ -104,9 +164,9 @@ object VietVuDanhJsonlParser {
             sourceUrl = sourceUrl,
             rawEvidence = record.rawLine,
             payload = record.payload,
-            requestedUrl = sourceUrl,
-            httpStatusCode = 200,
-            responseHeaders = mapOf("content-type" to "application/x-ndjson"),
+            requestedUrl = requestedUrl,
+            httpStatusCode = httpStatusCode,
+            responseHeaders = responseHeaders.toMap(),
             visibleDrawIds = listOf(record.drawId)
         )
     }

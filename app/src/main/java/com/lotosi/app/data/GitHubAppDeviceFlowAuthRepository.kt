@@ -40,7 +40,9 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
     val isConfigured: Boolean
         get() = BuildConfig.GITHUB_APP_CLIENT_ID.isNotBlank()
 
-    fun isAuthorized(): Boolean = tokenStore.read() != null
+    fun isAuthorized(): Boolean = tokenStore.read()?.let {
+        isGitHubTokenRecoverable(it, System.currentTimeMillis())
+    } == true
 
     suspend fun startDeviceAuthorization(): GitHubDeviceAuthorization = withContext(Dispatchers.IO) {
         requireConfigured()
@@ -110,8 +112,9 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
         if (current.accessExpiresAtEpochMs > System.currentTimeMillis() + TOKEN_REFRESH_SKEW_MS) {
             return@withContext current.accessToken
         }
-        val refreshToken = current.refreshToken ?: return@withContext null
-        if (current.refreshExpiresAtEpochMs?.let { it <= System.currentTimeMillis() } == true) {
+        val refreshToken = current.refreshToken
+        if (refreshToken.isNullOrBlank() ||
+            current.refreshExpiresAtEpochMs?.let { it <= System.currentTimeMillis() } == true) {
             tokenStore.clear()
             return@withContext null
         }
@@ -161,23 +164,24 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
     }
 
     private fun postQuery(url: String, values: Map<String, String>): JSONObject {
-        val encoded = values.entries.joinToString("&") { (key, value) ->
-            encode(key) + "=" + encode(value)
+        val requestUri = java.net.URI(url)
+        require(requestUri.scheme == "https" && requestUri.host == "github.com" &&
+            requestUri.rawUserInfo == null && requestUri.rawQuery == null && requestUri.rawFragment == null) {
+            "GitHub authorization requests must use an approved HTTPS endpoint."
         }
-        val requestUrl = "$url?$encoded"
-        val requestUri = java.net.URI(requestUrl)
-        require(requestUri.scheme == "https" && requestUri.host == "github.com") {
-            "GitHub authorization requests must use the official HTTPS host."
-        }
-        val connection = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
+        val requestBody = encodeGitHubFormBody(values).toByteArray(Charsets.UTF_8)
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
-            doOutput = false
+            doOutput = true
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
             setRequestProperty("User-Agent", "LOTOSI-Android")
+            setFixedLengthStreamingMode(requestBody.size)
         }
         try {
+            connection.outputStream.use { it.write(requestBody) }
             val status = connection.responseCode
             val stream = if (status in 200..299) {
                 connection.inputStream
@@ -190,8 +194,6 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
             connection.disconnect()
         }
     }
-    private fun encode(value: String): String =
-        URLEncoder.encode(value, Charsets.UTF_8.name())
 
     private companion object {
         const val DEVICE_CODE_URL = "https://github.com/login/device/code"
@@ -203,6 +205,12 @@ class GitHubAppDeviceFlowAuthRepository(context: Context) {
         const val TOKEN_REFRESH_SKEW_MS = 60_000L
     }
 }
+
+internal fun encodeGitHubFormBody(values: Map<String, String>): String =
+    values.entries.joinToString("&") { (key, value) ->
+        URLEncoder.encode(key, Charsets.UTF_8.name()) + "=" +
+            URLEncoder.encode(value, Charsets.UTF_8.name())
+    }
 
 private class GitHubDeviceTokenStore(context: Context) {
     private val preferences = context.getSharedPreferences(
@@ -277,4 +285,11 @@ private class GitHubDeviceTokenStore(context: Context) {
         const val GCM_IV_BYTES = 12
         const val GCM_TAG_BITS = 128
     }
+}
+
+
+internal fun isGitHubTokenRecoverable(token: GitHubUserToken, nowEpochMs: Long): Boolean {
+    if (token.accessExpiresAtEpochMs > nowEpochMs) return true
+    if (token.refreshToken.isNullOrBlank()) return false
+    return token.refreshExpiresAtEpochMs?.let { it > nowEpochMs } ?: true
 }

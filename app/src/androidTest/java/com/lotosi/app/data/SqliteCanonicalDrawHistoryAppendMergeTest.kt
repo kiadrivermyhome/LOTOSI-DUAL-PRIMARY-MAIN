@@ -62,6 +62,36 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
 
 
     @Test
+    fun appendMergeCanonicalizesLegacyUnpaddedDrawIdsAndEvidenceLinks() {
+        createSnapshot(listOf(draw("1437", 1_800_000_000_000L)))
+
+        val merged = repository.appendOnlyMergeFromSnapshot(snapshot)
+
+        assertEquals(1, merged.canonicalRecordsAdded)
+        assertEquals(2, merged.evidenceReferencesAdded)
+        assertEquals("01437", repository.readHistory().single().identity.drawId)
+
+        val storedDrawIds = repository.writableDatabase.rawQuery(
+            "SELECT draw_id FROM canonical_draws",
+            null
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.getString(0))
+            }
+        }
+        val storedEvidenceIds = repository.writableDatabase.rawQuery(
+            "SELECT DISTINCT draw_id FROM canonical_draw_evidence",
+            null
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.getString(0))
+            }
+        }
+        assertEquals(listOf("01437"), storedDrawIds)
+        assertEquals(listOf("01437"), storedEvidenceIds)
+    }
+
+    @Test
     fun appendsGitHubSupersetToExistingLocalHistoryWithoutReplacingOlderRows() {
         val existing = draw("01600", 1_800_000_000_000L)
         insertRows(repository.writableDatabase, listOf(existing))
@@ -184,7 +214,7 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
             database.setForeignKeyConstraintsEnabled(true)
             createSchema(database)
             insertRows(database, draws)
-            database.execSQL("PRAGMA user_version = 3")
+            database.execSQL("PRAGMA user_version = 5")
         }
     }
 
@@ -201,7 +231,7 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
                 payload_data TEXT NOT NULL,
                 verification_status TEXT NOT NULL CHECK (verification_status = 'TRUE'),
                 saved_at_epoch_ms INTEGER,
-                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                PRIMARY KEY (product_id, draw_id)
             )
             """.trimIndent()
         )
@@ -214,9 +244,9 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
                 draw_slot TEXT NOT NULL,
                 source_id TEXT NOT NULL,
                 evidence_sha256 TEXT NOT NULL CHECK (length(evidence_sha256) = 64),
-                PRIMARY KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot, source_id),
-                FOREIGN KEY (product_id, draw_id, draw_at_epoch_ms, draw_slot)
-                    REFERENCES canonical_draws(product_id, draw_id, draw_at_epoch_ms, draw_slot)
+                PRIMARY KEY (product_id, draw_id, source_id),
+                FOREIGN KEY (product_id, draw_id)
+                    REFERENCES canonical_draws(product_id, draw_id)
                     ON DELETE RESTRICT
             )
             """.trimIndent()
@@ -227,8 +257,8 @@ class SqliteCanonicalDrawHistoryAppendMergeTest {
                 attempt_id TEXT PRIMARY KEY NOT NULL,
                 product_id TEXT NOT NULL,
                 draw_id TEXT NOT NULL,
-                draw_at_epoch_ms INTEGER NOT NULL,
-                draw_slot TEXT NOT NULL,
+                draw_at_epoch_ms INTEGER,
+                draw_slot TEXT,
                 evaluated_at_iso TEXT NOT NULL,
                 verification_status TEXT,
                 training_eligible INTEGER NOT NULL CHECK (training_eligible IN (0, 1)),

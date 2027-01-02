@@ -38,21 +38,23 @@ data class VerifiedPoolRecord internal constructor(
             require(evidenceRecordIds.values.all { it.matches(Regex("[a-f0-9]{64}")) }) {
                 "Every source evidence reference must be a SHA-256 content ID."
             }
-            require(DrawIdSequenceAuditor.isNaturalDrawId(identity.drawId)) {
-                "Provider draw ID must be a positive natural-number code."
-            }
-            require(payload.productId == identity.productId) {
+            val canonicalDrawId = DrawIdSequenceAuditor.parseDrawIdInput(identity.drawId)
+                ?: throw IllegalArgumentException(
+                    "Provider draw ID must be a positive natural-number code."
+                )
+            val canonicalIdentity = identity.copy(drawId = canonicalDrawId)
+            require(payload.productId == canonicalIdentity.productId) {
                 "Payload product does not match draw identity."
             }
             require(LotteryResultPayloadValidator.validate(payload) == PayloadValidation.Valid) {
                 "Payload schema validation failed."
             }
-            val pool = requireNotNull(LotteryDataPool.forProduct(identity.productId)) {
+            val pool = requireNotNull(LotteryDataPool.forProduct(canonicalIdentity.productId)) {
                 "No data pool is configured for this product."
             }
             return VerifiedPoolRecord(
                 pool = pool,
-                identity = identity,
+                identity = canonicalIdentity,
                 payload = payload,
                 verification = verification,
                 evidenceRecordIds = evidenceRecordIds.toMap()

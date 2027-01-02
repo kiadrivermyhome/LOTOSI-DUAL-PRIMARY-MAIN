@@ -110,7 +110,6 @@ object DatasetSnapshotCodec {
         cutoffAt: Instant,
         draws: List<DatasetSnapshotDraw>
     ): DatasetSnapshot {
-        validateContent(productId, poolId, drawSlot, cutoffAt, draws)?.let { error(it) }
         val immutableDraws = draws.map { draw ->
             val payload = when (val original = draw.payload) {
                 is LotteryResultPayload.NumberDraw -> original.copy(mainNumbers = original.mainNumbers.toList())
@@ -119,10 +118,14 @@ object DatasetSnapshotCodec {
                 )
             }
             draw.copy(
+                // Normalize provider input, including a display-only # prefix,
+                // before any snapshot selection, validation or persistence.
+                identity = draw.identity.canonicalized(),
                 payload = payload,
                 evidenceRecordIdsBySource = draw.evidenceRecordIdsBySource.toSortedMap()
             )
         }
+        validateContent(productId, poolId, drawSlot, cutoffAt, immutableDraws)?.let { error(it) }
         val fingerprint = sha256(encodeHistory(productId, poolId, drawSlot, immutableDraws))
         val snapshotBytes = encodeSnapshotPayload(productId, poolId, drawSlot, cutoffAt, fingerprint, immutableDraws)
         return DatasetSnapshot(
@@ -196,13 +199,42 @@ object DatasetSnapshotCodec {
             require(count in 1..MAX_DRAW_COUNT) { "Dataset snapshot draw count is invalid." }
             val draws = List(count) { readDraw(input) }
             require(input.read() == -1) { "Trailing bytes in dataset snapshot." }
-            create(productId, poolId, drawSlot, cutoffAt, draws).also {
-                require(it.historyFingerprint == storedFingerprint) {
-                    "Dataset snapshot history fingerprint failed verification."
+            val hasLegacyDrawIdPadding = draws.any { draw ->
+                draw.identity.drawId != DrawIdSequenceAuditor.canonicalDrawId(draw.identity.drawId)
+            }
+            if (!hasLegacyDrawIdPadding) {
+                create(productId, poolId, drawSlot, cutoffAt, draws).also {
+                    require(it.historyFingerprint == storedFingerprint) {
+                        "Dataset snapshot history fingerprint failed verification."
+                    }
+                    require(encode(it).contentEquals(bytes)) {
+                        "Dataset snapshot encoding is not canonical."
+                    }
                 }
-                require(encode(it).contentEquals(bytes)) {
-                    "Dataset snapshot encoding is not canonical."
+            } else {
+                // Backward-compatible read of immutable pre-contract snapshots.
+                // Verify their exact original bytes/fingerprint and retain the old
+                // content address. The next newly-created snapshot is canonical;
+                // downstream training adapters canonicalize these legacy identities.
+                val legacyFingerprint = sha256(encodeHistory(productId, poolId, drawSlot, draws))
+                require(legacyFingerprint == storedFingerprint) {
+                    "Legacy dataset snapshot history fingerprint failed verification."
                 }
+                val legacy = DatasetSnapshot(
+                    snapshotId = sha256(encodeSnapshotPayload(
+                        productId, poolId, drawSlot, cutoffAt, storedFingerprint, draws
+                    )),
+                    historyFingerprint = storedFingerprint,
+                    productId = productId,
+                    poolId = poolId,
+                    drawSlot = drawSlot,
+                    cutoffAt = cutoffAt,
+                    draws = draws.toList()
+                )
+                require(encode(legacy).contentEquals(bytes)) {
+                    "Legacy dataset snapshot bytes are not canonical for their original format."
+                }
+                legacy
             }
         }
         return decoded
@@ -393,7 +425,7 @@ object DatasetSnapshotCodec {
             else -> error("Unknown dataset snapshot payload kind.")
         }
         val evidenceCount = input.readInt()
-        require(evidenceCount in 2..3) { "Snapshot evidence-source count is invalid." }
+        require(evidenceCount in 2..4) { "Snapshot evidence-source count must be between two and four." }
         val evidence = linkedMapOf<String, String>()
         repeat(evidenceCount) {
             val source = input.readUTF()
@@ -473,10 +505,9 @@ class CreateDatasetSnapshotUseCase(
         }
 
 
-        val throughDrawId = request.throughDrawId?.let { requestedId ->
-            if (!DrawIdSequenceAuditor.isNaturalDrawId(requestedId)) {
-                return rejected("Snapshot throughDrawId must be a positive natural number.")
-            }
+        val throughDrawId = request.throughDrawId?.let { suppliedId ->
+            val requestedId = DrawIdSequenceAuditor.parseDrawIdInput(suppliedId)
+                ?: return rejected("Snapshot throughDrawId must be an official mã kỳ in #xxxxx form.")
             val requestedNumericId = requestedId.toBigInteger()
             val exists = productRows.any {
                 DrawIdSequenceAuditor.compareNaturalDrawIds(it.identity.drawId, requestedId) == 0
@@ -506,8 +537,16 @@ class CreateDatasetSnapshotUseCase(
             asOf = request.cutoffAt
         )
         if (!inputWindow.ready) return rejected(inputWindow.reason)
-        val selectedIdentities = inputWindow.selectedDraws.map { it.identity }.toSet()
-        val selectedRows = boundedProductRows.filter { it.identity in selectedIdentities }
+        val selectedIdentities = inputWindow.selectedDraws.map { it.identity }
+        // Canonical input-window IDs may be padded while immutable pre-contract
+        // Canonical rows still contain provider formatting such as "1437".
+        // Rebind by product-scoped official mã kỳ + independently validated
+        // date/session metadata, never by raw string equality.
+        val selectedRows = boundedProductRows.filter { row ->
+            selectedIdentities.any { selected ->
+                selected.identifiesSameScheduledDraw(row.identity)
+            }
+        }
 
         val expectedManagerId = globalSupervisor.managerIdFor(product.productId)
             ?: return rejected("Global supervisor has no manager for the requested snapshot product.")
@@ -541,7 +580,7 @@ class CreateDatasetSnapshotUseCase(
                     ?: return rejected("Snapshot evidence is missing or failed immutable-store integrity verification.")
                 val observation = stored.observation
                 if (observation.source != source ||
-                    observation.identity != row.identity ||
+                    !observation.identity.hasSameOfficialDrawId(row.identity) ||
                     observation.normalizedResult != expectedResult
                 ) {
                     return rejected("Snapshot evidence metadata does not match its canonical draw.")
@@ -557,11 +596,14 @@ class CreateDatasetSnapshotUseCase(
                 }
                 observations += observation
             }
+            if (!hasIndependentDrawMetadataQuorum(observations)) {
+                return rejected("Snapshot evidence does not independently verify the draw date/session metadata.")
+            }
             val verification = TwoOfThreeVerifier().verify(row.identity, observations)
             if (verification.status != VerificationStatus.TRUE ||
                 verification.agreeingSources.map { it.name }.toSet() != row.evidenceSha256BySource.keys
             ) {
-                return rejected("Snapshot evidence does not independently reproduce the exact-draw 2-of-3 quorum.")
+                return rejected("Snapshot evidence does not independently reproduce the exact-draw 2-of-4 quorum.")
             }
         }
 
@@ -600,4 +642,38 @@ class CreateDatasetSnapshotUseCase(
             .joinToString("") { "%02x".format(it) }
 
     private fun rejected(reason: String) = DatasetSnapshotCreateResult.REJECTED(reason)
+}
+
+
+/**
+ * Single metadata-quorum policy for every Canonical admission path.
+ *
+ * A source contributes one date/session vote only when all of its observations
+ * for this exact product-scoped draw identity agree. VietVuDanh is result-only
+ * for Lotto 5/35; for every other product it may contribute metadata normally.
+ * This metadata gate is independent of the separate 2-of-4 result-agreement check.
+ */
+internal fun hasIndependentDrawMetadataQuorum(
+    observations: Collection<SourceObservation>
+): Boolean {
+    val metadataBySource = observations
+        .filter { it.source in PrimarySource.ACTIVE_PRIMARY_SOURCES }
+        .filterNot {
+            it.source == PrimarySource.VIETVUDANH_GITHUB &&
+                it.identity.productId == "LOTTO_5_35"
+        }
+        .groupBy { it.source }
+        .mapNotNull { (source, rows) ->
+            val keys = rows.map { observation ->
+                Triple(
+                    observation.identity.productId,
+                    observation.identity.drawAt.atZone(LOTOSITime.zoneId).toLocalDate(),
+                    observation.identity.drawSlot
+                )
+            }.distinct()
+            keys.singleOrNull()?.let { key -> key to source }
+        }
+    return metadataBySource.groupBy({ it.first }, { it.second }).values.any { sources ->
+        sources.distinct().size >= PrimarySource.MINIMUM_PRIMARY_QUORUM
+    }
 }
