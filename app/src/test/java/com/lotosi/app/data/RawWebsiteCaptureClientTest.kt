@@ -72,6 +72,15 @@ class RawWebsiteCaptureClientTest {
             Instant.parse("2026-12-25T11:20:00Z"),
             "/ngay/25-12-2026"
         )
+        // Simulate the same immutable dated payload being persisted twice
+        // after a repeated capture/retry. Replay must expose only one candidate.
+        append(
+            "POWER_6_55",
+            RawWebsiteCaptureRole.DATED_RESULT,
+            identity,
+            Instant.parse("2026-12-25T11:25:00Z"),
+            "/ngay/25-12-2026"
+        )
         append(
             "MEGA_6_45",
             RawWebsiteCaptureRole.DISCOVERY_INDEX,
