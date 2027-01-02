@@ -1,6 +1,8 @@
 package com.lotosi.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GitHubDeviceFlowFormEncodingTest {
@@ -20,8 +22,6 @@ class GitHubDeviceFlowFormEncodingTest {
                 "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code",
             body
         )
-        // Callers submit this value as an application/x-www-form-urlencoded POST body.
-        // Device codes and refresh tokens therefore do not become URL query parameters.
     }
 
     @Test
@@ -36,8 +36,6 @@ class GitHubDeviceFlowFormEncodingTest {
             )
         )
     }
-}
-
 
     @Test
     fun expiredAccessTokenWithValidRefreshTokenRemainsRecoverable() {
@@ -47,8 +45,7 @@ class GitHubDeviceFlowFormEncodingTest {
             accessExpiresAtEpochMs = 900L,
             refreshExpiresAtEpochMs = 2_000L
         )
-
-        org.junit.Assert.assertTrue(isGitHubTokenRecoverable(token, 1_000L))
+        assertTrue(isGitHubTokenRecoverable(token, 1_000L))
     }
 
     @Test
@@ -59,8 +56,7 @@ class GitHubDeviceFlowFormEncodingTest {
             accessExpiresAtEpochMs = 900L,
             refreshExpiresAtEpochMs = null
         )
-
-        org.junit.Assert.assertFalse(isGitHubTokenRecoverable(token, 1_000L))
+        assertFalse(isGitHubTokenRecoverable(token, 1_000L))
     }
 
     @Test
@@ -71,6 +67,6 @@ class GitHubDeviceFlowFormEncodingTest {
             accessExpiresAtEpochMs = 900L,
             refreshExpiresAtEpochMs = 999L
         )
-
-        org.junit.Assert.assertFalse(isGitHubTokenRecoverable(token, 1_000L))
+        assertFalse(isGitHubTokenRecoverable(token, 1_000L))
     }
+}
