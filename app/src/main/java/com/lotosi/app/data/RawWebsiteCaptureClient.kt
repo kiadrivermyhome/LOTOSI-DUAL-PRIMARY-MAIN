@@ -169,6 +169,12 @@ class RawWebsiteCaptureClient(
                     ) &&
                     isValidRawCaptureProvenance(it.source, it.productId, it.role, it.identity)
             }
+            // Repeated persistence of the same immutable source payload must
+            // not create duplicate replay candidates. Keep distinct payload hashes
+            // and identities, while retaining the earliest stable retrieval order.
+            .distinctBy {
+                listOf(it.source, it.productId, it.role, it.identity, it.sha256.lowercase())
+            }
             .sortedWith(compareBy<RawWebsiteCapture> { it.retrievedAt }.thenBy { it.sha256 })
             .toList()
     }
