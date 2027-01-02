@@ -120,13 +120,13 @@ class BulkSourceReservoirCoordinatorTest {
             }
         val rawStore = RecordingRawCaptureStore(persisted)
         val rawClient = RawWebsiteCaptureClient(captureStore = rawStore)
-        var providerRequests = 0
+        val providerRequests = mutableListOf<PrimarySource>()
         val fetcher = object : PrimarySourceHttpFetcher {
             override suspend fun fetch(
                 source: PrimarySource,
                 requestedUrl: String
             ): PrimarySourceHttpResult {
-                providerRequests++
+                providerRequests += source
                 return PrimarySourceHttpResult.Unavailable("Unexpected provider request during offline RAW replay.")
             }
         }
@@ -183,7 +183,10 @@ class BulkSourceReservoirCoordinatorTest {
         val result = coordinator.run()
 
         assertTrue(result is UpdateAllGamesRunResult.Completed)
-        assertEquals("Persisted RAW must be replayed before bootstrap can request a provider.", 0, providerRequests)
+        // The dedicated VietVuDanh JSONL path is intentionally fetched separately;
+        // no HTML provider may be called while its complete local RAW inventory is replayed.
+        assertEquals(5, providerRequests.size)
+        assertTrue(providerRequests.all { it == PrimarySource.VIETVUDANH_GITHUB })
         assertEquals(5, manual.calls.size)
         assertTrue(manual.calls.all { it.captures.size == 3 })
     }
