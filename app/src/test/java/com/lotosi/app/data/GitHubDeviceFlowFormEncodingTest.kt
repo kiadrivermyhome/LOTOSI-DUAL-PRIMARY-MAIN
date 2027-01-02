@@ -37,3 +37,40 @@ class GitHubDeviceFlowFormEncodingTest {
         )
     }
 }
+
+
+    @Test
+    fun expiredAccessTokenWithValidRefreshTokenRemainsRecoverable() {
+        val token = GitHubUserToken(
+            accessToken = "expired-access",
+            refreshToken = "valid-refresh",
+            accessExpiresAtEpochMs = 900L,
+            refreshExpiresAtEpochMs = 2_000L
+        )
+
+        org.junit.Assert.assertTrue(isGitHubTokenRecoverable(token, 1_000L))
+    }
+
+    @Test
+    fun expiredAccessTokenWithoutRefreshTokenIsNotAuthorized() {
+        val token = GitHubUserToken(
+            accessToken = "expired-access",
+            refreshToken = null,
+            accessExpiresAtEpochMs = 900L,
+            refreshExpiresAtEpochMs = null
+        )
+
+        org.junit.Assert.assertFalse(isGitHubTokenRecoverable(token, 1_000L))
+    }
+
+    @Test
+    fun expiredAccessAndRefreshTokensAreNotAuthorized() {
+        val token = GitHubUserToken(
+            accessToken = "expired-access",
+            refreshToken = "expired-refresh",
+            accessExpiresAtEpochMs = 900L,
+            refreshExpiresAtEpochMs = 999L
+        )
+
+        org.junit.Assert.assertFalse(isGitHubTokenRecoverable(token, 1_000L))
+    }
