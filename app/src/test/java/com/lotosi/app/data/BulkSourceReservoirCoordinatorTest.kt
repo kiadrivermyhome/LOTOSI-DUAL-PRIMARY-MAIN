@@ -767,6 +767,30 @@ class BulkSourceReservoirCoordinatorTest {
         assertTrue(megaSummary.contains(idFor("MEGA_6_45")))
     }
 
+    @Test
+    fun persistedProviderChallengePagesAreRejectedFromRawReplay() {
+        val challengeBodies = listOf(
+            """
+                <html><body>
+                Đang kiểm tra truy cập
+                Phát hiện nhiều truy cập cùng lúc từ thiết bị của bạn
+                </body></html>
+            """.trimIndent(),
+            "<html><body>Verify you are human</body></html>",
+            "<html><body>Checking your browser</body></html>",
+            "<html><body>Access denied: CAPTCHA required</body></html>"
+        )
+        challengeBodies.forEach { body ->
+            assertTrue(
+                "Provider challenge must remain unparsed RAW evidence and never become a draw candidate.",
+                isProviderAccessThrottlePage(body.toByteArray(Charsets.UTF_8))
+            )
+        }
+
+        val ordinaryDrawPage = "<html><body>Ket qua ky quay 01595</body></html>"
+        assertTrue(!isProviderAccessThrottlePage(ordinaryDrawPage.toByteArray(Charsets.UTF_8)))
+    }
+
     private fun idFor(productId: String): String = when (productId) {
         "POWER_6_55" -> "01431"
         "MAX_3D_PRO" -> "00812"
