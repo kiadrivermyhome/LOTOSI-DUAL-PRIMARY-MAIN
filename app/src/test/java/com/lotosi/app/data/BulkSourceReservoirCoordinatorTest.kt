@@ -94,7 +94,7 @@ class BulkSourceReservoirCoordinatorTest {
     }
 
     @Test
-    fun initialBootstrapReplaysPersistedRawBeforeAnyProviderRequest() = runBlocking {
+    fun initialBootstrapReplaysPersistedRawBeforeHtmlProviderRequests() = runBlocking {
         val persisted = mutableListOf<RawWebsiteCapture>()
         PrimarySource.ACTIVE_PRIMARY_SOURCES
             .filter { it != PrimarySource.VIETVUDANH_GITHUB }
