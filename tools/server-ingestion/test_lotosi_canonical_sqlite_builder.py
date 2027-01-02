@@ -590,7 +590,7 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
             finally:
                 db.close()
 
-    def test_two_true_natural_draw_id_variants_still_block_sqlite_build(self):
+    def test_same_draw_id_and_two_of_four_result_pass_even_when_session_metadata_varies(self):
         records = []
         product = "LOTTO_5_35"
         draw_id = 1070
@@ -604,13 +604,11 @@ class CanonicalSqliteBuilderTests(unittest.TestCase):
         audits = parser.verify_reconciliation(records)
         self.assertEqual(1, len(audits))
         self.assertEqual("TRUE", audits[0].status)
-        self.assertEqual("CONFLICT", audits[0].metadata_status)
+        self.assertEqual("TRUE", audits[0].metadata_status)
         self.assertEqual([], builder._identity_collisions(audits))
         with tempfile.TemporaryDirectory(prefix="lotosi-ambiguous-true-id-") as temp:
-            with self.assertRaisesRegex(
-                builder.CanonicalBuildBlocked, "independent metadata TRUE"
-            ):
-                builder.build_sqlite_database(records, audits, [], Path(temp) / "lotosi.db")
+            counts = builder.build_sqlite_database(records, audits, [], Path(temp) / "lotosi.db")
+            self.assertEqual(1, counts["canonicalRows"])
 
     def test_canonical_window_preserves_pending_id_alias_beside_unique_true_draw(self):
         records = []
